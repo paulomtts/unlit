@@ -86,16 +86,25 @@ class Exits:
 
 
 @dataclass(frozen=True)
+class TimesOut:
+    """Write no result file, append `output` to `stdout_path` (its folders made), and answer a timed-out outcome: no
+    exit code, `timed_out` true, `duration` seconds."""
+
+    duration: float = 0.0
+    output: str = ""
+
+
+@dataclass(frozen=True)
 class Acts:
     """Call `effect`, then play `then` as if it were the launch's play. The launch is recorded before `effect` is
     called; whatever `effect` raises, any `BaseException`, propagates out of `ScriptedAgent.play`, and then no result
     file and no `stdout_path` line are written."""
 
     effect: Callable[[], None]
-    then: Passes | Answers | Garbles | Ends | Exits = Passes()
+    then: Passes | Answers | Garbles | Ends | Exits | TimesOut = Passes()
 
 
-Play = Passes | Answers | Garbles | Ends | Acts | Exits
+Play = Passes | Answers | Garbles | Ends | Acts | Exits | TimesOut
 """What the agent does on one launch."""
 
 
@@ -107,7 +116,8 @@ class ScriptedAgent:
     `implement` or `resolve` (`Passes` or `Answers`) whose `cwd` is a `git` work tree does its work there with the real
     `git`, under the process environment as it is. A passing `explore`, `spec`, `plan` or `review` answers that
     phase's own values (see `play`). An `Acts` launch calls its effect, then plays its `then` (see `Acts`); an `Exits`
-    launch prints its output and exits its code (see `Exits`).
+    launch prints its output and exits its code (see `Exits`); a `TimesOut` launch prints its output and times out (see
+    `TimesOut`).
     """
 
     def __init__(self, plays: Mapping[str, Sequence[Play]] | None = None) -> None:
@@ -120,10 +130,13 @@ class ScriptedAgent:
         `Passes`, `Answers` and `Garbles` write the result file (its folders made, an old file replaced), append one
         line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0, stdout_path)`.
         `Ends` writes nothing and answers its outcome. `Exits` writes no result file, appends its `output` to
-        `stdout_path` (its folders made) and answers `Outcome(argv, code, False, 0.0, stdout_path)`. `Acts` calls its
-        `effect` once the launch is recorded, then acts out its `then` as this launch's play; what `effect` raises
-        propagates, and nothing is written. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:` head, or no
-        result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a missing brief
+        `stdout_path` (its folders made) and answers `Outcome(argv, code, False, 0.0, stdout_path)`. `TimesOut` writes no
+        result file, appends its `output` to `stdout_path` (its folders made) and answers
+        `Outcome(argv, None, True, duration, stdout_path)`. `Acts` calls its `effect` once the launch is recorded, then
+        acts out its `then` as this launch's play; what `effect` raises propagates, and nothing is written. A brief with
+        no `-p` sentence in `argv` or no `# phase:`/`# role:` head raises `LookupError` before anything is recorded; so
+        does a brief with no result contract with a path and a `json` fence when the play (or an `Acts`'s `then`) is
+        `Passes`, `Answers` or `Garbles`. `Ends`, `Exits` and `TimesOut` never read the result contract. A missing brief
         file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
 
         Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` or `resolve` and whose
@@ -151,29 +164,27 @@ class ScriptedAgent:
         brief = _brief_path(argv)
         text = brief.read_text(encoding="utf-8")
         phase, role = _head(text, brief)
-        result_path, schema = _contract(text, brief)
         launch = len([earlier for earlier in self.launches if earlier.phase == phase])
-        self.launches.append(AgentLaunch(phase, role, cwd, brief))
         chosen = _chosen(self.plays.get(phase, ()), launch)
+        played = chosen.then if isinstance(chosen, Acts) else chosen
+        if isinstance(played, Ends | Exits | TimesOut):
+            self.launches.append(AgentLaunch(phase, role, cwd, brief))
+            if isinstance(chosen, Acts):
+                chosen.effect()
+            return _ended(played, argv, stdout_path)
+        result_path, schema = _contract(text, brief)
+        self.launches.append(AgentLaunch(phase, role, cwd, brief))
         if isinstance(chosen, Acts):
             chosen.effect()
-            chosen = chosen.then
-        if isinstance(chosen, Ends):
-            return chosen.outcome
-        if isinstance(chosen, Exits):
-            stdout_path.parent.mkdir(parents=True, exist_ok=True)
-            with stdout_path.open("a", encoding="utf-8") as log:
-                log.write(chosen.output)
-            return Outcome(argv, chosen.code, False, 0.0, stdout_path)
-        if isinstance(chosen, Garbles):
-            content, verb = chosen.text, "garbles"
+        if isinstance(played, Garbles):
+            content, verb = played.text, "garbles"
         else:
-            fields = chosen.fields if isinstance(chosen, Answers) else {}
+            fields = played.fields if isinstance(played, Answers) else {}
             payload = _answered(passing_payload(schema), fields, phase)
             _work(phase, text, cwd, launch + 1)
             computed = _computed(phase, text, cwd, payload)
             content = json.dumps({**payload, **{key: value for key, value in computed.items() if key not in fields}})
-            verb = "answers" if isinstance(chosen, Answers) else "passes"
+            verb = "answers" if isinstance(played, Answers) else "passes"
         result_path.parent.mkdir(parents=True, exist_ok=True)
         result_path.write_text(content, encoding="utf-8")
         stdout_path.parent.mkdir(parents=True, exist_ok=True)
@@ -191,6 +202,19 @@ def passing_payload(schema: Mapping[str, Any]) -> dict[str, Any]:
     `ScriptedAgent.play` sets the phase values of a passing `explore`, `spec`, `plan` and `review` over them.
     """
     return _filled(schema, schema)
+
+
+def _ended(played: Ends | Exits | TimesOut, argv: list[str], stdout_path: Path) -> Outcome:
+    """The outcome of a play that writes no result: an `Ends`'s own; an `Exits` or a `TimesOut` first appends its
+    `output` to `stdout_path`, its folders made."""
+    if isinstance(played, Ends):
+        return played.outcome
+    stdout_path.parent.mkdir(parents=True, exist_ok=True)
+    with stdout_path.open("a", encoding="utf-8") as log:
+        log.write(played.output)
+    if isinstance(played, TimesOut):
+        return Outcome(argv, None, True, played.duration, stdout_path)
+    return Outcome(argv, played.code, False, 0.0, stdout_path)
 
 
 def _work(phase: str, text: str, cwd: Path, number: int) -> None:

@@ -18,6 +18,7 @@ from tests.fakes.scripted_agent import (
     Garbles,
     Passes,
     ScriptedAgent,
+    TimesOut,
     both_sides,
 )
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
@@ -160,6 +161,32 @@ def test_an_exiting_launch_prints_its_output_and_writes_no_result() -> None:
 
     assert (outcome, result.exists()) == (Outcome(argv, 1, False, 0.0, LOG), False)
     assert LOG.read_text(encoding="utf-8").splitlines()[-1] == "You've hit your session limit"
+
+
+def test_a_timing_out_launch_prints_its_output_writes_no_result_and_answers_a_timeout() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent({"review": [TimesOut(1.25, "partial output\n")]}).play(argv, CWD, LOG)
+
+    assert (outcome, result.exists(), LOG.read_text(encoding="utf-8")) == (
+        Outcome(argv, None, True, 1.25, LOG), False, "partial output\n")
+
+
+def test_a_play_that_writes_no_result_plays_a_brief_without_a_result_contract() -> None:
+    argv, brief, result = _brief(contract=False)
+    ended = Outcome(argv, 0, False, 2.0, LOG)
+    seen: list[str] = []
+    agent = ScriptedAgent({"review": [Exits(2, ""), TimesOut(), Acts(lambda: seen.append("acted"), Ends(ended))]})
+
+    outcomes = [agent.play(argv, CWD, LOG) for _ in range(3)]
+
+    assert outcomes == [Outcome(argv, 2, False, 0.0, LOG), Outcome(argv, None, True, 0.0, LOG), ended]
+    assert (agent.launches, seen, result.exists(), LOG.read_text(encoding="utf-8")) == (
+        [AgentLaunch("review", "reviewer", CWD, brief)] * 3, ["acted"], False, "")
+    refusing = ScriptedAgent({"review": [Acts(lambda: seen.append("refused"), Garbles("{}"))]})
+    with pytest.raises(LookupError, match="Result contract"):
+        refusing.play(argv, CWD, LOG)
+    assert (refusing.launches, seen) == ([], ["acted"])
 
 
 class Died(BaseException):
