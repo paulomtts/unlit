@@ -510,3 +510,85 @@ def test_a_plan_without_a_plan_path_writes_no_document() -> None:
     ScriptedAgent().play(argv, CWD, LOG)
 
     assert (_read(result)["path"], (CWD / "docs/plans").exists()) == ("", False)
+
+
+REVIEW_SCHEMA = {
+    "properties": {
+        "findings": {"items": {"type": "string"}, "title": "Findings", "type": "array"},
+        "unresolved_blockers": {"items": {"type": "string"}, "title": "Unresolved Blockers", "type": "array"},
+        "fix_summary": {"title": "Fix Summary", "type": "string"},
+        "porcelain": {"title": "Porcelain", "type": "string"},
+        "commit_count": {"title": "Commit Count", "type": "integer"},
+        "tagged_count": {"title": "Tagged Count", "type": "integer"},
+        "plan_hash": {"title": "Plan Hash", "type": "string"},
+    },
+    "required": ["findings", "unresolved_blockers", "fix_summary", "porcelain", "commit_count", "tagged_count",
+                 "plan_hash"],
+    "title": "ReviewResult",
+    "type": "object",
+}
+
+
+def _review(name: str = "review", **sections: str) -> tuple[list[str], Path, Path]:
+    return _brief("review", "reviewer", name=name, schema=REVIEW_SCHEMA, sections=sections)
+
+
+def _branch_with_an_implement(monkeypatch: pytest.MonkeyPatch, **sections: str) -> None:
+    _repo(monkeypatch)
+    _git("switch", "-q", "-c", BRANCH)
+    argv, _, _ = _implement(branch=BRANCH, **sections)
+    ScriptedAgent().play(argv, REPO, LOG)
+
+
+def test_a_passing_review_counts_the_commits_and_trailers_on_the_branch(monkeypatch: pytest.MonkeyPatch) -> None:
+    _branch_with_an_implement(monkeypatch, plan_hash=HASH)
+    argv, _, result = _review(base_branch="main", plan_hash=HASH)
+
+    ScriptedAgent().play(argv, REPO, LOG)
+
+    written = _read(result)
+    assert (written["commit_count"], written["tagged_count"], written["porcelain"], written["plan_hash"]) == (
+        1, 1, "", HASH
+    )
+
+
+def test_a_review_counts_only_the_commits_that_carry_the_plan_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    _branch_with_an_implement(monkeypatch)
+    (REPO / "left.txt").write_text("not staged\n", encoding="utf-8")
+    argv, _, result = _review(base_branch="main", plan_hash=HASH)
+
+    ScriptedAgent().play(argv, REPO, LOG)
+
+    written = _read(result)
+    assert (written["commit_count"], written["tagged_count"], written["porcelain"]) == (1, 0, "?? left.txt")
+
+
+def test_a_review_answer_overrides_the_computed_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    _branch_with_an_implement(monkeypatch, plan_hash=HASH)
+    argv, _, result = _review(base_branch="main", plan_hash=HASH)
+
+    ScriptedAgent({"review": [Answers({"tagged_count": 0})]}).play(argv, REPO, LOG)
+
+    assert (_read(result)["commit_count"], _read(result)["tagged_count"]) == (1, 0)
+
+
+def test_a_review_outside_a_repository_keeps_the_generic_counts() -> None:
+    argv, _, result = _review(base_branch="main", plan_hash=HASH)
+
+    ScriptedAgent().play(argv, CWD, LOG)
+
+    written = _read(result)
+    assert (written["commit_count"], written["tagged_count"], written["porcelain"], written["plan_hash"]) == (
+        0, 0, "", ""
+    )
+
+
+def test_a_review_whose_git_fails_raises_and_writes_no_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    _branch_with_an_implement(monkeypatch, plan_hash=HASH)
+    LOG.unlink()
+    argv, _, result = _review(base_branch="no-such-branch", plan_hash=HASH)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        ScriptedAgent().play(argv, REPO, LOG)
+
+    assert (result.exists(), LOG.exists()) == (False, False)

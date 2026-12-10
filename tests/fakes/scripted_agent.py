@@ -87,7 +87,8 @@ class ScriptedAgent:
     `plays` maps a phase to one play per launch of that phase, counted per phase from the first; the last play repeats
     once they run out, and a phase with no plays passes. `launches` lists every launch played, in order. A passing
     `implement` or `resolve` (`Passes` or `Answers`) whose `cwd` is a `git` work tree does its work there with the real
-    `git`, under the process environment as it is.
+    `git`, under the process environment as it is. A passing `explore`, `spec`, `plan` or `review` answers that
+    phase's own values (see `play`).
     """
 
     def __init__(self, plays: Mapping[str, Sequence[Play]] | None = None) -> None:
@@ -118,7 +119,12 @@ class ScriptedAgent:
         `EXPLORE_SUMMARY` and its `verification.full_suite` the JSON list of the brief's `## verification` (`[]` when
         the section is missing or empty). A `spec` or a `plan` writes one line naming the phase and the path at
         `cwd / <## spec_path>` or `cwd / <## plan_path>` (its folders made, an old file replaced, nothing committed) and
-        answers that relative path as `path`; with the section missing or empty it writes nothing.
+        answers that relative path as `path`; with the section missing or empty it writes nothing. A `review` whose
+        `cwd` is inside a `git` work tree answers `commit_count`, the commits of `git rev-list <## base_branch>..HEAD`,
+        `tagged_count`, those of them whose message has the line `Plan-Hash: <## plan_hash>`, `porcelain`, the stripped
+        `git status --porcelain`, and `plan_hash`, the brief's `## plan_hash`; outside a work tree it keeps the generic
+        payload. A review's `git` command that fails raises `subprocess.CalledProcessError`, and then no result file and
+        no `stdout_path` line are written.
         """
         brief = _brief_path(argv)
         text = brief.read_text(encoding="utf-8")
@@ -151,7 +157,8 @@ def passing_payload(schema: Mapping[str, Any]) -> dict[str, Any]:
 
     A boolean is `true` when its name is in `PASSING_TRUE`, else `false`; a string is `""`, a number `0`, an array `[]`;
     an `anyOf` holding `{"type": "null"}` is `None`; a `$ref` to `#/$defs/<Name>` and an object with `properties` are
-    filled by the same rules. Any other shape raises `ValueError` naming the property.
+    filled by the same rules. Any other shape raises `ValueError` naming the property. These are the generic values;
+    `ScriptedAgent.play` sets the phase values of a passing `explore`, `spec`, `plan` and `review` over them.
     """
     return _filled(schema, schema)
 
@@ -173,6 +180,8 @@ def _computed(phase: str, text: str, cwd: Path, payload: Mapping[str, Any]) -> d
         return _explored(text, payload)
     if phase in ("spec", "plan"):
         return _documented(phase, text, cwd, payload)
+    if phase == "review" and _in_work_tree(cwd):
+        return _reviewed(text, cwd, payload)
     return {}
 
 
@@ -199,6 +208,24 @@ def _documented(phase: str, text: str, cwd: Path, payload: Mapping[str, Any]) ->
     document.parent.mkdir(parents=True, exist_ok=True)
     document.write_text(f"The scripted {phase} at {relative}.\n", encoding="utf-8")
     return {"path": relative} if "path" in payload else {}
+
+
+def _reviewed(text: str, cwd: Path, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """The branch's commits over `## base_branch`, those carrying `Plan-Hash: <## plan_hash>`, the stripped porcelain,
+    and `plan_hash`, each only when `payload` has its key."""
+    base = _section(text, "base_branch") or ""
+    digest = _section(text, "plan_hash") or ""
+    shas = _output(cwd, "rev-list", f"{base}..HEAD").split()
+    trailer = f"Plan-Hash: {digest}"
+    tagged = [sha for sha in shas if trailer in _output(cwd, "log", "-1", "--format=%B", sha).splitlines()]
+    found = {"commit_count": len(shas), "tagged_count": len(tagged),
+             "porcelain": _output(cwd, "status", "--porcelain").strip(), "plan_hash": digest}
+    return {key: value for key, value in found.items() if key in payload}
+
+
+def _output(cwd: Path, *args: str) -> str:
+    """The stdout of `git -C <cwd> <args>`; a non-zero exit raises `subprocess.CalledProcessError`."""
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout
 
 
 def _implement(text: str, cwd: Path, number: int) -> None:
