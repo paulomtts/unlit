@@ -1,9 +1,11 @@
 """The board's controller as `bootstrap/` wires it, over the edge fakes, from a starting state written through the
 real stores in the sandbox."""
 import hashlib
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from uuid import UUID
 
@@ -28,6 +30,7 @@ AWAY_RECORD = replace(builders.AWAY_RECORD, root_path=str(AWAY_ROOT))
 """AWAY as the registry stores it, rooted at `AWAY_ROOT`."""
 
 _EMPTY_HASH = hashlib.sha256(b"").hexdigest()
+_NOTHING: Mapping[Any, Any] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,10 @@ def wired(
     edges: Iterable[tuple[str, str]] = (),
     tags: Iterable[tuple[str, str]] = (),
     refs: Iterable[tuple[str, str, str]] = (),
+    documents: Iterable[tuple[str, Document]] = (),
+    sources: Mapping[Path, bytes] = _NOTHING,
+    links: Mapping[Path, Path] = _NOTHING,
+    backups: Mapping[str, bytes] = _NOTHING,
     now: datetime = builders.NOW,
     ids: tuple[UUID, ...] = (builders.AN_ID,),
     author: str | None = "alice",
@@ -55,13 +62,16 @@ def wired(
     """The app over `fake_edges` whose clock reads `now` and whose id source answers `ids`, with `registered` in the
     registry, and written through the real stores in this order: each `(project_id, card)` of `cards`, a card's parent
     before the card whatever the order given and a card whose parent is not given last; each
-    `(project_id, entity_id, kind, title, status)` of `others`; each `(project_id, issue)` of `issues`; each comment of
-    `comments`; each `(card_id, blocker_id)` edge of `edges`; each `(entity_id, tag)` of `tags`; each
-    `(src_id, dst_id, origin)` of `refs`, an `explicit` one added and the `link` ones of a source stored together in the
-    order given.
+    `(project_id, entity_id, kind, title, status)` of `others`; each `(project_id, issue)` of `issues`; each
+    `(project_id, document)` of `documents`; each comment of `comments`; each `(card_id, blocker_id)` edge of `edges`;
+    each `(entity_id, tag)` of `tags`; each `(src_id, dst_id, origin)` of `refs`, an `explicit` one added and the `link`
+    ones of a source stored together in the order given. Then, on disk: each `path: bytes` of `sources` written as a new
+    file, its missing folders made; each `link: target` of `links` made a symlink to `target`, which need not exist, its
+    missing folders made; each `document_id: bytes` of `backups` stored through the app's document backups.
 
     An `others` kind other than `"document"` or `"issue"`, and a `refs` origin other than `"explicit"` or `"link"`, raise
-    `ValueError`; a state the stores refuse raises the store's error."""
+    `ValueError`; a state the stores refuse raises the store's error, and a `sources` path or `links` link that already
+    exists raises `FileExistsError`."""
     app = wired_app(fake_edges(clock=FakeClock(now), ids=FakeIdSource(*ids)), author=author)
     for record in registered:
         app.ports.projects.repo.register(record)
@@ -71,6 +81,8 @@ def wired(
         _write_other(app, project_id, entity_id, kind, title, status)
     for project_id, issue in issues:
         app.ports.board.issues.open(project_id, issue)
+    for project_id, document in documents:
+        app.ports.board.documents.add(project_id, document)
     for comment in comments:
         app.ports.board.comments.add(comment)
     for card_id, blocker_id in edges:
@@ -78,6 +90,15 @@ def wired(
     for entity_id, tag in tags:
         app.ports.board.tags.add(entity_id, (tag,))
     _write_refs(app, refs)
+    for path, data in sources.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(data)
+    for link, target in links.items():
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    for document_id, data in backups.items():
+        app.ports.board.backups.write(document_id, data)
     return Wired(board=app.board, app=app)
 
 
