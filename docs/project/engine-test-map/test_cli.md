@@ -1192,13 +1192,13 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `PW::test_task_walks_leave_the_integrate_ends_alone` | `drives` and `ends` are consumed apart |
 | `KD::test_the_walk_s_drive_comes_back_unchanged` | every field of the walk's drive, `warnings` and `skipped` included |
 | `KD::test_a_walk_failure_propagates_as_the_same_object` | rows `checkpoint-mismatch`, `walk-refused` |
-| `KR::test_a_card_run_ends` | row `late-cancel-after-done`: the run `canceled`, the rows and the comment `done` |
+| `KS::test_a_cancel_closes_the_run_and_nothing_else_changes_the_walk_s_status` | row `cancel-done`: a cancel that reaches a done walk closes the run `canceled`, the walk's rows stay `done` (the card run's late-cancel row moved here: no edge sits between the walk's end and the final control sweep) |
 | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | row `keyboard-interrupt` |
 | `KR::test_an_error_inside_the_hold_is_never_translated` | only entering the hold is translated |
 | `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list` | a list of commands |
 | `KR::test_the_warnings_are_a_new_list_the_drive_s_first` | the payload's `warnings` is a new list, the drive's first |
 | `KR::test_a_preflight_refusal_holds_nothing` | a preflight refusal takes no hold |
-| `KR::test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome_rows_and_the_release` | a flush failure that is not a board refusal propagates after the outcome rows, the hold released |
+| `tests/modules/runs/application/services/test_comment_outbox_service.py::test_a_lost_lease_while_marking_propagates_and_counts_no_failure` | a flush failure that is not a board refusal propagates (the card run's flush-failure test moved here: no edge sits between the outcome rows and the outbox's mark) |
 | `QD::test_a_pause_is_covered_by_a_pause_or_a_cancel_and_a_cancel_only_by_a_cancel` | `CONTROL_SUBSUMES` alone, with the first covering row reported |
 | `QD::test_cancel_beats_pause_in_the_effective_command` | the effective command of a lease's life |
 | `QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one` | rows `lease`, `no-lease` |
