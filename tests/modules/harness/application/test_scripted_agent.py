@@ -1,11 +1,12 @@
 """The scripted agent: a launch reads the brief its argv names and writes a result that fits the brief's schema."""
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.fakes.edges import SANDBOX
+from tests.fakes.edges import REPO, SANDBOX
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import AgentLaunch, Answers, Ends, Garbles, Passes, ScriptedAgent
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
@@ -16,6 +17,19 @@ CWD = SANDBOX / "worktree"
 LOG = SANDBOX / "logs" / "stdout.log"
 PASSING = {"ok": True, "feedback": ""}
 RED = {"ok": False, "feedback": "red"}
+BRANCH = "m09/task-rc-10-the-card-fc90cfd0"
+HASH = "ab12cd34"
+SUBJECT = "feat: implement this card"
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Scripted Author",
+    "GIT_AUTHOR_EMAIL": "author@example.invalid",
+    "GIT_COMMITTER_NAME": "Scripted Committer",
+    "GIT_COMMITTER_EMAIL": "committer@example.invalid",
+    "GIT_AUTHOR_DATE": "2026-01-01T00:00:00+00:00",
+    "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+00:00",
+}
 SCHEMA = {
     "properties": {"ok": {"title": "Ok", "type": "boolean"}, "feedback": {"title": "Feedback", "type": "string"}},
     "required": ["ok", "feedback"],
@@ -48,12 +62,13 @@ REFS_SCHEMA = {
 
 
 def _brief(phase: str = "review", role: str = "reviewer", *, name: str = "review", schema: dict[str, Any] = SCHEMA,
-           head: bool = True, contract: bool = True) -> tuple[list[str], Path, Path]:
+           head: bool = True, contract: bool = True, sections: dict[str, str] | None = None) -> tuple[list[str], Path, Path]:
     brief = SANDBOX / "briefs" / f"{name}.txt"
     result = SANDBOX / "results" / name / "result.json"
     parts = ["# Reviewer\n\nYou review one change.", "## Process safety\n\nSignal only a process you started."]
     if head:
-        parts.append(f"# phase: {phase}\n# role: {role}\n\n## spec_path\ndocs/spec.md")
+        inputs = "".join(f"\n## {key}\n{body}\n" for key, body in (sections or {}).items())
+        parts.append(f"# phase: {phase}\n# role: {role}\n\n## spec_path\ndocs/spec.md\n{inputs}")
     if contract:
         parts.append(
             "## Result contract\n"
@@ -246,3 +261,94 @@ def test_a_contract_without_a_path_or_a_fence_or_a_fillable_schema_is_a_bug_of_t
 
     assert agent.launches[-1].brief.name == "odd.txt"
     assert (agent.launches[:-1], result.exists(), odd_result.exists()) == ([], False, False)
+
+
+def _git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, check=check)
+
+
+def _repo(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key, value in GIT_ENV.items():
+        monkeypatch.setenv(key, value)
+    REPO.mkdir()
+    _git("init", "-q", "-b", "main")
+    (REPO / "a.txt").write_text("base\n", encoding="utf-8")
+    _git("add", "--all")
+    _git("commit", "-q", "-m", "first")
+
+
+def _implement(name: str = "implement", **sections: str) -> tuple[list[str], Path, Path]:
+    return _brief("implement", "coder", name=name, sections=sections)
+
+
+def test_a_passing_implement_commits_its_work_with_the_plan_hash(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    (REPO / "stray.txt").write_text("left by the agent\n", encoding="utf-8")
+    argv, _, result = _implement(branch=BRANCH, plan_hash=HASH)
+
+    outcome = ScriptedAgent().play(argv, REPO, LOG)
+
+    message = _git("log", "-1", "--format=%B").stdout.strip().splitlines()
+    assert (message[0], message[-1]) == (SUBJECT, f"Plan-Hash: {HASH}")
+    assert _git("status", "--porcelain", "--untracked-files=all").stdout == ""
+    assert _git("ls-files").stdout.split() == ["IMPLEMENTATION.md", "a.txt", "stray.txt"]
+    assert BRANCH in (REPO / "IMPLEMENTATION.md").read_text(encoding="utf-8")
+    assert _git("log", "-1", "--format=%an <%ae> %at").stdout.strip() == (
+        "Scripted Author <author@example.invalid> 1767225600"
+    )
+    assert _git("rev-list", "--count", "HEAD").stdout.strip() == "2"
+    assert (_read(result), outcome) == (PASSING, Outcome(argv, 0, False, 0.0, LOG))
+
+
+def test_a_passing_implement_outside_a_repository_writes_only_its_result() -> None:
+    CWD.mkdir()
+    (CWD / "notes.txt").write_text("kept\n", encoding="utf-8")
+    argv, _, result = _implement(branch=BRANCH, plan_hash=HASH)
+    agent = ScriptedAgent()
+
+    agent.play(argv, CWD, LOG)
+    agent.play(argv, SANDBOX / "missing", LOG)
+
+    assert sorted(path.name for path in CWD.iterdir()) == ["notes.txt"]
+    assert not (SANDBOX / "missing").exists()
+    assert _read(result) == PASSING
+    assert LOG.read_text(encoding="utf-8") == "scripted agent: implement passes\n" * 2
+
+
+def test_a_second_implement_commits_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    argv, _, _ = _implement(branch=BRANCH, plan_hash=HASH)
+    agent = ScriptedAgent()
+
+    agent.play(argv, REPO, LOG)
+    agent.play(argv, REPO, LOG)
+
+    bodies = _git("log", "-2", "--format=%B%x00").stdout.split("\0")[:2]
+    assert [body.strip().splitlines()[-1] for body in bodies] == [f"Plan-Hash: {HASH}"] * 2
+    assert _git("rev-list", "--count", "HEAD").stdout.strip() == "3"
+    assert _git("status", "--porcelain").stdout == ""
+
+
+def test_an_implement_that_garbles_or_ends_leaves_the_repository_untouched(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    argv, _, _ = _implement(branch=BRANCH, plan_hash=HASH)
+    head = _git("rev-parse", "HEAD").stdout
+    agent = ScriptedAgent({"implement": [Garbles("not json {"), Ends(Outcome(argv, 1, False, 0.0, LOG))]})
+
+    agent.play(argv, REPO, LOG)
+    agent.play(argv, REPO, LOG)
+
+    assert _git("rev-parse", "HEAD").stdout == head
+    assert _git("status", "--porcelain", "--untracked-files=all").stdout == ""
+    assert not (REPO / "IMPLEMENTATION.md").exists()
+
+
+def test_an_implement_without_a_plan_hash_commits_without_a_trailer(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    argv, _, result = _implement()
+
+    ScriptedAgent({"implement": [Answers({"feedback": "done"})]}).play(argv, REPO, LOG)
+
+    assert _git("log", "-1", "--format=%B").stdout.strip() == SUBJECT
+    assert "this card" in (REPO / "IMPLEMENTATION.md").read_text(encoding="utf-8")
+    assert _read(result) == {"ok": True, "feedback": "done"}

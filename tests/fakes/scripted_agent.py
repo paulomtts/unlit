@@ -1,6 +1,8 @@
-"""The agent a launch plays in the test's own process: it reads the brief its `argv` names and writes a result."""
+"""The agent a launch plays in the test's own process: it reads the brief its `argv` names, does a passing `implement`'s
+work with real `git` when its `cwd` is a `git` work tree, and writes a result."""
 import json
 import re
+import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,9 +11,19 @@ from typing import Any
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
 from unlit.modules.harness.domain.outcome import Outcome
 from unlit.modules.workflow.application.logic.brief import RESULT_HEADING
+from unlit.modules.workflow.application.logic.docs_commit import with_trailer
 
 PASSING_TRUE = frozenset({"ok", "self_reviewed", "resolved", "fixed"})
 """The boolean fields whose passing answer is `true`; every other boolean passes at `false`."""
+
+IMPLEMENTATION_FILE = "IMPLEMENTATION.md"
+"""The file a passing `implement` writes in its `cwd` before it commits."""
+
+IMPLEMENT_SUBJECT = "feat: implement this card"
+"""The subject of the commit a passing `implement` makes."""
+
+UNNAMED_CARD = "this card"
+"""What `IMPLEMENTATION.md` names when the brief has no `## branch` section."""
 
 PATH_LINE = "When you are done, write your result as valid JSON to exactly this path:"
 """The line of a result contract after which the first non-empty line is the result path."""
@@ -32,13 +44,14 @@ class AgentLaunch:
 
 @dataclass(frozen=True)
 class Passes:
-    """Write the passing payload of the brief's schema and exit 0."""
+    """Write the passing payload of the brief's schema and exit 0; in a `cwd` that is a `git` work tree an `implement`
+    first commits its work (see `ScriptedAgent.play`)."""
 
 
 @dataclass(frozen=True)
 class Answers:
     """Write the passing payload with each key of `fields` set to its value, and exit 0; a key the schema lacks raises
-    `KeyError`."""
+    `KeyError` before any work. An `implement` does the same work as with `Passes`."""
 
     fields: Mapping[str, Any]
 
@@ -65,7 +78,9 @@ class ScriptedAgent:
     """The `claude` process, played in the test's own process.
 
     `plays` maps a phase to one play per launch of that phase, counted per phase from the first; the last play repeats
-    once they run out, and a phase with no plays passes. `launches` lists every launch played, in order.
+    once they run out, and a phase with no plays passes. `launches` lists every launch played, in order. A passing
+    `implement` (`Passes` or `Answers`) whose `cwd` is a `git` work tree does its work there with the real `git`, under
+    the process environment as it is.
     """
 
     def __init__(self, plays: Mapping[str, Sequence[Play]] | None = None) -> None:
@@ -80,6 +95,13 @@ class ScriptedAgent:
         `Ends` writes nothing and answers its outcome. A brief with no `-p` sentence in `argv`, no `# phase:`/`# role:`
         head, or no result contract with a path and a `json` fence raises `LookupError` before anything is recorded; a
         missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
+
+        Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` and whose `cwd` is
+        inside a `git` work tree does that phase's work there: it writes `IMPLEMENTATION.md` naming the brief's
+        `## branch` (`this card` without one) and the number of this `implement` launch, counted from 1, stages
+        everything and commits `feat: implement this card`, with the trailer `Plan-Hash: <## plan_hash>` when the brief
+        has a non-empty `## plan_hash`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no
+        result file and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
         """
         brief = _brief_path(argv)
         text = brief.read_text(encoding="utf-8")
@@ -92,10 +114,12 @@ class ScriptedAgent:
             return chosen.outcome
         if isinstance(chosen, Garbles):
             content, verb = chosen.text, "garbles"
-        elif isinstance(chosen, Answers):
-            content, verb = json.dumps(_answered(passing_payload(schema), chosen.fields, phase)), "answers"
         else:
-            content, verb = json.dumps(passing_payload(schema)), "passes"
+            if isinstance(chosen, Answers):
+                content, verb = json.dumps(_answered(passing_payload(schema), chosen.fields, phase)), "answers"
+            else:
+                content, verb = json.dumps(passing_payload(schema)), "passes"
+            _work(phase, text, cwd, launch + 1)
         result_path.parent.mkdir(parents=True, exist_ok=True)
         result_path.write_text(content, encoding="utf-8")
         stdout_path.parent.mkdir(parents=True, exist_ok=True)
@@ -112,6 +136,50 @@ def passing_payload(schema: Mapping[str, Any]) -> dict[str, Any]:
     filled by the same rules. Any other shape raises `ValueError` naming the property.
     """
     return _filled(schema, schema)
+
+
+def _work(phase: str, text: str, cwd: Path, number: int) -> None:
+    """Do the work of the `number`-th launch of `phase` in `cwd` when `phase` is `implement` and `cwd` is a `git` work
+    tree; nothing otherwise."""
+    if phase != "implement" or not _in_work_tree(cwd):
+        return
+    _implement(text, cwd, number)
+
+
+def _implement(text: str, cwd: Path, number: int) -> None:
+    """Write `IMPLEMENTATION.md`, stage everything and commit, with the brief's `Plan-Hash` trailer when it has one."""
+    card = _section(text, "branch") or UNNAMED_CARD
+    (cwd / IMPLEMENTATION_FILE).write_text(f"Implementation of {card}, launch {number}.\n", encoding="utf-8")
+    _git(cwd, "add", "--all")
+    digest = _section(text, "plan_hash")
+    _git(cwd, "commit", "-q", "-m", with_trailer(IMPLEMENT_SUBJECT, digest) if digest else IMPLEMENT_SUBJECT)
+
+
+def _section(text: str, name: str) -> str | None:
+    """The stripped body of the brief's first `## <name>` section, up to the next line starting `## `; `None` when the
+    brief has no such section."""
+    lines = text.splitlines()
+    heading = _index(lines, f"## {name}")
+    if heading is None:
+        return None
+    end = next((i for i in range(heading + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    return "\n".join(lines[heading + 1:end]).strip()
+
+
+def _in_work_tree(cwd: Path) -> bool:
+    """Whether `cwd` is inside a `git` work tree; a missing `cwd` is not."""
+    probe = _probe(cwd, "rev-parse", "--is-inside-work-tree")
+    return probe.returncode == 0 and probe.stdout.strip() == "true"
+
+
+def _probe(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """`git -C <cwd> <args>`, answered by its exit code; it never raises on a non-zero exit."""
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False)
+
+
+def _git(cwd: Path, *args: str) -> None:
+    """`git -C <cwd> <args>`; a non-zero exit raises `subprocess.CalledProcessError` with its output captured."""
+    subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True)
 
 
 def _brief_path(argv: Sequence[str]) -> Path:
