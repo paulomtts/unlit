@@ -6,9 +6,11 @@ from typing import Any
 import pytest
 
 from tests.fakes.edges import SANDBOX
+from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import AgentLaunch, Answers, Ends, Garbles, Passes, ScriptedAgent
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
-from unlit.modules.harness.contract import Outcome
+from unlit.modules.harness.contract import LaunchHandle, Outcome
+from unlit.modules.harness.domain.errors import UnsupportedLauncherError
 
 CWD = SANDBOX / "worktree"
 LOG = SANDBOX / "logs" / "stdout.log"
@@ -188,3 +190,40 @@ def test_a_schema_with_refs_and_nullables_is_filled() -> None:
         "n": 0,
         "verification": {"full_suite": [], "typecheck": ""},
     }
+
+
+def test_a_launcher_with_no_answer_left_plays_its_agent() -> None:
+    argv, _, result = _brief()
+    answered = Outcome(argv, 0, False, 1.0, LOG)
+    agent = ScriptedAgent()
+    launcher = FakeProcessLauncher([answered], agent=agent)
+    handle = LaunchHandle()
+
+    first = launcher.launch("direct", argv, cwd=CWD, timeout=30.0, stdout_path=LOG, handle=handle)
+    assert (first, agent.launches, result.exists()) == (answered, [], False)
+
+    second = launcher.launch("direct", argv, cwd=CWD, timeout=30.0, stdout_path=LOG, handle=handle)
+
+    assert second == Outcome(argv, 0, False, 0.0, LOG)
+    assert _read(result) == PASSING
+    assert launcher.calls == [("direct", argv, CWD, 30.0, LOG, handle)] * 2
+
+
+def test_a_launcher_with_neither_answer_nor_agent_raises_index_error() -> None:
+    argv, _, _ = _brief()
+
+    with pytest.raises(IndexError):
+        FakeProcessLauncher().launch("direct", argv, cwd=CWD, timeout=30.0, stdout_path=LOG, handle=LaunchHandle())
+
+
+def test_a_launcher_refuses_a_container_launch_before_its_agent_plays() -> None:
+    argv, _, result = _brief()
+    agent = ScriptedAgent()
+
+    with pytest.raises(UnsupportedLauncherError):
+        FakeProcessLauncher(agent=agent).launch(
+            "container", argv, cwd=CWD, timeout=30.0, stdout_path=LOG, handle=LaunchHandle()
+        )
+
+    assert agent.launches == []
+    assert not result.exists()
