@@ -479,23 +479,6 @@ def a_task_checkpoint(
     )
 
 
-def a_task_resume_rig(**settings: Any) -> Rig:
-    rig = a_rig()
-    run = a_recorded_task_run(config=RunConfig(**settings))
-    rig.records.runs[run.id] = run
-    rig.records.checkpoints = (a_task_checkpoint(),)
-    rig.records.located = ROOT
-    return rig
-
-
-def a_milestone_resume_rig(**settings: Any) -> Rig:
-    rig = a_milestone_rig()
-    run = a_recorded_milestone_run()
-    rig.records.runs[run.id] = run.model_copy(update={"config": run.config.model_copy(update=settings)})
-    rig.records.located = ROOT
-    return rig
-
-
 def post(comment: Comment) -> tuple:
     return ("comment_add", comment.card_id, comment.body, "unlit")
 
