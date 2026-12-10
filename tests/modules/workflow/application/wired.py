@@ -147,7 +147,7 @@ def held_elsewhere(repo: Path | str, name: str = "git") -> Iterator[None]:
     held = _lock_file(Path(repo), name)
     try:
         if not _taken(held):
-            raise AssertionError(f"the git lock of {repo} is already held")
+            raise AssertionError(f"the {name} lock of {repo} is already held")
         yield
     finally:
         os.close(held)

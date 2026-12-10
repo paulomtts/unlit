@@ -309,3 +309,10 @@ def test_a_named_lock_held_elsewhere_is_not_free_for_the_block_only():
         inside = (lock_free(REPO, "board"), lock_free(REPO))
 
     assert (inside, lock_free(REPO, "board")) == ((False, True), True)
+
+
+def test_a_named_lock_already_held_is_refused_by_its_name():
+    with held_elsewhere(REPO, "board"), pytest.raises(AssertionError) as refused, held_elsewhere(REPO, "board"):
+        pass
+
+    assert str(refused.value) == f"the board lock of {REPO} is already held"
