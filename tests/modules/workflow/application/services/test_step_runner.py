@@ -424,8 +424,9 @@ def test_with_no_run_the_step_keeps_its_log_dir_default(stack):
 
 def test_with_no_run_a_declaring_step_touches_no_files(stack):
     rig = a_rig(stack, run=False)
+    before = sorted(rig.place.folder.rglob("*"))
     rig.runner.run(Step("verify", logging_step([])), {})
-    assert rig.at(Path(CARD_ID)).exists() is False
+    assert (sorted(rig.place.folder.rglob("*")), rig.at(Path(CARD_ID)).exists()) == (before, False)
 
 
 def test_an_attempt_folder_that_cannot_be_made_fails_the_phase(stack):
