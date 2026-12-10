@@ -3,9 +3,6 @@ values, the argv of each command the two services run, git's printed answers, an
 merge meets. Every builder takes the repository as `repo` (`/abs/repo` unless given) and the integration worktree as
 `worktree` (`/abs/wt` unless given)."""
 
-from pathlib import Path
-
-from tests.fakes.fake_files import FakeFiles
 from tests.modules.workflow.application.services.worktree_answers import porcelain, refs
 from unlit.modules.workflow.domain.errors import GitError
 
@@ -180,8 +177,3 @@ def in_progress_calls(worktree: str = WT) -> list[tuple[str, ...]]:
 def finished_calls(worktree: str = WT) -> list[tuple[str, ...]]:
     """`measure_merge`'s calls once a merge is committed and `HEAD` has a first parent."""
     return [merge_head(worktree), status(worktree), first_parent(worktree), diff_merge(worktree)]
-
-
-def held(files: dict[str, bytes | str], worktree: str = WT) -> FakeFiles:
-    """A `FakeFiles` holding each of `files`, keyed by its name under `worktree`."""
-    return FakeFiles(files={Path(worktree) / name: body for name, body in files.items()}, folders=[Path(worktree)])
