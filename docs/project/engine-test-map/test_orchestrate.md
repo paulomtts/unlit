@@ -818,7 +818,6 @@ Not built here:
 | `PR::test_a_done_subtask_is_not_recorded_but_still_anchors_the_next` | a done subtask gets no row but is the next one's base |
 | `PR::test_a_relative_root_records_nothing` | a relative root records nothing |
 | `US::test_a_relative_root_asks_nothing` | a relative root asks the workflow nothing |
-| `US::test_a_failure_that_is_not_the_boards_propagates` | only a board failure becomes a warning |
 | `SC::test_set_card_status` | rows `an unknown card is a board failure`, `a relative repo is refused before the board` |
 | `SC::test_a_lock_not_taken_propagates` | the board's write lock not taken propagates, nothing written |
 | `DE::test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause` | the claim refusal's message: `unlit pause`, the age in whole seconds, a key with no `:`; `key` and `run_id` kept |

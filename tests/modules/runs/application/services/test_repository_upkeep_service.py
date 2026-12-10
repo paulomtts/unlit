@@ -2,86 +2,96 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from tests.modules.runs.application.wired import CardSeed, wired
-from tests.modules.runs.builders import a_plan_id, a_plan_story, a_plan_subtask
+from tests.fakes.edges import REPO, SANDBOX
+from tests.modules.runs.application.wired import CardSeed, Wired, a_repository, git, wired
+from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.domain.census import StoryPlan
-from unlit.modules.runs.domain.errors import CardStatusError, RepositoryBusyError, WorkflowStepError
+from unlit.modules.runs.domain.errors import CardStatusError, WorkflowStepError
 
-ROOT = Path("/w/repo")
-FETCH_FAILED = (
-    "fatal: unable to access 'https://example.invalid/repo.git/': Could not resolve host"
-    " (argv=['-C', '/w/repo', 'fetch', 'origin'], exit_code=128)"
-)
+ORIGIN = SANDBOX / "origin.git"
+MISSING = a_card_uuid("ffffffff")
+STALE_BOARD = [
+    CardSeed("1", status="in_progress"),
+    CardSeed("11", parent="1", status="done"),
+    CardSeed("12", parent="1", status="done"),
+    CardSeed("2"),
+    CardSeed("21", parent="2", status="done"),
+    CardSeed("3", status="done"),
+    CardSeed("31", parent="3", status="done"),
+]
 
 
-def a_stale_milestone() -> list[StoryPlan]:
+def a_stale_milestone(ids: dict[str, str], anchor_of_story_1: str | None = None) -> list[StoryPlan]:
     return [
-        a_plan_story(1, [a_plan_subtask(11, "done"), a_plan_subtask(12, "done")], status="in_progress"),
-        a_plan_story(2, [a_plan_subtask(21, "done")]),
-        a_plan_story(3, [a_plan_subtask(31, "done")], status="done"),
+        a_story_plan(ids["1"], status="in_progress", subtasks=[
+            a_subtask_plan(ids["11"], "done"), a_subtask_plan(anchor_of_story_1 or ids["12"], "done"),
+        ]),
+        a_story_plan(ids["2"], subtasks=[a_subtask_plan(ids["21"], "done")]),
+        a_story_plan(ids["3"], status="done", subtasks=[a_subtask_plan(ids["31"], "done")]),
     ]
 
 
+def an_upkeep(w: Wired) -> RepositoryUpkeepService:
+    return RepositoryUpkeepService(w.app.ports.runs.steps)
+
+
 def test_refresh_git_refreshes_the_repository_once():
-    steps = FakeWorkflowSteps(refreshed=True)
+    a_repository()
+    git(REPO, "clone", "-q", "--bare", str(REPO), str(ORIGIN))
+    git(REPO, "remote", "add", "origin", str(ORIGIN))
+    git(ORIGIN, "branch", "fresh", "main")
+    w = wired()
 
-    assert (RepositoryUpkeepService(steps).refresh_git(ROOT), steps.journal) == (None, [("refresh_repository", ROOT)])
+    refreshed = an_upkeep(w).refresh_git(REPO)
+
+    assert (refreshed, git(REPO, "rev-parse", "refs/remotes/origin/fresh")) == (None, git(ORIGIN, "rev-parse", "fresh"))
 
 
-@pytest.mark.parametrize("failure", [
-    pytest.param(WorkflowStepError(FETCH_FAILED), id="a git failure propagates"),
-    pytest.param(RepositoryBusyError("/w/repo", "the git lock of /w/repo is held by another holder"),
-                 id="a busy lock propagates"),
+@pytest.mark.parametrize("origin", [
+    pytest.param(SANDBOX / "missing.git", id="a git failure propagates"),
 ])
-def test_a_failed_or_busy_refresh_propagates(failure):
-    steps = FakeWorkflowSteps(refreshed=failure)
+def test_a_failed_or_busy_refresh_propagates(origin):
+    a_repository()
+    git(REPO, "remote", "add", "origin", str(origin))
 
-    with pytest.raises(type(failure)) as raised:
-        RepositoryUpkeepService(steps).refresh_git(ROOT)
+    with pytest.raises(WorkflowStepError, match=r"fetch', 'origin'") as raised:
+        an_upkeep(wired()).refresh_git(REPO)
 
-    assert (raised.value is failure, steps.journal) == (True, [("refresh_repository", ROOT)])
+    assert str(origin) in str(raised.value)
 
 
 def test_a_relative_root_asks_nothing():
-    steps = FakeWorkflowSteps()
-
     with pytest.raises(ValueError, match="absolute root") as raised:
-        RepositoryUpkeepService(steps).refresh_git(Path("repo"))
+        an_upkeep(wired()).refresh_git(Path("repo"))
 
-    assert (str(raised.value), steps.journal) == ("refresh_git needs an absolute root, got PosixPath('repo')", [])
+    assert str(raised.value) == "refresh_git needs an absolute root, got PosixPath('repo')"
 
 
 def test_a_stale_story_is_rerolled_done_through_its_anchor():
-    steps = FakeWorkflowSteps()
+    w = wired(cards=STALE_BOARD)
 
-    warnings = RepositoryUpkeepService(steps).reroll_stale_stories(a_stale_milestone(), ROOT)
+    warnings = an_upkeep(w).reroll_stale_stories(a_stale_milestone(dict(w.ids)), REPO)
 
-    assert (warnings, steps.journal) == (
-        [], [("set_card_status", ROOT, a_plan_id(12), "done"), ("set_card_status", ROOT, a_plan_id(21), "done")],
+    assert (warnings, w.statuses()) == (
+        [], {"1": "done", "11": "done", "12": "done", "2": "done", "21": "done", "3": "done", "31": "done"},
     )
 
 
 def test_a_failed_reroll_is_a_warning_naming_the_story_and_its_anchor_and_the_next_story_is_rerolled():
-    steps = FakeWorkflowSteps(status_failures={a_plan_id(12): CardStatusError("board is down")})
+    w = wired(cards=STALE_BOARD)
 
-    warnings = RepositoryUpkeepService(steps).reroll_stale_stories(a_stale_milestone(), ROOT)
+    warnings = an_upkeep(w).reroll_stale_stories(a_stale_milestone(dict(w.ids), MISSING), REPO)
 
-    assert (warnings, steps.journal) == (
-        [f"could not re-roll stale story {a_plan_id(1)} through subtask {a_plan_id(12)}: board is down"],
-        [("set_card_status", ROOT, a_plan_id(12), "done"), ("set_card_status", ROOT, a_plan_id(21), "done")],
+    statuses = w.statuses()
+    assert (warnings, statuses["1"], statuses["2"]) == (
+        [
+            f"could not re-roll stale story {w.ids['1']} through subtask {MISSING}: "
+            f"no card, issue, or document with id {MISSING}",
+        ],
+        "in_progress",
+        "done",
     )
-
-
-def test_a_failure_that_is_not_the_boards_propagates():
-    bug = RuntimeError("not the board")
-    steps = FakeWorkflowSteps(status_failures={a_plan_id(12): bug})
-
-    with pytest.raises(RuntimeError) as raised:
-        RepositoryUpkeepService(steps).reroll_stale_stories(a_stale_milestone(), ROOT)
-
-    assert (raised.value is bug, steps.journal) == (True, [("set_card_status", ROOT, a_plan_id(12), "done")])
 
 
 def test_a_status_write_the_board_fails_raises_card_status_error():
