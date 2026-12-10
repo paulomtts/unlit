@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import subprocess
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
@@ -323,23 +323,55 @@ def controller(**given: Any) -> RunsController:
     return wired(**given).runs
 
 
+def added(w: Wired, cards: Sequence[CardSeed]) -> dict[str, str]:
+    """Each title of `cards` with the id of its card, added to `w`'s board as `wired` adds its seeds; a seed may name
+    the titles of `w.ids` and of earlier seeds of `cards`. Raises as `wired` does for a seed."""
+    ids = dict(w.ids)
+    with contextlib.chdir(w.repository):
+        _added(w.app, cards, ids)
+    return {seed.title: ids[seed.title] for seed in cards}
+
+
+def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:
+    """Make the card `title` blocked by the card `blocker` too, through `unlit export` and `unlit import --yes` of the
+    whole board, since `unlit add` and `unlit update` refuse an edge that closes a cycle."""
+    snapshot = SANDBOX / "snapshot.json"
+    with contextlib.chdir(w.repository):
+        data = json.loads(_invoked(w.app, "export"))["data"]
+        for card in _cards(data["projects"][0]["cards"]):
+            if card["id"] == w.ids[title]:
+                card["blocked_by"].append(w.ids[blocker])
+        snapshot.write_text(json.dumps(data), encoding="utf-8")
+        _invoked(w.app, "import", "--yes", str(snapshot))
+
+
+def _cards(cards: list[dict]) -> Iterator[dict]:
+    for card in cards:
+        yield card
+        yield from _cards(card["children"])
+
+
 def _seeded(app: App, root: Path, cards: Sequence[CardSeed]) -> dict[str, str]:
     ids: dict[str, str] = {}
     if not cards:
         return ids
     with contextlib.chdir(root):
         _invoked(app, "init")
-        for seed in cards:
-            _check(seed, ids)
-            args = ["add", "--title", seed.title]
-            if seed.parent is not None:
-                args += ["--parent", ids[seed.parent]]
-            for blocker in seed.blocked_by:
-                args += ["--blocked-by", ids[blocker]]
-            ids[seed.title] = json.loads(_invoked(app, *args))["data"]["id"]
-            if seed.status is not None:
-                _invoked(app, "update", ids[seed.title], "--status", seed.status)
+        _added(app, cards, ids)
     return ids
+
+
+def _added(app: App, cards: Sequence[CardSeed], ids: dict[str, str]) -> None:
+    for seed in cards:
+        _check(seed, ids)
+        args = ["add", "--title", seed.title]
+        if seed.parent is not None:
+            args += ["--parent", ids[seed.parent]]
+        for blocker in seed.blocked_by:
+            args += ["--blocked-by", ids[blocker]]
+        ids[seed.title] = json.loads(_invoked(app, *args))["data"]["id"]
+        if seed.status is not None:
+            _invoked(app, "update", ids[seed.title], "--status", seed.status)
 
 
 def _check(seed: CardSeed, ids: Mapping[str, str]) -> None:

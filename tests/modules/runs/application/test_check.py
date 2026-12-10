@@ -1,15 +1,13 @@
 """Use case: check that a board has the shape a run accepts, and plan nothing."""
 
 import contextlib
-import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import fields, replace
 
 import pytest
-from typer.testing import CliRunner
 
 from tests.fakes.edges import REPO, SANDBOX
-from tests.modules.runs.application.wired import CardSeed, Wired, wired
+from tests.modules.runs.application.wired import CardSeed, Wired, blocked_into_a_cycle, wired
 from unlit.modules.runs.contract import CheckRefused, CheckShape, ShapeChecked
 
 MILESTONE_TITLE = "Milestone 3: orchestration"
@@ -73,29 +71,6 @@ def two_milestones_one_after_the_other() -> list[CardSeed]:
         CardSeed("Story 3", parent="Milestone 903"),
         CardSeed("Story 3 subtask 1", parent="Story 3"),
     ]
-
-
-def _cards(cards: list[dict]) -> Iterator[dict]:
-    for card in cards:
-        yield card
-        yield from _cards(card["children"])
-
-
-def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:
-    """Make the card `title` blocked by the card `blocker` too, through `unlit export` and `unlit import --yes` of the
-    whole board, since `unlit add` and `unlit update` refuse an edge that closes a cycle."""
-    runner = CliRunner()
-    snapshot = SANDBOX / "snapshot.json"
-    with contextlib.chdir(w.repository):
-        exported = runner.invoke(w.app.cli, ["export"], obj=w.app)
-        assert exported.exit_code == 0, exported.output
-        data = json.loads(exported.stdout)["data"]
-        for card in _cards(data["projects"][0]["cards"]):
-            if card["id"] == w.ids[title]:
-                card["blocked_by"].append(w.ids[blocker])
-        snapshot.write_text(json.dumps(data), encoding="utf-8")
-        imported = runner.invoke(w.app.cli, ["import", "--yes", str(snapshot)], obj=w.app)
-        assert imported.exit_code == 0, imported.output
 
 
 def with_edges(w: Wired, edges: Sequence[tuple[str, str]]) -> None:
