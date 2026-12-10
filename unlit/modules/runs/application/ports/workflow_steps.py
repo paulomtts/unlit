@@ -10,9 +10,11 @@ class WorkflowSteps(Protocol):
     """What `runs` needs done in a repository by the workflow.
 
     Every method but `run_git` and `workflow_digests` raises `ValueError`, its message the workflow's refusal, for an
-    input the workflow refuses before anything runs. Every method but `run_git`, `check` and `workflow_digests` raises
-    `WorkflowStepError`, its message the workflow's, when a step failed; `check` answers a checker that could not run
-    with the verdict `broken` instead. `workflow_digests` runs no step: its only refusal is `InvalidWorkflowError`.
+    input the workflow refuses before anything runs. Every method but `run_git`, `check`, `set_card_status` and
+    `workflow_digests` raises `WorkflowStepError`, its message the workflow's, when a step failed; `check` answers a
+    checker that could not run with the verdict `broken` instead, and `set_card_status` raises `CardStatusError`, its
+    message the board's, when a board call failed. `workflow_digests` runs no step: its only refusal is
+    `InvalidWorkflowError`.
     """
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:

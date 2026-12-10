@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
+from tests.modules.runs.application.wired import CardSeed, wired
 from tests.modules.runs.builders import a_plan_id, a_plan_story, a_plan_subtask
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.domain.census import StoryPlan
@@ -81,3 +82,12 @@ def test_a_failure_that_is_not_the_boards_propagates():
         RepositoryUpkeepService(steps).reroll_stale_stories(a_stale_milestone(), ROOT)
 
     assert (raised.value is bug, steps.journal) == (True, [("set_card_status", ROOT, a_plan_id(12), "done")])
+
+
+def test_a_status_write_the_board_fails_raises_card_status_error():
+    w = wired(cards=[CardSeed("M")])
+
+    with pytest.raises(CardStatusError, match="no card, issue, or document with id nope") as raised:
+        w.app.ports.runs.steps.set_card_status(w.repository, "nope", "done")
+
+    assert str(raised.value) == "no card, issue, or document with id nope"
