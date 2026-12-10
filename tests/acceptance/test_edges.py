@@ -45,10 +45,17 @@ def test_an_app_built_over_a_given_clock_stamps_with_that_clock(settings: Settin
     assert (card["created_at"], card["updated_at"]) == (NOW.isoformat(), NOW.isoformat())
 
 
-def test_an_app_built_without_edges_runs_on_the_real_ones(settings: Settings):
-    default, explicit = build_app(settings), build_app(settings, real_edges(settings))
-    try:
-        assert default.version == explicit.version
-    finally:
-        _closed(default)
-        _closed(explicit)
+def test_an_app_built_without_edges_runs_on_the_real_ones(settings: Settings, tmp_path: Path, monkeypatch):
+    stamps = []
+    for name, edges in (("default", None), ("explicit", real_edges(settings))):
+        folder = tmp_path / name
+        folder.mkdir()
+        monkeypatch.chdir(folder)
+        app = build_app(settings, edges)
+        try:
+            _data(app, ["init"])
+            card = _data(app, ["add", "--title", f"A {name} card"])
+        finally:
+            _closed(app)
+        stamps.append(datetime.fromisoformat(card["created_at"]))
+    assert [stamp.utcoffset() is not None and stamp != NOW for stamp in stamps] == [True, True]
