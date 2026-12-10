@@ -1,38 +1,45 @@
 """Use case: show a named run's latest checkpoint of a card, with no hold."""
 import pytest
 
-from tests.fakes.fake_run_reads import FakeRunReads
-from tests.modules.runstore.application.helpers import NOW, controller
+from tests.fakes.edges import NOW
+from tests.modules.runstore.application.wired import NEWER_REFUSAL, RecordedRunSeed, controller, newer_store
 from unlit.modules.runstore.contract import CheckpointEntry, CheckpointShown, ReadRefused, SavedEntry, ShowRunCheckpoint
-from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
-from unlit.modules.runstore.domain.errors import StoreBusyError
 
-BUSY = StoreBusyError("read", 1, 5.0)
 WHEN = ShowRunCheckpoint("r1", "c1", turn_only=True)
+TURN = CheckpointEntry("task", "d1", "turn", {}, NOW, None)
+PARKED = CheckpointEntry("task", "d1", "parked", {}, NOW, None)
+ENTRIES = {"turn": TURN, "parked": PARKED}
+
+
+def _runstore(runs, newer):
+    runstore = controller(runs=runs)
+    if newer:
+        newer_store()
+    return runstore
 
 
 @pytest.mark.parametrize("given, when, then", [
-    pytest.param(FakeRunReads(), WHEN, CheckpointShown(None), id="none"),
+    pytest.param(((RecordedRunSeed("r1"),), False), WHEN, CheckpointShown(None), id="none"),
     pytest.param(
-        FakeRunReads({"latest_run_checkpoint": Checkpoint("r1", "c1", 2, "task", "d1", "turn", {}, NOW)}),
+        ((RecordedRunSeed("r1", checkpoints=(("c1", TURN),)),), False),
         WHEN,
-        CheckpointShown(SavedEntry("r1", "c1", 2, CheckpointEntry("task", "d1", "turn", {}, NOW, None))),
+        CheckpointShown(SavedEntry("r1", "c1", 0, TURN)),
         id="shown",
     ),
-    pytest.param(
-        FakeRunReads(raises={"latest_run_checkpoint": BUSY}), WHEN, ReadRefused("StoreBusyError", str(BUSY)),
-        id="refused",
-    ),
+    pytest.param(((), True), WHEN, ReadRefused("StoreSchemaError", NEWER_REFUSAL), id="refused"),
 ])
 def test_show_run_checkpoint_result(given, when, then):
-    assert controller(reads=given).show_run_checkpoint(when) == then
+    assert _runstore(*given).show_run_checkpoint(when) == then
 
 
 @pytest.mark.parametrize("when, asked", [
-    pytest.param(ShowRunCheckpoint("r1", "c1"), ("r1", "c1", False), id="any-reason"),
-    pytest.param(ShowRunCheckpoint("r2", "c9", turn_only=True), ("r2", "c9", True), id="turn-only"),
+    pytest.param(ShowRunCheckpoint("r1", "c1"), ("r1", "c1", 1, "parked"), id="any-reason"),
+    pytest.param(ShowRunCheckpoint("r2", "c9", turn_only=True), ("r2", "c9", 0, "turn"), id="turn-only"),
 ])
 def test_the_checkpoint_asked_for_is_the_runs_the_cards_and_the_turn_only_flag(when, asked) -> None:
-    reads = FakeRunReads()
-    controller(reads=reads).show_run_checkpoint(when)
-    assert reads.called("latest_run_checkpoint") == [asked]
+    runstore = controller(runs=[
+        RecordedRunSeed("r1", checkpoints=(("c1", TURN), ("c1", PARKED))),
+        RecordedRunSeed("r2", checkpoints=(("c9", TURN), ("c9", PARKED))),
+    ])
+    run_id, card_id, seq, reason = asked
+    assert runstore.show_run_checkpoint(when) == CheckpointShown(SavedEntry(run_id, card_id, seq, ENTRIES[reason]))
