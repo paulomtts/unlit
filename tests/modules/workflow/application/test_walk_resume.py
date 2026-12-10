@@ -1,40 +1,38 @@
-"""Use case: a walk killed or parked part-way through `task`, resumed from its last checkpoint by a new controller."""
+"""Use case: a walk killed or parked part-way through `task`, resumed from its last checkpoint, on the real controller
+over the edge fakes in a held run."""
 
 import dataclasses
 
 import pytest
 
-from tests.fakes.fake_board_port import FakeBoardPort
-from tests.fakes.scripted_agent import Acts, Passes
-from tests.modules.workflow.application import task_walk
-from tests.modules.workflow.walk_rig import (
-    CLEAN_END,
+from tests.fakes.scripted_agent import Acts, Answers, Passes
+from tests.modules.workflow.application.task_walk import (
+    CARD_ID,
     COMMANDS,
+    GREEN,
+    PLAN_HASH,
     STORY,
     TASK_AGENT_ROLES,
     Crash,
-    Rig,
-    criticised,
+    crash,
+    events_after,
+    head_seq,
+    rebuilt,
+    roles,
+    saved,
+    steps_after,
+    summary,
+    tasking,
+    turn_phase,
+    walk,
 )
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.contract import CheckpointMismatched
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 
 OTHER_DIGEST = "0" * 64
-
-
-class CrashingBoard(FakeBoardPort):
-    """A board whose first `set_status` to `in_progress` raises `Crash`, as a process dying mid-step would."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.crashed = False
-
-    def set_status(self, card_id, status, *, repo_dir=None):
-        if status == "in_progress" and not self.crashed:
-            self.crashed = True
-            raise Crash()
-        return super().set_status(card_id, status, repo_dir=repo_dir)
+BLOCKED = {"blockers": True, "reason": "the spec skips the read shim"}
+IMPLEMENTED = Answers({"plan_hash": PLAN_HASH})
 
 
 class SpyStop(StopSignal):
@@ -53,160 +51,163 @@ class SpyStop(StopSignal):
         super().unregister(agent)
 
 
-def stop_on_launch(stop: StopSignal):
-    def trigger() -> None:
-        stop.trigger(STORY)
-
-    return trigger
-
-
 def triggered() -> StopSignal:
     stop = StopSignal()
     stop.trigger(STORY)
     return stop
 
 
-def head(walked) -> str | None:
-    turn = NextTurn.of(walked.latest().checkpoint.agent)
-    return None if turn is None else turn.phase
-
-
 def test_a_killed_walk_resumes_at_the_phase_it_died_in():
-    w = task_walk.tasking(plays={"plan": [Acts(task_walk.crash), Passes()]})
-    with pytest.raises(task_walk.Crash):
-        task_walk.walk(w)
-    killed = task_walk.saved(w)
-    mark = task_walk.head_seq(w)
+    w = tasking(plays={"plan": [Acts(crash), Passes()]})
+    with pytest.raises(Crash):
+        walk(w)
+    killed = saved(w)
+    mark = head_seq(w)
 
-    result, _ = task_walk.walk(w, resume_from=killed)
+    result, _ = walk(w, resume_from=killed)
 
-    summary = task_walk.summary(result)
-    assert (summary.status, summary.resumed_at, task_walk.turn_phase(killed)) == ("done", "plan", "plan")
-    assert task_walk.roles(w) == [*TASK_AGENT_ROLES[:4], *TASK_AGENT_ROLES[3:]]
-    assert task_walk.steps_after(w, mark) == ["mark_validated", "docs_commit", "verify", "mark_done"]
+    assert (summary(result).status, summary(result).resumed_at, turn_phase(killed)) == ("done", "plan", "plan")
+    assert roles(w) == [*TASK_AGENT_ROLES[:4], *TASK_AGENT_ROLES[3:]]
+    assert steps_after(w, mark) == ["mark_validated", "docs_commit", "verify", "mark_done"]
 
 
 def test_a_walk_killed_in_a_step_resumes_at_that_step():
-    rig = Rig(board=CrashingBoard())
+    w = tasking(commands=[(["uv"], Crash())])
     with pytest.raises(Crash):
-        rig.walk()
-    killed = rig.last
+        walk(w)
+    killed = saved(w)
+    w.fakes.commands.answers = [(["uv"], GREEN)]
+    mark = head_seq(w)
 
-    resumed = rig.walk(resume_from=killed.latest())
+    result, _ = walk(w, resume_from=killed)
 
-    assert (resumed.summary.status, head(killed), resumed.step_names()[0]) == ("done", "mark_in_progress", "mark_in_progress")
+    assert (summary(result).status, turn_phase(killed), steps_after(w, mark)[0]) == ("done", "verify", "verify")
 
 
 def test_a_loop_count_survives_a_resume():
-    rig = Rig(results={"spec_critic": [criticised(blockers=True)]}, ends={"spec_author": [CLEAN_END, Crash(), CLEAN_END]})
+    w = tasking(plays={"validate_spec": [Answers(BLOCKED)], "spec": [Passes(), Acts(crash), Passes()]})
     with pytest.raises(Crash):
-        rig.walk()
-    killed = rig.last
+        walk(w)
+    killed = saved(w)
 
-    resumed = rig.walk(resume_from=killed.latest())
+    result, _ = walk(w, resume_from=killed)
 
-    assert NextTurn.of(killed.latest().checkpoint.agent) == NextTurn("spec", 1)
-    assert (resumed.summary.status, resumed.summary.failed_phase) == ("escalated", "validate_spec")
-    assert (rig.launcher.count("spec_author"), rig.launcher.count("spec_critic")) == (3, 2)
+    assert NextTurn.of(killed.checkpoint.agent) == NextTurn("spec", 1)
+    assert (summary(result).status, summary(result).failed_phase) == ("escalated", "validate_spec")
+    assert (roles(w).count("spec_author"), roles(w).count("spec_critic")) == (3, 2)
 
 
 def test_a_walk_killed_twice_resumes_each_time_from_its_own_turn():
-    rig = Rig(ends={"spec_author": [Crash(), CLEAN_END], "coder": [Crash(), CLEAN_END]})
+    w = tasking(plays={"spec": [Acts(crash), Passes()], "implement": [Acts(crash, IMPLEMENTED), IMPLEMENTED]})
     with pytest.raises(Crash):
-        rig.walk()
-    first = rig.last
+        walk(w)
+    first = saved(w)
     with pytest.raises(Crash):
-        rig.walk(resume_from=first.latest())
-    second = rig.last
+        walk(w, resume_from=first)
+    second = saved(w)
 
-    resumed = rig.walk(resume_from=second.latest())
+    result, _ = walk(w, resume_from=second)
 
-    assert (head(first), head(second), resumed.summary.status) == ("spec", "implement", "done")
-    assert [rig.launcher.count(role) for role in TASK_AGENT_ROLES] == [1, 2, 1, 1, 1, 2, 1]
+    assert (turn_phase(first), turn_phase(second), summary(result).status) == ("spec", "implement", "done")
+    assert [roles(w).count(role) for role in TASK_AGENT_ROLES] == [1, 2, 1, 1, 1, 2, 1]
 
 
 def test_a_resume_by_a_newly_built_controller_walks_its_own_services():
-    rig = Rig(ends={"planner": [Crash(), CLEAN_END]})
+    w = tasking(plays={"plan": [Acts(crash), Passes()]})
+    start = head_seq(w)
     with pytest.raises(Crash):
-        rig.walk()
-    killed = rig.last
+        walk(w)
+    killed = saved(w)
+    mark = head_seq(w)
 
-    resumed = rig.walk(resume_from=killed.latest())
+    result, _ = walk(rebuilt(w), resume_from=killed)
 
-    assert {record.digest for record in resumed.checkpoints} == {killed.latest().checkpoint.digest}
-    assert (killed.step_names(), resumed.step_names()) == (
+    latest = saved(w)
+    turn = w.app.ports.runs.records.run_checkpoint("run-1", CARD_ID, turn_only=True)
+    digest = killed.checkpoint.digest
+    assert (summary(result).status, latest.checkpoint.digest, turn.digest, latest.seq > killed.seq) == (
+        "done", digest, digest, True)
+    assert (steps_after(w, start)[:3], steps_after(w, mark)) == (
         ["worktree", "mark_in_progress", "plan_check"], ["mark_validated", "docs_commit", "verify", "mark_done"])
 
 
 def test_a_parked_walk_resumes_to_done():
     stop = StopSignal()
-    rig = Rig(on_launch={"explorer": stop_on_launch(stop)})
-    parked = rig.walk(stop=stop)
+    w = tasking(plays={"explore": [Acts(lambda: stop.trigger(STORY))]})
+    walk(w, stop=stop)
+    mark = head_seq(w)
 
-    resumed = rig.walk(resume_from=parked.latest())
+    result, _ = walk(w, resume_from=saved(w))
 
-    assert (resumed.summary.status, resumed.summary.resumed_at, resumed.reasons()[-1]) == ("done", "mark_in_progress", "done")
-    assert resumed.step_names()[0] == "mark_in_progress"
-    assert rig.launcher.launched() == list(TASK_AGENT_ROLES)
+    assert (summary(result).status, summary(result).resumed_at, saved(w).checkpoint.reason) == (
+        "done", "mark_in_progress", "done")
+    assert steps_after(w, mark)[0] == "mark_in_progress"
+    assert roles(w) == list(TASK_AGENT_ROLES)
 
 
 def test_a_walk_parked_before_it_began_resumes_to_done():
-    rig = Rig()
-    parked = rig.walk(stop=triggered())
+    w = tasking()
+    walk(w, stop=triggered())
+    parked = saved(w)
 
-    resumed = rig.walk(resume_from=parked.latest())
+    result, _ = walk(w, resume_from=parked)
 
-    assert (parked.latest().checkpoint.agent["is_paused"], parked.reasons()) == (True, ["parked"])
-    assert (resumed.summary.status, resumed.summary.resumed_at, rig.launcher.launched()) == (
-        "done", "worktree", list(TASK_AGENT_ROLES))
+    assert (parked.checkpoint.agent["is_paused"], parked.checkpoint.reason, parked.seq) == (True, "parked", 0)
+    assert (summary(result).status, summary(result).resumed_at, roles(w)) == ("done", "worktree", list(TASK_AGENT_ROLES))
 
 
 def test_a_parked_walk_resumed_under_a_fired_stop_parks_again():
     stop = StopSignal()
-    rig = Rig(on_launch={"explorer": stop_on_launch(stop)})
-    parked = rig.walk(stop=stop)
+    w = tasking(plays={"explore": [Acts(lambda: stop.trigger(STORY))]})
+    walk(w, stop=stop)
+    parked = saved(w)
+    mark = head_seq(w)
 
-    again = rig.walk(resume_from=parked.latest(), stop=triggered())
+    result, _ = walk(w, resume_from=parked, stop=triggered())
 
-    summary = again.summary
-    assert (summary.status, summary.before_phase, summary.resumed_at) == ("stopped", "mark_in_progress", "mark_in_progress")
-    assert (again.reasons(), again.steps, rig.launcher.launched()) == (["parked"], [], ["explorer"])
+    again = saved(w)
+    found = summary(result)
+    assert (found.status, found.before_phase, found.resumed_at) == ("stopped", "mark_in_progress", "mark_in_progress")
+    assert (again.seq - parked.seq, again.checkpoint.reason, steps_after(w, mark), roles(w)) == (
+        1, "parked", [], ["explorer"])
 
 
 def test_resuming_a_done_checkpoint_launches_nothing():
-    w = task_walk.tasking()
-    first, _ = task_walk.walk(w)
-    done = task_walk.saved(w)
-    mark = task_walk.head_seq(w)
+    w = tasking()
+    first, _ = walk(w)
+    done = saved(w)
+    mark = head_seq(w)
 
-    again, _ = task_walk.walk(w, resume_from=done)
+    again, _ = walk(w, resume_from=done)
 
-    latest = task_walk.saved(w)
-    assert (task_walk.summary(again).status, task_walk.summary(again).resumed_at, task_walk.summary(again).results) == (
-        "done", None, task_walk.summary(first).results)
-    assert (task_walk.steps_after(w, mark), task_walk.roles(w), latest.seq - done.seq, latest.checkpoint.reason) == (
+    latest = saved(w)
+    assert (summary(again).status, summary(again).resumed_at, summary(again).results) == (
+        "done", None, summary(first).results)
+    assert (steps_after(w, mark), roles(w), latest.seq - done.seq, latest.checkpoint.reason) == (
         [], list(TASK_AGENT_ROLES), 1, "done")
 
 
 def test_a_refused_resume_leaves_the_card_walkable_and_never_registers():
-    rig = Rig(ends={"planner": [Crash(), CLEAN_END]})
+    w = tasking(plays={"plan": [Acts(crash), Passes()]})
     with pytest.raises(Crash):
-        rig.walk()
-    saved = rig.last.latest()
-    forged = dataclasses.replace(saved, checkpoint=dataclasses.replace(saved.checkpoint, digest=OTHER_DIGEST))
+        walk(w)
+    kept = saved(w)
+    forged = dataclasses.replace(kept, checkpoint=dataclasses.replace(kept.checkpoint, digest=OTHER_DIGEST))
     spy = SpyStop()
+    mark = head_seq(w)
 
-    refused = rig.walk(resume_from=forged, stop=spy)
-    fresh = rig.walk()
+    refused, _ = walk(w, resume_from=forged, stop=spy)
+    left = (events_after(w, mark), saved(w).seq)
+    fresh, _ = walk(w)
 
-    assert isinstance(refused.result, CheckpointMismatched)
-    assert (refused.checkpoints, refused.steps, refused.agent_phases, refused.statuses, spy.calls) == ([], [], [], [], [])
-    assert fresh.summary.status == "done"
+    assert isinstance(refused, CheckpointMismatched)
+    assert (left, spy.calls) == (([], kept.seq), [])
+    assert summary(fresh).status == "done"
 
 
 def test_a_crashed_checkpoint_keeps_the_walks_commands():
-    rig = Rig(ends={"planner": [Crash()]})
+    w = tasking(plays={"plan": [Acts(crash)]})
     with pytest.raises(Crash):
-        rig.walk()
+        walk(w)
 
-    assert rig.last.latest().kept_commands() == list(COMMANDS)
+    assert saved(w).kept_commands() == list(COMMANDS)
