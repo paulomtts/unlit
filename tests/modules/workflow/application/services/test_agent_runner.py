@@ -22,7 +22,6 @@ from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
 from unlit.bootstrap import app as bootstrap
 from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
-from unlit.kernel.limits import LimitHit
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
 from unlit.modules.workflow.application.logic.brief import (
@@ -1005,118 +1004,151 @@ def test_the_harness_names_come_from_the_launcher(stack):
         default, rig.role.policy.default_model[default], default)
 
 
-WAITING = replace(SETTINGS, max_limit_wait_hours=8)
+WAITING = replace(SETTINGS_AT, max_limit_wait_hours=8)
 SESSION_RESET = NOW + timedelta(hours=1, minutes=30)
 LATER_RESET = NOW + timedelta(hours=4)
 WEEKLY_RESET = NOW + timedelta(days=2)
-PAST_RESET = NOW - timedelta(hours=1)
 UNTIL = SESSION_RESET + timedelta(seconds=60)
+SESSION_LINE = "You've hit your session limit · resets 3:37am (UTC)"
+LATER_LINE = "You've hit your session limit · resets 6:07am (UTC)"
+WEEKLY_LINE = "You've hit your weekly limit · resets Dec 5 at 2:07am (UTC)"
+UNKNOWN_LINE = "You've hit your session limit"
 
 
-def limited(kind: str, resets_at: datetime | None) -> ProcessEnd:
-    return ProcessEnd(1, False, 1.25, LimitHit(kind, resets_at, f"LIMIT {kind}"))
+def limited(line: str) -> Exits:
+    """A launch the usage limit ends: the agent prints `line` and exits 1."""
+    return Exits(1, f"{line}\n")
 
 
-def test_a_limit_hit_waits_for_the_reset_then_dispatches_again():
-    rig = a_rig((VALID,), (limited("session", SESSION_RESET), CLEAN), settings=WAITING)
+def past_the_reset() -> FakeClock:
+    """The runner's clock two hours on, past `SESSION_RESET`, while the limit was read at `NOW`: the machine slept between
+    the two."""
+    return FakeClock(NOW + timedelta(hours=2))
 
-    result = rig.agent.run(explore(passing), CONTEXT, RENDERED)
 
-    assert (result, len(rig.launcher.calls), rig.clock.now(), max(rig.sleeper.sleeps) <= LIMIT_POLL,
-            sum(rig.sleeper.sleeps), attempts_of(rig.journal), rig.agent.warnings) == (
+class StoppingSleeper(FakeSleeper):
+    """A sleeper that triggers `stop` for the story on its `at`-th sleep."""
+
+    def __init__(self, stop: StopSignal, at: int) -> None:
+        super().__init__()
+        self.stop = stop
+        self.at = at
+
+    def sleep(self, seconds: float) -> None:
+        super().sleep(seconds)
+        if len(self.sleeps) == self.at:
+            self.stop.trigger(STORY)
+
+
+def test_a_limit_hit_waits_for_the_reset_then_dispatches_again(stack):
+    rig = a_wired_rig(stack, (limited(SESSION_LINE), Garbles(VALID)), settings=WAITING)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    sleeps = rig.w.fakes.sleeper.sleeps
+    assert (result, launches_in(rig), rig.clock.now(), max(sleeps) <= LIMIT_POLL, sum(sleeps), attempts_in(rig),
+            rig.agent.warnings) == (
         PRODUCED, 2, UNTIL, True, 5460.0, [(1, S), (1, HE), (2, S), (2, OK)],
         [waited_warning("explore", 1, "session", UNTIL)])
 
 
-def test_the_limit_wait_is_recorded_on_the_phase():
-    rig = a_rig((VALID,), (limited("session", SESSION_RESET), CLEAN), settings=WAITING)
+def test_the_limit_wait_is_recorded_on_the_phase(stack):
+    rig = a_wired_rig(stack, (limited(SESSION_LINE), Garbles(VALID)), settings=WAITING)
 
-    rig.agent.run(explore(passing), CONTEXT, RENDERED)
+    rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
 
-    assert rig.journal.record_phase.call_args_list == [call(STORY, CARD_ID, record) for record in [
+    assert phase_records_in(rig) == [
         PhaseRecord("explore", "agent", "started", NOW, None, None),
         PhaseRecord("explore", "agent", "started", NOW, None, waiting_detail(UNTIL, "session")),
         PhaseRecord("explore", "agent", "started", NOW, None, None),
         PhaseRecord("explore", "agent", "done", NOW, UNTIL, None),
-    ]]
+    ]
 
 
-@pytest.mark.parametrize("phase, ends, settings, then", [
+@pytest.mark.parametrize("phase, plays, given, then", [
     pytest.param(explore(passing, retry=None),
-                 (limited("session", SESSION_RESET), EXIT_3, limited("session", LATER_RESET), CLEAN), WAITING,
+                 (limited(SESSION_LINE), EXITS_3, limited(LATER_LINE), Garbles(VALID)), {"settings": WAITING},
                  (PRODUCED, 4, 14460.0, LATER_RESET + timedelta(seconds=60)),
                  id="a limit hit spends neither the retry budget nor the free redispatch"),
-    pytest.param(explore(passing), (limited("session", SESSION_RESET), CLEAN), replace(SETTINGS, max_limit_wait_hours=1.6),
+    pytest.param(explore(passing), (limited(SESSION_LINE), Garbles(VALID)),
+                 {"settings": replace(SETTINGS_AT, max_limit_wait_hours=1.6)},
                  (PRODUCED, 2, 5460.0, UNTIL), id="a cap above the wait still waits"),
-    pytest.param(explore(passing), (limited("session", None), CLEAN), WAITING,
+    pytest.param(explore(passing), (limited(UNKNOWN_LINE), Garbles(VALID)), {"settings": WAITING},
                  (PRODUCED, 2, 900.0, NOW + timedelta(seconds=900)), id="an unknown reset backs off a fixed time"),
-    pytest.param(explore(passing), (limited("session", PAST_RESET), CLEAN), WAITING, (PRODUCED, 2, 0, NOW),
+    pytest.param(explore(passing), (limited(SESSION_LINE), Garbles(VALID)), {"settings": WAITING, "late": True},
+                 (PRODUCED, 2, 0, NOW + timedelta(hours=2)),
                  id="a reset already past dispatches again without sleeping"),
 ])
-def test_limit_waits(phase, ends, settings, then):
-    rig = a_rig((VALID,), ends, settings=settings)
+def test_limit_waits(stack, phase, plays, given, then):
+    rig = a_wired_rig(stack, plays, settings=given["settings"], clock=past_the_reset() if given.get("late") else None)
 
-    result = rig.agent.run(phase, CONTEXT, RENDERED)
+    result = rig.agent.run(phase, CONTEXT_AT, RENDERED)
 
-    assert (result, len(rig.launcher.calls), sum(rig.sleeper.sleeps), rig.clock.now()) == then
+    assert (result, launches_in(rig), sum(rig.w.fakes.sleeper.sleeps), rig.clock.now()) == then
 
 
-@pytest.mark.parametrize("ends, settings, then", [
-    pytest.param((limited("weekly", WEEKLY_RESET),), WAITING,
-                 (f"usage limit hit (weekly, resets at {WEEKLY_RESET.isoformat()}): LIMIT weekly; that is 48.0h away, over"
+@pytest.mark.parametrize("plays, given, then", [
+    pytest.param((limited(WEEKLY_LINE),), {"settings": WAITING},
+                 (f"usage limit hit (weekly, resets at {WEEKLY_RESET.isoformat()}): {WEEKLY_LINE}; that is 48.0h away, over"
                   " --max-limit-wait 8h", 1, 0),
                  id="a reset beyond the cap escalates naming the reset time"),
-    pytest.param((limited("weekly", WEEKLY_RESET), CLEAN), replace(WAITING, max_limit_wait_hours=0),
-                 (f"usage limit hit (weekly, resets at {WEEKLY_RESET.isoformat()}): LIMIT weekly; waiting is disabled"
+    pytest.param((limited(WEEKLY_LINE), Garbles(VALID)), {"settings": replace(WAITING, max_limit_wait_hours=0)},
+                 (f"usage limit hit (weekly, resets at {WEEKLY_RESET.isoformat()}): {WEEKLY_LINE}; waiting is disabled"
                   " (--max-limit-wait 0)", 1, 0),
                  id="a cap of zero never waits"),
-    pytest.param((limited("session", SESSION_RESET), CLEAN), SETTINGS,
-                 (f"usage limit hit (session, resets at {SESSION_RESET.isoformat()}): LIMIT session; waiting is disabled"
+    pytest.param((limited(SESSION_LINE), Garbles(VALID)), {"settings": SETTINGS_AT},
+                 (f"usage limit hit (session, resets at {SESSION_RESET.isoformat()}): {SESSION_LINE}; waiting is disabled"
                   " (--max-limit-wait 0)", 1, 0),
                  id="by default a limit hit escalates at once"),
-    pytest.param((limited("session", None),), WAITING,
-                 ("usage limit hit (session, reset time unknown): LIMIT session; the limit was still hit after 4 waits",
+    pytest.param((limited(UNKNOWN_LINE),), {"settings": WAITING},
+                 (f"usage limit hit (session, reset time unknown): {UNKNOWN_LINE}; the limit was still hit after 4 waits",
                   5, 3600.0),
                  id="an unknown reset that keeps coming back escalates"),
-    pytest.param((limited("session", PAST_RESET),), WAITING,
-                 (f"usage limit hit (session, resets at {PAST_RESET.isoformat()}): LIMIT session; the limit was still hit"
-                  " after 6 waits", 7, 0),
+    pytest.param((limited(SESSION_LINE),), {"settings": WAITING, "late": True},
+                 (f"usage limit hit (session, resets at {SESSION_RESET.isoformat()}): {SESSION_LINE}; the limit was still"
+                  " hit after 6 waits", 7, 0),
                  id="a limit hit after six waits escalates"),
 ])
-def test_a_limit_hit_escalates(ends, settings, then):
-    rig = a_rig((VALID,), ends, settings=settings)
+def test_a_limit_hit_escalates(stack, plays, given, then):
+    rig = a_wired_rig(stack, plays, settings=given["settings"], clock=past_the_reset() if given.get("late") else None)
 
     with pytest.raises(AgentPhaseFailed) as caught:
-        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
 
     detail, launches, slept = then
-    last = rig.journal.record_phase.call_args_list[-1].args[2]
-    assert (caught.value.outcome, caught.value.detail, caught.value.result, len(rig.launcher.calls),
-            sum(rig.sleeper.sleeps), last.status, last.detail) == (HE, detail, None, launches, slept, "failed", detail)
+    last = phase_records_in(rig)[-1]
+    assert (caught.value.outcome, caught.value.detail, caught.value.result, launches_in(rig),
+            sum(rig.w.fakes.sleeper.sleeps), last.status, last.detail) == (
+        HE, detail, None, launches, slept, "failed", detail)
 
 
-def test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path():
-    rig = a_rig((VALID,), (EXIT_3, CLEAN), settings=WAITING)
+def test_a_harness_without_limit_reporting_keeps_the_ordinary_harness_error_path(stack):
+    rig = a_wired_rig(stack, (Exits(3, "the harness crashed\n"), Garbles(VALID)), settings=WAITING)
 
-    result = rig.agent.run(explore(passing), CONTEXT, RENDERED)
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
 
-    assert (result, rig.agent.warnings, rig.sleeper.sleeps) == (PRODUCED, [redispatched(1, "the harness exited 3")], [])
+    assert (result, rig.agent.warnings, rig.w.fakes.sleeper.sleeps) == (
+        PRODUCED, [redispatched(1, "the harness exited 3")], [])
 
 
-@pytest.mark.parametrize("answers, then", [
-    pytest.param((False, False, False, True), 3, id="a stop during the wait interrupts it without failing the phase"),
-    pytest.param((True,), 0, id="a stop already requested interrupts before any sleep"),
+@pytest.mark.parametrize("stopped_at", [
+    pytest.param(3, id="a stop during the wait interrupts it without failing the phase"),
+    pytest.param(0, id="a stop already requested interrupts before any sleep"),
 ])
-def test_a_stop_interrupts_the_wait(answers, then):
-    rig = a_rig((VALID,), (limited("session", SESSION_RESET), CLEAN), settings=WAITING, stop=FakeStopCheck(answers))
+def test_a_stop_interrupts_the_wait(stack, stopped_at):
+    stop = StopSignal()
+    if stopped_at == 0:
+        stop.trigger(STORY)
+    rig = a_wired_rig(stack, (limited(SESSION_LINE), Garbles(VALID)), settings=WAITING, stop=stop,
+                      sleeper=StoppingSleeper(stop, stopped_at))
 
     with pytest.raises(LimitWaitInterrupted) as caught:
-        rig.agent.run(explore(passing), CONTEXT, RENDERED)
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
 
-    last = rig.journal.record_phase.call_args_list[-1].args[2]
-    assert (caught.value.phase, len(rig.launcher.calls), len(rig.sleeper.sleeps), (last.status, last.detail),
-            [status for _name, status in phases_of(rig.journal) if status == "failed"], attempts_of(rig.journal)) == (
-        "explore", 1, then, (S, INTERRUPTED_DETAIL), [], [(1, S), (1, HE)])
+    last = phase_records_in(rig)[-1]
+    assert (caught.value.phase, launches_in(rig), len(rig.w.fakes.sleeper.sleeps), (last.status, last.detail),
+            [status for _name, status in phases_in(rig) if status == "failed"], attempts_in(rig)) == (
+        "explore", 1, stopped_at, (S, INTERRUPTED_DETAIL), [], [(1, S), (1, HE)])
 
 
 SOURCE_RUN = "r0"
