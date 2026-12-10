@@ -1,57 +1,82 @@
-"""Integration: what the walk service raises, which the controller turns into results."""
+"""Integration: what the walk service, built over the wired ports, raises, which the controller turns into results."""
 
-from dataclasses import replace
-from datetime import timedelta
+import dataclasses
+from typing import Any
 
 import pytest
 
-from tests.fakes.fake_subtask_engine import FakeSubtaskEngine
-from tests.modules.workflow.application.helpers import a_command, a_saved, walk_parts
-from tests.modules.workflow.application.services.declared_workflows import declared
-from unlit.modules.workflow.contract import AgentSettings
-from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError, JournalBusy
-from unlit.modules.workflow.domain.phases import Workflow
+from tests.fakes.scripted_agent import Acts, Passes
+from tests.modules.workflow.application.task_walk import (
+    CARD,
+    COMMANDS,
+    GATE_CONTEXT,
+    STORY,
+    SUBTASK,
+    Crash,
+    crash,
+    headed,
+    parked,
+    saved,
+    task_plays,
+    tasking,
+    walk,
+)
+from tests.modules.workflow.application.wired import REPO, Wired, running, walk_service
+from unlit.kernel.stop import StopSignal
+from unlit.modules.workflow.contract import AgentSettings, SubtaskSummary, WalkSubtask
+from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError
+
+IMPLEMENT_90 = {"step": {"implement": {"timeout_minutes": 90}}}
+"""A flow that gives `implement` a limit of 90 minutes."""
 
 
-@pytest.mark.parametrize("engine, changes, raised", [
-    pytest.param(None, {"extra_context": {"worktree": "/x"}}, EngineError, id="a reserved key raises an engine error"),
-    pytest.param(None, {"resume_from": a_saved(digest="0" * 64)}, CheckpointMismatch,
-                 id="another digest raises a checkpoint mismatch"),
-    pytest.param(FakeSubtaskEngine(JournalBusy("busy")), {}, JournalBusy, id="the engine's busy journal propagates"),
+def walked(w: Wired, **changes: Any) -> SubtaskSummary:
+    """`SUBTASK` walked once by `walk_service(w)` in the run `run-1`, held for the walk: a `task` walk of `STORY` in `REPO`
+    with the `direct` launcher, `COMMANDS`, `CARD` and `GATE_CONTEXT`, each field of `changes` replacing its own."""
+    with running(w) as run:
+        fields: dict[str, Any] = {
+            "workflow": "task", "story_id": STORY, "subtask": SUBTASK, "repo_dir": REPO, "run": run,
+            "agents": AgentSettings("direct"), "commands": COMMANDS, "card": CARD, "extra_context": GATE_CONTEXT,
+        }
+        return walk_service(w).walk(WalkSubtask(**(fields | changes)))
+
+
+def reserved_key(w: Wired) -> dict[str, Any]:
+    return {"extra_context": {**GATE_CONTEXT, "worktree": "/x"}}
+
+
+def another_digest(w: Wired) -> dict[str, Any]:
+    kept = parked(w)
+    return {"resume_from": dataclasses.replace(kept, checkpoint=dataclasses.replace(kept.checkpoint, digest="0" * 64))}
+
+
+@pytest.mark.parametrize("changes, raised", [
+    pytest.param(reserved_key, EngineError, id="a reserved key raises an engine error"),
+    pytest.param(another_digest, CheckpointMismatch, id="another digest raises a checkpoint mismatch"),
 ])
-def test_the_service_raises_what_the_controller_turns_into_results(engine, changes, raised):
-    walk = walk_parts(engine=engine)
+def test_the_service_raises_what_the_controller_turns_into_results(changes, raised):
+    w = tasking()
+    given = changes(w)
 
     with pytest.raises(raised):
-        walk.service.walk(a_command(**changes))
+        walked(w, **given)
 
 
 def test_a_walk_returns_the_engines_summary_with_where_it_resumed():
-    walk = walk_parts()
+    w = tasking(plays={"plan": [Acts(crash), Passes()]})
+    headed(w)
+    with pytest.raises(Crash):
+        walk(w)
 
-    summary = walk.service.walk(a_command(resume_from=a_saved()))
+    summary = walked(w, resume_from=saved(w))
 
     assert (summary.status, summary.resumed_at) == ("done", "plan")
 
 
-class LimitedWorkflows:
-    """The declared workflows, the `task` workflow's phases named in `limits` given those launcher limits."""
-
-    def __init__(self, limits: dict[str, timedelta]) -> None:
-        self._inner = declared().service
-        self._limits = limits
-
-    def task(self, max_fixes: int | None = None) -> Workflow:
-        workflow = self._inner.task(max_fixes)
-        return Workflow(workflow.name, tuple(
-            replace(phase, limit=self._limits[phase.name]) if phase.name in self._limits else phase
-            for phase in workflow.phases))
-
-    def integrate(self) -> Workflow:
-        return self._inner.integrate()
-
-    def repair(self, max_fixes: int) -> Workflow:
-        return self._inner.repair(max_fixes)
+def launcher_timeout(w: Wired, phase: str) -> float:
+    """The launcher timeout of the first launch of `phase`."""
+    return next(call[3] for launch, call in zip(w.agent.launches, w.fakes.launcher.calls, strict=True)
+                if launch.phase == phase)
 
 
 @pytest.mark.parametrize("agents, phase, seconds", [
@@ -65,8 +90,9 @@ class LimitedWorkflows:
                  id="a phase with no limit gets the run default"),
 ])
 def test_a_phase_limit_is_the_turns_launcher_timeout(agents, phase, seconds):
-    walk = walk_parts(workflows=LimitedWorkflows({"implement": timedelta(minutes=90)}))
+    stop = StopSignal()
+    w = tasking(plays={phase: [Acts(lambda: stop.trigger(STORY), *task_plays().get(phase, []))]})
 
-    walk.service.walk(a_command(agents=agents))
+    summary = walked(w, agents=agents, task_edits=IMPLEMENT_90, stop=stop)
 
-    assert walk.engine.plans[0].launcher_timeout(phase) == seconds
+    assert (summary.status, launcher_timeout(w, phase)) == ("stopped", seconds)
