@@ -47,6 +47,7 @@ from unlit.modules.runs.application.services.plan_record_service import PlanReco
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.shape_check_service import ShapeCheckService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
@@ -229,6 +230,10 @@ class Wired:
         ports = self.app.ports.runs
         return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock)
 
+    def shape_checks(self) -> ShapeCheckService:
+        ports = self.app.ports.runs
+        return ShapeCheckService(ports.records, ports.board)
+
     def card_preflights(self) -> CardPreflightService:
         ports = self.app.ports.runs
         return CardPreflightService(ports.records, ports.board, self.fakes.clock, CardBranchService(ports.steps))
@@ -303,6 +308,7 @@ def wired(
     uuids: Sequence[UUID] = (),
     alive: Mapping[int, bool] | None = None,
     checkpoints: Sequence[RunCheckpoint] = (),
+    initialized: bool = False,
 ) -> Wired:
     """The program over new edge fakes and real `git` in `repository` (`REPO`, made by `a_repository()` when missing,
     when none is given), with `cards` added to the board and `recorded` in the store.
@@ -313,7 +319,8 @@ def wired(
     alive, and the pids of `alive`. Each of `checkpoints`, after `recorded`, is one committed checkpoint of `repository`'s
     project, with its `run_id`, `card_id`, `seq`, `workflow`, `digest`, `reason` and `agent`, saved at its `saved_at` or,
     when that is `None`, at `now`, and with no turn floor; one hold of the first one's run is opened and released before
-    they are written. A seed naming no earlier seed, or a title used
+    they are written. The board is made in `repository` (`unlit init`) when `cards` has a seed or `initialized` is true,
+    and left unmade otherwise. A seed naming no earlier seed, or a title used
     twice, raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a
     store refusal propagates.
     """
@@ -329,7 +336,7 @@ def wired(
         processes=FakeProcesses(HERE, {os.getpid(): True, **(alive or {})}),
     )
     app = wired_app(fakes)
-    ids = _seeded(app, root, cards)
+    ids = _seeded(app, root, cards, initialized)
     _recorded(app, root, recorded)
     _checkpointed(app, root, checkpoints, now)
     return Wired(app.runs, app, fakes, agent, root, ids)
@@ -397,9 +404,9 @@ def _cards(cards: list[dict]) -> Iterator[dict]:
         yield from _cards(card["children"])
 
 
-def _seeded(app: App, root: Path, cards: Sequence[CardSeed]) -> dict[str, str]:
+def _seeded(app: App, root: Path, cards: Sequence[CardSeed], initialized: bool) -> dict[str, str]:
     ids: dict[str, str] = {}
-    if not cards:
+    if not cards and not initialized:
         return ids
     with contextlib.chdir(root):
         _invoked(app, "init")
