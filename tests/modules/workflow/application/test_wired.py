@@ -124,6 +124,14 @@ def test_git_and_commands_answer_from_their_scripts():
     assert stopped.value is refused
 
 
+def test_unresolvable_names_the_programs_the_command_runner_does_not_resolve():
+    w = wired(unresolvable=["card-tool"])
+
+    assert (w.fakes.commands.resolves("card-tool", str(REPO)), w.fakes.commands.resolves("ruff", str(REPO))) == (
+        False, True)
+    assert wired().fakes.commands.resolves("card-tool", str(REPO)) is True
+
+
 def test_plays_script_the_agent_the_launcher_plays():
     plays = {"plan": [Garbles("not json"), Passes()]}
 

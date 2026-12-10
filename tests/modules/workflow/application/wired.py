@@ -85,6 +85,7 @@ def wired(
     folders: Iterable[Path] = (),
     links: Mapping[Path, Path] | None = None,
     commands: Iterable[tuple[Sequence[str], CommandResult | BaseException]] = (),
+    unresolvable: Iterable[str] = (),
     plays: Mapping[str, Sequence[Play]] | None = None,
     cards: Iterable[Card] = (),
     now: datetime = NOW,
@@ -94,12 +95,12 @@ def wired(
     """The program as `wired_app` builds it over new edge fakes, with `REPO` made and this state:
 
     `git` scripts `FakeGitPort`; `files` are written (a `str` as UTF-8, `bytes` as they are), `folders` made and `links`
-    made as symlinks to their values, parents made; `folders` are the directories `FakeCommandRunner` knows, and
-    `commands` its answers; `plays` script the `ScriptedAgent` the launcher plays; the clock reads `now`; `sleeper`,
-    when given, is the edges' `FakeSleeper` as it is (not bound to the clock), otherwise `fake_edges`' own. The real
-    git lock of each repository in `busy` is held, for the test, by a second holder that is not this process's lock
-    (as another process holds it), until `released()`. Given
-    `cards` are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init`
+    made as symlinks to their values, parents made; `folders` are the directories `FakeCommandRunner` knows,
+    `commands` its answers and `unresolvable` the programs it does not resolve; `plays` script the `ScriptedAgent` the
+    launcher plays; the clock reads `now`; `sleeper`, when given, is the edges' `FakeSleeper` as it is (not bound to
+    the clock), otherwise `fake_edges`' own. The real git lock of each repository in `busy` is held, for the test, by a
+    second holder that is not this process's lock (as another process holds it), until `released()`. Given `cards`
+    are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init`
     and `add` and `workflow_board.set_status`; ids drawn later are fresh and never equal a given one. With no cards no
     project is registered.
 
@@ -116,7 +117,9 @@ def wired(
         now=now,
         ids=_ids(cards),
         git=FakeGitPort(git),
-        commands=FakeCommandRunner(commands, directories=[str(folder) for folder in folders]),
+        commands=FakeCommandRunner(
+            commands, directories=[str(folder) for folder in folders], unresolvable=unresolvable
+        ),
         launcher=FakeProcessLauncher(agent=agent),
         **({} if sleeper is None else {"sleeper": sleeper}),
     )
