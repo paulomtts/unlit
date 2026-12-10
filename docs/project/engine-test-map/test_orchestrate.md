@@ -941,7 +941,6 @@ Not built here:
 | `RC::test_the_poster_keeps_its_run_and_token_and_construction_touches_nothing` | the poster's run and token; construction touches nothing |
 | `RC::test_post_queues_under_the_run_at_the_clocks_now_then_flushes_only_its_card` | queued under the run at the clock's now; only its card flushed |
 | `RC::test_a_board_refusal_is_one_warning_and_the_comment_stays_pending` | a board refusal is one warning, the row pending |
-| `RC::test_a_flush_failing_other_than_on_the_board_propagates` | any other flush failure propagates, the row pending |
 | `RC::test_a_leftover_row_of_an_earlier_run_on_the_same_card_is_posted_by_the_same_call` | an earlier run's row on the card goes out with it |
 | `LS::test_an_escalated_drive_with_no_phase_still_posts_its_comment` | the escalation comment of a drive with no phase (engine-deviations.md) |
 | `LS::test_the_outcome_is_recorded_before_its_comment_is_posted` | the outcome rows precede the comment's outbox calls |
