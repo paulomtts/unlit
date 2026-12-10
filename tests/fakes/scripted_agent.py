@@ -1,5 +1,6 @@
 """The agent a launch plays in the test's own process: it reads the brief its `argv` names, does a passing `implement`'s
-or `resolve`'s work with real `git` when its `cwd` is a `git` work tree, and writes a result."""
+or `resolve`'s work with real `git` when its `cwd` is a `git` work tree, writes a passing `spec`'s or `plan`'s
+document, and writes a result."""
 import json
 import re
 import subprocess
@@ -115,7 +116,9 @@ class ScriptedAgent:
         A `Passes` or `Answers` result is the passing payload with these phase values, each only when the schema has
         its top-level key, and each replaced by an `Answers` field of the same key: an `explore`'s `summary` is
         `EXPLORE_SUMMARY` and its `verification.full_suite` the JSON list of the brief's `## verification` (`[]` when
-        the section is missing or empty).
+        the section is missing or empty). A `spec` or a `plan` writes one line naming the phase and the path at
+        `cwd / <## spec_path>` or `cwd / <## plan_path>` (its folders made, an old file replaced, nothing committed) and
+        answers that relative path as `path`; with the section missing or empty it writes nothing.
         """
         brief = _brief_path(argv)
         text = brief.read_text(encoding="utf-8")
@@ -168,6 +171,8 @@ def _computed(phase: str, text: str, cwd: Path, payload: Mapping[str, Any]) -> d
     """The phase-specific fields of a passing result; only keys `payload` already has."""
     if phase == "explore":
         return _explored(text, payload)
+    if phase in ("spec", "plan"):
+        return _documented(phase, text, cwd, payload)
     return {}
 
 
@@ -182,6 +187,18 @@ def _explored(text: str, payload: Mapping[str, Any]) -> dict[str, Any]:
         listed = _section(text, "verification")
         computed["verification"] = {**verification, "full_suite": json.loads(listed) if listed else []}
     return computed
+
+
+def _documented(phase: str, text: str, cwd: Path, payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Write the document the brief's `## <phase>_path` names under `cwd`, and answer it as `path`; nothing without
+    one."""
+    relative = _section(text, f"{phase}_path")
+    if not relative:
+        return {}
+    document = cwd / relative
+    document.parent.mkdir(parents=True, exist_ok=True)
+    document.write_text(f"The scripted {phase} at {relative}.\n", encoding="utf-8")
+    return {"path": relative} if "path" in payload else {}
 
 
 def _implement(text: str, cwd: Path, number: int) -> None:

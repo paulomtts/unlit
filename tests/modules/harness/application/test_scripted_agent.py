@@ -478,3 +478,35 @@ def test_an_explore_answer_overrides_the_computed_summary_and_suite() -> None:
     ScriptedAgent({"explore": [Answers({"summary": "short", "verification": suite})]}).play(argv, CWD, LOG)
 
     assert (_read(result)["summary"], _read(result)["verification"]) == ("short", suite)
+
+
+DOCUMENT_SCHEMA = {
+    "properties": {
+        "path": {"title": "Path", "type": "string"},
+        "note": {"anyOf": [{"type": "string"}, {"type": "null"}], "title": "Note"},
+    },
+    "required": ["path", "note"],
+    "title": "SpecResult",
+    "type": "object",
+}
+
+
+def test_a_passing_spec_or_plan_writes_its_document_in_cwd() -> None:
+    spec_argv, _, spec_result = _brief("spec", "author", name="spec", schema=DOCUMENT_SCHEMA)
+    plan_argv, _, plan_result = _brief("plan", "planner", name="plan", schema=DOCUMENT_SCHEMA,
+                                       sections={"plan_path": "docs/plans/the-plan.md"})
+    agent = ScriptedAgent()
+
+    agent.play(spec_argv, CWD, LOG)
+    agent.play(plan_argv, CWD, LOG)
+
+    assert ((CWD / "docs/spec.md").is_file(), _read(spec_result)["path"]) == (True, "docs/spec.md")
+    assert ((CWD / "docs/plans/the-plan.md").is_file(), _read(plan_result)["path"]) == (True, "docs/plans/the-plan.md")
+
+
+def test_a_plan_without_a_plan_path_writes_no_document() -> None:
+    argv, _, result = _brief("plan", "planner", name="plan", schema=DOCUMENT_SCHEMA, sections={"plan_path": ""})
+
+    ScriptedAgent().play(argv, CWD, LOG)
+
+    assert (_read(result)["path"], (CWD / "docs/plans").exists()) == ("", False)
