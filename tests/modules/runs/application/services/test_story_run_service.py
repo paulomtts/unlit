@@ -82,9 +82,9 @@ def test_a_preflight_refusal_propagates_with_nothing_held_or_driven():
         run_story(w, B)
 
     assert (
-        w.agent.launches, w.run(run_id(w, B)), w.app.ports.runs.records.live_lease(run_id(w, B)),
+        w.agent.launches, w.run(run_id(w, B)), w.run(run_id(w, A)), w.app.ports.runs.records.live_lease(run_id(w, B)),
         sorted({len(bodies) for bodies in w.posts().values()}),
-    ) == ([], None, None, [0])
+    ) == ([], None, None, None, [0])
 
 
 def test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before():
