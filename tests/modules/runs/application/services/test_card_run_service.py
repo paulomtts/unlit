@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from tests.fakes.edges import DATA, HERE, REPO, fresh_sandbox
-from tests.fakes.scripted_agent import Answers, Play
+from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     TASK_PHASES,
@@ -165,10 +165,25 @@ def nothing(w: Wired) -> None:
     return None
 
 
-def worktree_in_the_way(w: Wired) -> None:
-    """A file where the card's worktree goes, so `git worktree add` refuses it."""
-    worktree_of(w).parent.mkdir(parents=True, exist_ok=True)
-    worktree_of(w).write_text("in the way\n", encoding="utf-8")
+class CancelsDuringReview(ScriptedAgent):
+    """The scripted agent, asking a cancel of the run through the real controller while its `review` launch runs: after
+    the walk's last stop check, so the cancel reaches the run and never parks the walk."""
+
+    def __init__(self, w: Wired, plays: Mapping[str, Sequence[Play]]) -> None:
+        super().__init__(plays)
+        self.w = w
+
+    def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Any:
+        outcome = super().play(argv, cwd, stdout_path)
+        if self.launches[-1].phase == "review":
+            answer = self.w.runs.cancel(CancelRun(run_id(self.w), REPO))
+            assert isinstance(answer, ControlRequested), answer
+        return outcome
+
+
+def canceled_during_review(w: Wired) -> None:
+    """The review answers a blocker, and a cancel is asked while it runs."""
+    w.fakes.launcher.agent = CancelsDuringReview(w, REVIEW_BLOCKED)
 
 
 def board_lock() -> Path:
@@ -284,12 +299,10 @@ def ends_paused(w: Wired, answer: dict[str, Any]) -> Expected:
 
 
 def ends_canceled_at_an_escalation(w: Wired, answer: dict[str, Any]) -> Expected:
-    detail = answer["detail"]
-    assert detail.startswith("GitError: ") and f"'{worktree_of(w)}' already exists" in detail, detail
     return (
-        payload(w, "canceled", failed_phase="worktree", detail=detail),
+        payload(w, "canceled", failed_phase="review", detail=REVIEW_DETAIL),
         ("canceled", "escalated", "escalated"),
-        [escalation_comment(w, "worktree", detail, None)],
+        [escalation_comment(w, "review", REVIEW_DETAIL, "b1")],
     )
 
 
@@ -303,7 +316,7 @@ def ends_done_unposted(w: Wired, answer: dict[str, Any]) -> Expected:
     pytest.param(REVIEW_BLOCKED, nothing, None, ends_escalated, id="escalated"),
     pytest.param(None, nothing, "cancel", ends_canceled, id="canceled"),
     pytest.param(None, nothing, "pause", ends_paused, id="paused"),
-    pytest.param(None, worktree_in_the_way, "cancel", ends_canceled_at_an_escalation, id="cancel-meets-escalation"),
+    pytest.param(None, canceled_during_review, None, ends_canceled_at_an_escalation, id="cancel-meets-escalation"),
     pytest.param(None, board_lock_refused, None, ends_done_unposted, id="board-refuses-comment"),
 ])
 def test_a_card_run_ends(plays, setup, control, expect):
