@@ -14,6 +14,7 @@ from tests.modules.workflow.application.services.integrate_answers import (
     TIP_B,
     TIP_SHA,
     absent,
+    add,
 )
 from tests.modules.workflow.application.services.worktree_answers import REPO, WT, Watched, journal, porcelain, refs
 from tests.modules.workflow.application.wired import no_wait_lock, wired
@@ -33,10 +34,6 @@ def refs_argv() -> tuple[str, ...]:
 
 def origin_probe() -> tuple[str, ...]:
     return integrate.origin_probe(REPO)
-
-
-def add(repo: str, *rest: str) -> tuple[str, ...]:
-    return integrate.add(repo, *rest)
 
 
 def counted(base: str = BASE) -> tuple[str, ...]:
