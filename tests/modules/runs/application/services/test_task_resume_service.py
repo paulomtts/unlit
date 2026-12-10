@@ -470,12 +470,13 @@ def test_a_refused_resume_with_a_differing_verify_answers_no_payload():
 
 
 def a_parked_run() -> Wired:
-    """A card run killed at its first agent and paused as its resume started: the newest checkpoint is `parked`."""
+    """A card run killed at its first agent and paused as its resume started: the newest checkpoint is `parked`, its
+    next turn the phase the pause stopped before."""
     w = killed_at_explore()
     payload = resume(w, drivers=asking(w, "pause"))
     checkpoint = w.app.ports.runs.records.run_checkpoint(RUN_ID, C)
     assert checkpoint is not None
-    assert (payload["status"], checkpoint.reason) == ("stopped", "parked")
+    assert (payload["status"], checkpoint.reason, next_phase(w)) == ("stopped", "parked", parked_before(payload))
     return w
 
 
