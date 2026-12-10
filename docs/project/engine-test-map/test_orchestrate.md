@@ -464,7 +464,7 @@ Not built here:
 | `test_a_remote_that_is_not_literally_origin_is_not_fetched:2164` | reshaped | `RR::test_refresh_repository` | row `remotes that are not exactly origin are never fetched` |
 | `test_a_failed_fetch_propagates_and_leaves_no_run_behind:2180` | reshaped | `RR::test_refresh_repository`, `US::test_a_failed_or_busy_refresh_propagates` | row `a failing fetch is reported with no prune and the lock released`; no run left: Finding 10 |
 | `test_refresh_git_prunes_under_the_git_lock:2214` | reshaped | `RR::test_refresh_repository` | row `a repository with origin is fetched and pruned under one lock hold` (lock, three commands, unlock) |
-| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | reshaped | `RR::test_refresh_repository`, `US::test_a_failed_or_busy_refresh_propagates` | row `a busy lock is reported and no git runs` |
+| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | reshaped | `RR::test_refresh_repository` | row `a busy lock is reported and no git runs` |
 | `test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask:2253` | moved | `SA::test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask` |  |
 | `test_a_stale_story_is_rolled_up_to_done_and_so_is_the_milestone:2270` | reshaped | `US::test_a_stale_story_is_rerolled_done_through_its_anchor`, `SC::test_set_card_status` | row `a status is written and rolled up to the milestone`; the run's result: Finding 11 |
 | `test_a_failed_stale_rollup_is_a_warning_and_the_run_goes_on:2290` | reshaped | `US::test_a_failed_reroll_is_a_warning_naming_the_story_and_its_anchor_and_the_next_story_is_rerolled` | the run going on: Finding 11 |
