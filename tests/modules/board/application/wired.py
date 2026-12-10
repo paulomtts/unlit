@@ -61,8 +61,9 @@ def wired(
 ) -> Wired:
     """The app over `fake_edges` whose clock reads `now` and whose id source answers `ids`, with `registered` in the
     registry, and written through the real stores in this order: each `(project_id, card)` of `cards`, a card's parent
-    before the card whatever the order given and a card whose parent is not given last; each
-    `(project_id, entity_id, kind, title, status)` of `others`; each `(project_id, issue)` of `issues`; each
+    before the card whatever the order given, a card whose parent is given but lies on a cycle (or under one) added
+    without its parent, which is set once every card of `cards` is written, and a card whose parent is not given last;
+    each `(project_id, entity_id, kind, title, status)` of `others`; each `(project_id, issue)` of `issues`; each
     `(project_id, document)` of `documents`; each comment of `comments`; each `(card_id, blocker_id)` edge of `edges`;
     each `(entity_id, tag)` of `tags`; each `(src_id, dst_id, origin)` of `refs`, an `explicit` one added and the `link`
     ones of a source stored together in the order given. Then, on disk: each `path: bytes` of `sources` written as a new
@@ -75,8 +76,11 @@ def wired(
     app = wired_app(fake_edges(clock=FakeClock(now), ids=FakeIdSource(*ids)), author=author)
     for record in registered:
         app.ports.projects.repo.register(record)
-    for project_id, card in _parents_first(cards):
+    in_order, parents_later = _parents_first(cards)
+    for project_id, card in in_order:
         app.ports.board.cards.add(project_id, card)
+    for card_id, parent_id in parents_later.items():
+        app.ports.board.cards.update(card_id, {"parent_id": parent_id})
     for project_id, entity_id, kind, title, status in others:
         _write_other(app, project_id, entity_id, kind, title, status)
     for project_id, issue in issues:
@@ -102,18 +106,22 @@ def wired(
     return Wired(board=app.board, app=app)
 
 
-def _parents_first(cards: Iterable[tuple[str, Card]]) -> list[tuple[str, Card]]:
+def _parents_first(cards: Iterable[tuple[str, Card]]) -> tuple[list[tuple[str, Card]], dict[str, str]]:
     pending = list(cards)
+    given = {card.id for _, card in pending}
     ordered: list[tuple[str, Card]] = []
     placed: set[str] = set()
     while pending:
         ready = [row for row in pending if row[1].parent_id is None or row[1].parent_id in placed]
         if not ready:
-            return ordered + pending
+            looped = [(project_id, card) for project_id, card in pending if card.parent_id in given]
+            unknown = [(project_id, card) for project_id, card in pending if card.parent_id not in given]
+            later = {card.id: card.parent_id for _, card in looped if card.parent_id is not None}
+            return ordered + [(project_id, replace(card, parent_id=None)) for project_id, card in looped] + unknown, later
         ordered.extend(ready)
         placed.update(card.id for _, card in ready)
         pending = [row for row in pending if row[1].id not in placed]
-    return ordered
+    return ordered, {}
 
 
 def _write_other(app: App, project_id: str, entity_id: str, kind: str, title: str, status: str | None) -> None:
