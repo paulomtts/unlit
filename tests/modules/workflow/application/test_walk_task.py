@@ -32,7 +32,7 @@ from tests.modules.workflow.application.task_walk import (
     turn_phase,
     walk,
 )
-from tests.modules.workflow.application.wired import REPO, WT
+from tests.modules.workflow.application.wired import REPO, WT, Wired
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.contract import AgentSettings
 from unlit.modules.workflow.domain.errors import GitError
@@ -62,7 +62,7 @@ def acting(effect: Callable[[], None]) -> dict[str, list[Play]]:
     return {phase: [Acts(effect, base[phase][0] if phase in base else Passes())] for phase in TASK_AGENT_PHASES}
 
 
-def stamps(w: Any, status: str, key: str) -> list[datetime]:
+def stamps(w: Wired, status: str, key: str) -> list[datetime]:
     """The `key` time of every step event recorded `status` in the run, in order."""
     return [
         datetime.fromisoformat(row.payload[key]) for row in events_after(w, 0)
