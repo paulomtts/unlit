@@ -48,5 +48,5 @@ def test_a_git_that_cannot_list_the_branches_is_an_error():
     text.write_text("not a commit\n", encoding="utf-8")
     git(REPO, "tag", "v", git(REPO, "hash-object", "-w", str(text)).strip())
 
-    with pytest.raises(WorkflowStepError):
+    with pytest.raises(WorkflowStepError, match="for-each-ref"):
         checked("v")
