@@ -14,6 +14,7 @@ from tests.fakes.scripted_agent import (
     AgentLaunch,
     Answers,
     Ends,
+    Exits,
     Garbles,
     Passes,
     ScriptedAgent,
@@ -150,6 +151,15 @@ def test_an_ended_play_writes_nothing_and_answers_its_outcome() -> None:
     assert outcome is ended
     assert not result.exists()
     assert not LOG.exists()
+
+
+def test_an_exiting_launch_prints_its_output_and_writes_no_result() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent({"review": [Exits(1, "You've hit your session limit\n")]}).play(argv, CWD, LOG)
+
+    assert (outcome, result.exists()) == (Outcome(argv, 1, False, 0.0, LOG), False)
+    assert LOG.read_text(encoding="utf-8").splitlines()[-1] == "You've hit your session limit"
 
 
 class Died(BaseException):
