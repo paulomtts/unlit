@@ -1,11 +1,21 @@
 """The runs rig: a sandbox repository from one template, cards on the real board, runs in the real store, the edges
 scripted, and the services built as `bootstrap/` builds them."""
 import subprocess
+from datetime import UTC, datetime
 
 import pytest
 
-from tests.fakes.edges import fresh_sandbox
-from tests.modules.runs.application.wired import SILENT_PROFILE, a_repository, git
+from tests.fakes.edges import REPO, SANDBOX, fresh_sandbox
+from tests.fakes.scripted_agent import Passes
+from tests.modules.runs.application.wired import (
+    SILENT_PROFILE,
+    CardSeed,
+    RunSeed,
+    a_repository,
+    git,
+    wired,
+)
+from tests.modules.runs.builders import a_run, a_story_run, a_subtask_run
 
 
 def test_a_repository_is_one_commit_on_main_with_the_profile_given():
@@ -68,3 +78,84 @@ def test_two_branches_writing_one_path_conflict_when_merged():
 
     with pytest.raises(subprocess.CalledProcessError):
         git(root, "merge", "--no-edit", "r")
+
+
+def test_wired_adds_each_card_seed_through_the_real_board():
+    w = wired(cards=[
+        CardSeed("M"),
+        CardSeed("S", parent="M"),
+        CardSeed("A", parent="S"),
+        CardSeed("B", parent="S", blocked_by=["A"]),
+        CardSeed("D", parent="S", status="done"),
+    ])
+    tree = w.app.ports.runs.board.tree(w.ids["M"], repo_dir=w.repository)
+
+    assert (
+        w.statuses(),
+        sorted(w.ids),
+        [child.title for child in tree.children],
+        [child.title for child in tree.children[0].children],
+        w.app.ports.runs.board.show(w.ids["B"], repo_dir=w.repository).blocked_by,
+    ) == (
+        {"M": "todo", "S": "todo", "A": "todo", "B": "blocked", "D": "done"},
+        ["A", "B", "D", "M", "S"],
+        ["S"],
+        ["A", "B", "D"],
+        [w.ids["A"]],
+    )
+
+
+@pytest.mark.parametrize("cards, named", [
+    pytest.param([CardSeed("C", parent="nope")], "'nope'", id="a parent no earlier seed has"),
+    pytest.param([CardSeed("A"), CardSeed("C", blocked_by=["nope"])], "'nope'", id="a blocker no earlier seed has"),
+    pytest.param([CardSeed("A"), CardSeed("A")], "'A'", id="a title used twice"),
+])
+def test_a_card_seed_naming_no_earlier_seed_is_refused(cards, named):
+    with pytest.raises(ValueError, match=named):
+        wired(cards=cards)
+
+
+def test_a_run_seed_reads_back_through_the_real_store():
+    a_repository()
+    run = a_run([a_story_run("s1", [a_subtask_run("t1")])]).model_copy(update={"repo_dir": REPO})
+
+    recorded = wired(recorded=[RunSeed(run)]).run(run.id)
+
+    assert recorded is not None
+    assert (
+        recorded.id, recorded.status, [story.card_id for story in recorded.stories],
+        [subtask.card_id for subtask in recorded.stories[0].subtasks],
+    ) == (run.id, "escalated", ["s1"], ["t1"])
+
+
+def test_a_run_the_store_never_recorded_reads_as_none():
+    assert wired().run("20261006T120000Z-eee43099") is None
+
+
+def test_posts_read_each_cards_comments():
+    w = wired(cards=[CardSeed("M"), CardSeed("C", parent="M")])
+    w.app.ports.runs.board.comment_add(w.ids["C"], "hello", repo_dir=w.repository)
+
+    assert w.posts() == {"M": [], "C": ["hello"]}
+
+
+def test_wired_scripts_the_edges_it_is_given():
+    later = datetime(2026, 3, 1, tzinfo=UTC)
+    plays = {"implement": [Passes()]}
+
+    w = wired(
+        plays=plays, commands=[(["probe-me"], RuntimeError("scripted"))], now=later, probes={"bwrap": 0},
+        directories=[str(SANDBOX / "wt")],
+    )
+
+    with pytest.raises(RuntimeError, match="scripted"):
+        w.fakes.commands.run(["probe-me"], str(w.repository), None)
+    assert (
+        w.fakes.clock.now(),
+        w.fakes.probes.run(["bwrap", "--version"]),
+        w.fakes.commands.run(["true"], str(w.repository), None).exit_code,
+        w.fakes.commands.is_directory(str(SANDBOX / "wt")),
+        w.fakes.launcher.agent is w.agent,
+        w.agent.plays,
+        w.repository,
+    ) == (later, 0, 0, True, True, plays, REPO)
