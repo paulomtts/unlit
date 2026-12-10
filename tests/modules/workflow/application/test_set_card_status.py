@@ -1,50 +1,70 @@
 """Integration: a card's status written on the board and rolled up its ancestors, answered as a result through the
 controller."""
 
+from collections.abc import Iterable
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
-from tests.fakes.fake_board_port import FakeBoardPort
-from tests.modules.workflow.application.helpers import step_parts
-from unlit.modules.workflow.contract import BoardFailed, CardStatusSet, SetCardStatus, StepRefused
+from tests.modules.workflow.application.wired import REPO, Wired, lock_path, no_wait_lock, wired
+from unlit.modules.workflow.contract import BoardFailed, Card, CardStatusSet, SetCardStatus, StepRefused
 from unlit.modules.workflow.domain.errors import BoardLockError
 
-REPO = Path("/abs/repo")
-MILESTONE, STORY, FINISHED, OPEN = "milestone-1", "story-1", "subtask-1", "subtask-2"
+MILESTONE, STORY, FINISHED, OPEN = (str(UUID(int=number)) for number in range(101, 105))
+CARDS = (
+    Card(id=MILESTONE, title="Milestone", status="in_progress"),
+    Card(id=STORY, title="Story", status="in_progress", parent_id=MILESTONE),
+    Card(id=FINISHED, title="Finished subtask", status="done", parent_id=STORY),
+    Card(id=OPEN, title="Open subtask", status="in_progress", parent_id=STORY),
+)
+AS_GIVEN = {card.id: card.status for card in CARDS}
+BOARD_LOCK = lock_path(REPO, "board")
 
 
-def a_board() -> FakeBoardPort:
-    board = FakeBoardPort()
-    board.add_card("Milestone", card_id=MILESTONE, status="in_progress")
-    board.add_card("Story", parent_id=MILESTONE, card_id=STORY, status="in_progress")
-    board.add_card("Finished subtask", parent_id=STORY, card_id=FINISHED, status="done")
-    board.add_card("Open subtask", parent_id=STORY, card_id=OPEN, status="in_progress")
-    return board
+def statuses(w: Wired) -> dict[str, str]:
+    """The status the real board shows for each of `CARDS`, by card id."""
+    return {card.id: w.app.workflow_board.show(card.id, repo_dir=REPO).status for card in CARDS}
 
 
-@pytest.mark.parametrize("given, when, then, writes, locked", [
-    pytest.param(a_board(), SetCardStatus(REPO, OPEN, "done"), CardStatusSet(OPEN, "done"),
-                 [("set_status", OPEN, "done"), ("set_status", STORY, "done"), ("set_status", MILESTONE, "done")], [REPO],
-                 id="a status is written and rolled up to the milestone"),
-    pytest.param(a_board(), SetCardStatus(REPO, "no-such-card", "done"),
-                 BoardFailed("no card, issue, or document with id no-such-card"), [], [REPO],
+def board_locks() -> list[Path]:
+    """The board lock files on disk, of whichever repository."""
+    return sorted(BOARD_LOCK.parent.glob("*.board.lock"))
+
+
+def boarded(cards: Iterable[Card]) -> Wired:
+    """The wired program with `cards` on its board and no board lock file left, so a file there later is a lock taken
+    since."""
+    w = wired(cards=cards)
+    for path in board_locks():
+        path.unlink()
+    return w
+
+
+@pytest.mark.parametrize("given, when, then, stored, locked", [
+    pytest.param(CARDS, SetCardStatus(REPO, OPEN, "done"), CardStatusSet(OPEN, "done"), dict.fromkeys(AS_GIVEN, "done"),
+                 [BOARD_LOCK], id="a status is written and rolled up to the milestone"),
+    pytest.param(CARDS, SetCardStatus(REPO, "no-such-card", "done"),
+                 BoardFailed("no card, issue, or document with id no-such-card"), AS_GIVEN, [BOARD_LOCK],
                  id="an unknown card is a board failure"),
-    pytest.param(a_board(), SetCardStatus(Path("repo"), OPEN, "done"),
-                 StepRefused("set_card_status needs an absolute path for repo, got PosixPath('repo')"), [], [],
+    pytest.param(CARDS, SetCardStatus(Path("repo"), OPEN, "done"),
+                 StepRefused("set_card_status needs an absolute path for repo, got PosixPath('repo')"), AS_GIVEN, [],
                  id="a relative repo is refused before the board"),
 ])
-def test_set_card_status(given, when, then, writes, locked):
-    parts = step_parts(board=given)
+def test_set_card_status(given, when, then, stored, locked):
+    w = boarded(given)
 
-    assert (parts.controller.set_card_status(when), given.writes, given.lock_dirs) == (then, writes, locked)
+    result = w.workflow.set_card_status(when)
+    taken = board_locks()
+
+    assert (result, taken, statuses(w)) == (then, locked, stored)
 
 
 def test_a_lock_not_taken_propagates():
-    board = a_board()
-    board.lock_error = BoardLockError("the board's write lock is held by another holder", kind="LockTimeoutError")
+    w = wired(cards=CARDS)
 
-    with pytest.raises(BoardLockError) as raised:
-        step_parts(board=board).controller.set_card_status(SetCardStatus(REPO, OPEN, "done"))
+    with no_wait_lock(w).held(str(REPO)), pytest.raises(BoardLockError) as raised:
+        w.workflow.set_card_status(SetCardStatus(REPO, OPEN, "done"))
 
-    assert (raised.value is board.lock_error, board.writes) == (True, [])
+    assert (raised.value.kind, raised.value.message.startswith(f"{BOARD_LOCK}: "), statuses(w)) == (
+        "LockOrderError", True, AS_GIVEN)
