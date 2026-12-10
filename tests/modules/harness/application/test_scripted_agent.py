@@ -413,3 +413,18 @@ def test_a_resolve_naming_a_missing_file_raises_before_any_commit(monkeypatch: p
 ])
 def test_both_sides_keeps_ours_then_theirs(content: str, kept: str) -> None:
     assert both_sides(content) == kept
+
+
+def test_an_implement_whose_commit_fails_raises_and_writes_no_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    _repo(monkeypatch)
+    hook = REPO / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    head = _git("rev-parse", "HEAD").stdout
+    argv, _, result = _implement(branch=BRANCH, plan_hash=HASH)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        ScriptedAgent().play(argv, REPO, LOG)
+
+    assert _git("rev-parse", "HEAD").stdout == head
+    assert (result.exists(), LOG.exists()) == (False, False)
