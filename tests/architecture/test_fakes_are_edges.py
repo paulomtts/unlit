@@ -1,4 +1,4 @@
-"""Guard: every `Fake*` class in `tests/fakes/` is an edge or is listed as still to remove, and an integration test
+"""Guard: every `Fake*` class in `tests/fakes/` is an edge, a bundle of edges only, or is listed as still to remove, and an integration test
 mocks by `spec=` only the edge `Reexec` or a port listed as still to move."""
 
 import ast
@@ -22,6 +22,8 @@ EDGES = (
     "FakeDetacher",
     "FakeProcesses",
 )
+
+BUNDLES = ("FakeEdges",)
 
 LEGACY_RUNS = (
     "FakeSubtaskWalker",
@@ -122,6 +124,17 @@ def _top_level_fakes(tree: ast.Module) -> set[str]:
     return {node.name for node in tree.body if isinstance(node, ast.ClassDef) and node.name.startswith("Fake")}
 
 
+def _field_types(tree: ast.Module, name: str) -> set[str]:
+    """The source text of every annotation of a field declared in the body of the top-level class `name`."""
+    return {
+        ast.unparse(statement.annotation)
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == name
+        for statement in node.body
+        if isinstance(statement, ast.AnnAssign)
+    }
+
+
 def _is_mock(function: ast.expr) -> bool:
     """Whether a callee is the name `Mock` or an attribute named `Mock` (`mock.Mock`, `unittest.mock.Mock`)."""
     return (isinstance(function, ast.Name) and function.id == "Mock") or (
@@ -164,11 +177,11 @@ def mocked_specs() -> set[str]:
 
 
 def test_every_fake_is_an_edge_or_is_listed_as_still_to_remove():
-    assert fake_classes() == set(EDGES) | legacy()
+    assert fake_classes() == set(EDGES) | legacy() | set(BUNDLES)
 
 
 def test_no_fake_is_listed_twice():
-    listed = [name for names in (EDGES, *_LEGACY_TUPLES) for name in names]
+    listed = [name for names in (EDGES, BUNDLES, *_LEGACY_TUPLES) for name in names]
     assert [name for name in listed if listed.count(name) > 1] == []
 
 
@@ -200,3 +213,20 @@ def test_a_top_level_fake_class_is_found(source, found):
 ])
 def test_a_mock_spec_is_found_by_its_last_name(source, found):
     assert _mock_specs(ast.parse(source)) == found
+
+
+def test_the_edge_bundle_holds_only_edges():
+    allowed = set(EDGES) | {"GitPort", "Mock"}
+    for name in BUNDLES:
+        types = {kind for path in FAKES.glob("*.py") for kind in _field_types(ast.parse(path.read_text(encoding="utf-8")), name)}
+        assert types and types <= allowed, (name, types - allowed)
+
+
+@pytest.mark.parametrize("source, found", [
+    pytest.param("class FakeB:\n    a: FakeClock\n    b: Mock\n", {"FakeClock", "Mock"}, id="the field types of the class"),
+    pytest.param("class FakeB:\n    a: FakeCardRepo\n", {"FakeCardRepo"}, id="a fake of unlit's own code is found"),
+    pytest.param("class FakeB:\n    def edges(self) -> Edges:\n        x: int = 1\n", set(), id="a method's locals are no fields"),
+    pytest.param("class Other:\n    a: FakeClock\n", set(), id="another class"),
+])
+def test_a_bundles_field_types_are_found(source, found):
+    assert _field_types(ast.parse(source), "FakeB") == found
