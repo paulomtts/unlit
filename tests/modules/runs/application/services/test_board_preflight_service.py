@@ -154,9 +154,10 @@ def refused(
     """The `error` that `call` raises, having left the trail as it was and the clock unread, and started no `git` but
     lookups of local branches."""
     before, reads = trail(w), w.fakes.clock.reads
-    with pytest.MonkeyPatch.context() as patch, pytest.raises(error) as caught:
+    with pytest.MonkeyPatch.context() as patch:
         trace_git(patch)
-        call(w, **overrides)
+        with pytest.raises(error) as caught:
+            call(w, **overrides)
     assert (strays(), w.fakes.clock.reads, trail(w)) == ([], reads, before)
     return caught.value
 
