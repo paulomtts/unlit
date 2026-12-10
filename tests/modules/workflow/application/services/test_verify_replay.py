@@ -1,6 +1,7 @@
 """Integration: the `run_suite` cases of the steps seam recording, replayed against `VerifyService.run_suite` over the
 real suite logs of a wired program, one per case, and a fresh `FakeCommandRunner` per step: `<case>` is read as a
-folder of the sandbox, `<python>` kept as written; a snapshot is every file under that folder at that step."""
+folder of the sandbox, `<python>` kept as written; a snapshot is every file of the sandbox, the program's data folder
+included, written since the wiring until that step."""
 
 import hashlib
 import shlex
@@ -89,8 +90,8 @@ def _call(call: tuple[list[str], str, dict[str, str] | None]) -> dict[str, Any]:
     return {"argv": argv, "cwd": cwd, "env": "absent" if env is None else env}
 
 
-def _files(folder: str) -> list[str]:
-    return sorted(str(path) for path in Path(folder).rglob("*") if path.is_file())
+def _files() -> set[str]:
+    return {str(path) for path in SANDBOX.rglob("*") if path.is_file()}
 
 
 def _text(path: str, written: dict[str, str]) -> str | None:
@@ -107,6 +108,7 @@ def _digest(text: str) -> dict[str, Any]:
 def test_each_run_suite_case_answers_what_am_recorded(case: Case):
     w = wired(folders=[Path(CASE)])
     logs = w.app.ports.workflow.logs
+    wiring = _files()
     directories = {CASE}
     answers: list[dict[str, Any]] = []
     calls: dict[str, list[dict[str, Any]]] = {}
@@ -118,7 +120,7 @@ def test_each_run_suite_case_answers_what_am_recorded(case: Case):
             directories.add(folder)
             Path(folder).mkdir(parents=True, exist_ok=True)
         if "snapshot" in step:
-            snapshots[step["snapshot"]["name"]] = _files(CASE)
+            snapshots[step["snapshot"]["name"]] = sorted(_files() - wiring)
         if step.get("call") != "run_suite":
             continue
         script, runs = _script(step)
