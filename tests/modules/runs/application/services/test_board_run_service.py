@@ -1,6 +1,7 @@
 import asyncio
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -106,6 +107,18 @@ def recording(w: Wired, calls: dict[str, dict[str, Any]]) -> BoardRunService:
         return await real(card_id, **given)
 
     return BoardRunService(w.board_preflights(), milestones, w.app.ports.runs.graph)
+
+
+class Handed(ThreadPoolExecutor):
+    """A worker pool that counts the calls handed to it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future:
+        self.count += 1
+        return super().submit(fn, *args, **kwargs)
 
 
 def test_a_board_with_nothing_open_is_ok_and_runs_nothing():
@@ -352,7 +365,10 @@ def test_milestones_start_up_one_at_a_time_in_the_order_they_are_dispatched():
     git.run = held
     runs = w.milestone_runs()
 
-    async def both() -> list[list[str]]:
+    pool = Handed()
+
+    async def both() -> tuple[list[list[str]], int]:
+        asyncio.get_running_loop().set_default_executor(pool)
         started = [
             asyncio.create_task(runs.run_async(
                 milestone(w, n), root=REPO, base_branch="main", branch_prefix=a_prefix(milestone(w, n)),
@@ -363,11 +379,13 @@ def test_milestones_start_up_one_at_a_time_in_the_order_they_are_dispatched():
         assert await asyncio.to_thread(entered.wait, HANG_GUARD)
         for _ in range(100):
             await asyncio.sleep(0)
-        while_held = list(gits)
+        while_held = list(gits), pool.count
         go.set()
         await asyncio.gather(*started)
         return while_held
 
-    while_held = asyncio.run(both())
+    gits_held, handed_held = asyncio.run(both())
 
-    assert (len(while_held), recorded(w)) == (1, [mint_run_id(milestone(w, n), NOW) for n in (1, 2)])
+    assert (len(gits_held), handed_held, recorded(w)) == (
+        1, 2, [mint_run_id(milestone(w, n), NOW) for n in (1, 2)],
+    )
