@@ -142,7 +142,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`FS::test_with_a_silent_profile_the_defaults_apply`), and the command hands the settled bound to `RunMilestone`
     and `RunBoard` (`CN::test_the_settled_values_reach_run` row `milestone-default-bound`). Closed by card `76c49443`.
 40. `request_control` is `runstore`'s use case `RequestControl`, and `runs` reaches it through
-    `RunRecords.request_control`, whose fake answers scripted values (`QP::test_pause`, `QC::test_cancel`). The
+    `RunRecords.request_control`, which `QP::test_pause` and `QC::test_cancel` drive over the real store. The
     adapter that calls `RunstoreController.request_control` is the `RunRecords` adapter's. It turns
     `ControlRecorded(record)` and the command it asked for into `ControlRequest`, and `ControlRequestRefused(kind,
     message)` into `ControlRefusedError(kind, message)`. Closed by card `67fd98f3`:
