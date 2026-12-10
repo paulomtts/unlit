@@ -149,6 +149,11 @@ def failures(record_key: str, count: int) -> Step:
     return seed
 
 
+def lock_taken() -> bool:
+    """Whether the board's write lock was ever taken: its lock file exists under `DATA`."""
+    return any(DATA.rglob("*.board.lock"))
+
+
 def rows(each: Rig) -> list[tuple]:
     """Each outbox row of the store, in the order queued: its key, state, failures, and comment id, an id a step put
     on the board written as its label and any other as `NEW`."""
@@ -324,8 +329,8 @@ def test_flush_calls_the_board_only_under_its_write_lock_once_per_row():
     with a_rig(cards("card-a", "card-b"), queued(A, 0), queued(B, 1)) as each:
         first = each.service.flush(REPO)
         again = each.service.flush(REPO)
-        assert (first, again, board_posts(each), [row[1] for row in rows(each)]) == (
-            [], [], [posted(A), posted(B)], ["posted", "posted"],
+        assert (first, again, board_posts(each), [row[1] for row in rows(each)], lock_taken()) == (
+            [], [], [posted(A), posted(B)], ["posted", "posted"], True,
         )
 
 
@@ -333,7 +338,7 @@ def test_flush_with_nothing_pending_never_touches_the_board():
     with a_rig(cards("card-a")) as each:
         reads = each.w.fakes.clock.reads
         assert each.service.flush(REPO) == []
-        assert (board_posts(each), rows(each), each.w.fakes.clock.reads) == ([], [], reads)
+        assert (board_posts(each), rows(each), each.w.fakes.clock.reads, lock_taken()) == ([], [], reads, False)
 
 
 def test_a_crash_between_post_and_mark_never_double_posts():
