@@ -12,11 +12,13 @@ from functools import partial
 from itertools import count
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from typer.testing import CliRunner
 
 from tests.fakes.edges import NOW, REPO, SANDBOX, FakeEdges, fake_edges, wired_app
 from tests.fakes.fake_command_runner import FakeCommandRunner
+from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_probe_runner import FakeProbeRunner
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import Play, ScriptedAgent
@@ -45,6 +47,7 @@ from unlit.modules.runs.application.services.run_comment_service import RunComme
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
+from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
@@ -55,6 +58,10 @@ SILENT_PROFILE = ""
 
 VERIFIED_PROFILE = '[verify]\ncommands = ["true"]\n'
 """An `unlit.toml` whose one verify command is `true`."""
+
+SPREAD_UUIDS: tuple[UUID, ...] = tuple(UUID(int=(n << 96) | n) for n in range(1, 1001))
+"""A thousand ids whose first eight hex digits differ from one another, the `n`th `UUID(int=(n << 96) | n)`: handed to
+`wired(uuids=...)`, every card it mints has its own short id."""
 
 TEMPLATE: Path = SANDBOX.parent / "template"
 """The repository every `a_repository` copies, built once per test process beside `SANDBOX`."""
@@ -223,6 +230,10 @@ class Wired:
             self.supervisors, self.integrations, self.fakes.clock, ports.steps.workflow_digests,
         )
 
+    def story_runs(self) -> StoryRunService:
+        """A story run over `preflights()` and `engine()`, as `bootstrap/` builds it."""
+        return StoryRunService(self.preflights(), self.engine())
+
     def milestone_runs(self) -> MilestoneRunService:
         return MilestoneRunService(self.milestone_preflights(), self.engine())
 
@@ -269,14 +280,16 @@ def wired(
     recorded: Sequence[RunSeed] = (),
     repository: Path | None = None,
     directories: Iterable[str] = (),
+    uuids: Sequence[UUID] = (),
 ) -> Wired:
     """The program over new edge fakes and real `git` in `repository` (`REPO`, made by `a_repository()` when missing,
     when none is given), with `cards` added to the board and `recorded` in the store.
 
     The agent plays `plays`; the command runner answers `commands`, then passes `["true"]`, and holds `directories`;
-    the probe runner answers `probes`; the clock reads `now`. A seed naming no earlier seed, or a title used twice,
-    raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a store
-    refusal propagates.
+    the probe runner answers `probes`; the clock reads `now`; the id source answers `uuids` in order, then raises
+    `StopIteration`, or counts from `UUID(int=1)` when none are given. A seed naming no earlier seed, or a title used
+    twice, raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a
+    store refusal propagates.
     """
     root = repository if repository is not None else REPO if REPO.exists() else a_repository()
     agent = ScriptedAgent(plays)
@@ -286,6 +299,7 @@ def wired(
         launcher=FakeProcessLauncher(agent=agent),
         commands=FakeCommandRunner(commands, passing=[["true"]], directories=directories),
         probes=FakeProbeRunner(dict(probes or {})),
+        ids=FakeIdSource(*uuids),
     )
     app = wired_app(fakes)
     ids = _seeded(app, root, cards)

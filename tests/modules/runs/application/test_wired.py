@@ -9,6 +9,7 @@ from tests.fakes.edges import REPO, SANDBOX, fresh_sandbox
 from tests.fakes.scripted_agent import Passes
 from tests.modules.runs.application.wired import (
     SILENT_PROFILE,
+    SPREAD_UUIDS,
     CardSeed,
     RunSeed,
     a_repository,
@@ -16,6 +17,7 @@ from tests.modules.runs.application.wired import (
     wired,
 )
 from tests.modules.runs.builders import a_run, a_story_run, a_subtask_run
+from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
@@ -30,6 +32,7 @@ from unlit.modules.runs.application.services.milestone_preflight_service import 
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
+from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
@@ -198,6 +201,7 @@ def test_every_service_builder_builds_over_the_apps_ports():
         "card_preflights": w.card_preflights(),
         "engine": w.engine(),
         "milestone_runs": w.milestone_runs(),
+        "story_runs": w.story_runs(),
         "board_runs": w.board_runs(),
         "card_runs": w.card_runs(),
         "task_resumes": w.task_resumes(),
@@ -216,6 +220,7 @@ def test_every_service_builder_builds_over_the_apps_ports():
         "card_preflights": CardPreflightService,
         "engine": MilestoneEngineService,
         "milestone_runs": MilestoneRunService,
+        "story_runs": StoryRunService,
         "board_runs": BoardRunService,
         "card_runs": CardRunService,
         "task_resumes": TaskResumeService,
@@ -223,3 +228,9 @@ def test_every_service_builder_builds_over_the_apps_ports():
         "hand_offs": HandOffService,
         "detach_runs": DetachRunService,
     }
+
+
+def test_given_uuids_every_seeded_card_has_its_own_short_id():
+    w = wired(cards=[CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")], uuids=SPREAD_UUIDS)
+
+    assert sorted(short_id(card) for card in w.ids.values()) == ["00000002", "00000003", "00000004"]
