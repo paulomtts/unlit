@@ -4,51 +4,81 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_backups import FakeBackups
-from tests.fakes.fake_clock import FakeClock
-from tests.modules.runstore.application.helpers import NOW, controller
+from tests.fakes.edges import DATA, SANDBOX
+from tests.modules.runstore.application.wired import RUNS_DB, UNLIT, RecordedRunSeed, wired
 from unlit.modules.runstore.contract import BackupRefused, BackupTaken, TakeBackup
-from unlit.modules.runstore.domain.backup_copy import BackupCopy
 from unlit.modules.runstore.domain.errors import BackupRefusedError
 
-EXPLICIT = BackupCopy(Path("/w/rel/copy.db"), 8192)
-DEFAULT = BackupCopy(Path("/d/unlit/backups/unlit-20261007T120000Z.db"), 4096)
-NO_DATABASE = BackupRefusedError("no_database", Path("/d/unlit/runs.db"))
-TARGET_EXISTS = BackupRefusedError("target_exists", Path("/w/copy.db"))
-NO_TARGET_DIR = BackupRefusedError("no_target_dir", Path("/w/missing/copy.db"))
+EXPLICIT = SANDBOX / "rel" / "copy.db"
+DEFAULT = DATA / "unlit" / "backups" / "unlit-20260101T000000Z.db"
+TARGET_EXISTS = SANDBOX / "copy.db"
+NO_TARGET_DIR = SANDBOX / "missing" / "copy.db"
+COPY_SIZE = "the copy's size on disk"
+SEEDED = (RecordedRunSeed("r1"),)
 
 
-@pytest.mark.parametrize("given, when, then, calls", [
+def _runs(path):
+    connection = sqlite3.connect(path)
+    try:
+        return [row[0] for row in connection.execute("SELECT id FROM runs")]
+    finally:
+        connection.close()
+
+
+def _sized(result):
+    if isinstance(result, BackupTaken) and result.data["size_bytes"] == Path(result.data["path"]).stat().st_size:
+        return BackupTaken(result.data | {"size_bytes": COPY_SIZE})
+    return result
+
+
+def _backup(given, when):
+    runs, made, touched = given
+    w = wired(runs=runs)
+    for folder in made:
+        folder.mkdir(parents=True)
+    for path in touched:
+        path.touch()
+    reads = w.fakes.clock.reads
+    result = w.runstore.backup(when)
+    return _sized(result), w.fakes.clock.reads - reads
+
+
+@pytest.mark.parametrize("given, when, then, left", [
     pytest.param(
-        {"copy": EXPLICIT}, TakeBackup(Path("rel/copy.db")),
-        BackupTaken({"path": "/w/rel/copy.db", "size_bytes": 8192}), [(Path("rel/copy.db"), NOW)], id="taken-explicit",
+        (SEEDED, (EXPLICIT.parent,), ()), TakeBackup(Path("rel/copy.db")),
+        BackupTaken({"path": str(EXPLICIT), "size_bytes": COPY_SIZE}), lambda: _runs(EXPLICIT) == ["r1"],
+        id="taken-explicit",
     ),
     pytest.param(
-        {"copy": DEFAULT}, TakeBackup(None),
-        BackupTaken({"path": "/d/unlit/backups/unlit-20261007T120000Z.db", "size_bytes": 4096}), [(None, NOW)],
+        (SEEDED, (), ()), TakeBackup(None),
+        BackupTaken({"path": str(DEFAULT), "size_bytes": COPY_SIZE}), lambda: _runs(DEFAULT) == ["r1"],
         id="taken-default",
     ),
     pytest.param(
-        {"raises": NO_DATABASE}, TakeBackup(None), BackupRefused("BackupRefusedError", str(NO_DATABASE)), [(None, NOW)],
-        id="refused-no-database",
+        ((), (), ()), TakeBackup(None),
+        BackupRefused("BackupRefusedError", str(BackupRefusedError("no_database", RUNS_DB))),
+        lambda: not RUNS_DB.exists(), id="refused-no-database",
     ),
     pytest.param(
-        {"raises": TARGET_EXISTS}, TakeBackup(Path("/w/copy.db")), BackupRefused("BackupRefusedError", str(TARGET_EXISTS)),
-        [(Path("/w/copy.db"), NOW)], id="refused-target-exists",
+        (SEEDED, (), (TARGET_EXISTS,)), TakeBackup(TARGET_EXISTS),
+        BackupRefused("BackupRefusedError", str(BackupRefusedError("target_exists", TARGET_EXISTS))),
+        lambda: TARGET_EXISTS.stat().st_size == 0, id="refused-target-exists",
     ),
     pytest.param(
-        {"raises": NO_TARGET_DIR}, TakeBackup(Path("/w/missing/copy.db")),
-        BackupRefused("BackupRefusedError", str(NO_TARGET_DIR)), [(Path("/w/missing/copy.db"), NOW)],
-        id="refused-no-target-dir",
+        (SEEDED, (), ()), TakeBackup(NO_TARGET_DIR),
+        BackupRefused("BackupRefusedError", str(BackupRefusedError("no_target_dir", NO_TARGET_DIR))),
+        lambda: not NO_TARGET_DIR.parent.exists(), id="refused-no-target-dir",
     ),
 ])
-def test_backup(given, when, then, calls):
-    backups, clock = FakeBackups(**given), FakeClock(NOW)
-    result = controller(backups=backups, clock=clock).backup(when)
-    assert (result, backups.calls, clock.reads) == (then, calls, 1)
+def test_backup(given, when, then, left, monkeypatch):
+    monkeypatch.chdir(SANDBOX)
+    assert (_backup(given, when), left()) == ((then, 1), True)
 
 
 def test_an_error_the_controller_does_not_handle_propagates():
-    backups = FakeBackups(raises=sqlite3.OperationalError("disk I/O error"))
-    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
-        controller(backups=backups).backup(TakeBackup(None))
+    w = wired()
+    UNLIT.mkdir(parents=True, exist_ok=True)
+    RUNS_DB.write_bytes(b"not a database" * 100)
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        w.runstore.backup(TakeBackup(SANDBOX / "copy.db"))
+    assert not (SANDBOX / "copy.db").exists()

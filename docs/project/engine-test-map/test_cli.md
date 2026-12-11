@@ -73,9 +73,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
     shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. The replay expects `unlit`'s installed version where the recordings hold `am`'s `0.2.0`. Closed by
     [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
-27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`), and the reads `am` spied on
-    (`store_events.read` `after_seq`, `store_events.head` count) are `FakeWatchReader`'s recorded calls
-    (`IW::test_watch_follows`). None, by design.
+27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`). The reads `am` spied on
+    (`store_events.read` `after_seq`, `store_events.head` count) are checked by their outcome: a stream's lines
+    are listed by their `(gseq, run_id, seq)`, each equal to the `events` read of its run at its gseq, so a
+    skipped or repeated row fails (`IW::test_watch_follows`). The cursor's step past rows `since` drops shows in no line
+    over a real store; it is proved by `RW::test_poll` and the loop of `WatchService`. None, by design.
 28. No acceptance test shows a recorded event or a stream through the real wiring, because no command writes `runs.db`
     until milestone 5, and an unbounded `--follow` never ends under `CliRunner`. `XW::test_watch` proves the wiring on
     the empty, refusal and start-failure paths; `RW`, `IW` and `CW` prove the rest. Milestone 2, the maintainer's
@@ -87,7 +89,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     the module's own `RefusedValueError`, which carries the class name and text of the error first raised and is raised
     where a value is refused: reading the database, replaying or rendering its events, taking or adopting a lease,
     recording a control and checking its command. Every refusal keeps its `type` and message; any other `ValueError`
-    propagates (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`).
+    propagates (`tests/modules/runstore/application/test_record_phase.py::test_a_value_error_from_the_journal_propagates`;
+    the refusal side is
+    `tests/modules/runstore/adapters/test_runs_database.py::test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name`).
     Closed by the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal).
 31. The envelope printed a datetime with `str()` (space separator, `2026-10-07 05:48:08+00:00`) while the lease and
     control fields printed `.isoformat()` (`T`); milestone 0's recordings hold the space form for `status` tree
@@ -513,7 +517,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_render_is_one_line_of_json_by_default:82` | reshaped | `T::test_engine_show_prints_am_s_envelope` | row `compact`; `render` is `engine_show` |
 | `test_render_indents_under_pretty:88` | reshaped | `T::test_engine_show_prints_am_s_envelope` | row `indented` |
 | `test_ok_envelope_matches_brds_shape:94` | reshaped | `T::test_engine_show_prints_am_s_envelope` | `{"ok": true, "data"}` as `engine_show` prints it |
-| `test_error_envelope_carries_the_exception_class_name_and_message:98` | reshaped | `T::test_engine_fail_prints_the_error_envelope_and_exits_with_3`, `I::test_status` | the class name is `StatusRefused.kind` (rows `store-schema`, `store-busy`, `corrupt-journal`, `validation`) |
+| `test_error_envelope_carries_the_exception_class_name_and_message:98` | reshaped | `T::test_engine_fail_prints_the_error_envelope_and_exits_with_3`, `I::test_status` | the class name is `StatusRefused.kind` (rows `store-schema`, `validation`); a busy store's kind is `D::test_reading_turns_an_operational_error_into_a_store_error` row `busy` |
 | `test_render_survives_a_path_in_the_payload:106` | reshaped | `T::test_engine_show_prints_am_s_envelope` | a `Path` and a `datetime` as `str()` |
 | `test_mint_run_id_is_the_timestamp_and_the_cards_short_id:113` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_is_the_utc_timestamp_dash_the_short_id` | `mint_run_id` is `runs`' logic (card `7cccc24d`) |
 | `test_mint_run_id_refuses_something_that_is_not_a_card_id:121` | reshaped | `tests/modules/runs/application/logic/test_run_id.py::test_mint_run_id_refuses_what_is_not_a_card_id` | the exact message |
@@ -715,7 +719,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_events_of_a_known_run_without_events_is_an_empty_page:6030` | reshaped | `RE::test_a_known_run_without_events_is_an_empty_page` | row `forward` |
 | `test_events_of_a_run_known_only_by_events_is_listed:6051` | moved | `RE::test_a_run_known_only_by_events_is_listed` | |
 | `test_events_unknown_run_refuses:6062` | reshaped | `RE::test_an_unknown_run_is_refused`, `IE::test_events` | row `forward` (the text names `unlit`, Finding 15); row `unknown-run` |
-| `test_events_rejects_limit_below_one_before_opening_the_db:6079` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events`, `XE::test_events` | rows `limit-zero`, `limit-negative`; row `cli-error-before-reading` (the fake reader records no call: `am`'s `_refuse_to_open_the_db`); row `cli-error-value` |
+| `test_events_rejects_limit_below_one_before_opening_the_db:6079` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events`, `XE::test_events` | rows `limit-zero`, `limit-negative`; row `cli-error-before-reading` (the refusal wins over a store that would refuse: `am`'s `_refuse_to_open_the_db`); row `cli-error-value` |
 | `test_events_rejects_negative_after_seq_before_opening_the_db:6091` | reshaped | `LE::test_check_events_request_refuses_in_am_s_order`, `IE::test_events` | row `after-seq-negative`; row `cli-error-before-reading` |
 | `test_events_never_shows_an_event_after_head:6111` | reshaped | `RE::test_nothing_committed_after_the_head_is_seen` | row `forward`; `am`'s monkeypatched spy is a `DbEvents` subclass handed to the reader |
 | `test_events_unknown_run_check_is_inside_the_snapshot:6147` | reshaped | `RE::test_the_run_check_is_inside_the_snapshot`, `RE::test_one_connection_and_every_read_inside_its_transaction` | the spy is a `DbEvents` subclass; `run_known` shares the snapshot's connection |
@@ -756,7 +760,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_logs_for_an_unknown_run_is_an_envelope:7029` | reshaped | `IL::test_logs` | rows `unknown-run`, `follow-unknown-run` (the text names `unlit runs`, Finding 19) |
 | `test_logs_for_a_card_that_is_not_in_the_run_is_an_envelope:7043` | reshaped | `IL::test_logs` | rows `unknown-card`, `follow-unknown-card` |
 | `test_logs_for_an_unknown_phase_or_attempt_is_an_envelope:7058` | reshaped | `IL::test_logs`, `LL::test_select_attempt` | rows `unknown-phase`, `unknown-attempt`; rows `unknown-phase`, `unknown-attempt` |
-| `test_logs_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:7076` | reshaped | `IL::test_logs`, `XL::test_logs` | row `repo-dir-not-a-folder` (the reader never asked); row `repo-dir-not-a-folder` |
+| `test_logs_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:7076` | reshaped | `IL::test_logs`, `XL::test_logs` | row `repo-dir-not-a-folder` (refused before a store that would refuse every read is read); row `repo-dir-not-a-folder` |
 | `test_logs_writes_nothing:7114` | reshaped | `RL::test_reading_writes_nothing`, `FL::test_read_text`, `FL::test_read_bytes`, `FL::test_step_attempts`, `XL::test_logs` | tables and files unchanged with a lease planted; nothing created on any row |
 | `test_logs_for_a_deterministic_phase_reads_its_highest_attempt_off_disk:7154` | reshaped | `IL::test_logs`, `LL::test_select_step_attempt`, `FL::test_step_attempts` | rows `deterministic-highest`, `deterministic-earlier`; row `highest`; row `contiguous` |
 | `test_logs_for_a_deterministic_phase_reports_a_missing_log_file_as_absent:7197` | reshaped | `IL::test_logs`, `LL::test_logs_payload` | row `deterministic-missing-stderr`; row `step-stderr-absent` |
@@ -786,11 +790,11 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_logs_follow_refusals:7783` | reshaped | `IL::test_logs`, `XL::test_logs` | rows `since-offset-without-follow-0`, `since-offset-without-follow-negative`, `follow-since-offset-negative`, `follow-deterministic-none`, `follow-no-stdout-path`; rows `since-offset-without-follow`, `since-offset-negative` |
 | `test_logs_follow_ctrl_c_exits_zero:7808` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `ctrl-c`; row `ctrl-c-in-a-wait` |
 | `test_logs_follow_closed_pipe_exits_zero_quietly:7824` | reshaped | `CL::test_logs_streams` | `logs` half: row `closed-pipe-after-hello` (Finding 22); no `watch` half: the test drives `logs` only |
-| `test_logs_follow_mid_stream_error_goes_to_stderr:7845` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `broken`; row `read-raises` |
+| `test_logs_follow_mid_stream_error_goes_to_stderr:7845` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `broken`; rows `run-gone`, `repo-dir-gone` (a mid-stream error ends the stream as `LogsBroken`); a read error has no real path: `LocalAttemptFiles.read_bytes` raises nothing |
 | `test_step_end_status:7903` | moved | `LL::test_step_end_status` | the nine rows and ids (Finding 24) |
 | `test_step_end_status_refuses_an_attempt_no_longer_on_disk:7912` | moved | `LL::test_step_end_status_refuses_an_attempt_no_longer_on_disk` | both rows (Finding 24) |
 | `test_logs_follow_ends_on_terminal_status:7980` | reshaped | `IL::test_logs_follows` | `logs` half: rows `ends-on-ok`, `ends-on-schema_invalid`, `ends-on-gate_failed`, `ends-on-harness_error`; no `watch` half: the test drives `logs` only |
-| `test_logs_follow_checks_status_before_the_read_it_applies_to:8008` | reshaped | `IL::test_logs_follows` | `logs` half: row `status-before-read`; no `watch` half: the test drives `logs` only |
+| `test_logs_follow_checks_status_before_the_read_it_applies_to:8008` | reshaped | `IL::test_logs_follows` | `logs` half: row `status-before-read` (bytes written in the interval the attempt went terminal are drained before `end`; the lookup-before-read order inside one round has no edge over real code); no `watch` half: the test drives `logs` only |
 | `test_logs_follow_already_complete_file_ends_without_waiting:8050` | reshaped | `IL::test_logs_follows`, `CL::test_logs_streams` | row `complete-file-ends-without-waiting` (zero waits); row `pretty-changes-no-stream-byte` |
 | `test_logs_follow_started_attempt_never_ends_on_poll_bound:8072` | reshaped | `IL::test_logs_follows` | `logs` half: row `started-never-ends-on-poll-bound`; no `watch` half: the test drives `logs` only |
 | `test_logs_follow_terminal_missing_file_ends:8090` | reshaped | `IL::test_logs_follows` | row `terminal-missing-file-ends` |
@@ -801,7 +805,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_logs_end_status_refuses_what_it_can_no_longer_find:8235` | reshaped | `IL::test_logs_follows`, `LL::test_attempt_end_status` | rows `run-gone`, `card-gone`, `phase-gone`, `attempt-gone`, `step-folder-gone`, `repo-dir-gone`; row `gone`; row `no-attempt-key` cannot be built (Finding 20) |
 | `test_logs_follow_ends_with_the_followed_attempts_own_status:8258` | reshaped | `IL::test_logs_follows`, `LL::test_attempt_end_status` | rows `followed-older-attempt`, `followed-latest-attempt`; row `keyed-by-n-not-latest` |
 | `test_logs_follow_closed_pipe_on_end_exits_zero_quietly:8276` | reshaped | `CL::test_logs_streams` | `logs` half: row `closed-pipe-on-end` (Finding 22); no `watch` half: the test drives `logs` only |
-| `test_logs_follow_ctrl_c_during_drain_exits_zero:8298` | reshaped | `CL::test_logs_streams`, `IL::test_logs_follows` | row `ctrl-c`; row `ctrl-c-during-drain` |
+| `test_logs_follow_ctrl_c_during_drain_exits_zero:8298` | reshaped | `CL::test_logs_streams` | row `ctrl-c`; a drain runs no edge, so no interrupt is injected there over real code |
 | `test_resume_of_an_unknown_run_is_an_envelope:8418` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing`, `VC::test_resume` | row `unknown-run`; row `unknown-run` |
 | `test_resume_of_a_run_with_nothing_in_flight_is_an_envelope:8431` | reshaped | `VT::test_a_refusal_before_the_hold_holds_and_writes_nothing`, `SR::test_select_resumable_refuses_a_run_with_nothing_in_flight` | rows `nothing-in-flight-done`, `nothing-in-flight-escalated`; row `done`; the refusal holds only for a run with neither a suite nor the opt-out ([deviation](../engine-deviations.md#an-escalated-card-run-is-resumed)) |
 | `test_resume_with_a_repo_dir_that_is_not_a_directory_is_an_envelope:8447` | reshaped | `VS::test_a_refused_resume_reads_no_more_and_writes_nothing`, `VC::test_resume` | row `repo-dir`; row `repo-dir`; the located text is the adapter's (Finding 50) |
@@ -935,7 +939,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_watch_since_filters_each_runs_own_seq:12358` | reshaped | `LW::test_watch_lines`, `IW::test_watch` | row `since-filters-each-runs-own-seq`; row `since` |
 | `test_watch_refuses_a_negative_since:12386` | reshaped | `LW::test_check_watch_request_refuses_in_am_s_order`, `IW::test_watch` | row `since-negative`; rows `since-negative`, `since-negative-follow` |
 | `test_watch_unknown_run_refuses_and_creates_nothing:12395` | reshaped | `RW::test_check_run`, `RW::test_with_no_database_nothing_is_created`, `IW::test_watch`, `XW::test_watch` | row `unknown`; rows `check-run`, `read-run`; row `unknown-run`; row `unknown-run` |
-| `test_watch_known_run_with_no_events_is_empty:12407` | reshaped | `RW::test_check_run`, `IW::test_watch` | row `known-by-runs-row-only`; row `empty` |
+| `test_watch_known_run_with_no_events_is_empty:12407` | reshaped | `RW::test_check_run`, `IW::test_watch` | row `known-by-runs-row-only` (a run known by its `runs` row only); row `empty` (a known run with no row above the cursor) |
 | `test_watch_run_known_only_by_lease_events_is_listed:12423` | reshaped | `RW::test_check_run` | row `known-by-lease-events` |
 | `test_events_watch_and_export_serve_a_run_with_no_journal_file:12434` | left | `RE::test_a_run_with_no_journal_file_is_served_from_the_database`, `RW::test_a_run_with_no_journal_file_is_served_from_the_database` | the `events` half: `RE::test_a_run_with_no_journal_file_is_served_from_the_database`; `export`: not brought over; `watch` half: `RW::test_a_run_with_no_journal_file_is_served_from_the_database` |
 | `test_watch_path_like_run_ids_are_unknown_runs:12459` | reshaped | `RW::test_check_run`, `XW::test_watch` | rows `dotdot-escape`, `slash`, `dot`, `dotdot`, `empty` (a bad journal above `runs/` is never read); row `path-like-run` |
@@ -952,15 +956,15 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_watch_follow_refusal_prints_envelope_and_no_stream:12755` | reshaped | `IW::test_watch`, `CW::test_watch_renders_the_controllers_answer`, `XW::test_watch` | the `-follow` refused rows; row `refused-pretty`; rows `unknown-run-follow`, `since-negative-follow` |
 | `test_watch_follow_observes_an_event_inserted_after_start:12812` | reshaped | `IW::test_watch_follows` | row `backlog-then-new` (Finding 27) |
 | `test_watch_follow_one_cursor_across_runs:12838` | reshaped | `IW::test_watch_follows` | row `one-cursor-across-runs` |
-| `test_watch_follow_since_filtered_rows_advance_the_cursor:12872` | reshaped | `IW::test_watch_follows` | rows `filtered-rows-advance-cursor`, `filtered-quiet`: the polls' `after_seq` are the reader's recorded calls (Finding 27) |
+| `test_watch_follow_since_filtered_rows_advance_the_cursor:12872` | reshaped | `IW::test_watch_follows` | rows `filtered-rows-advance-cursor`, `filtered-quiet`: no line repeated or missed, waits counted (Finding 27) |
 | `test_watch_follow_all_picks_up_a_database_created_later:12927` | reshaped | `IW::test_watch_follows`, `RW::test_poll_reads_a_database_created_later` | row `database-created-later` |
 | `test_watch_follow_project_picks_up_a_project_that_appears_later:12954` | reshaped | `IW::test_watch_follows`, `RW::test_poll` | row `project-appears-later`; rows `project-not-yet-recorded`, `project-found`, `project-id-kept` |
-| `test_watch_follow_mid_stream_error_ends_with_stderr_line:12989` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams`, `RW::test_an_undecodable_row_raises` | rows `mid-stream-error`, `validation-mid-poll`, `busy-mid-stream`; row `broken`; rows `read`, `poll` |
+| `test_watch_follow_mid_stream_error_ends_with_stderr_line:12989` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams`, `RW::test_an_undecodable_row_raises`, `D::test_reading_turns_an_operational_error_into_a_store_error` | rows `mid-stream-error`, `validation-mid-poll`; row `broken`; rows `read`, `poll`; a busy read is row `busy` of `D` |
 | `test_watch_follow_ctrl_c_exits_zero_quietly:13018` | reshaped | `IW::test_watch_follows`, `CW::test_watch_streams` | row `ctrl-c-in-a-wait`; row `ctrl-c` |
 | `test_watch_follow_closed_pipe_exits_zero_quietly:13036` | reshaped | `CW::test_watch_streams` | row `closed-pipe-after-hello` (Finding 22) |
 | `test_watch_follow_closed_pipe_points_stdout_at_devnull:13056` | reshaped | `TL::test_silence_stdout` | row `a-pipe` (landed with card `d47a4cd8`; no new test) |
 | `test_watch_follow_hello_on_an_empty_machine:13071` | reshaped | `IW::test_watch_follows`, `RW::test_start_reads_head_and_store_id`, `LW::test_start_cursor` | row `empty-machine`; row `no-database`; row `no-since-seq` |
-| `test_watch_follow_from_now_hello_head_is_where_the_stream_starts:13088` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | row `from-now-starts-at-head` (`start` asked once, no backlog poll); row `from-now` |
+| `test_watch_follow_from_now_hello_head_is_where_the_stream_starts:13088` | reshaped | `IW::test_watch_follows`, `LW::test_start_cursor` | row `from-now-starts-at-head` (the hello's head is the cursor; only rows above it are shown); row `from-now` |
 | `test_watch_follow_start_read_failure_is_an_envelope:13130` | reshaped | `RW::test_a_newer_schema_is_refused_and_left_alone`, `IW::test_watch`, `XW::test_watch` | rows `check-run`, `read`, `start`, `poll`; rows `store-schema`, `store-schema-on-start`, `store-schema-on-start-all`; rows `newer-runs-db`, `newer-runs-db-follow` |
 | `test_watch_one_shot_has_no_hello_fields:13158` | reshaped | `IW::test_watch` | row `no-hello-fields` |
 | `test_watch_follow_silence_stdout_leaves_a_descriptorless_stdout_alone:13167` | reshaped | `TL::test_silence_stdout` | row `no-descriptor` (landed with card `d47a4cd8`; no new test) |
@@ -1023,8 +1027,8 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | reshaped | `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry`, `ZC::test_reset` | row `live-at-hold` |
 | `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | reshaped | `ZS::test_the_status_is_reread_under_the_hold_and_a_done_run_is_never_overwritten` | |
 | `test_reset_of_a_run_whose_journal_is_torn_mid_file_succeeds_and_leaves_the_file:15145` | left | | no journal file exists in `unlit`: the events are rows of `runs.db` (Finding 8) |
-| `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left |  | `unlit` has no journal file; the members of `status`'s refusals are `I::test_status` rows `corrupt-journal` and `store-busy`, and `HANDLED` is the `run` command's table |
-| `test_handled_takes_store_busy_error:15178` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`, `I::test_status` | row `records-refused-store-busy` of `CN`; row `store-busy` of `I` |
+| `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left |  | `unlit` has no journal file, so `status` has no corrupt-journal refusal; a busy read is `D::test_reading_turns_an_operational_error_into_a_store_error` row `busy`, and `HANDLED` is the `run` command's table |
+| `test_handled_takes_store_busy_error:15178` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`, `D::test_reading_turns_an_operational_error_into_a_store_error` | row `records-refused-store-busy` of `CN`; row `busy` of `D` |
 | `test_a_cancel_of_a_dead_run_points_at_am_resume_and_am_reset:15189` | reshaped | `ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`, `QA::test_a_refused_request_writes_nothing`, `QC::test_cancel` | rows `dead-no-lease`, `dead-lease`; rows `no-lease`, `dead-lease`; row `dead-run` |
 | `test_resume_refuses_a_reset_run_as_cancelled_and_writes_nothing:15219` | reshaped | `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written`, `VS::test_a_refused_resume_reads_no_more_and_writes_nothing` | the reset half; row `reset-run` |
 | `test_status_of_a_clean_run_is_checked_and_otherwise_unchanged:15380` | reshaped | `R::test_the_events_are_checked_unless_the_lease_is_live`, `I::test_status` | row `clean`; row `by-id-in-project` |

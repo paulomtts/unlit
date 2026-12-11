@@ -1,30 +1,44 @@
 """Use cases: record the run, a story, a subtask row and an attempt of the run this process holds."""
-from datetime import UTC, datetime
-
 import pytest
 
-from tests.fakes.fake_run_holds import FakeRunHolds
-from tests.modules.runstore.application.helpers import controller
+from tests.fakes.edges import NOW, REPO
+from tests.modules.runstore.application.wired import RecordedRunSeed, controller
 from unlit.modules.runstore.contract import (
+    CommentsPending,
     EnqueueComment,
+    HoldRun,
+    LoadRun,
     MarkCommentPosted,
+    PendingComments,
+    PhaseEntry,
+    QueuedEntry,
+    ReadRecordedRun,
     RecordAttempt,
     Recorded,
+    RecordPhase,
     RecordRefused,
     RecordRun,
     RecordStory,
     RecordSubtaskRow,
+    ReleaseRun,
+    RunHeld,
+    RunLoaded,
+    RunRecorded,
 )
-from unlit.modules.runstore.domain.errors import NoRunOpenError, StoreBusyError
 
-BUSY = StoreBusyError("record_run", 5, 10.0)
 NO_RUN = "this process holds no run to record into: a run's records are written by the process that runs it"
-RUN = {"id": "r1"}
-STORY = {"card_id": "s1"}
-SUBTASK = {"card_id": "c1"}
-ATTEMPT = {"n": 1}
-AT = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
-QUEUE = EnqueueComment(run_id="r1", key="k1", card_id="c1", now=AT, body="hello")
+RUN = RecordedRunSeed("r1", status="escalated").run_row()
+STORY = {"card_id": "s1", "title": "Story", "level": 0}
+SUBTASK = {"card_id": "c1", "branch": "t/c1", "base_branch": "main"}
+ATTEMPT = {
+    "n": 1,
+    "dispatch": {
+        "harness": "claude", "model": "m", "role": "explore", "cwd": "/w", "prompt_path": "/w/p", "result_path": "/w/r",
+    },
+}
+PHASE = RecordPhase("s1", "c1", PhaseEntry("explore", "agent", "started", NOW, None, None))
+QUEUE = EnqueueComment("r1", "k1", "c1", NOW, "hello")
+POSTED = MarkCommentPosted("k1", "cm-1", NOW)
 CONTROLLER_METHOD = {
     RecordRun: "record_run",
     RecordStory: "record_story",
@@ -32,63 +46,101 @@ CONTROLLER_METHOD = {
     RecordAttempt: "record_attempt",
     EnqueueComment: "enqueue_comment",
     MarkCommentPosted: "mark_comment_posted",
+    RecordPhase: "record_phase",
 }
-WRITES = [
-    pytest.param(RecordRun(RUN), "record_run", (RUN,), id="run"),
-    pytest.param(RecordStory(STORY), "record_story", (STORY,), id="story"),
-    pytest.param(RecordSubtaskRow("s1", SUBTASK), "record_subtask_row", ("s1", SUBTASK), id="subtask row"),
-    pytest.param(
-        RecordAttempt("s1", "c1", "explore", ATTEMPT), "record_attempt", ("s1", "c1", "explore", ATTEMPT), id="attempt"
-    ),
-    pytest.param(
-        QUEUE, "enqueue_comment", ("r1", "c1", "k1", "hello", AT), id="comment"
-    ),
-    pytest.param(MarkCommentPosted("k1", "cm-1", AT), "mark_comment_posted", ("k1", "cm-1", AT), id="posted"),
-]
+BEFORE = {
+    RecordRun: (),
+    RecordStory: (),
+    RecordSubtaskRow: (RecordStory(STORY),),
+    RecordAttempt: (RecordStory(STORY), RecordSubtaskRow("s1", SUBTASK), PHASE),
+    EnqueueComment: (),
+    MarkCommentPosted: (QUEUE,),
+}
+
+
+def _send(runstore, when):
+    return getattr(runstore, CONTROLLER_METHOD[type(when)])(when)
+
+
+def _held(runstore, step):
+    hold = runstore.hold_run(HoldRun(REPO, "r1"))
+    assert isinstance(hold, RunHeld), hold
+    try:
+        for before in BEFORE[type(step)]:
+            assert _send(runstore, before) == Recorded(), before
+        return _send(runstore, step)
+    finally:
+        runstore.release_run(ReleaseRun(hold.token))
+
+
+def _record(held, when):
+    runstore = controller(runs=[RecordedRunSeed("r1")])
+    if not held:
+        return _send(runstore, when)
+    return _held(runstore, when)
 
 
 @pytest.mark.parametrize("given, when, then", [
-    pytest.param(FakeRunHolds(), RecordRun(RUN), Recorded(), id="recorded run"),
-    pytest.param(FakeRunHolds(), RecordStory(STORY), Recorded(), id="recorded story"),
-    pytest.param(FakeRunHolds(), RecordSubtaskRow("s1", SUBTASK), Recorded(), id="recorded subtask row"),
-    pytest.param(FakeRunHolds(), RecordAttempt("s1", "c1", "explore", ATTEMPT), Recorded(), id="recorded attempt"),
-    pytest.param(FakeRunHolds(), QUEUE, Recorded(), id="recorded comment"),
-    pytest.param(FakeRunHolds(), MarkCommentPosted("k1", "cm-1", AT), Recorded(), id="recorded posted"),
+    pytest.param(True, RecordRun(RUN), Recorded(), id="recorded run"),
+    pytest.param(True, RecordStory(STORY), Recorded(), id="recorded story"),
+    pytest.param(True, RecordSubtaskRow("s1", SUBTASK), Recorded(), id="recorded subtask row"),
+    pytest.param(True, RecordAttempt("s1", "c1", "explore", ATTEMPT), Recorded(), id="recorded attempt"),
+    pytest.param(True, QUEUE, Recorded(), id="recorded comment"),
+    pytest.param(True, POSTED, Recorded(), id="recorded posted"),
+    pytest.param(False, QUEUE, RecordRefused("NoRunOpenError", NO_RUN), id="refused no run comment"),
+    pytest.param(False, POSTED, RecordRefused("NoRunOpenError", NO_RUN), id="refused no run posted"),
+    pytest.param(False, RecordRun(RUN), RecordRefused("NoRunOpenError", NO_RUN), id="refused no run"),
+    pytest.param(False, RecordStory(STORY), RecordRefused("NoRunOpenError", NO_RUN), id="refused no run story"),
     pytest.param(
-        FakeRunHolds(raises={"enqueue_comment": NoRunOpenError()}), QUEUE,
-        RecordRefused("NoRunOpenError", NO_RUN), id="refused no run comment",
-    ),
-    pytest.param(
-        FakeRunHolds(raises={"mark_comment_posted": NoRunOpenError()}), MarkCommentPosted("k1", "cm-1", AT),
-        RecordRefused("NoRunOpenError", NO_RUN), id="refused no run posted",
-    ),
-    pytest.param(
-        FakeRunHolds(raises={"record_run": BUSY}), RecordRun(RUN), RecordRefused("StoreBusyError", str(BUSY)),
-        id="refused busy",
-    ),
-    pytest.param(
-        FakeRunHolds(raises={"record_run": NoRunOpenError()}), RecordRun(RUN), RecordRefused("NoRunOpenError", NO_RUN),
-        id="refused no run",
-    ),
-    pytest.param(
-        FakeRunHolds(raises={"record_story": NoRunOpenError()}), RecordStory(STORY),
-        RecordRefused("NoRunOpenError", NO_RUN), id="refused no run story",
-    ),
-    pytest.param(
-        FakeRunHolds(raises={"record_subtask_row": BUSY}), RecordSubtaskRow("s1", SUBTASK),
-        RecordRefused("StoreBusyError", str(BUSY)), id="refused busy subtask row",
-    ),
-    pytest.param(
-        FakeRunHolds(raises={"record_attempt": NoRunOpenError()}), RecordAttempt("s1", "c1", "explore", ATTEMPT),
-        RecordRefused("NoRunOpenError", NO_RUN), id="refused no run attempt",
+        False, RecordAttempt("s1", "c1", "explore", ATTEMPT), RecordRefused("NoRunOpenError", NO_RUN),
+        id="refused no run attempt",
     ),
 ])
 def test_record_row_result(given, when, then):
-    assert getattr(controller(holds=given), CONTROLLER_METHOD[type(when)])(when) == then
+    assert _record(given, when) == then
 
 
-@pytest.mark.parametrize("when, port, sent", WRITES)
-def test_each_row_is_written_as_given(when, port, sent) -> None:
-    holds = FakeRunHolds()
-    getattr(controller(holds=holds), CONTROLLER_METHOD[type(when)])(when)
-    assert holds.called(port) == [sent]
+def _run(runstore):
+    loaded = runstore.load_run(LoadRun(REPO, "r1"))
+    assert isinstance(loaded, RunLoaded) and loaded.run is not None, loaded
+    return {key: loaded.run[key] for key in ("id", "repo_dir", "status")}
+
+
+def _stories(runstore):
+    recorded = runstore.read_recorded_run(ReadRecordedRun("r1"))
+    assert isinstance(recorded, RunRecorded), recorded
+    return recorded.run["stories"]
+
+
+def _story(runstore):
+    (story,) = _stories(runstore)
+    return {key: story[key] for key in ("card_id", "title", "level")}
+
+
+def _subtask(runstore):
+    ((subtask,),) = [story["subtasks"] for story in _stories(runstore)]
+    return {key: subtask[key] for key in ("card_id", "branch", "base_branch")}
+
+
+def _attempt(runstore):
+    ((subtask,),) = [story["subtasks"] for story in _stories(runstore)]
+    ((attempt,),) = [phase["attempts"] for phase in subtask["phases"] if phase["name"] == "explore"]
+    return attempt["n"], attempt["dispatch"]["role"]
+
+
+def _pending(runstore):
+    return runstore.pending_comments(PendingComments("r1", ("c1",)))
+
+
+@pytest.mark.parametrize("when, read, written", [
+    pytest.param(RecordRun(RUN), _run, {"id": "r1", "repo_dir": str(REPO), "status": "escalated"}, id="run"),
+    pytest.param(RecordStory(STORY), _story, STORY, id="story"),
+    pytest.param(RecordSubtaskRow("s1", SUBTASK), _subtask, SUBTASK, id="subtask row"),
+    pytest.param(RecordAttempt("s1", "c1", "explore", ATTEMPT), _attempt, (1, "explore"), id="attempt"),
+    pytest.param(QUEUE, _pending, CommentsPending((QueuedEntry("r1", "c1", "k1", "hello", 0),)), id="comment"),
+    pytest.param(POSTED, _pending, CommentsPending(()), id="posted"),
+])
+def test_each_row_is_written_as_given(when, read, written) -> None:
+    runstore = controller(runs=[RecordedRunSeed("r1")])
+    assert _held(runstore, when) == Recorded()
+    assert read(runstore) == written

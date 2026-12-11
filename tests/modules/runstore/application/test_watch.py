@@ -1,25 +1,56 @@
 """Use case: read one run's, every run's or one repository's events, once or as a stream."""
+import importlib.metadata
+import json
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from tests.fakes.edges import REPO, SANDBOX
 from tests.fakes.fake_polls import FakePolls
-from tests.fakes.fake_repo_folders import FakeRepoFolders
-from tests.fakes.fake_watch_reader import FakeWatchReader
-from tests.modules.runstore.application.helpers import RUNS_DIR, VERSION, controller
-from unlit.modules.runstore.contract import WatchBroken, WatchEvents, WatchFollowing, WatchRefused, WatchResult, WatchShown
-from unlit.modules.runstore.domain.errors import RefusedValueError, StoreBusyError, StoreSchemaError
+from tests.modules.runstore.application.wired import (
+    NEWER_REFUSAL,
+    RUNS_DB,
+    UNLIT,
+    RecordedRunSeed,
+    bad_event,
+    controller,
+    newer_store,
+    wired,
+)
+from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.contract import (
+    Applied,
+    EventsShown,
+    HoldRun,
+    Recorded,
+    RecordRun,
+    RecordStory,
+    ReleaseRun,
+    RunHeld,
+    ShowEvents,
+    WatchBroken,
+    WatchEvents,
+    WatchFollowing,
+    WatchRefused,
+    WatchResult,
+    WatchShown,
+)
 from unlit.modules.runstore.domain.event_row import EventRow
-from unlit.modules.runstore.domain.watch_read import WatchPoll, WatchStart
 
-RUN_A, RUN_B, RUN_C = "run-a", "run-b", "run-c"
-TS = "2026-10-07T12:00:00Z"
-REPO, OTHER = Path("/w/repo"), Path("/w/other")
-TYPED, A_FILE = Path("~/repo"), Path("/w/notes.txt")
-PROJECTS = {REPO: 1, OTHER: 2}
-FOLDERS = FakeRepoFolders({TYPED: REPO, Path("notes.txt"): A_FILE}, {REPO, OTHER})
-NOTHING = {"folders": FakeRepoFolders({}, set(), raises=AssertionError("a folder was asked for"))}
+VERSION = importlib.metadata.version("unlit")
+RUNS_DIR = UNLIT / "runs"
+OTHER = SANDBOX / "other"
+TYPED = Path("~/repo")
+A_FILE = SANDBOX / "notes.txt"
+STORY_1 = {"card_id": "s-1", "title": "Story", "level": 0}
+STORY_2 = {"card_id": "s-2", "title": "Story 2", "level": 0}
+SEED_A = RecordedRunSeed("run-a", stories=(STORY_1,))
+SEED_B = RecordedRunSeed("run-b", repository=OTHER, stories=(STORY_1,))
+SEED_C = RecordedRunSeed("run-c")
+SEED_D = RecordedRunSeed("run-d", repository=OTHER)
+LEGACY = {"id": "run-old", "status": "cancelled"}
 
 WITH_RUN = "--project cannot be combined with RUN"
 WITH_ALL = "--project cannot be combined with --all or --all-projects"
@@ -43,42 +74,18 @@ NEEDS_FOLLOW = (
     " and without --follow there is only the backlog"
 )
 UNKNOWN = "run 'no-such-run' is not in the projection (`unlit runs --all-projects` lists the ones that are)"
-SCHEMA_ERROR = StoreSchemaError(Path("/d/runs.db"), 1000, 1)
-BUSY_ERROR = StoreBusyError("read", 5, 10.2)
-DECODE_ERROR = RefusedValueError("ValueError", "Expecting value: line 1 column 1 (char 0)")
-
-
-def _row(
-    seq: int, run_seq: int, run_id: str = RUN_A, project_id: int = 1, kind: str = "phase_upsert",
-    payload: dict[str, object] | None = None,
-) -> EventRow:
-    return EventRow(
-        seq=seq, project_id=project_id, run_id=run_id, run_seq=run_seq, ts=TS, kind=kind, story_id=None, card_id=None,
-        phase=None, attempt=None, schema=1, payload={} if payload is None else payload, source="live",
-    )
-
-
-def _line(row: EventRow) -> dict[str, object]:
-    """`row`'s line written out: the journal line plus `gseq`."""
-    return {
-        "seq": row.run_seq, "ts": TS, "run_id": row.run_id, "event": row.kind, "story": None, "card": None, "phase": None,
-        "attempt": None, "payload": row.payload, "gseq": row.seq,
-    }
-
-
-def _lines(*rows: EventRow) -> list[dict[str, object]]:
-    return [_line(row) for row in rows]
-
-
-A1, B1, A2, B2, A3 = _row(1, 1), _row(2, 1, RUN_B, 2), _row(3, 2), _row(4, 2, RUN_B, 2), _row(5, 3)
-ROWS = (A1, B1, A2, B2, A3)
-BAD = _row(6, 4, kind="no_such_kind")
+UNKNOWN_EMPTY = "run '' is not in the projection (`unlit runs --all-projects` lists the ones that are)"
+DECODE_TEXT = str(json.JSONDecodeError("Expecting value", "not json", 0))
 
 
 def _invalid_line() -> ValueError:
-    """The error `EventRow.journal_line` raises for `BAD`, whose kind is outside `EventKind`."""
+    """The error `EventRow.journal_line` raises for a kind outside `EventKind`."""
+    unknown = EventRow(
+        seq=1, project_id=1, run_id="run-a", run_seq=1, ts="2026-01-01T00:00:00Z", kind="no_such_kind", story_id=None,
+        card_id=None, phase=None, attempt=None, schema=1, payload={}, source="live",
+    )
     try:
-        BAD.journal_line()
+        unknown.journal_line()
     except ValueError as error:
         return error
     raise AssertionError("journal_line accepted a kind outside EventKind")
@@ -96,154 +103,237 @@ def _watch(**given: object) -> WatchEvents:
     return WatchEvents(**fields)
 
 
-def _read(run_id: str | None = None, project: Path | None = None, after_seq: int = 0) -> list[tuple[object, ...]]:
-    return [("read", run_id, project, after_seq)]
-
-
-@pytest.mark.parametrize("given, when, then, calls", [
-    pytest.param({}, _watch(run_id=RUN_A), WatchShown({"events": _lines(A1, A2, A3)}), _read(RUN_A), id="run"),
-    pytest.param({}, _watch(all_runs=True), WatchShown({"events": _lines(*ROWS)}), _read(), id="all"),
-    pytest.param({}, _watch(project=TYPED), WatchShown({"events": _lines(A1, A2, A3)}), _read(project=REPO), id="project-located"),
-    pytest.param(
-        {}, _watch(project=Path("notes.txt")), WatchShown({"events": []}), _read(project=A_FILE),
-        id="project-not-a-folder-still-read",
-    ),
-    pytest.param({}, _watch(all_runs=True, since=1), WatchShown({"events": _lines(A2, B2, A3)}), _read(), id="since"),
-    pytest.param({}, _watch(all_runs=True, since=0), WatchShown({"events": _lines(*ROWS)}), _read(), id="since-zero"),
-    pytest.param(
-        {}, _watch(all_runs=True, since_seq=3), WatchShown({"events": _lines(B2, A3)}), _read(after_seq=3), id="since-seq",
-    ),
-    pytest.param({}, _watch(all_runs=True, since_seq=0), WatchShown({"events": _lines(*ROWS)}), _read(), id="since-seq-zero"),
-    pytest.param(
-        {}, _watch(all_runs=True, since=2, since_seq=1), WatchShown({"events": _lines(A3)}), _read(after_seq=1),
-        id="since-and-since-seq",
-    ),
-    pytest.param({}, _watch(run_id=RUN_B), WatchShown({"events": [_line(B1), _line(B2)]}), _read(RUN_B), id="no-hello-fields"),
-    pytest.param({}, _watch(run_id=RUN_C), WatchShown({"events": []}), _read(RUN_C), id="empty"),
-    pytest.param({}, _watch(run_id=""), WatchShown({"events": []}), _read(""), id="empty-run-id-is-a-run-id"),
-    pytest.param(NOTHING, _watch(run_id=RUN_A, project=TYPED), WatchRefused("CliError", WITH_RUN), [], id="project-with-run"),
-    pytest.param(NOTHING, _watch(all_runs=True, project=TYPED), WatchRefused("CliError", WITH_ALL), [], id="project-with-all"),
-    pytest.param(NOTHING, _watch(), WatchRefused("CliError", EXACTLY_ONE), [], id="exactly-one-nothing"),
-    pytest.param(NOTHING, _watch(run_id=RUN_A, all_runs=True), WatchRefused("CliError", EXACTLY_ONE), [], id="exactly-one-run-and-all"),
-    pytest.param(NOTHING, _watch(run_id=RUN_A, since=-1), WatchRefused("CliError", SINCE_NEGATIVE), [], id="since-negative"),
-    pytest.param(
-        NOTHING, _watch(run_id=RUN_A, since_seq=-1), WatchRefused("CliError", SINCE_SEQ_NEGATIVE), [], id="since-seq-negative",
-    ),
-    pytest.param(
-        NOTHING, _watch(run_id=RUN_A, from_now=True, since=0), WatchRefused("CliError", FROM_NOW_SINCE), [],
-        id="from-now-with-since",
-    ),
-    pytest.param(
-        NOTHING, _watch(all_runs=True, from_now=True, since_seq=0), WatchRefused("CliError", FROM_NOW_SINCE_SEQ), [],
-        id="from-now-with-since-seq",
-    ),
-    pytest.param(
-        NOTHING, _watch(project=TYPED, from_now=True), WatchRefused("CliError", NEEDS_FOLLOW), [], id="from-now-without-follow",
-    ),
-    pytest.param(
-        {"unknown": {"no-such-run"}}, _watch(run_id="no-such-run"), WatchRefused("UnknownRunError", UNKNOWN),
-        _read("no-such-run"), id="unknown-run",
-    ),
-    pytest.param(
-        {"raises": SCHEMA_ERROR}, _watch(all_runs=True), WatchRefused("StoreSchemaError", str(SCHEMA_ERROR)), _read(),
-        id="store-schema",
-    ),
-    pytest.param(
-        {"raises": BUSY_ERROR}, _watch(all_runs=True), WatchRefused("StoreBusyError", str(BUSY_ERROR)), _read(), id="store-busy",
-    ),
-    pytest.param(
-        {"raises": DECODE_ERROR}, _watch(all_runs=True), WatchRefused("ValueError", str(DECODE_ERROR)), _read(),
-        id="validation",
-    ),
-    pytest.param(
-        {"rows": (*ROWS, BAD)}, _watch(run_id=RUN_A), WatchRefused("ValidationError", str(INVALID)), _read(RUN_A),
-        id="journal-line-refused",
-    ),
-    pytest.param(
-        NOTHING, _watch(run_id=RUN_A, project=TYPED, follow=True), WatchRefused("CliError", WITH_RUN), [],
-        id="project-with-run-follow",
-    ),
-    pytest.param(
-        NOTHING, _watch(all_runs=True, project=TYPED, follow=True), WatchRefused("CliError", WITH_ALL), [],
-        id="project-with-all-follow",
-    ),
-    pytest.param(NOTHING, _watch(follow=True), WatchRefused("CliError", EXACTLY_ONE), [], id="exactly-one-follow"),
-    pytest.param(
-        NOTHING, _watch(run_id=RUN_A, since=-1, follow=True), WatchRefused("CliError", SINCE_NEGATIVE), [],
-        id="since-negative-follow",
-    ),
-    pytest.param(
-        NOTHING, _watch(run_id=RUN_A, since_seq=-1, follow=True), WatchRefused("CliError", SINCE_SEQ_NEGATIVE), [],
-        id="since-seq-negative-follow",
-    ),
-    pytest.param(
-        NOTHING, _watch(run_id=RUN_A, from_now=True, since=0, follow=True), WatchRefused("CliError", FROM_NOW_SINCE), [],
-        id="from-now-with-since-follow",
-    ),
-    pytest.param(
-        NOTHING, _watch(all_runs=True, from_now=True, since_seq=0, follow=True), WatchRefused("CliError", FROM_NOW_SINCE_SEQ),
-        [], id="from-now-with-since-seq-follow",
-    ),
-    pytest.param(
-        {"unknown": {"no-such-run"}}, _watch(run_id="no-such-run", follow=True), WatchRefused("UnknownRunError", UNKNOWN),
-        [("check_run", "no-such-run")], id="unknown-run-follow",
-    ),
-    pytest.param(
-        {"unknown": {"no-such-run"}}, _watch(run_id="no-such-run", from_now=True, follow=True),
-        WatchRefused("UnknownRunError", UNKNOWN), [("check_run", "no-such-run")], id="unknown-run-follow-from-now",
-    ),
-    pytest.param(
-        {"start_raises": SCHEMA_ERROR}, _watch(run_id=RUN_A, follow=True), WatchRefused("StoreSchemaError", str(SCHEMA_ERROR)),
-        [("check_run", RUN_A), ("start",)], id="store-schema-on-start",
-    ),
-    pytest.param(
-        {"start_raises": SCHEMA_ERROR}, _watch(all_runs=True, follow=True), WatchRefused("StoreSchemaError", str(SCHEMA_ERROR)),
-        [("start",)], id="store-schema-on-start-all",
-    ),
-    pytest.param(
-        {"start_raises": BUSY_ERROR}, _watch(project=TYPED, follow=True), WatchRefused("StoreBusyError", str(BUSY_ERROR)),
-        [("start",)], id="store-busy-on-start",
-    ),
-])
-def test_watch(given, when, then, calls):
-    reader = FakeWatchReader(
-        rows=given.get("rows", ROWS), projects=PROJECTS, unknown=given.get("unknown", ()), raises=given.get("raises"),
-        start_raises=given.get("start_raises"),
-    )
-    result = controller(watch_reader=reader, folders=given.get("folders", FOLDERS)).watch(when)
-    assert (result, reader.calls) == (then, calls)
-
-
-def test_an_error_the_controller_does_not_handle_propagates():
-    reader = FakeWatchReader(raises=RuntimeError("boom"))
-    with pytest.raises(RuntimeError, match="boom"):
-        controller(watch_reader=reader, folders=FOLDERS).watch(_watch(all_runs=True))
-
-
-START = WatchStart(5, "s-1")
-C1, C2 = _row(6, 1, RUN_C), _row(7, 2, RUN_C)
-F1, F2, F3, F5, F6 = _row(1, 1), _row(2, 2), _row(3, 3), _row(5, 4), _row(6, 5)
-OLD1 = _row(1, 1, "run-old", kind="run_upsert", payload={"run_id": "run-old", "status": "cancelled"})
-OLD2 = _row(2, 2, "run-old", payload={"status": "started"})
-
-
 def _follow(**given: object) -> WatchEvents:
     """`_watch(**given)` with `--follow`."""
     return _watch(follow=True, **given)
 
 
-def _hello(head: int = 5, store_id: str | None = "s-1", reset: bool = False) -> dict[str, object]:
+STORE_ID = "the store id RUNS_DB's meta row held when watch was called"
+"""Stands for the store id the hello reports, wherever that is the one `_store_id` read before the watch."""
+
+
+def _hello(head: int, store_id: str | None = STORE_ID, reset: bool = False) -> dict[str, object]:
     return {
         "event": "watch", "schema": 2, "am": VERSION, "head": head, "cursor_reset": reset, "store_id": store_id,
         "runs_dir": str(RUNS_DIR),
     }
 
 
-def _stream(*cursors: tuple[int, int | None], run_id: str | None = None, project: Path | None = None) -> list[tuple[object, ...]]:
-    """The reader's calls for one stream: `check_run` when `run_id` is given, `start`, then one `poll` per
-    `(after_seq, project_id)` cursor."""
-    checked: list[tuple[object, ...]] = [] if run_id is None else [("check_run", run_id)]
-    return [*checked, ("start",), *(("poll", after, run_id, project, known) for after, known in cursors)]
+def _ids(gseqs: range, run_id: str, seqs: range) -> list[tuple[int, str, int]]:
+    return [(gseq, run_id, seq) for gseq, seq in zip(gseqs, seqs, strict=True)]
+
+
+A_1_3 = _ids(range(1, 4), "run-a", range(1, 4))
+B_4_6 = _ids(range(4, 7), "run-b", range(1, 4))
+ALL = [*A_1_3, *B_4_6]
+A_MORE_7_9 = _ids(range(7, 10), "run-a", range(4, 7))
+B_MORE_10_12 = _ids(range(10, 13), "run-b", range(4, 7))
+C_7_8 = _ids(range(7, 9), "run-c", range(1, 3))
+
+
+def _store_id() -> str | None:
+    """`RUNS_DB`'s store id as its `meta` row holds it; `None` with no `RUNS_DB`."""
+    if not RUNS_DB.exists():
+        return None
+    connection = sqlite3.connect(RUNS_DB)
+    try:
+        return connection.execute("SELECT value FROM meta WHERE key = 'store_id'").fetchone()[0]
+    finally:
+        connection.close()
+
+
+def _key(line: object, runstore: RunstoreController) -> object:
+    """`(gseq, run_id, seq)` of `line` when it is exactly the one line `runstore`'s `events` reads for its run from just
+    below its `gseq`; `line` itself otherwise."""
+    if not isinstance(line, dict):
+        return line
+    read = runstore.events(ShowEvents(str(line["run_id"]), False, None, int(line["gseq"]) - 1, 1, None, None))
+    if isinstance(read, EventsShown) and read.data["events"] == [line]:
+        return (line["gseq"], line["run_id"], line["seq"])
+    return line
+
+
+def _placed(result: WatchResult, store_id: str | None, runstore: RunstoreController) -> WatchResult:
+    """`result` with each of its lines `_key`ed over `runstore`. A `WatchFollowing`'s lines are drained first (a `KeyboardInterrupt`
+    raised while draining ends them with the text `"KeyboardInterrupt"`), and its hello's `store_id` stands as
+    `STORE_ID` when it is `store_id` and not `None`. A refusal is left as it is."""
+    if isinstance(result, WatchShown):
+        return WatchShown({**result.data, "events": [_key(line, runstore) for line in result.data["events"]]})
+    if not isinstance(result, WatchFollowing):
+        return result
+    lines: list[object] = []
+    try:
+        for line in result.lines:
+            lines.append(line)
+    except KeyboardInterrupt:
+        lines.append("KeyboardInterrupt")
+    hello = dict(result.hello)
+    if store_id is not None and hello["store_id"] == store_id:
+        hello["store_id"] = STORE_ID
+    return WatchFollowing(hello, [_key(line, runstore) for line in lines])
+
+
+def _nothing() -> None:
+    return None
+
+
+def _a_b() -> None:
+    wired(runs=(SEED_A, SEED_B))
+
+
+def _c_then_a_b() -> None:
+    wired(runs=(SEED_C, SEED_A, SEED_B))
+
+
+def _a_file() -> None:
+    _a_b()
+    A_FILE.write_text("not a folder")
+
+
+def _not_json() -> None:
+    wired(runs=(SEED_A,))
+    bad_event("run-a", payload="not json")
+
+
+def _no_such_kind() -> None:
+    wired(runs=(SEED_A,))
+    bad_event("run-a", kind="no_such_kind")
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param(_a_b, _watch(run_id="run-a"), WatchShown({"events": A_1_3}), id="run"),
+    pytest.param(_a_b, _watch(all_runs=True), WatchShown({"events": ALL}), id="all"),
+    pytest.param(_a_b, _watch(project=TYPED), WatchShown({"events": A_1_3}), id="project-located"),
+    pytest.param(_a_file, _watch(project=Path("notes.txt")), WatchShown({"events": []}), id="project-not-a-folder-still-read"),
+    pytest.param(_a_b, _watch(all_runs=True, since=1), WatchShown({"events": [*A_1_3[1:], *B_4_6[1:]]}), id="since"),
+    pytest.param(_a_b, _watch(all_runs=True, since=0), WatchShown({"events": ALL}), id="since-zero"),
+    pytest.param(_a_b, _watch(all_runs=True, since_seq=3), WatchShown({"events": B_4_6}), id="since-seq"),
+    pytest.param(_a_b, _watch(all_runs=True, since_seq=0), WatchShown({"events": ALL}), id="since-seq-zero"),
+    pytest.param(
+        _a_b, _watch(all_runs=True, since=2, since_seq=1), WatchShown({"events": [A_1_3[2], B_4_6[2]]}),
+        id="since-and-since-seq",
+    ),
+    pytest.param(_a_b, _watch(run_id="run-b"), WatchShown({"events": B_4_6}), id="no-hello-fields"),
+    pytest.param(_c_then_a_b, _watch(run_id="run-c", since_seq=2), WatchShown({"events": []}), id="empty"),
+    pytest.param(_a_b, _watch(run_id=""), WatchRefused("UnknownRunError", UNKNOWN_EMPTY), id="empty-run-id-is-a-run-id"),
+    pytest.param(_nothing, _watch(run_id="run-a", project=TYPED), WatchRefused("CliError", WITH_RUN), id="project-with-run"),
+    pytest.param(_nothing, _watch(all_runs=True, project=TYPED), WatchRefused("CliError", WITH_ALL), id="project-with-all"),
+    pytest.param(_nothing, _watch(), WatchRefused("CliError", EXACTLY_ONE), id="exactly-one-nothing"),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", all_runs=True), WatchRefused("CliError", EXACTLY_ONE), id="exactly-one-run-and-all",
+    ),
+    pytest.param(_nothing, _watch(run_id="run-a", since=-1), WatchRefused("CliError", SINCE_NEGATIVE), id="since-negative"),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", since_seq=-1), WatchRefused("CliError", SINCE_SEQ_NEGATIVE), id="since-seq-negative",
+    ),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", from_now=True, since=0), WatchRefused("CliError", FROM_NOW_SINCE),
+        id="from-now-with-since",
+    ),
+    pytest.param(
+        _nothing, _watch(all_runs=True, from_now=True, since_seq=0), WatchRefused("CliError", FROM_NOW_SINCE_SEQ),
+        id="from-now-with-since-seq",
+    ),
+    pytest.param(
+        _nothing, _watch(project=TYPED, from_now=True), WatchRefused("CliError", NEEDS_FOLLOW), id="from-now-without-follow",
+    ),
+    pytest.param(_a_b, _watch(run_id="no-such-run"), WatchRefused("UnknownRunError", UNKNOWN), id="unknown-run"),
+    pytest.param(newer_store, _watch(all_runs=True), WatchRefused("StoreSchemaError", NEWER_REFUSAL), id="store-schema"),
+    pytest.param(_not_json, _watch(all_runs=True), WatchRefused("JSONDecodeError", DECODE_TEXT), id="validation"),
+    pytest.param(
+        _no_such_kind, _watch(run_id="run-a"), WatchRefused("ValidationError", str(INVALID)), id="journal-line-refused",
+    ),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", project=TYPED, follow=True), WatchRefused("CliError", WITH_RUN),
+        id="project-with-run-follow",
+    ),
+    pytest.param(
+        _nothing, _watch(all_runs=True, project=TYPED, follow=True), WatchRefused("CliError", WITH_ALL),
+        id="project-with-all-follow",
+    ),
+    pytest.param(_nothing, _watch(follow=True), WatchRefused("CliError", EXACTLY_ONE), id="exactly-one-follow"),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", since=-1, follow=True), WatchRefused("CliError", SINCE_NEGATIVE),
+        id="since-negative-follow",
+    ),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", since_seq=-1, follow=True), WatchRefused("CliError", SINCE_SEQ_NEGATIVE),
+        id="since-seq-negative-follow",
+    ),
+    pytest.param(
+        _nothing, _watch(run_id="run-a", from_now=True, since=0, follow=True), WatchRefused("CliError", FROM_NOW_SINCE),
+        id="from-now-with-since-follow",
+    ),
+    pytest.param(
+        _nothing, _watch(all_runs=True, from_now=True, since_seq=0, follow=True), WatchRefused("CliError", FROM_NOW_SINCE_SEQ),
+        id="from-now-with-since-seq-follow",
+    ),
+    pytest.param(
+        _a_b, _watch(run_id="no-such-run", follow=True), WatchRefused("UnknownRunError", UNKNOWN), id="unknown-run-follow",
+    ),
+    pytest.param(
+        _a_b, _watch(run_id="no-such-run", from_now=True, follow=True), WatchRefused("UnknownRunError", UNKNOWN),
+        id="unknown-run-follow-from-now",
+    ),
+    pytest.param(
+        newer_store, _watch(run_id="run-a", follow=True), WatchRefused("StoreSchemaError", NEWER_REFUSAL),
+        id="store-schema-on-start",
+    ),
+    pytest.param(
+        newer_store, _watch(all_runs=True, follow=True), WatchRefused("StoreSchemaError", NEWER_REFUSAL),
+        id="store-schema-on-start-all",
+    ),
+])
+def test_watch(given, when, then, monkeypatch):
+    """`given` writes the store; a shown line stands as its `(gseq, run_id, seq)` when it is the line `events` reads
+    for its run at its gseq. `~` is `SANDBOX`, so `~/repo` is `REPO`, and the working folder is `SANDBOX`."""
+    monkeypatch.setenv("HOME", str(SANDBOX))
+    monkeypatch.chdir(SANDBOX)
+    given()
+    runstore = controller()
+    assert _placed(runstore.watch(when), None, runstore) == then
+
+
+def test_an_error_the_controller_does_not_handle_propagates():
+    runstore = controller()
+    UNLIT.mkdir(parents=True, exist_ok=True)
+    RUNS_DB.write_bytes(b"not a database" * 100)
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        runstore.watch(_watch(all_runs=True))
+
+
+def _drop_database() -> None:
+    """Remove `RUNS_DB` with its `-wal` and `-shm` files."""
+    for path in (RUNS_DB, RUNS_DB.with_name("runs.db-wal"), RUNS_DB.with_name("runs.db-shm")):
+        path.unlink(missing_ok=True)
+
+
+def _record_through(runstore: RunstoreController, seed: RecordedRunSeed) -> None:
+    """Hold `seed`'s run through `runstore`, record its row and its stories, and release it."""
+    held = runstore.hold_run(HoldRun(seed.repository, seed.id))
+    assert isinstance(held, RunHeld), held
+    assert isinstance(runstore.record_run(RecordRun(seed.run_row())), Recorded)
+    for story in seed.stories:
+        assert isinstance(runstore.record_story(RecordStory(story)), Recorded)
+    assert runstore.release_run(ReleaseRun(held.token)) == Applied()
+
+
+def record(*seeds: RecordedRunSeed) -> Callable[[], None]:
+    """A step that records `seeds` through another program over the same data folder."""
+    def act() -> None:
+        wired(runs=seeds)
+    return act
+
+
+def more(run_id: str, repository: Path = REPO) -> Callable[[], None]:
+    """A step in which another program holds the recorded run `run_id` again and appends its `lease_acquired`, its
+    `run_upsert` and the `story_upsert` of `STORY_2`."""
+    return record(RecordedRunSeed(run_id, repository=repository, stories=(STORY_2,)))
+
+
+def _both_more() -> None:
+    more("run-a")()
+    more("run-b", OTHER)()
 
 
 def _idle() -> None:
@@ -256,184 +346,174 @@ def _raise(error: BaseException) -> Callable[[], None]:
     return act
 
 
-def _drained(result: WatchResult) -> WatchResult:
-    """`result` as it is, or for `WatchFollowing` the same with its lines drained into a list; a `KeyboardInterrupt`
-    raised while draining ends the list with the text `"KeyboardInterrupt"`."""
-    if not isinstance(result, WatchFollowing):
-        return result
-    lines: list[object] = []
-    try:
-        for line in result.lines:
-            lines.append(line)
-    except KeyboardInterrupt:
-        lines.append("KeyboardInterrupt")
-    return WatchFollowing(result.hello, lines)
+def _bad_payload() -> None:
+    bad_event("run-a", payload="not json")
 
 
-@pytest.mark.parametrize("given, when, then, waits, calls", [
+def _bad_kind_then_more() -> None:
+    _no_such_kind()
+    more("run-a")()
+
+
+def _legacy_cancelled() -> None:
+    wired(runs=(RecordedRunSeed("run-old"),))
+    bad_event("run-old", payload=json.dumps(LEGACY))
+    read = controller().events(ShowEvents("run-old", False, None, None, None, None, None))
+    assert isinstance(read, EventsShown) and read.data["events"][-1]["payload"] == LEGACY, read
+
+
+def _replaced_database() -> None:
+    wired(runs=(SEED_A, SEED_B))
+    old = _store_id()
+    _drop_database()
+    program = wired()
+    program.fakes.ids.new()
+    _record_through(program.runstore, SEED_A)
+    assert _store_id() not in (old, None)
+
+
+@pytest.mark.parametrize("given, actions, after_start, when, then, waits", [
+    pytest.param(_a_b, (), _idle, _follow(run_id="run-a"), WatchFollowing(_hello(6), A_1_3), 1, id="hello-run"),
+    pytest.param(_a_b, (), _idle, _follow(all_runs=True), WatchFollowing(_hello(6), ALL), 1, id="hello-all"),
+    pytest.param(_a_b, (), _idle, _follow(project=TYPED), WatchFollowing(_hello(6), A_1_3), 1, id="hello-project"),
     pytest.param(
-        {"polls": [WatchPoll(None, (A1, A2, A3))]}, _follow(run_id=RUN_A),
-        WatchFollowing(_hello(), _lines(A1, A2, A3)), 1, _stream((0, None), run_id=RUN_A), id="hello-run",
+        _a_b, (), _idle, _follow(run_id="run-a", since=1), WatchFollowing(_hello(6), A_1_3[1:]), 1, id="hello-since",
+    ),
+    pytest.param(_a_b, (), _idle, _follow(all_runs=True, from_now=True), WatchFollowing(_hello(6), []), 1, id="hello-from-now"),
+    pytest.param(
+        record(SEED_A), (more("run-a"), _idle), _idle, _follow(run_id="run-a"),
+        WatchFollowing(_hello(3), [*A_1_3, *_ids(range(4, 7), "run-a", range(4, 7))]), 3, id="backlog-then-new",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, ROWS)]}, _follow(all_runs=True),
-        WatchFollowing(_hello(), _lines(*ROWS)), 1, _stream((0, None)), id="hello-all",
+        _a_b, (_both_more,), _idle, _follow(all_runs=True), WatchFollowing(_hello(6), [*ALL, *A_MORE_7_9, *B_MORE_10_12]), 2,
+        id="one-cursor-across-runs",
     ),
     pytest.param(
-        {"polls": [WatchPoll(1, (A1, A2, A3))]}, _follow(project=TYPED),
-        WatchFollowing(_hello(), _lines(A1, A2, A3)), 1, _stream((0, None), project=REPO), id="hello-project",
+        record(SEED_A), (more("run-a"), _idle, _idle), _idle, _follow(run_id="run-a", since=2),
+        WatchFollowing(_hello(3), [A_1_3[2], *_ids(range(4, 7), "run-a", range(4, 7))]), 4, id="filtered-rows-advance-cursor",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (A1, A2, A3))]}, _follow(run_id=RUN_A, since=1),
-        WatchFollowing(_hello(), _lines(A2, A3)), 1, _stream((0, None), run_id=RUN_A), id="hello-since",
-    ),
-    pytest.param({}, _follow(all_runs=True, from_now=True), WatchFollowing(_hello(), []), 1, _stream(), id="hello-from-now"),
-    pytest.param(
-        {"start": WatchStart(1, "s-1"), "polls": [WatchPoll(None, (A1,)), WatchPoll(None, (A2,))], "actions": [_idle, _idle]},
-        _follow(run_id=RUN_A),
-        WatchFollowing(_hello(1), _lines(A1, A2)), 3, _stream((0, None), (1, None), (3, None), run_id=RUN_A), id="backlog-then-new",
+        record(SEED_A), (more("run-a"), _idle), _idle, _follow(run_id="run-a", since=99), WatchFollowing(_hello(3), []), 3,
+        id="filtered-quiet",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (A1, B1)), WatchPoll(None, (A2, B2, A3))], "actions": [_idle]}, _follow(all_runs=True),
-        WatchFollowing(_hello(), _lines(*ROWS)), 2, _stream((0, None), (2, None)), id="one-cursor-across-runs",
+        _nothing, (record(SEED_A, SEED_B),), _idle, _follow(all_runs=True), WatchFollowing(_hello(0, None), ALL), 2,
+        id="database-created-later",
     ),
     pytest.param(
-        {
-            "start": WatchStart(2, "s-1"), "polls": [WatchPoll(None, (F1, F2)), WatchPoll(None, (F3,)), WatchPoll(None, (F5,))],
-            "actions": [_idle, _idle, _idle],
-        },
-        _follow(run_id=RUN_A, since=2),
-        WatchFollowing(_hello(2), _lines(F3, F5)), 4, _stream((0, None), (2, None), (3, None), (5, None), run_id=RUN_A),
-        id="filtered-rows-advance-cursor",
+        _nothing, (record(SEED_A), more("run-a")), _idle, _follow(project=TYPED),
+        WatchFollowing(_hello(0, None), [*A_1_3, *_ids(range(4, 7), "run-a", range(4, 7))]), 3, id="project-appears-later",
+    ),
+    pytest.param(_nothing, (_idle,), _idle, _follow(all_runs=True), WatchFollowing(_hello(0, None), []), 2, id="empty-machine"),
+    pytest.param(
+        _a_b, (_both_more,), _idle, _follow(all_runs=True, from_now=True),
+        WatchFollowing(_hello(6), [*A_MORE_7_9, *B_MORE_10_12]), 2, id="from-now-starts-at-head",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (F1, F2, F3, F5)), WatchPoll(None, (F6,))], "actions": [_idle, _idle]},
-        _follow(run_id=RUN_A, since=99),
-        WatchFollowing(_hello(), []), 3, _stream((0, None), (5, None), (6, None), run_id=RUN_A), id="filtered-quiet",
+        record(SEED_A), (_idle, more("run-a")), _idle, _follow(run_id="run-a", from_now=True),
+        WatchFollowing(_hello(3), _ids(range(4, 7), "run-a", range(4, 7))), 3, id="from-now-skips-backlog",
     ),
     pytest.param(
-        {"start": WatchStart(0, None), "polls": [WatchPoll(None, ()), WatchPoll(None, (A1, B1))], "actions": [_idle]},
-        _follow(all_runs=True),
-        WatchFollowing(_hello(0, None), _lines(A1, B1)), 2, _stream((0, None), (0, None)), id="database-created-later",
+        _a_b, (record(SEED_C),), _idle, _follow(all_runs=True, from_now=True), WatchFollowing(_hello(6), C_7_8), 2,
+        id="all-from-now-runs-created-later",
     ),
     pytest.param(
-        {
-            "start": WatchStart(0, None), "polls": [WatchPoll(None, ()), WatchPoll(1, (A1,)), WatchPoll(1, (A2,))],
-            "actions": [_idle, _idle],
-        },
-        _follow(project=TYPED),
-        WatchFollowing(_hello(0, None), _lines(A1, A2)), 3, _stream((0, None), (0, None), (1, 1), project=REPO),
-        id="project-appears-later",
+        _nothing, (record(SEED_A, SEED_B),), _idle, _follow(all_runs=True, from_now=True),
+        WatchFollowing(_hello(0, None), ALL), 2, id="from-now-empty-machine",
     ),
     pytest.param(
-        {"start": WatchStart(0, None), "actions": [_idle]}, _follow(all_runs=True),
-        WatchFollowing(_hello(0, None), []), 2, _stream((0, None), (0, None)), id="empty-machine",
+        _a_b, (more("run-a"),), _idle, _follow(run_id="run-a", since_seq=1),
+        WatchFollowing(_hello(6), [*A_1_3[1:], *A_MORE_7_9]), 2, id="since-seq-resumes-run",
     ),
     pytest.param(
-        {"start": WatchStart(3, "s-1"), "polls": [WatchPoll(None, (B2, A3))], "actions": [_idle]},
-        _follow(all_runs=True, from_now=True),
-        WatchFollowing(_hello(3), _lines(B2, A3)), 2, _stream((3, None)), id="from-now-starts-at-head",
+        _a_b, (more("run-a"),), _idle, _follow(all_runs=True, since_seq=2),
+        WatchFollowing(_hello(6), [*ALL[2:], *A_MORE_7_9]), 2, id="since-seq-resumes-all",
     ),
     pytest.param(
-        {"start": WatchStart(3, "s-1"), "polls": [WatchPoll(None, ()), WatchPoll(None, (A3,))], "actions": [_idle, _idle]},
-        _follow(run_id=RUN_A, from_now=True),
-        WatchFollowing(_hello(3), _lines(A3)), 3, _stream((3, None), (3, None), run_id=RUN_A), id="from-now-skips-backlog",
+        _a_b, (more("run-a"),), _idle, _follow(project=TYPED, since_seq=2),
+        WatchFollowing(_hello(6), [A_1_3[2], *A_MORE_7_9]), 2, id="since-seq-resumes-project",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (C1, C2))], "actions": [_idle]}, _follow(all_runs=True, from_now=True),
-        WatchFollowing(_hello(), _lines(C1, C2)), 2, _stream((5, None)), id="all-from-now-runs-created-later",
-    ),
-    pytest.param(
-        {"start": WatchStart(0, None), "polls": [WatchPoll(None, (A1, B1))], "actions": [_idle]},
-        _follow(all_runs=True, from_now=True),
-        WatchFollowing(_hello(0, None), _lines(A1, B1)), 2, _stream((0, None)), id="from-now-empty-machine",
-    ),
-    pytest.param(
-        {"polls": [WatchPoll(None, (A2, A3))], "actions": [_idle]}, _follow(run_id=RUN_A, since_seq=1),
-        WatchFollowing(_hello(), _lines(A2, A3)), 2, _stream((1, None), (5, None), run_id=RUN_A), id="since-seq-resumes-run",
-    ),
-    pytest.param(
-        {"polls": [WatchPoll(None, (A2, B2, A3))], "actions": [_idle]}, _follow(all_runs=True, since_seq=2),
-        WatchFollowing(_hello(), _lines(A2, B2, A3)), 2, _stream((2, None), (5, None)), id="since-seq-resumes-all",
-    ),
-    pytest.param(
-        {"polls": [WatchPoll(1, (A2, A3))], "actions": [_idle]}, _follow(project=TYPED, since_seq=2),
-        WatchFollowing(_hello(), _lines(A2, A3)), 2, _stream((2, None), (5, 1), project=REPO), id="since-seq-resumes-project",
-    ),
-    pytest.param(
-        {}, _follow(all_runs=True, since_seq=5), WatchFollowing(_hello(), []), 1, _stream((5, None)),
+        _a_b, (), _idle, _follow(all_runs=True, since_seq=6), WatchFollowing(_hello(6), []), 1,
         id="since-seq-at-head-no-reset",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (C1,))]}, _follow(all_runs=True, since_seq=9),
-        WatchFollowing(_hello(reset=True), _lines(C1)), 1, _stream((5, None)), id="since-seq-above-head-resets",
+        _a_b, (), record(SEED_C), _follow(all_runs=True, since_seq=9), WatchFollowing(_hello(6, reset=True), C_7_8), 1,
+        id="since-seq-above-head-resets",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (C1, C2))]}, _follow(run_id=RUN_C, since=1, since_seq=9),
-        WatchFollowing(_hello(reset=True), _lines(C2)), 1, _stream((5, None), run_id=RUN_C), id="reset-keeps-filters",
+        _c_then_a_b, (), more("run-c"), _follow(run_id="run-c", since=3, since_seq=99),
+        WatchFollowing(_hello(8, reset=True), _ids(range(10, 12), "run-c", range(4, 6))), 1, id="reset-keeps-filters",
     ),
     pytest.param(
-        {"polls": [WatchPoll(1, (C1,))]}, _follow(project=TYPED, since_seq=9),
-        WatchFollowing(_hello(reset=True), _lines(C1)), 1, _stream((5, None), project=REPO), id="reset-keeps-project",
+        _a_b, (), record(SEED_C, SEED_D), _follow(project=TYPED, since_seq=99), WatchFollowing(_hello(6, reset=True), C_7_8),
+        1, id="reset-keeps-project",
     ),
     pytest.param(
-        {"start": WatchStart(2, "s-2")}, _follow(all_runs=True, since_seq=2),
-        WatchFollowing(_hello(2, "s-2"), []), 1, _stream((2, None)), id="store-id-tells-replaced-database",
+        _replaced_database, (), _idle, _follow(all_runs=True, since_seq=2), WatchFollowing(_hello(3), [A_1_3[2]]), 1,
+        id="store-id-tells-replaced-database",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (B1, A2, B2, A3))]}, _follow(all_runs=True, since=2, since_seq=1),
-        WatchFollowing(_hello(), _lines(A3)), 1, _stream((1, None)), id="since-and-since-seq-both-filter",
+        _a_b, (), _idle, _follow(all_runs=True, since=2, since_seq=1), WatchFollowing(_hello(6), [A_1_3[2], B_4_6[2]]), 1,
+        id="since-and-since-seq-both-filter",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, ()), WatchPoll(1, (C1,))], "actions": [_idle]}, _follow(project=TYPED, since_seq=3),
-        WatchFollowing(_hello(), _lines(C1)), 2, _stream((3, None), (3, None), project=REPO), id="since-seq-project-created-later",
+        record(SEED_B), (record(SEED_A),), _idle, _follow(project=TYPED, since_seq=3),
+        WatchFollowing(_hello(3), _ids(range(4, 7), "run-a", range(1, 4))), 2, id="since-seq-project-created-later",
     ),
     pytest.param(
-        {"start": WatchStart(2, "s-1"), "polls": [WatchPoll(None, (OLD1, OLD2))]}, _follow(run_id="run-old"),
-        WatchFollowing(_hello(2), _lines(OLD1, OLD2)), 1, _stream((0, None), run_id="run-old"), id="legacy-cancelled-unchanged",
+        _legacy_cancelled, (), _idle, _follow(run_id="run-old"),
+        WatchFollowing(_hello(3), _ids(range(1, 4), "run-old", range(1, 4))), 1, id="legacy-cancelled-unchanged",
     ),
     pytest.param(
-        {
-            "start": WatchStart(2, "s-1"), "polls": [WatchPoll(None, (A1, B1)), WatchPoll(None, (A2,)), DECODE_ERROR],
-            "actions": [_idle, _idle],
-        },
-        _follow(all_runs=True),
-        WatchFollowing(_hello(2), [*_lines(A1, B1, A2), WatchBroken("ValueError", str(DECODE_ERROR))]), 2,
-        _stream((0, None), (2, None), (3, None)), id="mid-stream-error",
+        _a_b, (more("run-a"), _bad_payload), _idle, _follow(all_runs=True),
+        WatchFollowing(_hello(6), [*ALL, *A_MORE_7_9, WatchBroken("JSONDecodeError", DECODE_TEXT)]), 2,
+        id="mid-stream-error",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (A1, BAD, A2))]}, _follow(run_id=RUN_A),
-        WatchFollowing(_hello(), [_line(A1), WatchBroken("ValidationError", str(INVALID))]), 0,
-        _stream((0, None), run_id=RUN_A), id="validation-mid-poll",
+        _bad_kind_then_more, (), _idle, _follow(run_id="run-a"),
+        WatchFollowing(_hello(7), [*A_1_3, WatchBroken("ValidationError", str(INVALID))]), 0, id="validation-mid-poll",
     ),
     pytest.param(
-        {"polls": [WatchPoll(None, (A1,)), BUSY_ERROR], "actions": [_idle]}, _follow(all_runs=True),
-        WatchFollowing(_hello(), [_line(A1), WatchBroken("StoreBusyError", str(BUSY_ERROR))]), 1,
-        _stream((0, None), (1, None)), id="busy-mid-stream",
-    ),
-    pytest.param(
-        {"polls": [WatchPoll(None, (A1, B1))], "actions": [_raise(KeyboardInterrupt())]}, _follow(all_runs=True),
-        WatchFollowing(_hello(), [*_lines(A1, B1), "KeyboardInterrupt"]), 1, _stream((0, None)), id="ctrl-c-in-a-wait",
+        _a_b, (_raise(KeyboardInterrupt()),), _idle, _follow(all_runs=True),
+        WatchFollowing(_hello(6), [*ALL, "KeyboardInterrupt"]), 1, id="ctrl-c-in-a-wait",
     ),
 ])
-def test_watch_follows(given, when, then, waits, calls):
-    reader = FakeWatchReader(given.get("start", START), polls=given.get("polls", ()), projects=PROJECTS)
-    polls = FakePolls(*given.get("actions", ()))
-    result = controller(watch_reader=reader, watch_polls=polls, folders=FOLDERS).watch(when)
-    assert (_drained(result), polls.waits, reader.calls) == (then, waits, calls)
+def test_watch_follows(given, actions, after_start, when, then, waits, monkeypatch):
+    """`given` writes the store before the watching program is wired; `actions` run in its waits, `after_start` once
+    `watch` has answered and before the stream is drained. A streamed line stands as its `(gseq, run_id, seq)` when it
+    is the line `events` reads for its run at its gseq, and the hello's store id as `STORE_ID` when it is the one
+    `RUNS_DB` held before the watch. `~` is `SANDBOX`, so `~/repo` is `REPO`."""
+    monkeypatch.setenv("HOME", str(SANDBOX))
+    given()
+    polls = FakePolls(*actions)
+    runstore = wired(watch_polls=polls).runstore
+    store_id = _store_id()
+    result = runstore.watch(when)
+    after_start()
+    assert (_placed(result, store_id, runstore), polls.waits) == (then, waits)
+
+
+def _corrupt() -> None:
+    """Replace `RUNS_DB` with bytes that are not a database."""
+    _drop_database()
+    RUNS_DB.write_bytes(b"not a database" * 100)
 
 
 def test_nothing_of_the_stream_runs_until_it_is_iterated():
-    reader = FakeWatchReader(START, polls=[WatchPoll(None, (A1,))])
+    wired(runs=(SEED_A,))
     polls = FakePolls(_idle)
-    result = controller(watch_reader=reader, watch_polls=polls, folders=FOLDERS).watch(_follow(all_runs=True))
-    assert (type(result), reader.calls, polls.waits) == (WatchFollowing, [("start",)], 0)
+    runstore = wired(watch_polls=polls).runstore
+    result = runstore.watch(_follow(all_runs=True))
+    record(SEED_B)()
+    assert (type(result), result.hello["head"], polls.waits) == (WatchFollowing, 3, 0)
+    assert (_placed(result, None, runstore).lines, polls.waits) == (ALL, 2)
 
 
 def test_an_error_the_controller_does_not_handle_ends_the_stream_unchanged():
-    reader = FakeWatchReader(START, polls=[WatchPoll(None, (A1,)), RuntimeError("boom")])
-    result = controller(watch_reader=reader, watch_polls=FakePolls(_idle), folders=FOLDERS).watch(_follow(all_runs=True))
-    lines = iter(result.lines)
-    assert next(lines) == _line(A1)
-    with pytest.raises(RuntimeError, match="boom"):
+    wired(runs=(SEED_A,))
+    runstore = wired(watch_polls=FakePolls(_corrupt)).runstore
+    lines = iter(runstore.watch(_follow(all_runs=True)).lines)
+    assert [_key(next(lines), runstore) for _ in range(3)] == A_1_3
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
         next(lines)

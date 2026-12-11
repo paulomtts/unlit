@@ -1,52 +1,73 @@
 """Use case: find the first key another run's live lease holds."""
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_processes import FakeProcesses
-from tests.fakes.fake_repo_folders import FakeRepoFolders
-from tests.fakes.fake_run_reads import FakeRunReads
-from tests.modules.runstore.application.helpers import HERE, NOW, controller
-from unlit.modules.runstore.contract import ClaimEntry, ClaimFound, FindLiveClaim, HolderEntry, ReadRefused
-from unlit.modules.runstore.domain.lease_row import LeaseRow
+from tests.fakes.edges import NOW, REPO, SANDBOX
+from tests.modules.runstore.application.wired import controller, wired
+from unlit.modules.runstore.contract import (
+    Applied,
+    ClaimEntry,
+    ClaimFound,
+    FindLiveClaim,
+    HandOffRun,
+    HolderEntry,
+    HoldRun,
+    ReadRefused,
+    ReleaseRun,
+    RunHeld,
+    SetLeaseHolder,
+)
 
-GIVEN = Path("~/repo")
-ROOT = Path("/home/me/repo")
-NOWHERE = Path("/nowhere")
-NOT_A_FOLDER = "--repo-dir '/nowhere' is not a directory (resolved to /nowhere)"
+LOCATED = REPO / ".." / "repo"
+NOWHERE = SANDBOX / "nowhere"
+NOT_A_FOLDER = f"--repo-dir '{NOWHERE}' is not a directory (resolved to {NOWHERE})"
+FOUND = ClaimFound(ClaimEntry("card:c1", HolderEntry("r9", 77, "elsewhere", NOW)))
+
+SPENT_IDS = 1000
 
 
-def a_controller(reads: FakeRunReads):
-    return controller(
-        folders=FakeRepoFolders({GIVEN: ROOT}, {ROOT}), reads=reads, clock=FakeClock(NOW),
-        processes=FakeProcesses(HERE, {}),
-    )
+def elsewhere(run_id, claims=(), host="elsewhere", pid=77, now=NOW, alive=None):
+    program = wired(host=host, now=now, alive=alive)
+    for _ in range(SPENT_IDS):
+        program.fakes.ids.new()
+    runstore = program.runstore
+    hold = runstore.hold_run(HoldRun(REPO, run_id, claims))
+    assert isinstance(hold, RunHeld), hold
+    assert runstore.set_lease_holder(SetLeaseHolder(REPO, run_id, hold.token, pid)) == Applied()
+    assert runstore.hand_off_run(HandOffRun(hold.token)) == Applied()
+    assert runstore.release_run(ReleaseRun(hold.token)) == Applied()
 
-FRESH = LeaseRow("r9", "t9", 77, "elsewhere", NOW, NOW, True)
-STALE = LeaseRow("r9", "t9", 77, "elsewhere", NOW, NOW - timedelta(minutes=5), True)
+
+def _runstore(held):
+    if held:
+        elsewhere("r9", ("card:c1",))
+    return controller()
 
 
 @pytest.mark.parametrize("given, when, then", [
     pytest.param(
-        FakeRunReads({"live_claim": ("card:c1", FRESH)}),
-        FindLiveClaim(GIVEN, ("card:c1",), None),
+        True,
+        FindLiveClaim(LOCATED, ("card:c1",), None),
         ClaimFound(ClaimEntry("card:c1", HolderEntry("r9", 77, "elsewhere", NOW))),
         id="found",
     ),
-    pytest.param(FakeRunReads(), FindLiveClaim(GIVEN, ("card:c1",), "r1"), ClaimFound(None), id="none"),
+    pytest.param(False, FindLiveClaim(LOCATED, ("card:c1",), "r1"), ClaimFound(None), id="none"),
     pytest.param(
-        FakeRunReads(), FindLiveClaim(NOWHERE, ("card:c1",), None), ReadRefused("RepoDirError", NOT_A_FOLDER),
-        id="refused",
+        False, FindLiveClaim(NOWHERE, ("card:c1",), None), ReadRefused("RepoDirError", NOT_A_FOLDER), id="refused",
     ),
 ])
 def test_find_live_claim_result(given, when, then):
-    assert a_controller(given).find_live_claim(when) == then
+    assert _runstore(given).find_live_claim(when) == then
 
 
 def test_liveness_is_judged_at_the_clocks_now_on_this_host() -> None:
-    reads = FakeRunReads()
-    a_controller(reads).find_live_claim(FindLiveClaim(GIVEN, ("card:c1",), "r1"))
-    ((root, keys, excluding, is_live),) = reads.called("live_claim")
-    assert ((root, keys, excluding), is_live(FRESH), is_live(STALE)) == ((ROOT, ("card:c1",), "r1"), True, False)
+    elsewhere("r9", ("card:c1",))
+    fresh = controller()
+    found = (
+        fresh.find_live_claim(FindLiveClaim(LOCATED, ("card:c1",), "r1")),
+        fresh.find_live_claim(FindLiveClaim(LOCATED, ("card:c1",), "r9")),
+        controller(now=NOW + timedelta(minutes=5)).find_live_claim(FindLiveClaim(LOCATED, ("card:c1",), "r1")),
+        fresh.find_live_claim(FindLiveClaim(LOCATED, ("card:c2",), "r1")),
+    )
+    assert found == (FOUND, ClaimFound(None), ClaimFound(None), ClaimFound(None))
