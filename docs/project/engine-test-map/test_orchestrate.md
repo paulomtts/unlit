@@ -488,7 +488,7 @@ Not built here:
 | `test_the_async_core_awaited_in_a_running_loop_is_bounded_by_the_callers_semaphore:2701` | reshaped | `MN::test_the_lanes_share_the_callers_slots` | each drive sees the caller's semaphore held |
 | `test_cancelling_the_async_core_mid_integrate_waits_for_integrate_before_closing_the_store:2779` | reshaped | `ME::test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released` | the store closing is the hold's release; the wait is the engine's (Finding 42) |
 | `test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending` |  |
-| `test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next:2882` | reshaped | `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the other lane's escalation is the fake driver's trigger |
+| `test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next:2882` | reshaped | `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the other lane's escalation is a stop triggered while the done comment of the first subtask is queued |
 | `test_two_escalations_in_one_tick_give_one_primary:2913` | moved | `MN::test_two_escalations_in_one_tick_give_one_primary` | the two drives meet on a `threading.Barrier(2)` |
 | `test_a_lane_that_raises_escalates_and_parks_its_sibling:2967` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message`, `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the stop triggered, and a lane seeing it; two lanes side by side is the graph's (Finding 34) |
 | `test_stop_while_waiting_for_a_slot_ends_stopped:3002` | reshaped | `SU::test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped` | row `an escalation` |
@@ -895,10 +895,10 @@ Not built here:
 | `BO::test_a_lane_that_finds_the_stop_fired_builds_nothing` | a stop already triggered builds nothing, writes nothing and leaves `primary` the first escalation's |
 | `BO::test_any_other_error_escalates_with_its_type_and_message_and_no_phase` | rows `a workflow step failure`, `no tips`: an escalation with no phase, `<type>: <message>`, chained, the stop triggered |
 | `BO::test_a_keyboard_interrupt_is_not_swallowed` | a `KeyboardInterrupt` propagates as it is, the stop untouched, `finished` unchanged |
-| `LS::test_a_clean_lane_drives_each_subtask_in_order_and_answers_its_tip` | each subtask shown, started, driven with its started row and the commands as a tuple, then done, in order; the story `started` once and `done`; `finished` written under the story alone |
+| `LS::test_a_clean_lane_drives_each_subtask_in_order_and_answers_its_tip` | each subtask's row `started`, its agents launched, the suite run in its worktree, then `done`, in order; the second branch stacked on the first; the story `started` once and `done`; `finished` written under the story alone |
 | `LS::test_the_warnings_of_every_drive_ride_on_the_outcome_in_order` | every drive's warnings, in arrival order, on the `done` outcome and on a later escalation's |
-| `LS::test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase` | an escalated drive writes the started rows `escalated`, triggers the stop for the story and reaches no later subtask |
-| `LS::test_a_lane_that_finds_the_stop_fired_drives_nothing` | a stop already fired: only the story `stopped`, no board read, `primary` kept |
+| `LS::test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase` | a review that leaves a blocker: the subtask's and the story's rows `escalated`, the stop triggered for the story, no agent of a later subtask launched |
+| `LS::test_a_lane_that_finds_the_stop_fired_drives_nothing` | a stop already fired: only the story `stopped`, no agent launched, `primary` kept; no board read, since the first subtask's card is gone and nothing fails |
 | `LS::test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one` | on a resume the plan's checkpoint is handed on and the lenient read never made |
 | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask` | rows `the storys resolver checkpoint`, `only another cards resolver checkpoint`: the resolver continues from the story's own checkpoint only |
 | `LS::test_an_escalation_after_the_base_keeps_the_base_on_its_outcome` | an escalation after the base was built carries the base |

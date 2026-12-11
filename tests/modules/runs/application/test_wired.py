@@ -30,6 +30,7 @@ from unlit.modules.runs.application.services.detach_run_service import DetachRun
 from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
@@ -196,6 +197,7 @@ def test_every_service_builder_builds_over_the_apps_ports():
 
     built = {
         "drivers": w.drivers(run),
+        "lanes": w.lanes(run, poster),
         "supervisors": w.supervisors(run, poster),
         "integrations": w.integrations(run),
         "preflights": w.preflights(),
@@ -216,6 +218,7 @@ def test_every_service_builder_builds_over_the_apps_ports():
 
     assert {name: type(service) for name, service in built.items()} == {
         "drivers": SubtaskDriveService,
+        "lanes": LaneService,
         "supervisors": SuperviseService,
         "integrations": IntegrationService,
         "preflights": StoryPreflightService,

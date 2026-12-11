@@ -203,14 +203,16 @@ class Wired:
     def drivers(self, run: Run) -> SubtaskDriveService:
         return SubtaskDriveService(self.app.ports.runs.walker(run))
 
-    def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
+    def lanes(self, run: Run, poster: RunCommentService) -> LaneService:
         ports = self.app.ports.runs
         bases = BasesService(ports.steps, ports.walker(run), ports.records)
-        lane = LaneService(
+        return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
             StoryRecorderService, poster,
         )
-        return SuperviseService(ports.graph, lane)
+
+    def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
+        return SuperviseService(self.app.ports.runs.graph, self.lanes(run, poster))
 
     def integrations(self, run: Run) -> IntegrationService:
         ports = self.app.ports.runs

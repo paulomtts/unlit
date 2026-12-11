@@ -1,10 +1,17 @@
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+import contextlib
+import json
+import sqlite3
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
+from tests.fakes.edges import fresh_sandbox
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
 from tests.fakes.fake_run_records import FakeRunRecords
@@ -12,9 +19,13 @@ from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from tests.modules.runs.builders import a_checkpoint, a_story_plan, a_subtask_plan
+from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
+from tests.modules.runs.application.wired import SPREAD_UUIDS, TASK_PHASES, CardSeed, Wired, git, wired
+from tests.modules.runs.builders import a_story_plan, a_subtask_plan
 from unlit.kernel.stop import StopSignal
+from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.comments import compose_base_failed, compose_done, compose_escalated
+from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -22,7 +33,13 @@ from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import BaseFailed, BoardError, BoardLockError, WorkflowStepError
+from unlit.modules.runs.domain.errors import (
+    BaseFailed,
+    BoardError,
+    BoardLockError,
+    RecordsRefusedError,
+    WorkflowStepError,
+)
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.resume import RunCheckpoint
@@ -57,7 +74,6 @@ PLANNED_S = PlannedStory(story=STORY_S, level=0, bases={"s1": A, "s2": "m7/s1"},
 PLANNED_J = PlannedStory(story=STORY_J, level=1, bases={"j1": BRANCH}, tip=J_TIP)
 CARDS = {S: ("s1", "s2"), J: ("j1",), J0: ()}
 OTHERS_OUTCOME = LaneOutcome(kind="done", story=OTHER_STORY, level=0)
-TURN = a_checkpoint("s1", 4, "turn", phase="review", digest=TASK_DIGEST)
 PLAN_CHECKPOINT = "checkpoint 9 of s1"
 CLEAN = TipMerge(conflict=False, files=(), already_merged=False)
 CONFLICT = TipMerge(conflict=True, files=("src/app.py",), already_merged=False)
@@ -130,9 +146,7 @@ class LaneRig:
 def a_lane_rig(
     *,
     drives: Mapping[str, SubtaskDrive | BaseException] | None = None,
-    triggers: Mapping[str, str] | None = None,
     open_checkpoints: Mapping[tuple[str, str], RunCheckpoint | Exception] | None = None,
-    failing: Sequence[str] = (),
     refs: Mapping[str, bool] | None = None,
     resolved: Mapping[str, str | None] | None = None,
     ensured: BaseException | None = None,
@@ -147,13 +161,12 @@ def a_lane_rig(
         board.board.add_card(f"story {story_id}", card_id=story_id)
         for subtask_id in subtask_ids:
             board.board.add_card(f"subtask {subtask_id}", card_id=subtask_id, parent_id=story_id)
-    board.failing = set(failing)
     steps = FakeWorkflowSteps(
         refs={A: True, B: True} if refs is None else refs, resolved=resolved, ensured=ensured,
         merges={A: CLEAN, B: CLEAN} if merges is None else merges, verdict=verdict, journal=journal,
     )
     bases = BasesService(steps, FakeSubtaskWalker(ends, journal), records)
-    driver = FakeSubtaskDriver(drives, journal, triggers)
+    driver = FakeSubtaskDriver(drives, journal)
     outbox = FakeOutboxRecords(witness=lambda: len(journal), records=records)
     comments = CommentOutboxService(outbox, board, FakeClock(NOW))
     return LaneRig(journal, records, board, bases, driver, outbox, comments)
@@ -225,172 +238,437 @@ def ended(lane: LaneService, story, plan: SupervisorPlan) -> LaneOutcome:
     return finished[story.id]
 
 
+VERIFIED = ("true",)
+BLOCKED = Answers({"unresolved_blockers": ["b1"]})
+"""The review that leaves a blocker, so its subtask's walk escalates."""
+BLOCKED_DETAIL = (
+    "phase 'review' gate 'review_blockers_gate' failed: blocked=review, detail=review left 1 unresolved blocker(s): b1"
+)
+STARTED = [("s1", "started"), (S, "started")]
+"""What the lane writes as it starts its first subtask."""
+Call = Callable[[], object]
+Arrange = Callable[[Wired], object]
+
+
+class CallingAgent(ScriptedAgent):
+    """A scripted agent that calls `calls[n]`, when there is one, before it plays the launch that `n` others precede;
+    what the call raises ends that launch, which is then not in `launches`. The launch that `dying` others precede exits
+    1 once played."""
+
+    def __init__(
+        self,
+        plays: Mapping[str, Sequence[Play]] | None = None,
+        calls: Mapping[int, Call] | None = None,
+        dying: int | None = None,
+    ) -> None:
+        super().__init__(plays)
+        self.calls = dict(calls or {})
+        self.dying = dying
+
+    def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Any:
+        launch = len(self.launches)
+        self.calls.get(launch, lambda: None)()
+        played = super().play(argv, cwd, stdout_path)
+        return replace(played, exit_code=1) if launch == self.dying else played
+
+
+class StoppingClock(FakeClock):
+    """A clock at `NOW` that triggers `stop` for the story `OTHER_STORY` whenever it is read."""
+
+    def __init__(self, stop: StopSignal) -> None:
+        super().__init__(NOW)
+        self.stop = stop
+
+    def now(self) -> datetime:
+        self.stop.trigger(OTHER_STORY)
+        return super().now()
+
+
+@dataclass(frozen=True)
+class HeldLane:
+    """The lane of the story `S` of one recorded run, not started."""
+
+    w: Wired
+    service: LaneService
+    plan: SupervisorPlan
+    digest: str
+    run_id: str
+
+    def run(self, stop: StopSignal, finished: dict[str, LaneOutcome]) -> str:
+        [story] = self.plan.stories
+        return self.service.run(
+            story, plan=self.plan, repo_dir=self.w.repository, commands=list(VERIFIED), allow_no_verification=False,
+            task_digest=self.digest, stop=stop, finished=finished,
+        )
+
+    def written(self) -> list[tuple[str, str]]:
+        """The title and the status of each story and subtask row the store took for this run after its plan, in the
+        order of its events."""
+        with self.w.app.run_store.connect() as connection:
+            rows = connection.execute(
+                "SELECT payload FROM events WHERE run_id = ? AND kind IN ('story_upsert', 'subtask_upsert')"
+                " ORDER BY seq", (self.run_id,),
+            ).fetchall()
+        titles = {card: title for title, card in self.w.ids.items()}
+        payloads = [json.loads(row["payload"]) for row in rows]
+        return [(titles[each["card_id"]], each["status"]) for each in payloads if each["status"] != "pending"]
+
+    def stored(self) -> dict[str, str]:
+        """The title of the story and of each subtask with its status as the store holds it now."""
+        titles = {card: title for title, card in self.w.ids.items()}
+        run = self.w.run(self.run_id)
+        assert run is not None
+        return {titles[row.card_id]: row.status for story in run.stories for row in (story, *story.subtasks)}
+
+
+def a_board() -> Wired:
+    """The program at `NOW` with the story `S` of the milestone `M` on its board, its subtask `s2` blocked by `s1`."""
+    w = wired(
+        cards=[CardSeed("M"), CardSeed(S, parent="M"), CardSeed("s1", parent=S), CardSeed("s2", parent=S, blocked_by=["s1"])],
+        now=NOW, uuids=SPREAD_UUIDS,
+    )
+    w.app.ports.runs.records.locate(w.repository)
+    return w
+
+
+def playing(
+    w: Wired,
+    plays: Mapping[str, Sequence[Play]] | None = None,
+    calls: Mapping[int, Call] | None = None,
+    dying: int | None = None,
+) -> CallingAgent:
+    """The agent `w` launches from now on."""
+    agent = CallingAgent(plays, calls, dying)
+    w.fakes.launcher.agent = agent
+    return agent
+
+
+def launch_at(subtask: str, phase: str) -> int:
+    """How many launches precede the first one of `phase` of `subtask` in a lane whose every launch passes."""
+    return ("s1", "s2").index(subtask) * len(TASK_PHASES) + TASK_PHASES.index(phase)
+
+
+@contextlib.contextmanager
+def held_lane(w: Wired, clock: Clock | None = None) -> Iterator[HeldLane]:
+    """The lane of a fresh run of `M`, as the engine builds it: the run is held and its plan recorded in the real store.
+    Its comments are queued at the time of `clock`, the program's clock when none is given."""
+    pre = w.milestone_preflights().preflight(
+        w.ids["M"], root=w.repository, base_branch="main", branch_prefix="m7", max_concurrent=3, commands=VERIFIED,
+    )
+    ports = w.app.ports.runs
+    with w.engine().recorded(pre) as held:
+        poster = RunCommentService(
+            CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock if clock is None else clock,
+            pre.run_id, held.token,
+        )
+        plan = supervisor_plan(pre.plan.stories, pre.levels, held.rows, branch_prefix="m7", base_branch="main")
+        w.fakes.commands.directories.update(str(row.worktree_path) for row in subtasks_of(w, plan).values())
+        digest = ports.steps.workflow_digests(None, None)["task"]
+        yield HeldLane(w, w.lanes(pre.run_record, poster), plan, digest, pre.run_id)
+
+
+def subtasks_of(w: Wired, plan: SupervisorPlan) -> dict[str, SubtaskRun]:
+    """The planned row of each subtask of `S` by its title."""
+    _, rows = plan.rows[w.ids[S]]
+    return {title: rows[w.ids[title]] for title in ("s1", "s2")}
+
+
+def launched(w: Wired, agent: ScriptedAgent) -> list[tuple[str, str]]:
+    """The subtask's title and the phase of each launch `agent` played, in order."""
+    titles = {card: title for title, card in w.ids.items()}
+    return [(titles[launch.brief.parent.parent.name], launch.phase) for launch in agent.launches]
+
+
+def phases(subtask: str, names: Sequence[str] = TASK_PHASES) -> list[tuple[str, str]]:
+    return [(subtask, phase) for phase in names]
+
+
+def walked(subtask: str, status: str) -> list[tuple[str, str]]:
+    """What the store takes when the walk of `subtask` ends `status`: the walk's row, then the lane's."""
+    return [(subtask, status), (subtask, status)]
+
+
+def outcome(w: Wired, kind: str, subtask: str | None = None, completed: Sequence[str] = (), **fields: object) -> LaneOutcome:
+    """The outcome of `S`, its subtasks given by title."""
+    return LaneOutcome(
+        kind=kind, story=w.ids[S], level=0, subtask=None if subtask is None else w.ids[subtask],
+        completed=tuple(w.ids[title] for title in completed), **fields,
+    )
+
+
 def test_a_clean_lane_drives_each_subtask_in_order_and_answers_its_tip():
-    lane, journal = a_lane()
+    w = a_board()
+    agent = playing(w)
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    tip = run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w) as lane:
+        tip = lane.run(stop, finished)
 
-    assert tip == S_TIP
-    assert journal == [
-        *clean(S_ROW, S1_ROW, stop, first=True), *clean(S_ROW, S2_ROW, stop, first=False), story_written(S_ROW, "done"),
+    rows = subtasks_of(w, lane.plan)
+    assert tip == rows["s2"].branch
+    assert lane.written() == [
+        *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "done"),
     ]
-    assert finished == {OTHER_STORY: OTHERS_OUTCOME, S: LaneOutcome(kind="done", story=S, level=0, completed=("s1", "s2"))}
+    assert launched(w, agent) == [*phases("s1"), *phases("s2")]
+    assert [(argv, cwd) for argv, cwd, _ in w.fakes.commands.calls] == [
+        (["true"], str(rows["s1"].worktree_path)), (["true"], str(rows["s2"].worktree_path)),
+    ]
+    assert git(w.repository, "merge-base", rows["s1"].branch, tip) == git(w.repository, "rev-parse", rows["s1"].branch)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME, w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
     assert finished[OTHER_STORY] is OTHERS_OUTCOME
     assert (stop.triggered, stop.primary) == (False, None)
 
 
-def test_the_warnings_of_every_drive_ride_on_the_outcome_in_order():
-    first = SubtaskDrive("done", warnings=("w1",))
-    lane, _ = a_lane(drives={"s1": first, "s2": SubtaskDrive("done", warnings=("w2", "w3"))})
-    escalating, _ = a_lane(drives={"s1": first, "s2": SubtaskDrive("escalated", "review", "gave up", warnings=("w2",))})
+def misreported(w: Wired, plan: SupervisorPlan, subtask: str, reported: str) -> str:
+    """The warning of the review of `subtask` that answered the plan hash `reported`."""
+    branch = subtasks_of(w, plan)[subtask].branch
+    recorded = git(w.repository, "log", "-1", "--format=%(trailers:key=Plan-Hash,valueonly)", branch).strip()
+    return (
+        f"phase 'review' gate 'plan_hash_gate_adapter' warned: review reported plan_hash {reported}, but docs_commit"
+        f" recorded {recorded}; the recorded value is authoritative and the report is ignored (the plan file may have"
+        " changed after its trailers were written)."
+    )
+
+
+def warned_lane(last_review: Mapping[str, object]) -> tuple[LaneOutcome, list[str]]:
+    """The outcome of a lane in a new sandbox whose `s1` review misreports its plan hash, whose first agent of `s2` dies
+    once and whose `s2` review misreports its plan hash and answers `last_review`; and the three warnings of these, in
+    order."""
+    fresh_sandbox()
+    w = a_board()
+    reviews = [Answers({"plan_hash": "fffffff1"}), Answers({"plan_hash": "fffffff2", **last_review})]
+    playing(w, {"review": reviews}, dying=launch_at("s2", "explore"))
     finished: dict[str, LaneOutcome] = {}
+    with held_lane(w) as lane:
+        try:
+            lane.run(StopSignal(), finished)
+        except LaneEscalated as escalated:
+            finished[w.ids[S]] = escalated.outcome
+    return finished[w.ids[S]], [
+        misreported(w, lane.plan, "s1", "fffffff1"),
+        "phase 'explore': attempt 1 ended harness_error (the harness exited 1); dispatching once more",
+        misreported(w, lane.plan, "s2", "fffffff2"),
+    ]
 
-    run(lane, STORY_S, a_plan(PLANNED_S), StopSignal(), finished)
-    with pytest.raises(LaneEscalated) as caught:
-        run(escalating, STORY_S, a_plan(PLANNED_S), StopSignal(), {})
 
-    assert finished[S].warnings == ("w1", "w2", "w3")
-    assert (caught.value.outcome.warnings, caught.value.outcome.completed) == (("w1", "w2"), ("s1",))
+def test_the_warnings_of_every_drive_ride_on_the_outcome_in_order():
+    done, warnings = warned_lane({})
+    escalated, until_the_blocker = warned_lane({"unresolved_blockers": ["b1"]})
+
+    assert (done.kind, list(done.warnings)) == ("done", warnings)
+    assert (escalated.kind, list(escalated.warnings)) == ("escalated", until_the_blocker[:2])
+    assert len(escalated.completed) == 1
 
 
 def test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase():
-    lane, journal = a_lane(drives={"s1": SubtaskDrive("escalated", failed_phase="review", detail="gave up after 3 attempts")})
+    w = a_board()
+    agent = playing(w, {"review": [BLOCKED]})
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    with pytest.raises(LaneEscalated) as caught:
-        run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w) as lane, pytest.raises(LaneEscalated) as caught:
+        lane.run(stop, finished)
 
-    assert caught.value.outcome == LaneOutcome(
-        kind="escalated", story=S, level=0, subtask="s1", failed_phase="review", detail="gave up after 3 attempts",
-    )
-    assert journal == [
-        *started(S_ROW, S1_ROW, stop, first=True), subtask_written(S, S1_ROW, "escalated"), story_written(S_ROW, "escalated"),
-    ]
-    assert (stop.triggered, stop.primary) == (True, S)
+    assert caught.value.outcome == outcome(w, "escalated", "s1", failed_phase="review", detail=BLOCKED_DETAIL)
+    assert lane.written() == [*STARTED, *walked("s1", "escalated"), (S, "escalated")]
+    assert lane.stored() == {S: "escalated", "s1": "escalated", "s2": "pending"}
+    assert launched(w, agent) == phases("s1")
+    assert (stop.triggered, stop.primary) == (True, w.ids[S])
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
 def test_a_stopped_drive_parks_the_lane_without_triggering_the_stop():
-    lane, journal = a_lane(drives={"s1": SubtaskDrive("stopped", before_phase="verify")})
+    w = a_board()
     stop = StopSignal()
+    agent = playing(w, calls={launch_at("s1", "review"): partial(stop.request, "pause")})
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    with pytest.raises(LaneStopped) as caught:
-        run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w) as lane, pytest.raises(LaneStopped) as caught:
+        lane.run(stop, finished)
 
-    assert caught.value.outcome == LaneOutcome(kind="stopped", story=S, level=0, subtask="s1", before_phase="verify")
-    assert journal == [
-        *started(S_ROW, S1_ROW, stop, first=True), subtask_written(S, S1_ROW, "stopped"), story_written(S_ROW, "stopped"),
-    ]
-    assert (stop.triggered, stop.primary) == (False, None)
+    assert caught.value.outcome == outcome(w, "stopped", "s1", before_phase="verify")
+    assert lane.written() == [*STARTED, *walked("s1", "stopped"), (S, "stopped")]
+    assert lane.stored() == {S: "stopped", "s1": "stopped", "s2": "pending"}
+    assert launched(w, agent) == phases("s1")
+    assert (stop.requested, stop.primary) == ("pause", None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
 def test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next():
-    lane, journal = a_lane(triggers={"s1": OTHER_STORY})
+    w = a_board()
+    agent = playing(w)
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    with pytest.raises(LaneStopped) as caught:
-        run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w, clock=StoppingClock(stop)) as lane, pytest.raises(LaneStopped) as caught:
+        lane.run(stop, finished)
 
-    assert caught.value.outcome == LaneOutcome(kind="stopped", story=S, level=0, subtask="s2", completed=("s1",))
+    assert caught.value.outcome == outcome(w, "stopped", "s2", completed=["s1"])
     assert caught.value.outcome.before_phase is None
-    assert journal == [*clean(S_ROW, S1_ROW, stop, first=True), story_written(S_ROW, "stopped")]
+    assert lane.written() == [*STARTED, *walked("s1", "done"), (S, "stopped")]
+    assert lane.stored() == {S: "stopped", "s1": "done", "s2": "pending"}
+    assert launched(w, agent) == phases("s1")
     assert (stop.triggered, stop.primary) == (True, OTHER_STORY)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
+def unlit(w: Wired, *args: str) -> None:
+    """Run the command line of `w` in its repository, as a person does beside the run."""
+    with contextlib.chdir(w.repository):
+        result = CliRunner().invoke(w.app.cli, list(args), obj=w.app)
+    assert result.exit_code == 0, result.output
+
+
+def without_the_subtask(w: Wired) -> None:
+    """The card `s1` deleted from the board."""
+    unlit(w, "delete", w.ids["s1"])
+
+
+def without_the_story(w: Wired) -> None:
+    """The card `s1` moved out of its story, and the story deleted from the board."""
+    unlit(w, "update", w.ids["s1"], "--parent", w.ids["M"])
+    unlit(w, "delete", w.ids[S], "--cascade")
+
+
+def without_checkpoints(w: Wired) -> None:
+    """The store's checkpoints table replaced by one with none of its columns, which no read or write can use."""
+    with w.app.run_store.connect() as connection:
+        connection.execute("ALTER TABLE checkpoints RENAME TO lost_checkpoints")
+        connection.execute("CREATE TABLE checkpoints (unusable TEXT)")
+        connection.commit()
+
+
+def losing_checkpoints_at(subtask: str) -> Arrange:
+    """The store's checkpoints unusable once the first agent of `subtask` runs, so its walk cannot save its next turn."""
+    return lambda w: playing(w, calls={launch_at(subtask, "explore"): partial(without_checkpoints, w)})
+
+
 def test_a_lane_that_finds_the_stop_fired_drives_nothing():
-    lane, journal = a_lane()
+    w = a_board()
+    agent = playing(w)
     stop = StopSignal()
     stop.trigger(OTHER_STORY)
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    with pytest.raises(LaneStopped) as caught:
-        run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w) as lane:
+        without_the_subtask(w)
+        with pytest.raises(LaneStopped) as caught:
+            lane.run(stop, finished)
 
-    assert caught.value.outcome == LaneOutcome(kind="stopped", story=S, level=0, subtask="s1")
-    assert journal == [story_written(S_ROW, "stopped")]
+    assert caught.value.outcome == outcome(w, "stopped", "s1")
+    assert lane.written() == [(S, "stopped")]
+    assert launched(w, agent) == []
     assert (stop.triggered, stop.primary) == (True, OTHER_STORY)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
-@pytest.mark.parametrize("lane_given, error, detail, before, row, completed", [
-    pytest.param({"drives": {"s1": RuntimeError("harness vanished")}}, RuntimeError, "RuntimeError: harness vanished",
-                 lambda stop: started(S_ROW, S1_ROW, stop, first=True), S1_ROW, (), id="the driver raises"),
-    pytest.param({"failing": ["s1"]}, BoardError, "BoardError: card s1 is failing",
-                 lambda stop: [("show", "s1", REPO)], S1_ROW, (), id="the subtasks board read fails"),
-    pytest.param({"failing": [S]}, BoardError, "BoardError: card S is failing",
-                 lambda stop: [("show", "s1", REPO), ("show", S, REPO)], S1_ROW, (), id="the storys board read fails"),
-    pytest.param({"open_checkpoints": {("s1", "task"): RuntimeError("checkpoints table unreadable")}}, RuntimeError,
-                 "RuntimeError: checkpoints table unreadable", lambda stop: started(S_ROW, S1_ROW, stop, first=True)[:-1],
-                 S1_ROW, (), id="the checkpoint read fails"),
-    pytest.param({"drives": {"s2": RuntimeError("harness vanished")}}, RuntimeError, "RuntimeError: harness vanished",
-                 lambda stop: [*clean(S_ROW, S1_ROW, stop, first=True), *started(S_ROW, S2_ROW, stop, first=False)],
-                 S2_ROW, ("s1",), id="the second subtasks driver raises"),
+UNSAVED = "no such column: seq"
+UNREAD = "lacks columns this unlit needs: checkpoints.agent"
+NO_CARD = "no card, issue, or document with id"
+
+
+@pytest.mark.parametrize("arrange, error, message, before, subtask, completed", [
+    pytest.param(losing_checkpoints_at("s1"), sqlite3.OperationalError, UNSAVED, STARTED, "s1", (),
+                 id="the driver raises"),
+    pytest.param(without_the_subtask, BoardError, f"{NO_CARD} {{s1}}", [], "s1", (), id="the subtasks board read fails"),
+    pytest.param(without_the_story, BoardError, f"{NO_CARD} {{S}}", [], "s1", (), id="the storys board read fails"),
+    pytest.param(without_checkpoints, RecordsRefusedError, UNREAD, STARTED, "s1", (), id="the checkpoint read fails"),
+    pytest.param(losing_checkpoints_at("s2"), sqlite3.OperationalError, UNSAVED,
+                 [*STARTED, *walked("s1", "done"), ("s2", "started")], "s2", ("s1",), id="the second subtasks driver raises"),
 ])
 def test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message(
-    lane_given, error, detail, before, row, completed,
+    arrange, error, message, before, subtask, completed,
 ):
-    lane, journal = a_lane(**lane_given)
+    w = a_board()
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    with pytest.raises(LaneEscalated) as caught:
-        run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w) as lane:
+        arrange(w)
+        with pytest.raises(LaneEscalated) as caught:
+            lane.run(stop, finished)
 
-    assert caught.value.outcome == LaneOutcome(
-        kind="escalated", story=S, level=0, subtask=row.card_id, detail=detail, completed=completed,
-    )
+    cause = caught.value.__cause__
+    assert type(cause) is error
+    assert message.format_map(w.ids) in str(cause)
+    assert caught.value.outcome == outcome(w, "escalated", subtask, completed, detail=f"{error.__name__}: {cause}")
     assert caught.value.outcome.failed_phase is None
-    assert type(caught.value.__cause__) is error
-    assert detail == f"{error.__name__}: {caught.value.__cause__}"
-    assert journal == [*before(stop), subtask_written(S, row, "escalated"), story_written(S_ROW, "escalated")]
-    assert (stop.triggered, stop.primary) == (True, S)
+    assert lane.written() == [*before, (subtask, "escalated"), (S, "escalated")]
+    assert (stop.triggered, stop.primary) == (True, w.ids[S])
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+
+
+def raising(error: BaseException) -> Call:
+    def call() -> None:
+        raise error
+
+    return call
 
 
 def test_a_keyboard_interrupt_from_the_driver_is_not_swallowed():
     interrupt = KeyboardInterrupt()
-    lane, journal = a_lane(drives={"s1": interrupt})
+    w = a_board()
+    playing(w, calls={launch_at("s1", "explore"): raising(interrupt)})
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
-    with pytest.raises(KeyboardInterrupt) as caught:
-        run(lane, STORY_S, a_plan(PLANNED_S), stop, finished)
+    with held_lane(w) as lane, pytest.raises(KeyboardInterrupt) as caught:
+        lane.run(stop, finished)
 
     assert caught.value is interrupt
-    assert journal == started(S_ROW, S1_ROW, stop, first=True)
+    assert lane.written() == STARTED
+    assert w.posts()["s1"] == []
     assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
-@pytest.mark.parametrize("open_checkpoints, resumed", [
-    pytest.param({("s1", "task"): TURN}, TURN, id="a turn under the task digest"),
-    pytest.param({("s1", "task"): a_checkpoint("s1", 4, "turn", phase="review", digest="task-digest-0")}, None,
-                 id="another digest"),
-    pytest.param({("s1", "task"): a_checkpoint("s1", 4, "parked", digest=TASK_DIGEST)}, None, id="no turn left"),
-    pytest.param({("s1", "integrate"): a_checkpoint("s1", 4, "turn", phase="resolve", workflow="integrate", digest=TASK_DIGEST)},
-                 None, id="only an integrate checkpoint"),
-    pytest.param({}, None, id="none"),
+def killed_at_implement(w: Wired) -> None:
+    """A first run of `M` whose process died while the agent implementing `s1` ran, a second ago: the newest checkpoint
+    of `s1` is its `implement` turn."""
+    playing(w, calls={launch_at("s1", "implement"): raising(KeyboardInterrupt())})
+    with held_lane(w) as lane, pytest.raises(KeyboardInterrupt):
+        lane.run(StopSignal(), {})
+    w.fakes.clock.advance(1)
+
+
+AFRESH = ("explore", "implement", "review")
+"""The agents of a walk from the first phase of a branch whose spec and plan are committed."""
+NO_TURN = "reason = 'parked', agent = json_set(agent, '$.current_turn', NULL, '$.queue', json('[]'))"
+
+
+@pytest.mark.parametrize("change, agents, resumed_at", [
+    pytest.param(None, ("implement", "review"), "implement", id="a turn under the task digest"),
+    pytest.param("UPDATE checkpoints SET digest = 'task-digest-0'", AFRESH, None, id="another digest"),
+    pytest.param(f"UPDATE checkpoints SET {NO_TURN}", AFRESH, None, id="no turn left"),
+    pytest.param("UPDATE checkpoints SET workflow = 'integrate'", AFRESH, None, id="only an integrate checkpoint"),
+    pytest.param("DELETE FROM checkpoints", AFRESH, None, id="none"),
 ])
-def test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh(open_checkpoints, resumed):
-    lane, journal = a_lane(open_checkpoints=open_checkpoints)
-    stop = StopSignal()
+def test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh(change, agents, resumed_at):
+    w = a_board()
+    killed_at_implement(w)
+    if change is not None:
+        with w.app.run_store.connect() as connection:
+            assert connection.execute(change).rowcount > 0
+            connection.commit()
+    agent = playing(w)
     finished: dict[str, LaneOutcome] = {}
 
-    tip = run(lane, STORY_S, a_plan(PLANNED_S, checkpoints={"s1": PLAN_CHECKPOINT}), stop, finished)
+    with held_lane(w) as held:
+        lane = replace(held, plan=replace(held.plan, checkpoints={w.ids["s1"]: PLAN_CHECKPOINT}))
+        tip = lane.run(StopSignal(), finished)
 
-    assert journal == [
-        *clean(S_ROW, S1_ROW, stop, first=True, resume_from=resumed), *clean(S_ROW, S2_ROW, stop, first=False),
-        story_written(S_ROW, "done"),
+    [comment] = w.posts()["s1"]
+    assert launched(w, agent) == [*phases("s1", agents), *phases("s2")]
+    assert [line for line in comment.splitlines() if "resumed" in line] == (
+        [] if resumed_at is None else [f"(resumed at {resumed_at})"]
+    )
+    assert lane.written() == [
+        *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "done"),
     ]
-    assert [entry[-1] for entry in journal if entry[0] == "drive"] == [resumed, None]
-    assert (tip, finished) == (S_TIP, {S: LaneOutcome(kind="done", story=S, level=0, completed=("s1", "s2"))})
+    assert (tip, finished) == (
+        subtasks_of(w, lane.plan)["s2"].branch, {w.ids[S]: outcome(w, "done", completed=["s1", "s2"])},
+    )
 
 
 def test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one():
