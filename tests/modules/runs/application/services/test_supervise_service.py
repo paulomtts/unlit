@@ -1,12 +1,16 @@
 import asyncio
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import Context, copy_context
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
+from tests.fakes.edges import REPO
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
@@ -15,10 +19,14 @@ from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver, ScriptedDrive
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
 from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
+from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, wired
 from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.logic.short_id import short_id
 from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
+from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -33,7 +41,6 @@ from unlit.modules.runs.domain.stack import RootPlan
 from unlit.modules.runs.domain.steps import SubtaskDrive, TipMerge, WalkEnd
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory, SupervisorPlan
 
-REPO = Path("/w/repo")
 SUITE = ("uv run pytest",)
 TASK_DIGEST = "task-digest-1"
 BASE = "m7/base"
@@ -42,11 +49,18 @@ CLEAN = TipMerge(conflict=False, files=(), already_merged=False)
 DONE = SubtaskDrive("done")
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 A, B, C, D, E, F = (a_card_uuid(letter * 8) for letter in "abcdef")
-J, N, Q, S, X = (a_card_uuid(digit * 8) for digit in "12345")
+J, N, Q, S = (a_card_uuid(digit * 8) for digit in "1234")
 GHOST = a_card_uuid("99999999")
 NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
 RUN_ID = "20260930T080030Z-0000000a"
 Gate = Callable[[StopSignal], SubtaskDrive]
+Hold = Callable[[], None]
+VERIFIED = ("true",)
+BLOCKED: Mapping[str, Sequence[Play]] = {"review": [Answers({"unresolved_blockers": ["b1"]})]}
+"""The plays of a subtask whose review leaves a blocker, so its walk escalates."""
+BLOCKED_DETAIL = (
+    "phase 'review' gate 'review_blockers_gate' failed: blocked=review, detail=review left 1 unresolved blocker(s): b1"
+)
 
 
 class CountingSlots(asyncio.Semaphore):
@@ -78,42 +92,12 @@ class CountingSlots(asyncio.Semaphore):
         super().release()
 
 
-class InFlight:
-    def __init__(self, slots: CountingSlots | None = None) -> None:
-        self.lock = threading.Lock()
-        self.now = 0
-        self.seen: list[tuple[int, int | None]] = []
-        self.slots = slots
-
-    def meeting(self, barrier: threading.Barrier) -> Gate:
-        def gate(stop: StopSignal) -> SubtaskDrive:
-            with self.lock:
-                self.now += 1
-                self.seen.append((self.now, None if self.slots is None else self.slots.held))
-            try:
-                barrier.wait(HANG_GUARD)
-            finally:
-                with self.lock:
-                    self.now -= 1
-            return DONE
-
-        return gate
-
-
 class Parking:
     def __init__(self) -> None:
         self.paused = threading.Event()
 
     def pause(self) -> None:
         self.paused.set()
-
-
-def meeting(barrier: threading.Barrier) -> Gate:
-    def gate(stop: StopSignal) -> SubtaskDrive:
-        barrier.wait(HANG_GUARD)
-        return DONE
-
-    return gate
 
 
 def setting(event: threading.Event, answer: SubtaskDrive = DONE) -> Gate:
@@ -255,107 +239,281 @@ def steps_of(journal: list[tuple]) -> list[tuple[str, str]]:
     return marks
 
 
+def a_milestone(
+    title: str, stories: Mapping[str, Sequence[str]], blocked_by: Mapping[str, Sequence[str]] | None = None,
+) -> list[CardSeed]:
+    """The seeds of the milestone `title`, its `stories` (each title with its subtasks' titles), a story blocked by the
+    stories `blocked_by` names and each subtask by the one before it."""
+    seeds = [CardSeed(title)]
+    for name, subtasks in stories.items():
+        seeds.append(CardSeed(name, parent=title, blocked_by=(blocked_by or {}).get(name, ())))
+        seeds.extend(
+            CardSeed(subtask, parent=name, blocked_by=subtasks[k - 1:k] if k else ())
+            for k, subtask in enumerate(subtasks)
+        )
+    return seeds
+
+
+def a_board(*milestones: list[CardSeed]) -> Wired:
+    """The program over `REPO` at `NOW` with `milestones` on its board, every card with its own short id; `REPO` is
+    located."""
+    w = wired(cards=[seed for seeds in milestones for seed in seeds], now=NOW, uuids=SPREAD_UUIDS)
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+class LaneAgents(ScriptedAgent):
+    """A scripted agent of its own for each subtask of `worktrees` (each worktree with its subtask's title), playing that
+    subtask's `plays`.
+
+    At a subtask's first launch its title is added to `driven`, then its hold of `holds`, when it has one, is called
+    before the launch is played. `seen` has, for each first launch, how many subtasks were between their first launch and
+    the end of their review, this one included, and how many slots `slots` had given out (`None` without `slots`). The
+    launches are each subtask's agent's, in `agents`; `launches` stays empty."""
+
+    def __init__(
+        self,
+        worktrees: Mapping[Path, str],
+        holds: Mapping[str, Hold],
+        plays: Mapping[str, Mapping[str, Sequence[Play]]],
+        slots: CountingSlots | None,
+    ) -> None:
+        super().__init__()
+        self.worktrees = worktrees
+        self.holds = holds
+        self.agents = {title: ScriptedAgent(plays.get(title)) for title in worktrees.values()}
+        self.slots = slots
+        self.lock = threading.Lock()
+        self.flying: set[str] = set()
+        self.driven: list[str] = []
+        self.seen: list[tuple[int, int | None]] = []
+
+    def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Any:
+        title = self.worktrees[cwd]
+        agent = self.agents[title]
+        if not agent.launches:
+            with self.lock:
+                self.flying.add(title)
+                self.driven.append(title)
+                self.seen.append((len(self.flying), None if self.slots is None else self.slots.held))
+            self.holds.get(title, lambda: None)()
+        try:
+            return agent.play(argv, cwd, stdout_path)
+        finally:
+            if agent.launches[-1].phase == "review":
+                with self.lock:
+                    self.flying.discard(title)
+
+
+@dataclass(frozen=True)
+class Lanes:
+    """The lanes of one recorded milestone run, not started. `context` is the one its run is held in: what is written
+    there is that run's."""
+
+    service: SuperviseService
+    plan: SupervisorPlan
+    digest: str
+    run_id: str
+    context: Context
+
+    async def supervise(
+        self, stop: StopSignal, *, max_concurrent: int = 3, slots: asyncio.Semaphore | None = None,
+    ) -> list[LaneOutcome]:
+        supervising = self.service.supervise(
+            self.plan, repo_dir=REPO, commands=VERIFIED, allow_no_verification=False, task_digest=self.digest,
+            max_concurrent=max_concurrent, stop=stop, slots=slots,
+        )
+        return await asyncio.create_task(supervising, context=self.context)
+
+
+@contextmanager
+def recorded(w: Wired, milestone: str, prefix: str = "m7") -> Iterator[Lanes]:
+    """The lanes of a fresh run of `milestone`, its branches under `prefix`, as the engine builds them: the run is held
+    and its plan recorded in the real store, and its subtasks' worktrees are directories of the command runner."""
+    pre = w.milestone_preflights().preflight(
+        w.ids[milestone], root=REPO, base_branch="main", branch_prefix=prefix, max_concurrent=3, commands=VERIFIED,
+    )
+    ports = w.app.ports.runs
+    with w.engine().recorded(pre) as held:
+        poster = RunCommentService(
+            CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock, pre.run_id, held.token,
+        )
+        plan = supervisor_plan(pre.plan.stories, pre.levels, held.rows, branch_prefix=prefix, base_branch="main")
+        w.fakes.commands.directories.update(str(worktree) for worktree in worktrees(w, plan))
+        digest = ports.steps.workflow_digests(None, None)["task"]
+        yield Lanes(w.supervisors(pre.run_record, poster), plan, digest, pre.run_id, copy_context())
+
+
+def worktrees(w: Wired, *plans: SupervisorPlan) -> dict[Path, str]:
+    """The worktree of each subtask `plans` record, with the subtask's title."""
+    titles = {card: title for title, card in w.ids.items()}
+    return {
+        worktree_for(REPO, row.branch): titles[card]
+        for plan in plans for _story, subtasks in plan.rows.values() for card, row in subtasks.items()
+    }
+
+
+def agents(
+    w: Wired,
+    *lanes: Lanes,
+    holds: Mapping[str, Hold] | None = None,
+    plays: Mapping[str, Mapping[str, Sequence[Play]]] | None = None,
+    slots: CountingSlots | None = None,
+) -> LaneAgents:
+    """The agents of every subtask of `lanes`, which `w` launches from now on."""
+    playing = LaneAgents(worktrees(w, *(each.plan for each in lanes)), holds or {}, plays or {}, slots)
+    w.fakes.launcher.agent = playing
+    return playing
+
+
+def meets(barrier: threading.Barrier) -> Hold:
+    def hold() -> None:
+        barrier.wait(HANG_GUARD)
+
+    return hold
+
+
+def waits(event: threading.Event) -> Hold:
+    def hold() -> None:
+        assert event.wait(HANG_GUARD)
+
+    return hold
+
+
+def lane_done(w: Wired, story: str, *completed: str) -> LaneOutcome:
+    """The outcome of the first-wave story `story` that finished its subtasks `completed`."""
+    return done(w.ids[story], 0, *(w.ids[subtask] for subtask in completed))
+
+
+def lane_blocked(w: Wired, story: str, subtask: str) -> LaneOutcome:
+    """The outcome of the first-wave story `story` that led the escalation, at the review of its `subtask`."""
+    return LaneOutcome(
+        kind="escalated", story=w.ids[story], level=0, subtask=w.ids[subtask], failed_phase="review",
+        detail=BLOCKED_DETAIL, primary=True,
+    )
+
+
+def stored(w: Wired, lanes: Lanes) -> dict[str, str]:
+    """The title of each story and subtask of the run of `lanes` with its status as the store holds it now."""
+    titles = {card: title for title, card in w.ids.items()}
+    run = w.run(lanes.run_id)
+    assert run is not None
+    return {titles[row.card_id]: row.status for story in run.stories for row in (story, *story.subtasks)}
+
+
 def test_every_ready_story_runs_at_once_and_each_keeps_its_subtask_order():
-    plan = a_plan(a_story(A, "a1", "a2"), a_story(B, "b1"), a_story(C, "c1"))
-    together = meeting(threading.Barrier(3))
-    service, _, journal = a_service(plan, drives={"a1": together, "b1": together, "c1": together})
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"], "C": ["c1"]}))
+    together = meets(threading.Barrier(3))
     stop = StopSignal()
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds={"a1": together, "b1": together, "c1": together})
 
-    outcomes = asyncio.run(supervising(service, plan, stop, max_concurrent=3))
+        outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3))
 
-    assert outcomes == [done(A, 0, "a1", "a2"), done(B, 0, "b1"), done(C, 0, "c1")]
-    assert driven(journal).index("a1") < driven(journal).index("a2")
-    assert sorted(driven(journal)) == ["a1", "a2", "b1", "c1"]
+    assert outcomes == [lane_done(w, "A", "a1", "a2"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1")]
+    assert playing.driven.index("a1") < playing.driven.index("a2")
+    assert sorted(playing.driven) == ["a1", "a2", "b1", "c1"]
+    assert stored(w, lanes) == dict.fromkeys(["A", "a1", "a2", "B", "b1", "C", "c1"], "done")
     assert (stop.triggered, stop.primary) == (False, None)
 
 
 def test_no_more_than_max_concurrent_lanes_run():
-    plan = a_plan(a_story(A, "a1"), a_story(B, "b1"), a_story(C, "c1"), a_story(D, "d1"))
-    flight = InFlight()
-    pairs = flight.meeting(threading.Barrier(2))
-    service, _, _ = a_service(plan, drives=dict.fromkeys(["a1", "b1", "c1", "d1"], pairs))
+    w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1"], "C": ["c1"], "D": ["d1"]}))
+    pairs = meets(threading.Barrier(2))
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds=dict.fromkeys(["a1", "b1", "c1", "d1"], pairs))
 
-    outcomes = asyncio.run(supervising(service, plan, StopSignal(), max_concurrent=2))
+        outcomes = asyncio.run(lanes.supervise(StopSignal(), max_concurrent=2))
 
-    assert max(now for now, _ in flight.seen) == 2
-    assert len(flight.seen) == 4
-    assert outcomes == [done(A, 0, "a1"), done(B, 0, "b1"), done(C, 0, "c1"), done(D, 0, "d1")]
+    assert max(flying for flying, _ in playing.seen) == 2
+    assert len(playing.seen) == 4
+    assert outcomes == [
+        lane_done(w, "A", "a1"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1"), lane_done(w, "D", "d1"),
+    ]
 
 
 def test_two_calls_sharing_one_semaphore_never_exceed_it_combined():
-    first = a_plan(a_story(A, "a1"), a_story(B, "b1"), a_story(C, "c1"))
-    second = a_plan(a_story(D, "d1"), a_story(E, "e1"), a_story(F, "f1"))
+    w = a_board(
+        a_milestone("M", {"A": ["a1"], "B": ["b1"], "C": ["c1"]}),
+        a_milestone("N", {"D": ["d1"], "E": ["e1"], "F": ["f1"]}),
+    )
     slots = CountingSlots(2)
-    flight = InFlight(slots)
-    pairs = flight.meeting(threading.Barrier(2))
-    service, _, _ = a_service(first, second, drives=dict.fromkeys(["a1", "b1", "c1", "d1", "e1", "f1"], pairs))
-    stops = (StopSignal(), StopSignal())
-
-    async def both() -> list[list[LaneOutcome]]:
-        return await asyncio.gather(
-            supervising(service, first, stops[0], max_concurrent=3, slots=slots),
-            supervising(service, second, stops[1], max_concurrent=3, slots=slots),
+    pairs = meets(threading.Barrier(2))
+    with recorded(w, "M") as first, recorded(w, "N", "m8") as second:
+        playing = agents(
+            w, first, second, holds=dict.fromkeys(["a1", "b1", "c1", "d1", "e1", "f1"], pairs), slots=slots,
         )
 
-    outcomes = asyncio.run(both())
+        async def both() -> list[list[LaneOutcome]]:
+            return await asyncio.gather(
+                first.supervise(StopSignal(), max_concurrent=3, slots=slots),
+                second.supervise(StopSignal(), max_concurrent=3, slots=slots),
+            )
+
+        outcomes = asyncio.run(both())
 
     assert outcomes == [
-        [done(A, 0, "a1"), done(B, 0, "b1"), done(C, 0, "c1")],
-        [done(D, 0, "d1"), done(E, 0, "e1"), done(F, 0, "f1")],
+        [lane_done(w, "A", "a1"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1")],
+        [lane_done(w, "D", "d1"), lane_done(w, "E", "e1"), lane_done(w, "F", "f1")],
     ]
-    assert len(flight.seen) == 6
-    assert all(now <= held <= 2 for now, held in flight.seen)
+    assert len(playing.seen) == 6
+    assert all(flying <= held <= 2 for flying, held in playing.seen)
     assert (slots.peak, slots.acquired, slots.held) == (2, 6, 0)
 
 
 def test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots():
-    x_plan = a_plan(a_story(X, "x1"))
-    y_plan = a_plan(a_story(A, "a1"), a_story(B, "b1"), a_story(C, "c1"))
+    w = a_board(a_milestone("M", {"X": ["x1"]}), a_milestone("N", {"A": ["a1"], "B": ["b1"], "C": ["c1"]}))
     y_running = threading.Event()
     slots = CountingSlots(2)
-    y_drive = setting(y_running)
-    service, _, _ = a_service(
-        x_plan, y_plan, drives={"x1": waiting(y_running, ESCALATED), "a1": y_drive, "b1": y_drive, "c1": y_drive},
-    )
     x_stop, y_stop = StopSignal(), StopSignal()
-
-    async def both() -> list[list[LaneOutcome]]:
-        return await asyncio.gather(
-            supervising(service, x_plan, x_stop, max_concurrent=3, slots=slots),
-            supervising(service, y_plan, y_stop, max_concurrent=3, slots=slots),
+    with recorded(w, "M") as x_lanes, recorded(w, "N", "m8") as y_lanes:
+        agents(
+            w, x_lanes, y_lanes, plays={"x1": BLOCKED}, slots=slots,
+            holds={"x1": waits(y_running), "a1": y_running.set, "b1": y_running.set, "c1": y_running.set},
         )
 
-    x_outcomes, y_outcomes = asyncio.run(both())
+        async def both() -> list[list[LaneOutcome]]:
+            return await asyncio.gather(
+                x_lanes.supervise(x_stop, max_concurrent=3, slots=slots),
+                y_lanes.supervise(y_stop, max_concurrent=3, slots=slots),
+            )
 
-    assert x_outcomes == [escalated(X, "x1")]
-    assert y_outcomes == [done(A, 0, "a1"), done(B, 0, "b1"), done(C, 0, "c1")]
-    assert (x_stop.primary, y_stop.triggered, y_stop.primary) == (X, False, None)
+        x_outcomes, y_outcomes = asyncio.run(both())
+
+    assert x_outcomes == [lane_blocked(w, "X", "x1")]
+    assert y_outcomes == [lane_done(w, "A", "a1"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1")]
+    assert (stored(w, x_lanes)["X"], stored(w, y_lanes)["C"]) == ("escalated", "done")
+    assert (x_stop.primary, y_stop.triggered, y_stop.primary) == (w.ids["X"], False, None)
     assert (slots.peak, slots.held) == (2, 0)
 
 
 def test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending():
-    plan = a_plan(a_story(A, "a1"), a_story(B, "b1", "b2"), a_story(C, "c1", blockers=(A,)))
+    w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1", "b2"], "C": ["c1"]}, blocked_by={"C": ["A"]}))
     b_running = threading.Event()
     agent = Parking()
+    stop = StopSignal()
 
-    def b1(stop: StopSignal) -> SubtaskDrive:
+    def b1() -> None:
         stop.register(agent)
         b_running.set()
         assert agent.paused.wait(HANG_GUARD)
-        return SubtaskDrive("stopped", before_phase="verify")
 
-    service, _, journal = a_service(plan, drives={"a1": waiting(b_running, ESCALATED), "b1": b1})
-    stop = StopSignal()
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds={"a1": waits(b_running), "b1": b1}, plays={"a1": BLOCKED})
 
-    outcomes = asyncio.run(supervising(service, plan, stop, max_concurrent=3))
+        outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3))
 
     assert outcomes == [
-        escalated(A, "a1"),
-        LaneOutcome(kind="stopped", story=B, level=0, subtask="b1", before_phase="verify"),
-        LaneOutcome(kind="pending", story=C, level=1),
+        lane_blocked(w, "A", "a1"),
+        LaneOutcome(kind="stopped", story=w.ids["B"], level=0, subtask=w.ids["b1"], before_phase="mark_in_progress"),
+        LaneOutcome(kind="pending", story=w.ids["C"], level=1),
     ]
-    assert sorted(driven(journal)) == ["a1", "b1"]
-    assert (stop.triggered, stop.primary) == (True, A)
+    assert sorted(playing.driven) == ["a1", "b1"]
+    assert stored(w, lanes) == {
+        "A": "escalated", "a1": "escalated", "B": "stopped", "b1": "stopped", "b2": "pending", "C": "pending",
+        "c1": "pending",
+    }
+    assert (stop.triggered, stop.primary) == (True, w.ids["A"])
 
 
 def holding_until_stopped(event: threading.Event) -> Gate:
