@@ -25,15 +25,7 @@ EDGES = (
 
 BUNDLES = ("FakeEdges",)
 
-LEGACY_RUNS = (
-    "FakeSubtaskWalker",
-    "FakeWorkflowSteps",
-    "FakeGraphRunner",
-    "FakeSubtaskDriver",
-    "FakeRunRecords",
-    "FakeOutboxRecords",
-    "FakeRunsBoard",
-)
+LEGACY_RUNS = ()
 
 LEGACY_WORKFLOW = (
     "FakeAgentLauncher",

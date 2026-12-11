@@ -455,16 +455,14 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 `tests/modules/runstore/adapters/test_db_watch_reader.py`; `IW` is `tests/modules/runstore/application/test_watch.py`;
 `CW` is `tests/cli/commands/test_watch.py`; `XW` is `tests/acceptance/test_watch.py`.
 For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selection.py`.
-For the card preflight: `CF` is `tests/modules/runs/application/services/test_card_preflight_service.py`; `RB` is
-`tests/modules/runs/application/ports/test_runs_board.py`; `DE` is `tests/modules/runs/domain/test_errors.py`; `DP` is
-`tests/modules/runs/domain/test_preflight.py`.
+For the card preflight: `CF` is `tests/modules/runs/application/services/test_card_preflight_service.py`; `DE` is
+`tests/modules/runs/domain/test_errors.py`; `DP` is `tests/modules/runs/domain/test_preflight.py`.
 
 For the card run: `KR` is `tests/modules/runs/application/services/test_card_run_service.py`; `KD` is
 `tests/modules/runs/application/services/test_subtask_drive_service.py`; `KS` is
 `tests/modules/runs/application/logic/test_card_run_status.py`; `KC` is
 `tests/modules/runs/application/logic/test_card_outcome_comment.py`; `DC` is `tests/modules/runs/domain/test_claims.py`;
-`DS` is `tests/modules/runs/domain/test_steps.py`; `PR` is `tests/modules/runs/application/ports/test_run_records.py`;
-`PW` is `tests/modules/runs/application/ports/test_subtask_walker.py`.
+`DS` is `tests/modules/runs/domain/test_steps.py`.
 
 For the detached runs: `HO` is `tests/modules/runs/application/services/test_hand_off_service.py`; `DX` is
 `tests/modules/runs/application/services/test_detach_run_service.py`; `RN` is
@@ -591,7 +589,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_failed_best_effort_board_phase_shows_up_in_warnings:2015` | reshaped | `KR::test_the_warnings_are_a_new_list_the_drive_s_first`, `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | the warnings are the report's own; the command prints the payload unchanged |
 | `test_the_runners_own_warnings_join_the_summarys_in_the_payload:2036` | reshaped | `KR::test_the_warnings_are_a_new_list_the_drive_s_first`, `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | the warnings are the report's own; the command prints the payload unchanged |
 | `test_the_run_id_is_minted_from_the_clock_the_caller_injected:2069` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `RN::test_run` | row `a clean card run is reported`: the run id is minted from the clock |
-| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_recorded_holds_then_records_started_and_yields_the_token`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the rows are written through `RunRecords` over `FakeRunRecords`; the replay compares them over the real store |
+| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_recorded_holds_then_records_started_and_yields_the_token`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the rows are read back from the real store; the replay compares them with `am`'s |
 | `test_no_run_artifact_is_written_inside_the_repository:2123` | left |  | a run's rows live in the run store and nowhere in the repository: no `unlit` code writes a run artifact there, and no test lists the repository's files after a run |
 | `test_the_events_open_with_the_run_story_and_subtask_lines:2147` | reshaped | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the recording's events open `lease_acquired`, `run_upsert`, `story_upsert`, `subtask_upsert`, and the replay compares them |
 | `test_the_rows_exist_even_when_the_first_agent_phase_blows_up:2165` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `KR::test_recorded_holds_then_records_started_and_yields_the_token` | the run, story and subtask rows are recorded before the drive starts |
@@ -913,10 +911,10 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_refuse_claimed_for_an_unseen_project_creates_no_project_row:11495` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_reads_of_a_missing_database_create_nothing` | no project row is created by a read (Finding 32) |
 | `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight`; that a refused hold takes nothing is `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_live_lease_refuses_a_second_hold_with_nothing_taken` (Finding 33) |
 | `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written`, `DE::test_a_run_still_live_names_its_holder_its_heartbeat_age_and_unlit_status` | row `lease-held`; the text names `unlit status` |
-| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, is the adapter's order (Finding 33) |
+| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `tests/modules/runstore/adapters/test_db_run_holds.py::test_release_frees_the_claims_then_the_lease` | claims, then lease, is the adapter's order (Finding 33) |
 | `test_a_card_run_is_refused_while_another_live_run_claims_the_card:11620` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written`, `RN::test_run` | row `a card another run claims` of `RN` |
 | `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir:11662` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
-| `test_a_dead_claim_does_not_refuse:11692` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`, `tests/modules/runstore/application/test_find_live_claim.py::test_liveness_is_judged_at_the_clocks_now_on_this_host`, `tests/modules/runstore/domain/test_lease_row.py::test_is_live`, `PR::test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims` | proved in links: a claim under a lease judged dead is skipped over real rows, and the judgement is the lease row's |
+| `test_a_dead_claim_does_not_refuse:11692` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`, `tests/modules/runstore/application/test_find_live_claim.py::test_liveness_is_judged_at_the_clocks_now_on_this_host`, `tests/modules/runstore/domain/test_lease_row.py::test_is_live` | proved in links: a claim under a lease judged dead is skipped over real rows, and the judgement is the lease row's |
 | `test_the_lease_is_bound_before_the_first_journal_line:11718` | reshaped | `KR::test_recorded_holds_then_records_started_and_yields_the_token` | the lease is bound before the run row is written |
 | `test_a_card_run_releases_its_claims_on_every_exit:11753` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | the claims are released on every exit |
 | `test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3:11797` | reshaped | `CN::test_a_lost_lease_is_an_envelope_at_exit_3` | the raise from real rows is Finding 70's |
@@ -983,14 +981,14 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_watch_since_seq_and_since_both_filter:13729` | reshaped | `IW::test_watch_follows`, `IW::test_watch` | row `since-and-since-seq-both-filter`; row `since-and-since-seq` |
 | `test_watch_follow_since_seq_project_created_later:13769` | reshaped | `IW::test_watch_follows` | row `since-seq-project-created-later` |
 | `test_preflight_card_refuses_a_parentless_card_and_creates_no_run_directory:13845` | reshaped | `CF::test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read` | row `a root card`; "no run directory" is `records.journal == []` |
-| `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `another run`; `_plant_lease` is `FakeRunRecords(claims=...)`; `_claim_rows` unchanged is the fake keeping its holders |
+| `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `another run`; `_plant_lease` is a claim another live run holds in the store; `_claim_rows` unchanged is the store left as it was |
 | `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | reshaped | `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | `fake_board.writes == []` is `board.board.writes == []`; no run directory, recorded run or claim row is `records.journal == []` |
 | `test_preflight_card_records_the_suite_and_the_opt_out:13916` | moved | `CF::test_a_card_run_records_the_suite_and_the_opt_out` |  |
 | `test_preflight_card_records_the_launcher_and_its_warning:13937` | moved | `CF::test_a_card_run_records_the_launcher_and_its_warning` |  |
 | `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | reshaped | `KR::test_a_card_run_ends`, `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` (the service hands every flag to the preflight); the detach half: `DX` |
 | `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` row `launcher-and-warning`; the detach half: `DX` |
 | `test_inside_recorded_card_run_the_run_is_recorded_and_leased_but_not_driven:14051` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | the `started` rows are written under the hold before the driver is built |
-| `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, then the records closed is the adapter's (Finding 33) |
+| `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `tests/modules/runstore/adapters/test_db_run_holds.py::test_release_frees_the_claims_then_the_lease` | claims, then lease, then the records closed is the adapter's (Finding 33) |
 | `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
 | `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | `controlled` runs the drive under the hold's token; the comment is posted before the release |
 | `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | rows `runtime-error`, `keyboard-interrupt` |
@@ -1005,7 +1003,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_the_detached_child_adopts_the_lease_reports_then_releases_before_closing:14498` | reshaped | `HO::test_the_child_adopts_runs_the_engine_reports_then_releases` | the records closed after the release are `RunRecords.adopt`'s contract; the adoption over real rows is `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_adopted_lease_writes_under_its_token` (`test_orchestrate.md` Finding 46) |
 | `test_the_detached_child_reports_a_handled_error_and_releases:14537` | reshaped | `HO::test_the_child_reports_a_reported_error_under_the_lease_and_returns` | `am`'s `UnknownCardError` is not a `runs` error: rows `a-value-error`, `a-claim`, `a-refused-store` stand for `HANDLED` |
 | `test_a_crashing_detached_child_writes_no_report_and_still_releases:14559` | reshaped | `HO::test_a_crashing_child_writes_no_report_and_still_releases` | |
-| `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | reshaped | `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises`, `PR::test_release_handed_off_is_journalled` | claims, then lease, then the records closed is the adapter's (`test_orchestrate.md` Finding 46) |
+| `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | reshaped | `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises`, `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_handed_off_hold_releases_nothing_until_release_handed_off` | claims, then lease, then the records closed is the adapter's (`test_orchestrate.md` Finding 46) |
 | `test_reset_records_a_stopped_run_canceled_through_one_journal_line:14660` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards`, `ZC::test_reset` | row `reset`; both worktree rows: reset has no worktree port, so it cannot touch one; the one `run_upsert`, its `seq`, the lease row gone and the rebuilt status are the adapter's (Finding 46) |
 | `test_reset_closes_a_run_that_never_saved_a_checkpoint:14711` | reshaped | `ZC::test_reset` | row `no-checkpoint` |
 | `test_reset_journals_canceled:14725` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards` | `record_run` gets `canceled`; the raw line is the adapter's (Finding 46) |
@@ -1167,9 +1165,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 |---|---|
 | `DE::test_a_parentless_card_refusal_is_a_runtime_error_carrying_its_message` | `ParentlessCardError` is a `RuntimeError` carrying the caller's message |
 | `DP::test_a_card_preflight_is_frozen_and_equal_by_value` | `CardPreflight` is frozen and equal by value |
-| `RB::test_show_answers_one_runs_card_with_its_parent_status_and_blockers` | the fake's `show` answers `runs`' `Card` with its parent, derived status and blockers |
-| `RB::test_a_missing_card_shown_is_runs_board_error` | an unknown card's `show` is `runs`' `BoardError` with the board's message and kind |
-| `RB::test_a_down_or_failing_board_reaches_nothing` | rows `a down board refuses a show`, `a failing card refuses its show` |
 | `CF::test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read` | row `a card whose parent id is empty` |
 | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `a run with the id this run would mint`: a card run excludes no run's claims |
 | `CF::test_a_board_refusal_leaves_nothing_behind` | an unknown card, a parent the board does not know and a board that is down |
@@ -1180,16 +1175,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `DC::test_a_lease_holder_is_frozen_and_equal_by_value` | `LeaseHolder` is frozen and equal by value |
 | `DE::test_a_held_lease_or_claim_keeps_its_holder` | `LeaseHeldError` and `ClaimHeldError` keep their holder and name it |
 | `DS::test_a_drive_s_skipped_phases_default_to_empty_and_take_part_in_equality` | `SubtaskDrive.skipped`: its default, its equality, and last so positional constructions keep their meaning |
-| `PR::test_a_run_write_is_journalled` | the fake journals `record_run` |
-| `PR::test_hold_yields_the_token_and_releases_it_on_leaving` | the fake's `hold` yields its token and journals `hold` then `release` |
-| `PR::test_hold_releases_on_an_exception_and_lets_it_through` | rows `runtime-error`, `keyboard-interrupt` |
-| `PR::test_a_refused_hold_raises_before_yielding_and_releases_nothing` | rows `lease-held`, `claim-held` |
-| `PR::test_controlled_applies_its_controls_in_order_then_runs_the_work` | the fake's controls reach the stop before the work, in order |
-| `PR::test_controlled_lets_an_exception_of_the_work_through` | no `closed` after a failing work |
-| `PW::test_task_walks_answer_their_drives_in_order_and_are_journalled` | the fake's `walk_task` journals every argument |
-| `PW::test_a_scripted_task_walk_exception_is_raised` | a refused walk and a checkpoint of another digest |
-| `PW::test_a_task_walk_past_the_last_drive_is_a_bug_of_the_test` | a `LookupError` past the last scripted drive |
-| `PW::test_task_walks_leave_the_integrate_ends_alone` | `drives` and `ends` are consumed apart |
 | `KD::test_the_walk_s_drive_comes_back_unchanged` | every field of the walk's drive, `warnings` and `skipped` included |
 | `KD::test_a_walk_failure_propagates_as_the_same_object` | rows `checkpoint-mismatch`, `walk-refused` |
 | `KS::test_a_cancel_closes_the_run_and_nothing_else_changes_the_walk_s_status` | row `cancel-done`: a cancel that reaches a done walk closes the run `canceled`, the walk's rows stay `done` (the card run's late-cancel row moved here: no edge sits between the walk's end and the final control sweep) |
@@ -1203,7 +1188,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `QD::test_cancel_beats_pause_in_the_effective_command` | the effective command of a lease's life |
 | `QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one` | rows `lease`, `no-lease` |
 | `QI::test_the_store_is_asked_as_the_located_repository_not_as_the_path_typed` | the store gets the resolved repository folder, not `--repo-dir` as typed |
-| `PR::test_a_control_request_answers_its_script_and_is_journalled` | rows `answered`, `refused`, `unscripted` |
 | `DE::test_a_control_refusal_keeps_its_kind_and_reads_as_its_message` | `ControlRefusedError` reads as its message, unlike `RecordsRefusedError` |
 | `QP::test_a_pause_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
 | `QC::test_a_cancel_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
@@ -1214,11 +1198,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `tests/modules/runs/contract/test_commands.py::test_the_control_commands_are_frozen_and_compare_by_value` | `PauseRun`, `CancelRun` |
 | `tests/modules/runs/contract/test_results.py::test_the_control_results_are_frozen_and_compare_by_value` | `ControlRequested`, `ControlRefused` |
 | `tests/modules/runs/contract/test_results.py::test_a_pause_or_a_cancel_is_requested_or_refused` | the members of `PauseResult` and `CancelResult` |
-| `PR::test_locate_answers_the_located_folder_or_raises_its_refusal` | the fake's `locate`: rows `located`, `refused`; `located_from` keeps the folder as typed |
-| `PR::test_live_lease_answers_the_runs_holder_and_none_for_another_run` | the fake's `live_lease`: rows `held`, `another-run`, `none` |
-| `PR::test_checkpoint_cards_lists_the_runs_pairs_once_in_order_and_is_journalled` | the fake's `checkpoint_cards`: the run's sorted distinct pairs, journalled |
-| `PR::test_load_run_answers_the_held_run_inside_a_hold` | the fake's `held_runs`: outside, inside and after the hold |
-| `PR::test_a_hold_refusal_is_raised_on_entry_after_the_hold_is_journalled` | the fake's `hold_refusal`: raised on entry, nothing released |
 | `ZC::test_a_reset_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
 | `CZ::test_reset_without_a_run_id_is_a_usage_error` | exit 2, the controller never asked |
 | `CZ::test_reset_help_names_its_argument_and_options` | the help's two sentences, `RUN_ID`, `--repo-dir`, `--pretty` |

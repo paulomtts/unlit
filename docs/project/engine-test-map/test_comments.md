@@ -5,9 +5,8 @@ the composers (l. 1-367); card `bf93cdf1` maps the outbox (`enqueue`, `flush`, l
 
 Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `D` is
 `tests/modules/runs/domain/test_comment.py`, `F` is `tests/modules/runs/application/services/test_comment_outbox_service.py`,
-`W` is `tests/modules/runs/application/logic/test_outbox_warning.py`, `B` is
-`tests/modules/runs/application/ports/test_runs_board.py`, `K` is
-`tests/modules/runs/application/ports/test_outbox_records.py`, `O` is `tests/modules/runs/domain/test_outbox.py`, `G` is
+`W` is `tests/modules/runs/application/logic/test_outbox_warning.py`, `O` is
+`tests/modules/runs/domain/test_outbox.py`, `G` is
 `tests/modules/runs/domain/test_board.py`, `E` is `tests/modules/runs/domain/test_errors.py`.
 
 ## Findings
@@ -19,7 +18,7 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
    drive's results, and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]`
    compares the done comment's spec, plan and `Plan-Hash` lines, which come from them.
 2. Queuing and posting (`enqueue`, `flush`), the post's author `unlit`, and recognising an already-posted comment by its
-   last `unlit-key:` line are proved over `FakeOutboxRecords` and `FakeRunsBoard` (`F`). Closed by card `bf93cdf1`.
+   last `unlit-key:` line are proved over the real store and the real board (`F`). Closed by card `bf93cdf1`.
 3. The rename to `unlit` (`unlit · …`, `unlit-key:`, `unlit resume|logs|status|run`) is the design's (P3 §5), and
    `as_unlit` (`tests/scenario/masking.py`) rewrites `am-key:` and the word `am` in the recordings, so the replay needs
    no deviation for it. None, by design.
@@ -51,10 +50,9 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 - `_warning` → `outbox_warning` in `unlit/modules/runs/application/logic/outbox_warning.py`.
 - `store_outbox.COMMENT_ATTEMPTS` → the store's; `runs` reads it as `FailureCount.limit`
   (`unlit/modules/runs/domain/outbox.py`).
-- The in-file `FakeBoard` (`down`, `fail_cards`, `lock_timeout`) → `FakeRunsBoard` (`down`, `failing`, `lock_error`) in
-  `tests/fakes/fake_runs_board.py`.
-- `_Crash`, `CrashOnFirstMark` → `FakeOutboxRecords`' scripted `mark_comment_posted` error
-  (`tests/fakes/fake_outbox_records.py`).
+- The in-file `FakeBoard` (`down`, `fail_cards`, `lock_timeout`) → the real board in the state that refuses (`F`: a folder
+  the board refuses, a card gone from it, a lock file that is a folder).
+- `_Crash`, `CrashOnFirstMark` → the state the crash leaves (`F`: the comment on the board, its row still pending).
 - `board.BoardError`, `locks.LockTimeoutError` → `BoardError`, `BoardLockError` in `unlit/modules/runs/domain/errors.py`.
 
 ## Tests
@@ -145,10 +143,6 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
   (`NoRunOpenError`, no run held), nothing counted, the comment left on the board.
 - `W::test_the_warning_says_retry_or_abandoned`, `W::test_the_warning_ends_with_the_error_s_text_as_given`: the two
   wordings, the boundary, the error's text as given.
-- `B::test_a_scripted_failure_reaches_nothing`, `B::test_a_scripted_lock_error_raises_on_entry_and_holds_nothing`, and
-  the rest of `B`: `FakeRunsBoard` against `RunsBoard`'s contract.
-- `K::test_a_key_already_queued_in_any_state_is_left_as_it_was`, `K::test_the_filters`, and the rest of `K`:
-  `FakeOutboxRecords` against `OutboxRecords`' contract.
 - `O::test_a_failure_count_is_abandoned_from_its_limit`: `FailureCount.abandoned` at the boundary; `O` also pins both
   values frozen.
 - `G::test_a_board_comment_ignores_an_unknown_key`.
