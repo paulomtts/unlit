@@ -1,125 +1,74 @@
 import asyncio
 import contextlib
 import fcntl
-import json
 import shlex
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import pytest
 from typer.testing import CliRunner
 
-from tests.fakes.edges import DATA, NOW, REPO
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_command_runner import a_result
-from tests.fakes.scripted_agent import Answers, Garbles, Passes, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, TASK_PHASES, TEMPLATE, CardSeed, Wired, git, wired
+from tests.fakes.edges import DATA, REPO
+from tests.fakes.scripted_agent import Answers, Garbles, Passes
+from tests.modules.runs.application.services.milestone_program import (
+    BLOCKED,
+    BLOCKED_DETAIL,
+    BOTH_WRITE,
+    CHECK,
+    GREEN_SUITE,
+    HANG_GUARD,
+    INTEGRATED_BRANCH,
+    INTEGRATED_WORKTREE,
+    NO_FINDINGS,
+    PREFIX,
+    RED_SUITE,
+    DoneClock,
+    Steering,
+    a_board,
+    a_leftover_comment,
+    a_story,
+    base,
+    blocked_at_the_review,
+    board_lock,
+    board_lock_refused,
+    branch,
+    data_files,
+    ended,
+    finished,
+    integrated,
+    launched,
+    lease_rows,
+    merged_into_the_integration,
+    misreported,
+    playing,
+    posted,
+    refused,
+    run_id,
+    run_rows,
+    stored,
+    suites,
+    tokens,
+    two_stories,
+    verifying,
+    written,
+)
+from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, Wired, git, wired
 from tests.modules.runs.graph_works import Killed
-from unlit.kernel.stop import Command, StopSignal
-from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated, compose_run_end
-from unlit.modules.runs.application.logic.integration_order import integration_branch
-from unlit.modules.runs.application.logic.run_id import mint_run_id
-from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
+from unlit.kernel.stop import Command
+from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.ports.graph_runner import GraphRunner
-from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
-from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import CheckpointMismatchError, WorkflowStepError
-from unlit.modules.runs.domain.lane import LaneOutcome
-from unlit.modules.runs.domain.models import CheckConfig, Run
-from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
+from unlit.modules.runs.domain.models import Run
 
-PREFIX = "m3"
-CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
-EARLIER_RUN = "20251231T235900Z-0000beef"
-
-
-HANG_GUARD = 30.0
-BLOCKED = Answers({"unresolved_blockers": ["b1"]})
-"""The review that leaves a blocker, so its subtask's walk escalates."""
-BLOCKED_DETAIL = (
-    "phase 'review' gate 'review_blockers_gate' failed: blocked=review, detail=review left 1 unresolved blocker(s): b1"
-)
-GREEN_SUITE, RED_SUITE = a_result(), a_result("1 failed", 1)
-NO_FINDINGS = (["uv", "run", "pytest", "-q"], a_result('{"findings": []}'))
-"""The command of `CHECK`, printing a findings document with no finding."""
-BOTH_WRITE = "IMPLEMENTATION.md"
-"""The file every implementing agent writes, so the branches of two stories that do not depend on each other conflict."""
-INTEGRATED_BRANCH = integration_branch(PREFIX)
-INTEGRATED_WORKTREE = worktree_for(REPO, INTEGRATED_BRANCH)
-Call = Callable[[], object]
-
-
-class CallingAgent(ScriptedAgent):
-    """A scripted agent that calls `calls[card, phase]`, when there is one, before it plays a launch of `phase` for the
-    card id `card`."""
-
-    def __init__(self, plays: Mapping[str, Sequence[Play]], calls: Mapping[tuple[str, str], Call]) -> None:
-        super().__init__(plays)
-        self.calls = dict(calls)
-
-    def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Any:
-        attempt = stdout_path.parent
-        self.calls.get((attempt.parent.name, attempt.name.partition(".")[0]), lambda: None)()
-        return super().play(argv, cwd, stdout_path)
-
-
-class DoneClock(FakeClock):
-    """A clock at `NOW` that calls `call` once, at its first reading after the card titled `title` is `done` on the board
-    of `w`."""
-
-    def __init__(self, w: Wired, title: str, call: Call) -> None:
-        super().__init__(NOW)
-        self.w = w
-        self.title = title
-        self.call: Call | None = call
-
-    def now(self) -> Any:
-        call = self.call
-        if call is not None and self.w.statuses()[self.title] == "done":
-            self.call = None
-            call()
-        return super().now()
-
-
-class Steering:
-    """The stops of the runs of `w` whose supervisor is built by `supervisors`: each is the very signal a pause or a
-    cancel of that run is requested on."""
-
-    def __init__(self, w: Wired) -> None:
-        self.w = w
-        self.stops: list[StopSignal] = []
-
-    @property
-    def stop(self) -> StopSignal:
-        """The stop of the run whose lanes started last."""
-        return self.stops[-1]
-
-    def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
-        return Steered(self.w.app.ports.runs.graph, self.w.lanes(run, poster), self.stops)
-
-
-class Steered(SuperviseService):
-    """A supervisor that adds the stop it is given to `stops` before any lane starts."""
-
-    def __init__(self, graph: GraphRunner, lane: LaneService, stops: list[StopSignal]) -> None:
-        super().__init__(graph, lane)
-        self.stops = stops
-
-    async def supervise(self, plan: SupervisorPlan, *, stop: StopSignal, **given: Any) -> list[LaneOutcome]:
-        self.stops.append(stop)
-        return await super().supervise(plan, stop=stop, **given)
 
 
 class Parking:
@@ -132,77 +81,9 @@ class Parking:
         self.paused.set()
 
 
-def a_story(title: str, *subtasks: str, blocked_by: Sequence[str] = (), done: Sequence[str] = ()) -> list[CardSeed]:
-    """The seeds of the story `title` of the milestone `M`, blocked by the stories `blocked_by`, with `subtasks`, each
-    blocked by the one before it; each card titled in `done` is `done`."""
-    return [
-        CardSeed(title, parent="M", blocked_by=blocked_by, status="done" if title in done else None),
-        *(
-            CardSeed(each, parent=title, blocked_by=subtasks[k - 1:k] if k else (), status="done" if each in done else None)
-            for k, each in enumerate(subtasks)
-        ),
-    ]
-
-
-def a_board(*stories: Sequence[CardSeed]) -> Wired:
-    """The program over `REPO` at `NOW` with the milestone `M` and `stories` on its board, every card with its own short
-    id, every worktree a run of `M` may cut a directory of the command runner, and `bwrap` able to start; `REPO` is
-    located."""
-    w = wired(
-        cards=[CardSeed("M"), *(seed for seeds in stories for seed in seeds)], uuids=SPREAD_UUIDS, probes={"bwrap": 0},
-    )
-    w.fakes.commands.directories.update(
-        str(worktree_for(REPO, name))
-        for name in (INTEGRATED_BRANCH, *(of(w, title) for of in (branch, base) for title in w.ids))
-    )
-    w.app.ports.runs.records.locate(REPO)
-    return w
-
-
-def two_stories() -> Wired:
-    """`a_board` of `A` (`a1`, then `a2`) and `B` (`b1`)."""
-    return a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
-
-
 def two_stories_and_their_dependent() -> Wired:
     """`a_board` of `A` (`a1`, then `a2`), `B` (`b1`), and `C` (`c1`) blocked by both."""
     return a_board(a_story("A", "a1", "a2"), a_story("B", "b1"), a_story("C", "c1", blocked_by=["A", "B"]))
-
-
-def branch(w: Wired, title: str) -> str:
-    """The branch of the subtask `title`."""
-    return subtask_branch(PREFIX, SubtaskPlan(w.ids[title], title, "todo"))
-
-
-def base(w: Wired, title: str) -> str:
-    """The branch of the merged base of the story `title`."""
-    return f"{PREFIX}/base-{w.ids[title][:8]}"
-
-
-def finished(w: Wired, *subtasks: str) -> None:
-    """The branch of each of `subtasks`, cut from `main` with one commit that adds `<subtask>.txt`."""
-    for title in subtasks:
-        git(REPO, "checkout", "-q", "-b", branch(w, title), "main")
-        (REPO / f"{title}.txt").write_text(f"{title}\n", encoding="utf-8")
-        git(REPO, "add", "--all")
-        git(REPO, "commit", "-q", "-m", f"finish {title}")
-    git(REPO, "checkout", "-q", "main")
-
-
-def playing(
-    w: Wired,
-    plays: Mapping[str, Sequence[Play]] | None = None,
-    calls: Mapping[tuple[str, str], Call] | None = None,
-) -> None:
-    """`w` launches from now on an agent that plays `plays` and makes `calls`, each keyed by a card's title and a
-    phase."""
-    by_card = {(w.ids[title], phase): call for (title, phase), call in (calls or {}).items()}
-    w.fakes.launcher.agent = CallingAgent(plays or {}, by_card)
-
-
-def verifying(w: Wired, *answers: object) -> None:
-    """The suite `true` answers `answers` from now on, one a run, its last one repeating."""
-    w.fakes.commands.answers = [(["true"], list(answers))]
 
 
 def run_of_m(w: Wired) -> dict[str, Any]:
@@ -213,10 +94,6 @@ def run_of_m(w: Wired) -> dict[str, Any]:
 def run_milestone(w: Wired, supervisors: SuperviseFactory | None = None, **overrides: Any) -> dict[str, Any]:
     """The report of a fresh run of `M`, its arguments updated with `overrides`."""
     return w.milestone_runs(supervisors).run(**{**run_of_m(w), **overrides})
-
-
-def run_id(w: Wired) -> str:
-    return mint_run_id(w.ids["M"], NOW)
 
 
 def ask(w: Wired, *commands: Command) -> None:
@@ -251,71 +128,10 @@ def run_asked_after_the_last_drive(w: Wired, *commands: Command) -> dict[str, An
     return run_milestone(w)
 
 
-def stored(w: Wired, run: str | None = None) -> Run:
-    """The run `run` as the store holds it now; the run of `M` at `NOW` when none is given."""
-    found = w.run(run_id(w) if run is None else run)
-    assert found is not None
-    return found
-
-
-def written(w: Wired, *kinds: str) -> list[dict[str, Any]]:
-    """What each event of `kinds` the store took says, of every run, oldest first."""
-    with w.app.run_store.connect() as connection:
-        rows = connection.execute("SELECT kind, payload FROM events ORDER BY seq").fetchall()
-    return [json.loads(row["payload"]) for row in rows if row["kind"] in kinds]
-
-
-def run_rows(w: Wired) -> list[str]:
-    """The status of each run row the store took, of every run, oldest first."""
-    return [row["status"] for row in written(w, "run_upsert")]
-
-
-def launched(w: Wired) -> list[str]:
-    """The title of each subtask an agent was launched for, in the order of their first launches."""
-    titles = {card: title for title, card in w.ids.items() if title.islower()}
-    agent = w.fakes.launcher.agent
-    assert agent is not None
-    cards = dict.fromkeys(launch.brief.parent.parent.name for launch in agent.launches)
-    return [titles[card] for card in cards if card in titles]
-
-
 def driven(w: Wired) -> list[tuple[str, str]]:
     """Each subtask of `launched` with the branch the store says it is based on."""
     bases = {row.card_id: row.base_branch for story in stored(w).stories for row in story.subtasks}
     return [(title, bases[w.ids[title]]) for title in launched(w)]
-
-
-def suites(w: Wired) -> list[str]:
-    """The folder of each run of the suite `true`, in order."""
-    return [cwd for argv, cwd, _ in w.fakes.commands.calls if argv == ["true"]]
-
-
-def merged_into_the_integration(w: Wired) -> list[str]:
-    """The branch each merge commit of the integration branch's first-parent line took in, oldest first; empty when there
-    is no such branch."""
-    if not git(REPO, "branch", "--list", INTEGRATED_BRANCH).strip():
-        return []
-    subjects = git(REPO, "log", "--first-parent", "--merges", "--reverse", "--format=%s", INTEGRATED_BRANCH)
-    return [subject.split("'")[1] for subject in subjects.splitlines()]
-
-
-def ended(w: Wired, report: dict[str, Any], total: int, token: str | None = None) -> str:
-    """The run-end comment of the run of `M` that answered `report`, `total` subtasks planned, under the lease `token`,
-    the only one a run took when none is given."""
-    if token is None:
-        [token] = tokens(w)
-    return compose_run_end(
-        run_id=run_id(w), milestone_id=w.ids["M"], token=token, payload={**report, "total": total},
-        branch_prefix=PREFIX, base_branch="main",
-    ).body
-
-
-def integrated(w: Wired, *, resolved: Sequence[str]) -> dict[str, Any]:
-    """The `integrated` of a report that merged `A` and `B`, the conflicts of the stories `resolved` resolved."""
-    return {
-        "branch": INTEGRATED_BRANCH, "worktree": str(INTEGRATED_WORKTREE), "merged": [w.ids["A"], w.ids["B"]],
-        "resolved": [w.ids[title] for title in resolved],
-    }
 
 
 def the_base_of_c(w: Wired) -> dict[str, Any]:
@@ -359,20 +175,6 @@ def saved_under_another_digest(w: Wired, title: str) -> None:
         connection.commit()
 
 
-def board_lock() -> Path:
-    [lock] = DATA.rglob("*.board.lock")
-    return lock
-
-
-def board_lock_refused(w: Wired) -> None:
-    """The board's lock file replaced by a folder, so every take of the board's write lock is refused."""
-    with w.app.ports.runs.board.write_lock(REPO):
-        pass
-    lock = board_lock()
-    lock.unlink()
-    lock.mkdir()
-
-
 def board_is_locked() -> bool:
     """Whether someone holds the board's write lock."""
     for lock in DATA.rglob("*.board.lock"):
@@ -382,44 +184,6 @@ def board_is_locked() -> bool:
             except BlockingIOError:
                 return True
     return False
-
-
-def refused(key: str, card: str) -> str:
-    """The warning of the first post of the comment `key` on `card` that `board_lock_refused` refused."""
-    return (
-        f"board comment {key} on card {card} not posted (attempt 1 of 3), will retry: [Errno 21] Is a directory:"
-        f" '{board_lock()}'"
-    )
-
-
-def a_leftover_comment(w: Wired) -> None:
-    """A comment of an earlier run, queued on `M` and never posted."""
-    records = w.app.ports.runs.records
-    with records.hold(EARLIER_RUN, ()):
-        w.app.ports.runs.outbox.enqueue_comment(
-            run_id=EARLIER_RUN, card_id=w.ids["M"], key="k1", body="leftover", now=NOW,
-        )
-
-
-def tokens(w: Wired) -> list[str]:
-    """The token of each lease a run took, oldest first."""
-    return [row["token"] for row in written(w, "lease_acquired")]
-
-
-def lease_rows(w: Wired) -> list[tuple]:
-    """Each lease the store holds now: its run, its token and whether it takes control requests."""
-    with w.app.run_store.connect() as connection:
-        return [tuple(row) for row in connection.execute("SELECT run_id, token, accepting FROM run_leases").fetchall()]
-
-
-def posted(w: Wired) -> list[tuple[str, str]]:
-    """The card and the text of each comment `unlit` put on the board, in the order the board added them."""
-    board = w.app.ports.runs.board
-    added = [
-        (UUID(found.id), card, found.body)
-        for card in w.ids.values() for found in board.comment_list(card, repo_dir=REPO) if found.author == "unlit"
-    ]
-    return [(card, body) for _, card, body in sorted(added)]
 
 
 def phases(w: Wired) -> list[tuple[str, str]]:
@@ -433,11 +197,6 @@ def phases(w: Wired) -> list[tuple[str, str]]:
 
 def relaunch(w: Wired) -> str:
     return f"unlit run --milestone {w.ids['M']} --branch-prefix {PREFIX} --base-branch main"
-
-
-def data_files() -> list[Path]:
-    """Every file of the data folder."""
-    return sorted(path for path in DATA.rglob("*") if path.is_file())
 
 
 @pytest.mark.parametrize("overrides, message", [
@@ -554,16 +313,6 @@ def test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_i
     assert [git(REPO, "show", f"{branch(w, title)}:{parent}.txt") for title, parent in (("a2", "a1"), ("c1", "b1"))] == [
         "a1\n", "b1\n",
     ]
-
-
-def misreported(w: Wired, subtask: str, reported: str) -> str:
-    """The warning of the review of `subtask` that answered the plan hash `reported`."""
-    recorded = git(REPO, "log", "-1", "--format=%(trailers:key=Plan-Hash,valueonly)", branch(w, subtask)).strip()
-    return (
-        f"phase 'review' gate 'plan_hash_gate_adapter' warned: review reported plan_hash {reported}, but docs_commit"
-        f" recorded {recorded}; the recorded value is authoritative and the report is ignored (the plan file may have"
-        " changed after its trailers were written)."
-    )
 
 
 def test_every_drives_warnings_reach_the_report_in_census_order():
@@ -1060,12 +809,6 @@ def test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end():
     assert w.posts()["M"] == [
         ended(w, report, total=3, token=token) for report, token in zip((first, again), tokens(w), strict=True)
     ]
-
-
-def blocked_at_the_review(w: Wired) -> Steering:
-    """The review of `a1` leaves a blocker."""
-    playing(w, {"review": [BLOCKED]})
-    return Steering(w)
 
 
 def paused_in_the_implementation(w: Wired) -> Steering:
