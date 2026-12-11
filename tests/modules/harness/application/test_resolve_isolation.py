@@ -4,7 +4,7 @@ import re
 import pytest
 
 from tests.fakes.fake_probe_runner import FakeProbeRunner
-from tests.modules.harness.application.helpers import controller
+from tests.modules.harness.application.wired import controller
 from unlit.modules.harness.contract import (
     ISOLATION_NONE_WARNING,
     Isolation,
@@ -61,13 +61,13 @@ UNKNOWN_REQUEST = "isolation must be auto, bwrap, unshare or none, got {requeste
                  IsolationUnavailable("unshare", f"{SHOWN_UNSHARE} exited -9"), id="unshare-killed-by-a-signal"),
 ])
 def test_resolve_isolation(given, when, then):
-    assert controller(runner=FakeProbeRunner(given)).resolve_isolation(when) == then
+    assert controller(probes=FakeProbeRunner(given)).resolve_isolation(when) == then
 
 
 def test_auto_takes_bwrap_without_probing_unshare():
     runner = FakeProbeRunner({"bwrap": 0, "unshare": 0})
 
-    controller(runner=runner).resolve_isolation(ResolveIsolation("auto"))
+    controller(probes=runner).resolve_isolation(ResolveIsolation("auto"))
 
     assert runner.calls == [BWRAP_PROBE]
 
@@ -75,7 +75,7 @@ def test_auto_takes_bwrap_without_probing_unshare():
 def test_auto_falls_back_through_both_probes():
     runner = FakeProbeRunner({"bwrap": 1, "unshare": 0})
 
-    controller(runner=runner).resolve_isolation(ResolveIsolation("auto"))
+    controller(probes=runner).resolve_isolation(ResolveIsolation("auto"))
 
     assert runner.calls == [BWRAP_PROBE, UNSHARE_PROBE]
 
@@ -83,7 +83,7 @@ def test_auto_falls_back_through_both_probes():
 def test_none_probes_nothing():
     runner = FakeProbeRunner({"bwrap": 0, "unshare": 0})
 
-    controller(runner=runner).resolve_isolation(ResolveIsolation("none"))
+    controller(probes=runner).resolve_isolation(ResolveIsolation("none"))
 
     assert runner.calls == []
 
@@ -95,7 +95,7 @@ def test_none_probes_nothing():
 def test_an_explicit_mode_that_cannot_start_probes_only_itself(mode, probe):
     runner = FakeProbeRunner({"bwrap": 1, "unshare": 1})
 
-    result = controller(runner=runner).resolve_isolation(ResolveIsolation(mode))
+    result = controller(probes=runner).resolve_isolation(ResolveIsolation(mode))
 
     assert (type(result), runner.calls) == (IsolationUnavailable, [probe])
 
@@ -107,14 +107,14 @@ def test_an_explicit_mode_that_cannot_start_probes_only_itself(mode, probe):
 def test_an_explicit_mode_that_starts_probes_only_itself(mode, probe):
     runner = FakeProbeRunner({"bwrap": 0, "unshare": 0})
 
-    controller(runner=runner).resolve_isolation(ResolveIsolation(mode))
+    controller(probes=runner).resolve_isolation(ResolveIsolation(mode))
 
     assert runner.calls == [probe]
 
 
 def test_resolving_twice_probes_each_mode_once_in_total():
     runner = FakeProbeRunner({"bwrap": 1, "unshare": 1})
-    harness = controller(runner=runner)
+    harness = controller(probes=runner)
 
     first = harness.resolve_isolation(ResolveIsolation("auto"))
     second = harness.resolve_isolation(ResolveIsolation("auto"))
@@ -124,7 +124,7 @@ def test_resolving_twice_probes_each_mode_once_in_total():
 
 def test_a_cached_failure_is_answered_again_without_a_probe():
     runner = FakeProbeRunner({"bwrap": 1})
-    harness = controller(runner=runner)
+    harness = controller(probes=runner)
     unavailable = IsolationUnavailable("bwrap", f"{SHOWN_BWRAP} exited 1")
 
     first = harness.resolve_isolation(ResolveIsolation("bwrap"))
@@ -132,13 +132,13 @@ def test_a_cached_failure_is_answered_again_without_a_probe():
     second = harness.resolve_isolation(ResolveIsolation("bwrap"))
 
     assert (first, second, len(runner.calls)) == (unavailable, unavailable, 1)
-    fresh = controller(runner=FakeProbeRunner({"bwrap": 0}))
+    fresh = controller(probes=FakeProbeRunner({"bwrap": 0}))
     assert fresh.resolve_isolation(ResolveIsolation("bwrap")) == IsolationResolved(Isolation("bwrap", None))
 
 
 def test_a_runner_bug_propagates_and_is_not_remembered():
     runner = FakeProbeRunner({"bwrap": RuntimeError("runner bug")})
-    harness = controller(runner=runner)
+    harness = controller(probes=runner)
 
     with pytest.raises(RuntimeError, match="runner bug"):
         harness.resolve_isolation(ResolveIsolation("bwrap"))
@@ -150,7 +150,7 @@ def test_a_runner_bug_propagates_and_is_not_remembered():
 def test_a_runner_that_changes_its_argv_does_not_change_the_detail():
     runner = FakeProbeRunner({"bwrap": 1}, mutates=True)
 
-    result = controller(runner=runner).resolve_isolation(ResolveIsolation("bwrap"))
+    result = controller(probes=runner).resolve_isolation(ResolveIsolation("bwrap"))
 
     assert result == IsolationUnavailable("bwrap", f"{SHOWN_BWRAP} exited 1")
 
@@ -163,7 +163,7 @@ def test_a_runner_that_changes_its_argv_does_not_change_the_detail():
 ])
 def test_an_unknown_request_is_refused_and_probes_nothing(requested):
     runner = FakeProbeRunner({"bwrap": 0, "unshare": 0})
-    harness = controller(runner=runner)
+    harness = controller(probes=runner)
 
     with pytest.raises(ValueError, match=f"^{re.escape(UNKNOWN_REQUEST.format(requested=requested))}$"):
         harness.resolve_isolation(ResolveIsolation(requested))

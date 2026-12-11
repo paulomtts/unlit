@@ -42,11 +42,7 @@ LEGACY_WORKFLOW = ()
 
 LEGACY_SHARED = ("FakeBoardPort",)
 
-LEGACY_HARNESS = (
-    "FakeRunFolders",
-    "FakeLogTail",
-    "FakeProjectLocks",
-)
+LEGACY_HARNESS = ()
 
 LEGACY_BOARD = (
     "FakeCurrentProject",
@@ -86,7 +82,6 @@ LEGACY_RUNSTORE = (
 EDGE_MOCKS = ("Reexec",)
 
 LEGACY_MOCKS = (
-    "DetachFiles",
     "DocumentBackups",
     "RunJournal",
     "StoreFolders",
