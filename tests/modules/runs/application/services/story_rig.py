@@ -29,7 +29,6 @@ from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
-from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -71,7 +70,6 @@ MILESTONE_CLEAN = {
     "warnings": [],
     "integrated": INTEGRATED,
 }
-RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "supervisors", "controlled", "closed", "release"})
 
 WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]]
 EDITS: dict[str, object] = {"remove": ["validate_plan"]}
@@ -195,18 +193,6 @@ class Rig:
         given.update(overrides)
         return self.milestone_preflights().preflight(MILESTONE, **given)
 
-    def milestone_runs(self) -> MilestoneRunService:
-        return MilestoneRunService(self.milestone_preflights(), self.engine())
-
-    def run_milestone(self, milestone: str | None = MILESTONE, **overrides: Any) -> dict[str, Any]:
-        given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix": PREFIX}
-        given.update(overrides)
-        return self.milestone_runs().run(milestone, **given)
-
-    def resume_milestone(self, run: Run, **overrides: Any) -> dict[str, Any]:
-        self.records.runs[run.id] = run
-        return self.milestone_runs().run(None, root=ROOT, resume_run_id=run.id, **overrides)
-
     def resumed_preflight(self, run: Run) -> MilestonePreflight:
         self.records.runs[run.id] = run
         return self.milestone_preflights().preflight(None, root=ROOT, resume_run_id=run.id)
@@ -277,20 +263,6 @@ def a_milestone_rig() -> Rig:
     rig = a_rig()
     rig.steps.merges.update({A2_BRANCH: CLEAN_MERGE, B1_BRANCH: CLEAN_MERGE})
     return rig
-
-
-def started_run(story: str = A, config: RunConfig | None = None) -> Run:
-    return Run(
-        id=mint_run_id(story, NOW),
-        workflow=MILESTONE_WORKFLOW,
-        repo_dir=ROOT,
-        base_branch="main",
-        branch_prefix=PREFIX,
-        status="started",
-        started_at=NOW,
-        config=RunConfig(max_concurrent_stories=1, story_id=story) if config is None else config,
-        milestone_id=MILESTONE,
-    )
 
 
 def a_recorded_milestone_run(stories: Sequence[StoryRun] = ()) -> Run:

@@ -3,8 +3,6 @@ from collections.abc import Sequence
 from tests.fakes.fake_board_port import FakeBoardPort
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.card_status import is_finished
-from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
-from unlit.modules.runs.domain.census import SubtaskPlan
 
 PREFIX = "m3"
 MILESTONE = a_plan_id(900)
@@ -35,11 +33,6 @@ def seed_story(
             blocked_by=chain[-1:],
         ))
     return story, chain
-
-
-def branch_of(board: FakeBoardPort, card_id: str) -> str:
-    card = board.cards[card_id]
-    return subtask_branch(PREFIX, SubtaskPlan(card.id, card.title, card.status))
 
 
 def shape_refusal(milestone: str, title: str, *problems: str) -> str:
