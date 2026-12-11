@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from itertools import count
@@ -407,12 +407,28 @@ def events(w: Wired) -> list[tuple[str, str]]:
 def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:
     """Make the card `title` blocked by the card `blocker` too, through `unlit export` and `unlit import --yes` of the
     whole board, since `unlit add` and `unlit update` refuse an edge that closes a cycle."""
+    with _reimported(w) as cards:
+        for card in _cards(cards):
+            if card["id"] == w.ids[title]:
+                card["blocked_by"].append(w.ids[blocker])
+
+
+def under_id(w: Wired, title: str, card_id: str) -> Wired:
+    """`w` with `card_id` as the id of its root card `title`, which blocks no card, through `unlit export` and
+    `unlit import --yes` of the whole board, since `unlit add` mints only UUIDs."""
+    with _reimported(w) as cards:
+        for card in cards:
+            if card["id"] == w.ids[title]:
+                card["id"] = card_id
+    return replace(w, ids={**w.ids, title: card_id})
+
+
+@contextlib.contextmanager
+def _reimported(w: Wired) -> Iterator[list[dict]]:
     snapshot = SANDBOX / "snapshot.json"
     with contextlib.chdir(w.repository):
         data = json.loads(_invoked(w.app, "export"))["data"]
-        for card in _cards(data["projects"][0]["cards"]):
-            if card["id"] == w.ids[title]:
-                card["blocked_by"].append(w.ids[blocker])
+        yield data["projects"][0]["cards"]
         snapshot.write_text(json.dumps(data), encoding="utf-8")
         _invoked(w.app, "import", "--yes", str(snapshot))
 

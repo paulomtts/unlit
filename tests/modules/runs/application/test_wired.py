@@ -15,6 +15,7 @@ from tests.modules.runs.application.wired import (
     RunSeed,
     a_repository,
     git,
+    under_id,
     wired,
 )
 from tests.modules.runs.builders import a_checkpoint, a_run, a_story_run, a_subtask_run
@@ -263,3 +264,15 @@ def test_a_checkpoint_seed_reads_back_through_the_records():
     assert (records.run_checkpoint("r1", "card-1"), records.run_checkpoint("r1", "card-1", turn_only=True)) == (
         replace(escalated, saved_at=NOW), replace(turn, saved_at=NOW),
     )
+
+
+def test_a_root_card_put_under_an_id_is_read_under_it_with_its_tree():
+    w = wired(cards=[CardSeed("M"), CardSeed("S", parent="M"), CardSeed("N")])
+
+    renamed = under_id(w, "M", "not-a-uuid")
+
+    roots = renamed.app.ports.runs.board.roots(repo_dir=REPO)
+    assert {root.title: (root.id, [child.id for child in root.children]) for root in roots} == {
+        "M": ("not-a-uuid", [w.ids["S"]]), "N": (w.ids["N"], []),
+    }
+    assert renamed.ids == {**w.ids, "M": "not-a-uuid"}
