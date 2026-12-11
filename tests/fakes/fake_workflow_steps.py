@@ -24,7 +24,7 @@ class FakeWorkflowSteps:
     `workflow_digests` with the digests of `digests` the port names for its `max_fixes`, in this order: `task`,
     `integrate`, then `repair` when `max_fixes` is not `None`. A scripted exception is raised instead of answered. An
     unscripted `argv`, ref, tip, `digests` or digest of a name the port answers raises `LookupError`, a bug of the test
-    and never a git failure or a refusal, except that with `no_other_refs` an unscripted ref is answered as absent.
+    and never a git failure or a refusal.
     """
 
     def __init__(
@@ -41,7 +41,6 @@ class FakeWorkflowSteps:
         status_failures: Mapping[str, Exception] | None = None,
         digests: Mapping[str, str] | Exception | None = None,
         journal: list[tuple] | None = None,
-        no_other_refs: bool = False,
     ) -> None:
         self.answers: dict[tuple[str, ...], str | None] = dict(answers or {})
         self.calls: list[tuple[Path, tuple[str, ...]]] = []
@@ -55,7 +54,6 @@ class FakeWorkflowSteps:
         self.status_failures: dict[str, Exception] = dict(status_failures or {})
         self.digests = digests
         self.journal: list[tuple] = journal if journal is not None else []
-        self.no_other_refs = no_other_refs
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
         self.calls.append((repo, argv))
@@ -68,8 +66,6 @@ class FakeWorkflowSteps:
         if ref not in self.refs:
             if ref in self.merges:
                 return True
-            if self.no_other_refs:
-                return False
             raise LookupError(f"no ref answer scripted for {ref!r}")
         return _answer(self.refs[ref])
 
