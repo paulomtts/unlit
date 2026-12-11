@@ -861,8 +861,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   phase renders `phase: None` in the comment and `--phase None` in its logs command, though the parameter is a `str`.
 - **`unlit`.** `LaneService` passes `failed_phase or ""`, as `card_outcome_comment` does: the comment's line reads
   `phase:` with no value and the logs command `--phase` with none; the lane's outcome keeps `failed_phase` `None`.
-- **Differs from.** No recording is known to reach an escalated drive with no phase. The pin is
-  `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_with_no_phase_still_posts_its_comment`.
+- **Differs from.** No recording is known to reach an escalated drive with no phase, and the real walk names a phase for
+  every escalation (`?` before any), so no test drives `LaneService` there. The pin of the rule is
+  `tests/modules/runs/application/logic/test_card_outcome_comment.py::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first`,
+  row `escalated-with-no-phase`.
 - **Commit.** `8d6391d`.
 - **Milestone 5.** The replay must expect `phase:` with no value in that comment.
 

@@ -585,8 +585,8 @@ Not built here:
 | `test_an_integrate_escalation_leaves_an_integrate_failed_run_end_comment:6296` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented`, `ME::test_an_integrate_escalation_records_escalated_and_reports_its_payload` | the `integrate failed at` line is `ME`'s |
 | `test_a_lane_escalation_leaves_an_escalated_run_end_comment_naming_the_parked:6323` | moved | `MN::test_a_lane_escalation_comments_its_subtask_and_the_run_end_names_the_parked` |  |
 | `test_an_escalation_comments_only_the_escalated_subtask_and_the_milestone:6367` | reshaped | `LS::test_an_escalated_drive_posts_one_escalation_comment_on_that_subtask_only`, `ME::test_an_escalated_lane_comments_only_its_subtask_and_the_milestone` | row `posted`; Finding 32 |
-| `test_a_second_life_escalating_at_the_same_phase_adds_a_second_escalation_comment:6407` | reshaped | `LS::test_a_second_lease_escalating_at_the_same_phase_posts_a_second_comment` | two posters with different tokens over one outbox |
-| `test_a_resume_after_the_fix_keeps_the_escalation_and_adds_done_resumed_at_review:6431` | reshaped | `LS::test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not` | row `resumed-at-review`; the drive's `resumed_at` |
+| `test_a_second_life_escalating_at_the_same_phase_adds_a_second_escalation_comment:6407` | reshaped | `LS::test_a_second_lease_escalating_at_the_same_phase_posts_a_second_comment` | one run held twice, so under two tokens: one comment per token, none more for a second escalation under the first |
+| `test_a_resume_after_the_fix_keeps_the_escalation_and_adds_done_resumed_at_review:6431` | reshaped | `LS::test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not` | row `resumed-at-review`; a run killed at its review and resumed |
 | `test_a_lane_whose_walk_declined_its_checkpoint_posts_done_without_resumed_at:6462` | reshaped | `LS::test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not` | row `declined` |
 | `test_a_failed_merged_base_comments_on_its_story:6486` | reshaped | `LS::test_a_failed_merged_base_posts_a_base_failed_comment_on_its_story` | Finding 32 |
 | `test_a_subtask_less_storys_failed_base_comments_on_that_story:6510` | reshaped | `BO::test_a_failed_base_posts_a_base_failed_comment_on_the_story` | Finding 32 |
@@ -899,7 +899,7 @@ Not built here:
 | `LS::test_the_warnings_of_every_drive_ride_on_the_outcome_in_order` | every drive's warnings, in arrival order, on the `done` outcome and on a later escalation's |
 | `LS::test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase` | a review that leaves a blocker: the subtask's and the story's rows `escalated`, the stop triggered for the story, no agent of a later subtask launched |
 | `LS::test_a_lane_that_finds_the_stop_fired_drives_nothing` | a stop already fired: only the story `stopped`, no agent launched, `primary` kept; no board read, since the first subtask's card is gone and nothing fails |
-| `LS::test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one` | on a resume the plan's checkpoint is handed on and the lenient read never made |
+| `LS::test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one` | on a resume the plan's checkpoint is handed on; a newer open one of the same subtask and an open one of the next are not continued |
 | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask` | rows `the storys resolver checkpoint`, `only another cards resolver checkpoint`: the resolver continues from the story's own checkpoint only |
 | `LS::test_an_escalation_after_the_base_keeps_the_base_on_its_outcome` | an escalation after the base was built carries the base |
 | `LS::test_an_open_subtask_less_merged_story_runs_the_base_only_lane` | an open subtask-less story on a merged root runs the base-only lane: its answer and its escalation |
@@ -949,8 +949,7 @@ Not built here:
 | `RC::test_post_queues_under_the_run_at_the_clocks_now_then_flushes_only_its_card` | queued under the run at the clock's now; only its card flushed |
 | `RC::test_a_board_refusal_is_one_warning_and_the_comment_stays_pending` | a board refusal is one warning, the row pending |
 | `RC::test_a_leftover_row_of_an_earlier_run_on_the_same_card_is_posted_by_the_same_call` | an earlier run's row on the card goes out with it |
-| `LS::test_an_escalated_drive_with_no_phase_still_posts_its_comment` | the escalation comment of a drive with no phase (engine-deviations.md) |
-| `LS::test_the_outcome_is_recorded_before_its_comment_is_posted` | the outcome rows precede the comment's outbox calls |
+| `LS::test_the_outcome_is_recorded_before_its_comment_is_posted` | the outcome rows are in the store when the comment is queued |
 | `LS::test_a_comment_flush_failing_other_than_on_the_board_escalates_the_lane_with_no_phase` | a non-board flush failure is the lane's no-phase escalation, the comment queued |
 | `RP::test_took_over_answers_the_displaced_holder_and_journals_nothing` | the fake's `took_over` |
 | `DP::test_a_recorded_milestone_run_took_over_nothing_by_default` | `RecordedMilestoneRun.took_over` defaults to `None` |
