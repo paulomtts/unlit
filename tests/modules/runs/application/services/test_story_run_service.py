@@ -33,6 +33,10 @@ GARBLED: Mapping[str, Sequence[Play]] = {"explore": [Garbles("not json")]}
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
+STOPS_BEFORE_WORK: tuple[str | None, ...] = (None, "worktree")
+"""Where a cancel asked before a story run starts parks its first subtask: at the lane's check before the subtask starts
+(`None`) or at the walk's check before its first phase; the control watcher that applies the cancel runs beside the
+lane, so either check may be the first to see it."""
 
 
 def story_cards(
@@ -205,9 +209,12 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
         answer = w.runs.cancel(CancelRun(pre.run_id, REPO))
         report = asyncio.run(engine.run(pre, recorded, commands=["true"]))
 
+    [stopped] = report["stopped"]
+    parked = stopped["before_phase"]
+    assert parked in STOPS_BEFORE_WORK, parked
     relaunch = f"unlit run --story {w.ids[A]} --branch-prefix {PREFIX} --base-branch main"
     canceled = compose_canceled(
-        run_id=run_id(w), card_id=w.ids[A1], before_phase="worktree", branch=branch(w, A1), relaunch=relaunch,
+        run_id=run_id(w), card_id=w.ids[A1], before_phase=parked, branch=branch(w, A1), relaunch=relaunch,
     )
     run_end = compose_run_end(
         run_id=run_id(w), milestone_id=w.ids["M"], token=recorded.token, payload={**report, "total": 2},
@@ -221,7 +228,7 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
     assert list(report.items()) == [
         ("canceled", True),
         ("run_id", run_id(w)),
-        ("stopped", [{"story": w.ids[A], "subtask": w.ids[A1], "before_phase": "worktree"}]),
+        ("stopped", [{"story": w.ids[A], "subtask": w.ids[A1], "before_phase": parked}]),
         ("completed", []),
         ("pending", []),
         ("warnings", []),
