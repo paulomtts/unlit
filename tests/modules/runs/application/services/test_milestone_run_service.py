@@ -423,7 +423,7 @@ def posted(w: Wired) -> list[tuple[str, str]]:
 
 
 def phases(w: Wired) -> list[tuple[str, str]]:
-    """The subtask and the phase of each launch for one, in order."""
+    """The title of the card and the phase of each launch for a card of `w`, in order."""
     titles = {card: title for title, card in w.ids.items()}
     agent = w.fakes.launcher.agent
     assert agent is not None
@@ -881,13 +881,14 @@ def test_the_engine_runs_under_the_recorded_stages_token():
         posters.append((run.id, poster.run_id, poster.token))
         return w.supervisors(run, poster)
 
-    playing(w, calls={(title, "explore"): lambda: leases.extend(lease_rows(w)) for title in ("a1", "a2", "b1")})
+    launches = [("a1", "explore"), ("a2", "explore"), ("b1", "explore"), ("B", "resolve")]
+    playing(w, calls=dict.fromkeys(launches, lambda: leases.extend(lease_rows(w))))
 
     report = run_milestone(w, supervisors)
 
     [token] = tokens(w)
     assert (posters, leases, lease_rows(w), report["run_id"]) == (
-        [(run_id(w), run_id(w), token)], [(run_id(w), token, 1)] * 3, [], run_id(w),
+        [(run_id(w), run_id(w), token)], [*[(run_id(w), token, 1)] * 3, (run_id(w), token, 0)], [], run_id(w),
     )
     assert w.posts()["M"] == [ended(w, report, total=3)]
 
