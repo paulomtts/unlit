@@ -37,6 +37,7 @@ from unlit.modules.runs.application.services.card_run_service import CardRunServ
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
@@ -232,6 +233,10 @@ class Wired:
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
         return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock)
+
+    def dry_runs(self) -> DryRunService:
+        ports = self.app.ports.runs
+        return DryRunService(ports.board, StoryCensusService(ports.steps), self.board_preflights())
 
     def shape_checks(self) -> ShapeCheckService:
         ports = self.app.ports.runs

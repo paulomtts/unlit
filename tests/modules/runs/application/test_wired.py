@@ -26,6 +26,7 @@ from unlit.modules.runs.application.services.card_run_service import CardRunServ
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
 from unlit.modules.runs.application.services.detach_run_service import DetachRunService
+from unlit.modules.runs.application.services.dry_run_service import DryRunService
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
@@ -200,6 +201,7 @@ def test_every_service_builder_builds_over_the_apps_ports():
         "milestone_preflights": w.milestone_preflights(),
         "board_preflights": w.board_preflights(),
         "card_preflights": w.card_preflights(),
+        "dry_runs": w.dry_runs(),
         "engine": w.engine(),
         "milestone_runs": w.milestone_runs(),
         "story_runs": w.story_runs(),
@@ -219,6 +221,7 @@ def test_every_service_builder_builds_over_the_apps_ports():
         "milestone_preflights": MilestonePreflightService,
         "board_preflights": BoardPreflightService,
         "card_preflights": CardPreflightService,
+        "dry_runs": DryRunService,
         "engine": MilestoneEngineService,
         "milestone_runs": MilestoneRunService,
         "story_runs": StoryRunService,
