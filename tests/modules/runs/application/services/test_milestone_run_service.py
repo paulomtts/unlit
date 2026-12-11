@@ -43,6 +43,7 @@ from tests.modules.runs.application.services.milestone_program import (
     lease_rows,
     merged_into_the_integration,
     misreported,
+    phases,
     playing,
     posted,
     refused,
@@ -52,6 +53,7 @@ from tests.modules.runs.application.services.milestone_program import (
     suites,
     tokens,
     two_stories,
+    two_stories_and_their_dependent,
     verifying,
     written,
 )
@@ -80,11 +82,6 @@ class Parking:
 
     def pause(self) -> None:
         self.paused.set()
-
-
-def two_stories_and_their_dependent() -> Wired:
-    """`a_board` of `A` (`a1`, then `a2`), `B` (`b1`), and `C` (`c1`) blocked by both."""
-    return a_board(a_story("A", "a1", "a2"), a_story("B", "b1"), a_story("C", "c1", blocked_by=["A", "B"]))
 
 
 def run_of_m(w: Wired) -> dict[str, Any]:
@@ -185,15 +182,6 @@ def board_is_locked() -> bool:
             except BlockingIOError:
                 return True
     return False
-
-
-def phases(w: Wired) -> list[tuple[str, str]]:
-    """The title of the card and the phase of each launch for a card of `w`, in order."""
-    titles = {card: title for title, card in w.ids.items()}
-    agent = w.fakes.launcher.agent
-    assert agent is not None
-    walked = [(launch.brief.parent.parent.name, launch.phase) for launch in agent.launches]
-    return [(titles[card], phase) for card, phase in walked if card in titles]
 
 
 def relaunch(w: Wired) -> str:

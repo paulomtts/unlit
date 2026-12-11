@@ -164,6 +164,11 @@ def two_stories() -> Wired:
     return a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
 
 
+def two_stories_and_their_dependent() -> Wired:
+    """`a_board` of `A` (`a1`, then `a2`), `B` (`b1`), and `C` (`c1`) blocked by both."""
+    return a_board(a_story("A", "a1", "a2"), a_story("B", "b1"), a_story("C", "c1", blocked_by=["A", "B"]))
+
+
 def branch(w: Wired, title: str) -> str:
     """The branch of the subtask `title`."""
     return subtask_branch(PREFIX, SubtaskPlan(w.ids[title], title, "todo"))
@@ -232,6 +237,15 @@ def launched(w: Wired) -> list[str]:
     return [titles[card] for card in cards if card in titles]
 
 
+def phases(w: Wired) -> list[tuple[str, str]]:
+    """The title of the card and the phase of each launch for a card of `w`, in order."""
+    titles = {card: title for title, card in w.ids.items()}
+    agent = w.fakes.launcher.agent
+    assert agent is not None
+    walked = [(launch.brief.parent.parent.name, launch.phase) for launch in agent.launches]
+    return [(titles[card], phase) for card, phase in walked if card in titles]
+
+
 def suites(w: Wired) -> list[str]:
     """The folder of each run of the suite `true`, in order."""
     return [cwd for argv, cwd, _ in w.fakes.commands.calls if argv == ["true"]]
@@ -298,7 +312,7 @@ def a_leftover_comment(w: Wired) -> None:
 
 def tokens(w: Wired) -> list[str]:
     """The token of each lease a run took, oldest first."""
-    return [row["token"] for row in written(w, "lease_acquired")]
+    return [row["token"] for row in written(w, "lease_acquired", "lease_taken_over")]
 
 
 def lease_rows(w: Wired) -> list[tuple]:

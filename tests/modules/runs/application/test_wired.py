@@ -2,7 +2,7 @@
 scripted, and the services built as `bootstrap/` builds them."""
 import subprocess
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -15,6 +15,7 @@ from tests.modules.runs.application.wired import (
     RunSeed,
     a_repository,
     git,
+    saved,
     under_id,
     wired,
 )
@@ -267,6 +268,16 @@ def test_a_checkpoint_seed_reads_back_through_the_records():
     assert (records.run_checkpoint("r1", "card-1"), records.run_checkpoint("r1", "card-1", turn_only=True)) == (
         replace(escalated, saved_at=NOW), replace(turn, saved_at=NOW),
     )
+
+
+def test_a_checkpoint_saved_later_reads_back_at_the_time_the_clock_reads():
+    w = wired()
+    turn = a_checkpoint("card-1", 1, "turn", phase="review")
+    w.fakes.clock.advance(60)
+
+    saved(w, turn)
+
+    assert w.app.ports.runs.records.run_checkpoint("r1", "card-1") == replace(turn, saved_at=NOW + timedelta(minutes=1))
 
 
 def test_a_root_card_put_under_an_id_is_read_under_it_with_its_tree():

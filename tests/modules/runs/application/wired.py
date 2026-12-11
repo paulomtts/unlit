@@ -412,6 +412,12 @@ def a_lease_row(w: Wired, holder: LeaseHolder) -> None:
         connection.commit()
 
 
+def saved(w: Wired, *checkpoints: RunCheckpoint) -> None:
+    """Each of `checkpoints` committed in `w`'s store as `wired(checkpoints=...)` commits it, at the time `w`'s clock
+    reads."""
+    _checkpointed(w.app, w.repository, checkpoints, w.fakes.clock.now())
+
+
 def events(w: Wired) -> list[tuple[str, str]]:
     """Each event `w`'s store holds, of every run, oldest first, as `(run_id, kind)`; none while the store has no
     `events` table."""
