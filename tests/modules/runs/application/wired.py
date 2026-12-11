@@ -41,7 +41,11 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
-from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService, SuperviseFactory
+from unlit.modules.runs.application.services.milestone_engine_service import (
+    IntegrationFactory,
+    MilestoneEngineService,
+    SuperviseFactory,
+)
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
@@ -253,15 +257,18 @@ class Wired:
 
     def engine(
         self, supervisors: SuperviseFactory | None = None, workflow_digests: WorkflowDigests | None = None,
+        integrations: IntegrationFactory | None = None,
     ) -> MilestoneEngineService:
         """An engine as `bootstrap/` builds it, its lanes' supervisor made by `supervisors` (`self.supervisors` when none is
-        given) and its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given)."""
+        given), its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given) and its
+        integration made by `integrations` (`self.integrations` when none is given)."""
         ports = self.app.ports.runs
         comments = self._comments()
         return MilestoneEngineService(
             ports.records, PlanRecordService(ports.records), RepositoryUpkeepService(ports.steps),
             MilestoneResumeService(ports.records), comments, partial(RunCommentService, comments, self.fakes.clock),
-            self.supervisors if supervisors is None else supervisors, self.integrations, self.fakes.clock,
+            self.supervisors if supervisors is None else supervisors,
+            self.integrations if integrations is None else integrations, self.fakes.clock,
             ports.steps.workflow_digests if workflow_digests is None else workflow_digests,
         )
 

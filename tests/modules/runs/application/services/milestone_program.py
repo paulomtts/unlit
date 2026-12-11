@@ -1,6 +1,7 @@
 """What the tests of a milestone run share: a board of one milestone `M` over the wired program, the agent, the stop, the
 suite and the board's lock they steer its runs with, and the reads of what a run left."""
 import json
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -81,6 +82,25 @@ class DoneClock(OnceClock):
 
     def __init__(self, w: Wired, title: str, call: Call) -> None:
         super().__init__(lambda: w.statuses()[title] == "done", call)
+
+
+class Held:
+    """Holds a call: the first one `when` answers true for sets `entered`, then waits for `go` and adds to `released`
+    whether `go` came within `HANG_GUARD`; every other call goes straight on."""
+
+    def __init__(self, when: Callable[..., bool]) -> None:
+        self.when = when
+        self.entered, self.go = threading.Event(), threading.Event()
+        self.released: list[bool] = []
+
+    def before(self, real: Callable[..., Any]) -> Callable[..., Any]:
+        def held(*args: Any, **kwargs: Any) -> Any:
+            if not self.entered.is_set() and self.when(*args):
+                self.entered.set()
+                self.released.append(self.go.wait(HANG_GUARD))
+            return real(*args, **kwargs)
+
+        return held
 
 
 class Steering:

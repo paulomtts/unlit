@@ -25,6 +25,7 @@ from tests.modules.runs.application.services.milestone_program import (
     PREFIX,
     RED_SUITE,
     DoneClock,
+    Held,
     Steering,
     a_board,
     a_leftover_comment,
@@ -836,25 +837,6 @@ def test_resuming_a_story_run_finishes_only_that_story(arrange, status, by_hand,
         status, True, True, story, walked, [w.ids[title] for title in walked],
     )
     assert ("integrated" in report, merged_into_the_integration(w), stored(w, story).status) == (False, [], "done")
-
-
-class Held:
-    """Holds a call: the first one `when` answers true for sets `entered`, then waits for `go` and adds to `released`
-    whether `go` came within `HANG_GUARD`; every other call goes straight on."""
-
-    def __init__(self, when: Callable[..., bool]) -> None:
-        self.when = when
-        self.entered, self.go = threading.Event(), threading.Event()
-        self.released: list[bool] = []
-
-    def before(self, real: Callable[..., Any]) -> Callable[..., Any]:
-        def held(*args: Any, **kwargs: Any) -> Any:
-            if not self.entered.is_set() and self.when(*args):
-                self.entered.set()
-                self.released.append(self.go.wait(HANG_GUARD))
-            return real(*args, **kwargs)
-
-        return held
 
 
 def a_board_held_in(where: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Wired, Held]:
