@@ -272,10 +272,10 @@ def marks(w: Wired, lanes: Lanes) -> list[tuple[str, str]]:
     return [mark for mark in dict.fromkeys(seen) if mark[1] in ("started", "done")]
 
 
-def a_finished_branch(w: Wired, lanes: Lanes, story: str, base: str = "main") -> str:
-    """The branch the closed story `story` ends on, made from `base` with one commit that adds `<story>.txt`."""
+def a_finished_branch(w: Wired, lanes: Lanes, story: str) -> str:
+    """The branch the closed story `story` ends on, made from `main` with one commit that adds `<story>.txt`."""
     branch = lanes.plan.tips[w.ids[story]]
-    git(REPO, "checkout", "-q", "-b", branch, base)
+    git(REPO, "checkout", "-q", "-b", branch, "main")
     (REPO / f"{story}.txt").write_text(f"{story}\n", encoding="utf-8")
     git(REPO, "add", "--all")
     git(REPO, "commit", "-q", "-m", f"finish {story}")
