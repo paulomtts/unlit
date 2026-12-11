@@ -20,7 +20,6 @@ from unlit.modules.runs.application.logic.comments import compose_run_end
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
-from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -58,18 +57,7 @@ RUN_ID = mint_run_id(A, NOW)
 MILESTONE_RUN_ID = mint_run_id(MILESTONE, NOW)
 DIGESTS = {"task": TASK_DIGEST, "integrate": "integrate-digest-1"}
 INTEGRATION = integration_branch(PREFIX)
-INTEGRATION_WORKTREE = worktree_for(ROOT, INTEGRATION)
 CLEAN_MERGE = TipMerge(conflict=False, already_merged=False, files=())
-INTEGRATED = {"branch": INTEGRATION, "worktree": str(INTEGRATION_WORKTREE), "merged": [A, B], "resolved": []}
-MILESTONE_CLEAN = {
-    "done": True,
-    "run_id": MILESTONE_RUN_ID,
-    "levels": [{"level": 0, "stories": [A, B]}],
-    "completed": [A1, A2, B1],
-    "tips": [{"story": A, "tip": A2_BRANCH}, {"story": B, "tip": B1_BRANCH}],
-    "warnings": [],
-    "integrated": INTEGRATED,
-}
 
 WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]]
 EDITS: dict[str, object] = {"remove": ["validate_plan"]}
@@ -219,12 +207,6 @@ class Rig:
 
     def names(self, kept: Set[str]) -> list[str]:
         return [entry[0] for entry in self.journal if entry[0] in kept]
-
-    def timeline(self, kept: Set[str]) -> list[str]:
-        names = [entry[0] for entry in self.journal]
-        for offset, (name, _key, witnessed) in enumerate(self.outbox.calls):
-            names.insert(int(witnessed) + offset, name)
-        return [name for name in names if name in kept]
 
     def driven(self) -> list[tuple]:
         return [entry for entry in self.journal if entry[0] == "drive"]

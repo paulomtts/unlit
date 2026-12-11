@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import subprocess
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -82,6 +82,9 @@ PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
 
 TEMPLATE: Path = SANDBOX.parent / "template"
 """The repository every `a_repository` copies, built once per test process beside `SANDBOX`."""
+
+WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]]
+"""Answers each workflow's digest by name, for a run's cap and its task edits."""
 
 _FILES = count(1)
 
@@ -248,16 +251,18 @@ class Wired:
         ports = self.app.ports.runs
         return CardPreflightService(ports.records, ports.board, self.fakes.clock, CardBranchService(ports.steps))
 
-    def engine(self, supervisors: SuperviseFactory | None = None) -> MilestoneEngineService:
+    def engine(
+        self, supervisors: SuperviseFactory | None = None, workflow_digests: WorkflowDigests | None = None,
+    ) -> MilestoneEngineService:
         """An engine as `bootstrap/` builds it, its lanes' supervisor made by `supervisors` (`self.supervisors` when none is
-        given)."""
+        given) and its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given)."""
         ports = self.app.ports.runs
         comments = self._comments()
         return MilestoneEngineService(
             ports.records, PlanRecordService(ports.records), RepositoryUpkeepService(ports.steps),
             MilestoneResumeService(ports.records), comments, partial(RunCommentService, comments, self.fakes.clock),
             self.supervisors if supervisors is None else supervisors, self.integrations, self.fakes.clock,
-            ports.steps.workflow_digests,
+            ports.steps.workflow_digests if workflow_digests is None else workflow_digests,
         )
 
     def story_runs(self) -> StoryRunService:
