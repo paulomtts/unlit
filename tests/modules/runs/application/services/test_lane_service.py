@@ -431,10 +431,10 @@ def misreported(w: Wired, plan: SupervisorPlan, subtask: str, reported: str) -> 
     )
 
 
-def warned_lane(last_review: Mapping[str, object]) -> tuple[LaneOutcome, list[str]]:
-    """The outcome of a lane in a new sandbox whose `s1` review misreports its plan hash, whose first agent of `s2` dies
-    once and whose `s2` review misreports its plan hash and answers `last_review`; and the three warnings of these, in
-    order."""
+def warned_lane(last_review: Mapping[str, object]) -> tuple[Wired, LaneOutcome, list[str]]:
+    """The program and the outcome of a lane in a new sandbox whose `s1` review misreports its plan hash, whose first
+    agent of `s2` dies once and whose `s2` review misreports its plan hash and answers `last_review`; and the three
+    warnings of these, in order."""
     fresh_sandbox()
     w = a_board()
     reviews = [Answers({"plan_hash": "fffffff1"}), Answers({"plan_hash": "fffffff2", **last_review})]
@@ -445,7 +445,7 @@ def warned_lane(last_review: Mapping[str, object]) -> tuple[LaneOutcome, list[st
             lane.run(StopSignal(), finished)
         except LaneEscalated as escalated:
             finished[w.ids[S]] = escalated.outcome
-    return finished[w.ids[S]], [
+    return w, finished[w.ids[S]], [
         misreported(w, lane.plan, "s1", "fffffff1"),
         "phase 'explore': attempt 1 ended harness_error (the harness exited 1); dispatching once more",
         misreported(w, lane.plan, "s2", "fffffff2"),
@@ -453,12 +453,14 @@ def warned_lane(last_review: Mapping[str, object]) -> tuple[LaneOutcome, list[st
 
 
 def test_the_warnings_of_every_drive_ride_on_the_outcome_in_order():
-    done, warnings = warned_lane({})
-    escalated, until_the_blocker = warned_lane({"unresolved_blockers": ["b1"]})
+    w, done, warnings = warned_lane({})
+    assert done == outcome(w, "done", completed=["s1", "s2"], warnings=tuple(warnings))
 
-    assert (done.kind, list(done.warnings)) == ("done", warnings)
-    assert (escalated.kind, list(escalated.warnings)) == ("escalated", until_the_blocker[:2])
-    assert len(escalated.completed) == 1
+    w, escalated, until_the_blocker = warned_lane({"unresolved_blockers": ["b1"]})
+    assert escalated == outcome(
+        w, "escalated", "s2", completed=["s1"], failed_phase="review", detail=BLOCKED_DETAIL,
+        warnings=tuple(until_the_blocker[:2]),
+    )
 
 
 def test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase():
