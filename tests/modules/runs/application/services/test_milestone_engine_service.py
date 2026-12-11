@@ -1075,7 +1075,6 @@ def test_a_failed_refresh_on_resume_propagates_with_nothing_recorded_and_the_hol
     assert ([kind for _run, kind in events(w)[before:]], stored(w), lease_rows(w)) == (["lease_acquired"], run, [])
 
 
-
 def a_red_suite_after_the_lanes(w: Wired) -> Steering:
     """The suite fails in its fifth run, the last one of a clean run of `two_stories`."""
     verifying(w, *[GREEN_SUITE] * 4, RED_SUITE)
@@ -1169,7 +1168,6 @@ def test_a_checkpoint_of_another_cap_refuses_the_resume_before_the_hold(cap, sav
     refusal = refused_resume(w, CheckpointMismatchError)
 
     assert f"was saved under digest {theirs}, but workflow 'task' now has digest {ours}" in str(refusal)
-
 
 
 EDITS: dict[str, object] = {"remove": ["validate_plan"]}
@@ -1311,7 +1309,6 @@ def test_a_canceled_story_run_relaunches_its_own_flow(task_edits, workflow, flag
         [{"story": w.ids["A"], "subtask": w.ids["a1"], "before_phase": "mark_in_progress"}],
         [(w.ids["a1"], canceled.body), (w.ids["M"], end.body)],
     )
-
 
 
 FOUND = a_result(json.dumps({"findings": [{"file": "src/app.py", "line": 3, "message": "unused import"}]}), 1)
