@@ -28,14 +28,11 @@ BUNDLES = ("FakeEdges",)
 LEGACY_RUNS = (
     "FakeSubtaskWalker",
     "FakeWorkflowSteps",
-    "FakeRunSettings",
     "FakeGraphRunner",
     "FakeSubtaskDriver",
     "FakeRunRecords",
     "FakeOutboxRecords",
     "FakeRunsBoard",
-    "FakeRunDetacher",
-    "FakeIsolationProbe",
 )
 
 LEGACY_WORKFLOW = (

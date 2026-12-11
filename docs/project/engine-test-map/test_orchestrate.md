@@ -62,8 +62,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/services/test_card_run_service.py`, `HO` is
 `tests/modules/runs/application/services/test_hand_off_service.py`, `DX` is
 `tests/modules/runs/application/services/test_detach_run_service.py`, `DB` is
-`tests/modules/runs/application/services/test_detach_board_service.py`, `RD` is
-`tests/modules/runs/application/ports/test_run_detacher.py`, `BS` is
+`tests/modules/runs/application/services/test_detach_board_service.py`, `BS` is
 `tests/modules/runs/application/logic/test_board_stem.py`, `TX` is
 `tests/modules/runs/application/logic/test_report_text.py`, `RE` is
 `tests/modules/runs/application/logic/test_reported_errors.py`, `AF` is
@@ -313,8 +312,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused`
     as `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract`
     closes the import cycle `runs → harness → runstore → runs` of [test_runs.md, Finding 4](test_runs.md#findings),
-    which `xarch check --strict` refuses. `RunDetacher` is proved over `FakeRunDetacher` (`RD`), and every service
-    over it. Closed by card `67fd98f3`:
+    which `xarch check --strict` refuses. `RunDetacher` is now proved over the real adapter, by every service that
+    detaches (`HO`, `DX`, `DB`). Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_detached_runs_log_lands_in_runstores_run_folder` proves the log
     lands in runstore's run folder; `HarnessRunDetacher` is built in `unlit/bootstrap/`, and the replay of story S9
     drives its detached runs (Finding 48).
@@ -989,12 +988,6 @@ Not built here:
 | `RP::test_a_refused_adopt_raises_and_releases_nothing` | the fake's refused `adopt` |
 | `RP::test_set_holder_is_journalled_and_raises_its_refusal` | the fake's `set_holder` |
 | `RP::test_release_handed_off_is_journalled` | the fake's `release_handed_off` |
-| `RD::test_a_run_log_is_named_in_the_runs_folder` | the fake's `open_run_log` |
-| `RD::test_a_board_log_is_named_in_the_boards_folder` | the fake's `open_board_log` |
-| `RD::test_a_taken_stem_raises_board_log_exists_naming_the_existing_log` | the fake's taken stem |
-| `RD::test_a_report_is_kept_by_its_path` | the fake's `write_report` |
-| `RD::test_a_detached_child_keeps_its_body_and_journals_go_and_abort_with_its_pid` | the fake's `detach`, `go` and `abort` |
-| `RD::test_a_refusal_is_raised_after_its_entry_is_appended` | the fake's refusals, one row per method |
 | `KR::test_recorded_holds_then_records_started_and_yields_the_token` | `CardRunService.recorded` |
 | `KR::test_engine_inside_recorded_answers_what_run_answers` | `recorded` then `engine` is `run` |
 | `HO::test_the_detached_body_is_the_child_of_this_run` | the body handed to `detach` runs `child` for this run |

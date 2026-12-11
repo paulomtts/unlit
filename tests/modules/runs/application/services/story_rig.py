@@ -8,11 +8,8 @@ from typing import Any
 
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_graph_runner import FakeGraphRunner
-from tests.fakes.fake_isolation_probe import FakeIsolationProbe
 from tests.fakes.fake_outbox_records import FakeOutboxRecords
-from tests.fakes.fake_run_detacher import FakeRunDetacher
 from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_run_settings import FakeRunSettings
 from tests.fakes.fake_runs_board import FakeRunsBoard
 from tests.fakes.fake_subtask_driver import FakeSubtaskDriver
 from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
@@ -24,19 +21,9 @@ from unlit.modules.runs.application.logic.integration_order import integration_b
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
-from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
-from unlit.modules.runs.application.services.board_run_service import BoardRunService
-from unlit.modules.runs.application.services.card_branch_service import CardBranchService
-from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
-from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
-from unlit.modules.runs.application.services.detach_board_service import DetachBoardService
-from unlit.modules.runs.application.services.detach_run_service import DetachRunService
-from unlit.modules.runs.application.services.dry_run_service import DryRunService
-from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
@@ -45,23 +32,18 @@ from unlit.modules.runs.application.services.milestone_resume_service import Mil
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
-from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
-from unlit.modules.runs.application.services.run_flags_service import RunFlagsService
-from unlit.modules.runs.application.services.run_settings_service import RunSettingsService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
-from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import InvalidWorkflowError
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
-from unlit.modules.runs.domain.settings import AgentPhases, ProfileValues
 from unlit.modules.runs.domain.steps import TipMerge, WalkEnd
 
 ROOT = Path("/w/repo")
@@ -90,14 +72,6 @@ MILESTONE_CLEAN = {
     "integrated": INTEGRATED,
 }
 RECORDS = frozenset({"hold", "record_run", "record_story", "record_subtask", "supervisors", "controlled", "closed", "release"})
-
-TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
-PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
-
-
-def a_silent_profile() -> FakeRunSettings:
-    return FakeRunSettings({ROOT: ProfileValues()})
-
 
 WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]]
 EDITS: dict[str, object] = {"remove": ["validate_plan"]}
@@ -163,16 +137,12 @@ class Rig:
     outbox: FakeOutboxRecords
     clock: FakeClock
     graph: FakeGraphRunner = field(default_factory=FakeGraphRunner)
-    detacher: FakeRunDetacher = field(default_factory=FakeRunDetacher)
     built: list[Run] = field(default_factory=list)
     factory_error: BaseException | None = None
     posters: list[RunCommentService] = field(default_factory=list)
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
     integrate_repairs: list[WalkEnd | Exception] = field(default_factory=list)
     integration_error: BaseException | None = None
-    isolation: FakeIsolationProbe = field(default_factory=FakeIsolationProbe)
-    profiles: FakeRunSettings = field(default_factory=a_silent_profile)
-    phases: AgentPhases = PHASES
     workflow_digests: WorkflowDigests = RUN_DIGESTS
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
@@ -233,58 +203,6 @@ class Rig:
         given.update(overrides)
         return self.milestone_runs().run(milestone, **given)
 
-    def board_preflights(self) -> BoardPreflightService:
-        return BoardPreflightService(self.records, self.board, self.steps, self.clock)
-
-    def dry_runs(self) -> DryRunService:
-        return DryRunService(self.board, StoryCensusService(self.steps), self.board_preflights())
-
-    def board_runs(self) -> BoardRunService:
-        return BoardRunService(self.board_preflights(), self.milestone_runs().run_async, self.graph)
-
-    def drivers(self, run: Run) -> FakeSubtaskDriver:
-        self.journal.append(("drivers", run.id))
-        return self.driver
-
-    def card_runs(self) -> CardRunService:
-        return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
-
-    def task_resumes(self) -> TaskResumeService:
-        return TaskResumeService(
-            self.records, self.board, self.drivers, CommentOutboxService(self.outbox, self.board, self.clock),
-            self.clock, self.workflow_digests,
-        )
-
-    def resumes(self, isolation: FakeIsolationProbe | None = None) -> ResumeService:
-        return ResumeService(
-            self.records, self.clock, self.isolation if isolation is None else isolation, self.task_resumes(),
-            self.milestone_runs(), phases=self.phases,
-        )
-
-    def flags(self) -> RunFlagsService:
-        return RunFlagsService(
-            self.records, RunSettingsService(self.profiles), self.phases, isolation=self.isolation,
-            base=BaseBranchService(self.steps), workflows=self.steps,
-        )
-
-    def detach_boards(self) -> DetachBoardService:
-        return DetachBoardService(self.board_preflights(), self.board_runs(), self.detacher, self.clock)
-
-    def hand_offs(self) -> HandOffService:
-        return HandOffService(self.records, self.detacher)
-
-    def detach_runs(self) -> DetachRunService:
-        return DetachRunService(
-            self.card_runs(),
-            CardPreflightService(self.records, self.board, self.clock, fitting_branches()),
-            self.preflights(),
-            self.milestone_preflights(),
-            self.engine(),
-            self.records,
-            self.detacher,
-            self.hand_offs(),
-        )
-
     def resume_milestone(self, run: Run, **overrides: Any) -> dict[str, Any]:
         self.records.runs[run.id] = run
         return self.milestone_runs().run(None, root=ROOT, resume_run_id=run.id, **overrides)
@@ -328,33 +246,8 @@ class Rig:
     def runs(self) -> list[Run]:
         return [entry[1] for entry in self.journal if entry[0] == "record_run"]
 
-    def statuses(self) -> dict[str, str]:
-        found: dict[str, str] = {}
-        for entry in self.journal:
-            if entry[0] == "record_run":
-                found["run"] = entry[1].status
-            elif entry[0] == "record_story":
-                found[entry[1].card_id] = entry[1].status
-            elif entry[0] == "record_subtask":
-                found[entry[2].card_id] = entry[2].status
-        return found
-
     def posts(self) -> list[tuple]:
         return [write for write in self.board.board.writes if write[0] == "comment_add"]
-
-
-def fitting_branches() -> CardBranchService:
-    """A `CardBranchService` over a repository that has no card branch yet, so every card is fit to run."""
-    return CardBranchService(FakeWorkflowSteps(no_other_refs=True))
-
-
-def card_run_service(
-    records: FakeRunRecords, board: FakeRunsBoard, drivers: DriverFactory, outbox: FakeOutboxRecords, clock: FakeClock,
-) -> CardRunService:
-    return CardRunService(
-        CardPreflightService(records, board, clock, fitting_branches()), records, drivers,
-        CommentOutboxService(outbox, board, clock), clock,
-    )
 
 
 def a_bare_rig() -> Rig:
@@ -370,7 +263,6 @@ def a_bare_rig() -> Rig:
         FakeSubtaskDriver({}, journal),
         FakeOutboxRecords(witness=lambda: len(journal), records=records),
         FakeClock(NOW),
-        detacher=FakeRunDetacher(journal),
     )
 
 

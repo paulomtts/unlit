@@ -262,7 +262,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 61. `HarnessIsolation`, the adapter of `IsolationProbe` over `harness`'s `ResolveIsolation`, is not built: an adapter
     of `runs` importing `harness`'s `contract/` closes a cycle (`harness` imports `runstore`, `runstore` imports
     `runs`), which `xarch check --strict` refuses (`cycles`), and a unit test of an adapter may not call `.resolve()`.
-    `IsolationProbe` and `FakeIsolationProbe` exist and `ResumeService` is proved over the fake (`VQ`, `VS`). The
+    `IsolationProbe` exists, and `ResumeService` is now proved over its real adapter (`VS`). The
     composition root cannot build `ResumeService` without a real `IsolationProbe`, so the card that builds
     `RunsController` supplies one over `harness`'s `ResolveIsolation` where no cycle forms. Closed by card `67fd98f3`:
     `HarnessIsolationProbe` is built in `unlit/bootstrap/`, where `harness` and `runstore` meeting `runs` forms no
@@ -493,7 +493,7 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 `tests/modules/runs/application/logic/test_kept_suite.py`; `VW` is `tests/modules/runs/application/logic/test_suite_warnings.py`;
 `VR` is `tests/modules/runs/application/logic/test_resumed_run.py`; `VF` is
 `tests/modules/runs/application/logic/test_resume_refusals.py`; `VY` is
-`tests/modules/runs/application/logic/test_task_resume_payload.py`; `VQ` is `tests/modules/runs/application/ports/test_isolation_probe.py`;
+`tests/modules/runs/application/logic/test_task_resume_payload.py`;
 `VT` is `tests/modules/runs/application/services/test_task_resume_service.py`; `VS` is
 `tests/modules/runs/application/services/test_resume_service.py`; `VC` is `tests/modules/runs/application/test_resume.py`;
 `CV` is `tests/cli/commands/test_resume.py`; `MN` is `tests/modules/runs/application/services/test_milestone_run_service.py`;
@@ -1230,7 +1230,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `VW::test_the_payload_is_not_changed` | `with_trailing_warnings` copies the report and its list |
 | `VR::test_the_loaded_run_is_not_changed` | `resumed_run` leaves the loaded run as it was |
 | `VY::test_the_payload_s_lists_are_new` | the payload's `warnings` and `skipped` are copies |
-| `VQ::test_the_fake_answers_records_and_raises` | `FakeIsolationProbe` answers, records each request and raises |
 | `VT::test_the_outcome_comment_is_posted_after_the_walk` | a resumed task run posts its outcome comment (Finding 58) |
 | `VC::test_a_resume_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
 | `tests/modules/runs/contract/test_commands.py::test_the_resume_command_is_frozen_and_compares_by_value` | `ResumeRun` and its defaults |
