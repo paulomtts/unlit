@@ -1,5 +1,7 @@
 """The real app over the edge fakes, with its files in one sandbox folder per test process."""
+import atexit
 import os
+import shutil
 import tempfile
 from dataclasses import dataclass, fields
 from datetime import UTC, datetime
@@ -24,7 +26,11 @@ from unlit.bootstrap.settings import Settings
 from unlit.modules.harness.application.ports.reexec import Reexec
 from unlit.modules.workflow.application.ports.git import GitPort
 
-SANDBOX: Path = Path(tempfile.mkdtemp(prefix="unlit-sandbox-")) / "now"
+SANDBOX_ROOT: Path = Path(tempfile.mkdtemp(prefix="unlit-sandbox-"))
+"""The folder of this test process under `tempfile.gettempdir()` (the run's `TMPDIR`) that holds `SANDBOX`; it is removed
+with all it holds when the process exits or `remove_sandbox()` runs."""
+
+SANDBOX: Path = SANDBOX_ROOT / "now"
 """The one sandbox folder of this test process; `fresh_sandbox()` makes it, empty."""
 
 DATA: Path = SANDBOX / "data"
@@ -44,10 +50,24 @@ _MOVED = count(1)
 
 def fresh_sandbox() -> None:
     """Leave `SANDBOX` existing and empty: a `SANDBOX` left by an earlier test is moved aside whole, under a name never
-    used before in this process."""
+    used before in this process, and every folder moved aside before that one is removed, so at most one earlier
+    sandbox is kept, for a process an earlier test left behind."""
+    moved = sorted(SANDBOX_ROOT.glob(f"{SANDBOX.name}-*"), key=lambda folder: int(folder.name.rpartition("-")[2]))
     if SANDBOX.exists():
         SANDBOX.rename(SANDBOX.with_name(f"{SANDBOX.name}-{next(_MOVED)}"))
+    else:
+        moved = moved[:-1]
+    for older in moved:
+        shutil.rmtree(older, ignore_errors=True)
     SANDBOX.mkdir()
+
+
+def remove_sandbox() -> None:
+    """Remove `SANDBOX_ROOT` with all it holds; a folder already gone, or a file that cannot be removed, is no error."""
+    shutil.rmtree(SANDBOX_ROOT, ignore_errors=True)
+
+
+atexit.register(remove_sandbox)
 
 
 @dataclass
