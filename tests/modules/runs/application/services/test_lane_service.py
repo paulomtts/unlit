@@ -947,14 +947,16 @@ def test_an_escalated_drive_posts_one_escalation_comment_on_that_subtask_only():
 def test_a_second_lease_escalating_at_the_same_phase_posts_a_second_comment():
     w = a_board()
     playing(w, {"review": [BLOCKED]})
+    ends: list[dict[str, LaneOutcome]] = [{}, {}, {}]
 
     with held_lane(w) as first:
-        for _ in range(2):
-            with pytest.raises(LaneEscalated):
-                first.run(StopSignal(), {})
-    with held_lane(w, resume=first.run_id) as second, pytest.raises(LaneEscalated):
-        second.run(StopSignal(), {})
+        for finished in ends[:2]:
+            ended(first, finished)
+    with held_lane(w, resume=first.run_id) as second:
+        ended(second, ends[2])
 
+    escalated = outcome(w, "escalated", "s1", failed_phase="review", detail=BLOCKED_DETAIL)
+    assert [finished[w.ids[S]] for finished in ends] == [escalated] * 3
     assert (second.run_id, second.token == first.token) == (first.run_id, False)
     assert posted(w) == {"s1": [escalation_comment(lane, "s1", BLOCKED_DETAIL, "b1") for lane in (first, second)]}
 
