@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import AWAY, C1_ID, HOME, I1_ID, I2_ID, IA_ID, LATER, OLD, a_card, an_issue_detail, an_issue_value
 from unlit.modules.board.contract import BlockedCard, Filed, Invalid, ListIssues, Outside, Reference
 
-HERE = Path("/r/home")
+HERE = ROOT
 I1 = an_issue_value(id=I1_ID, title="Older", created_at=OLD)
 I2 = an_issue_value(id=I2_ID, title="Newer", created_at=LATER)
 I2_CLOSED = an_issue_value(id=I2_ID, title="Closed", status="closed", close_reason="wontfix", created_at=LATER)
@@ -31,7 +31,7 @@ C1 = a_card(id=C1_ID, title="Work")
                  Filed((an_issue_detail(I2_CLOSED),)), id="closed only, with its reason"),
     pytest.param({"cards": ((HOME.id, C1),), "issues": ((HOME.id, I1),), "edges": ((C1_ID, I1_ID),)}, ListIssues(HERE, None),
                  Filed((an_issue_detail(I1, blocks=(BlockedCard(C1_ID, "Work"),)),)), id="the cards it blocks are listed"),
-    pytest.param({"current": None}, ListIssues(Path("/elsewhere"), "opne"), Outside("/elsewhere"),
+    pytest.param({}, ListIssues(Path("/elsewhere"), "opne"), Outside("/elsewhere"),
                  id="outside every project, before the status check"),
     pytest.param({"issues": ((HOME.id, I1),)}, ListIssues(HERE, "opne"), Invalid("opne"),
                  id="an unknown status (brd test_issues.py:118, test_cli_issues.py:72)"),

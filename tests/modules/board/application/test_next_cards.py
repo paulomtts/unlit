@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -29,7 +29,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import Card, CardDetail, Foreign, Missing, NextCards, Outside, Ready, Reference
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="First", created_at=OLD)
 C2 = a_card(id=C2_ID, title="Second", created_at=LATER)
 C3 = a_card(id=C3_ID, title="Third", created_at="2026-03-01T00:00:00+00:00")
@@ -83,7 +83,7 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
                  id="a child blocked by a blocker not found is left out under --parent"),
     pytest.param({"cards": (*_home(C1), (AWAY.id, F1))}, NextCards(HERE, None, None), Ready((_d(C1),)),
                  id="another project's cards are left out (brd test_project_scope.py:437, test_cli.py:1183)"),
-    pytest.param({"cards": _home(C1), "current": None}, NextCards(Path("/elsewhere"), None, UNKNOWN), Outside("/elsewhere"),
+    pytest.param({"cards": _home(C1)}, NextCards(Path("/elsewhere"), None, UNKNOWN), Outside("/elsewhere"),
                  id="outside every project, before any other check (brd test_cli.py:395)"),
     pytest.param({"cards": _home(C1)}, NextCards(HERE, None, UNKNOWN), Missing(UNKNOWN),
                  id="an unknown parent (brd test_core.py:573, test_cli.py:792)"),

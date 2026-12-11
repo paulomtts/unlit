@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
 from tests.modules.board.builders import (
     AN_ID,
     AWAY,
@@ -41,7 +41,7 @@ from unlit.modules.board.contract import (
     Shown,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 ELSEWHERE = Path("/elsewhere")
 NEW = an_issue_value(id=str(AN_ID), title="Grammar ambiguity", body="details", created_at=NOW.isoformat())
 Q = replace(NEW, title="q", body=None)
@@ -51,6 +51,11 @@ F1 = a_card(id=F1_ID, title="Far")
 IA = an_issue_value(id=IA_ID, title="Far issue")
 DA = (AWAY.id, DA_ID, "document", "Far notes", None)
 TO_C1 = Reference(C1_ID, "card", "Work", "explicit")
+
+
+def _stored_refs(wiring: Wired) -> dict[str, tuple[Reference, ...]]:
+    refs = wiring.app.ports.board.refs
+    return {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -68,9 +73,9 @@ TO_C1 = Reference(C1_ID, "card", "Work", "explicit")
     pytest.param({"cards": ((HOME.id, C1), (HOME.id, C2))}, OpenIssue(HERE, "q", None, (C2_ID, C1_ID, C2_ID)),
                  Opened(an_issue_detail(Q, blocks=(BlockedCard(C1_ID, "Work"), BlockedCard(C2_ID, "Other")))),
                  id="repeated ids kept once, ascending by id (brd test_issues.py:110)"),
-    pytest.param({"cards": ((HOME.id, C1),), "current": None}, OpenIssue(ELSEWHERE, "q", None, (C1_ID,)), Outside("/elsewhere"),
+    pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(ELSEWHERE, "q", None, (C1_ID,)), Outside("/elsewhere"),
                  id="outside every project"),
-    pytest.param({"current": None}, OpenIssue(ELSEWHERE, "q", None, (GHOST,)), Outside("/elsewhere"),
+    pytest.param({}, OpenIssue(ELSEWHERE, "q", None, (GHOST,)), Outside("/elsewhere"),
                  id="outside wins over a bad id"),
     pytest.param({}, OpenIssue(HERE, "q", None, (GHOST,)), Missing(GHOST),
                  id="an unknown id (brd test_cli_issues.py:52, test_issues.py:58)"),
@@ -96,7 +101,7 @@ TO_C1 = Reference(C1_ID, "card", "Work", "explicit")
     pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(HERE, "q", None, (), (C1_ID, "nope")), Nowhere("nope"),
                  id="the first missing ref is named (brd test_project_scope.py:896)"),
     pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(HERE, "q", None, (), (C1_ID[:8],)), Nowhere(C1_ID[:8]), id="a ref prefix is no id"),
-    pytest.param({"current": None}, OpenIssue(ELSEWHERE, "q", None, (), ("nope",)), Outside("/elsewhere"),
+    pytest.param({}, OpenIssue(ELSEWHERE, "q", None, (), ("nope",)), Outside("/elsewhere"),
                  id="outside wins over a bad ref"),
     pytest.param({"cards": ((HOME.id, C1),)}, OpenIssue(HERE, "Grammar ambiguity", f"about [[{C1_ID}]]", ()),
                  Opened(an_issue_detail(replace(NEW, body=f"about [[{C1_ID}]]"), refs=(Reference(C1_ID, "card", "Work", "link"),))),
@@ -134,8 +139,10 @@ def test_a_refused_ref_writes_no_issue_and_no_reference():
     wiring = wired(cards=((HOME.id, C1),), refs=((C1_ID, GHOST, "link"),))
     wiring.board.open_issue(OpenIssue(HERE, "q", None, (C1_ID,), (C1_ID, "nope")))
     shown = wiring.board.show(ShowCard(HERE, C1_ID))
-    assert (wiring.board.list_issues(ListIssues(HERE, None)), wiring.refs.stored, shown) == (
-        Filed(()), {(C1_ID, GHOST, "link")}, Shown(a_shown_detail(C1, refs=(Reference(GHOST, None, None, "link"),))))
+    to_ghost = Reference(GHOST, None, None, "link")
+    stored = (_stored_refs(wiring), wiring.app.ports.board.refs.outgoing(str(AN_ID)))
+    assert (wiring.board.list_issues(ListIssues(HERE, None)), stored, shown) == (
+        Filed(()), ({C1_ID: (to_ghost,)}, ()), Shown(a_shown_detail(C1, refs=(to_ghost,))))
 
 
 def test_an_opened_issue_is_in_its_targets_referenced_by():

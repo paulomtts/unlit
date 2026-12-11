@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
-from tests.modules.board.builders import AWAY, AWAY_ROOT, D1_ID, DA_ID, HOME, ROOT, a_doc, a_doc_detail
+from tests.fakes.edges import DATA, REPO
+from tests.modules.board.application.wired import AWAY_ROOT, ROOT, controller, wired
+from tests.modules.board.builders import AWAY, D1_ID, DA_ID, HOME, a_doc, a_doc_detail
 from unlit.modules.board.contract import Abroad, Diverged, Escaped, Outside, Restored, RestoreDocument, Unbacked, Untracked
 
 V1 = b"v1"
@@ -14,7 +15,8 @@ EDIT = b"local edit"
 SECRET = b"secret"
 A_AT = ROOT / "docs" / "a.md"
 REAL_AT = ROOT / "docs" / "real.md"
-OUT = Path("/r/outside.md")
+OUT = REPO / "outside.md"
+HOME_AT = str(ROOT.resolve())
 D1 = a_doc(D1_ID, "docs/a.md", content_hash=V1_HASH)
 DEEP = a_doc(D1_ID, "deep/dir/a.md", content_hash=V1_HASH)
 DA = a_doc(DA_ID, "docs/a.md", content_hash=V1_HASH)
@@ -29,6 +31,19 @@ LINKED_OUT = {"documents": HOME_D1, "sources": {OUT: SECRET}, "links": {A_AT: OU
 
 def _escaping(source_path: str, backups=KEPT) -> dict:
     return {"documents": ((HOME.id, a_doc(D1_ID, source_path, content_hash=V1_HASH)),), "sources": {OUT: SECRET}, "backups": backups}
+
+
+def _repo() -> dict[Path, Path | bytes]:
+    if not REPO.exists():
+        return {}
+    return {p: p.readlink() if p.is_symlink() else p.read_bytes() for p in REPO.rglob("*") if p.is_symlink() or p.is_file()}
+
+
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -46,14 +61,14 @@ def _escaping(source_path: str, backups=KEPT) -> dict:
                  Diverged("docs/a.md"), id="a symlink at the source is followed for the comparison"),
     pytest.param({"documents": HOME_D1}, RESTORE, Unbacked(D1_ID), id="lost (brd test_documents.py:218)"),
     pytest.param({"documents": HOME_D1, "sources": {A_AT: V1}}, RESTORE, Unbacked(D1_ID), id="no backup, source present and matching"),
-    pytest.param({"current": None}, RestoreDocument(Path("/elsewhere"), D1_ID, False), Outside("/elsewhere"), id="outside every project"),
+    pytest.param({}, RestoreDocument(Path("/elsewhere"), D1_ID, False), Outside("/elsewhere"), id="outside every project"),
     pytest.param({"documents": HOME_D1, "backups": KEPT}, RestoreDocument(ROOT, "nope", False), Untracked("nope"), id="unknown"),
     pytest.param(AWAY_GIVEN, RestoreDocument(ROOT, DA_ID, True), Abroad(DA_ID, AWAY), id="foreign (brd test_project_scope.py:696)"),
-    pytest.param(_escaping("../outside.md"), FORCE, Escaped("../outside.md", "/r/home"),
+    pytest.param(_escaping("../outside.md"), FORCE, Escaped("../outside.md", HOME_AT),
                  id="escape, even with force (brd test_documents.py:234)"),
-    pytest.param(_escaping("docs/../../outside.md"), FORCE, Escaped("docs/../../outside.md", "/r/home"),
+    pytest.param(_escaping("docs/../../outside.md"), FORCE, Escaped("docs/../../outside.md", HOME_AT),
                  id="escape through docs, even with force"),
-    pytest.param(LINKED_OUT, FORCE, Escaped("docs/a.md", "/r/home"), id="a symlink at the source to a file outside, even with force"),
+    pytest.param(LINKED_OUT, FORCE, Escaped("docs/a.md", HOME_AT), id="a symlink at the source to a file outside, even with force"),
     pytest.param(_escaping("../outside.md", backups={}), FORCE, Unbacked(D1_ID), id="no backup before containment"),
     pytest.param({"documents": HOME_D1, "backups": KEPT, "tags": ((D1_ID, "x"),)}, RESTORE,
                  Restored(a_doc_detail(D1, "ok", "v1", tags=("x",))),
@@ -73,12 +88,12 @@ def test_restore_document(given, when, then):
 def test_a_restore_writes_the_backups_bytes(given, when, path):
     wiring = wired(**given)
     wiring.board.restore_document(when)
-    assert wiring.sources.files[path] == V1
+    assert path.read_bytes() == V1
 
 
 def test_a_source_with_the_stored_hash_is_not_written_even_when_the_backup_differs():
     wiring = wired(documents=HOME_D1, sources={A_AT: V1}, backups={D1_ID: b"other"})
-    assert (wiring.board.restore_document(FORCE), wiring.sources.files) == (Restored(a_doc_detail(D1, "ok", "other")), {A_AT: V1})
+    assert (wiring.board.restore_document(FORCE), _repo()) == (Restored(a_doc_detail(D1, "ok", "other")), {A_AT: V1})
 
 
 @pytest.mark.parametrize("given, when", [
@@ -91,12 +106,12 @@ def test_a_source_with_the_stored_hash_is_not_written_even_when_the_backup_diffe
 ])
 def test_a_refused_restore_writes_no_source(given, when):
     wiring = wired(**given)
-    before = dict(wiring.sources.files)
+    before = _repo()
     wiring.board.restore_document(when)
-    assert wiring.sources.files == before
+    assert _repo() == before
 
 
 def test_a_restore_changes_neither_the_row_nor_the_backup():
     wiring = wired(**CONFLICT)
     wiring.board.restore_document(FORCE)
-    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == ((D1,), KEPT)
+    assert (wiring.app.ports.board.documents.in_project(HOME.id), _backups()) == ((D1,), KEPT)
