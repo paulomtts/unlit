@@ -146,7 +146,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`FS::test_with_a_silent_profile_the_defaults_apply`), and the command hands the settled bound to `RunMilestone`
     and `RunBoard` (`CN::test_the_settled_values_reach_run` row `milestone-default-bound`). Closed by card `76c49443`.
 40. `request_control` is `runstore`'s use case `RequestControl`, and `runs` reaches it through
-    `RunRecords.request_control`, whose fake answers scripted values (`QP::test_pause`, `QC::test_cancel`). The
+    `RunRecords.request_control`, which `QP::test_pause` and `QC::test_cancel` drive over the real store. The
     adapter that calls `RunstoreController.request_control` is the `RunRecords` adapter's. It turns
     `ControlRecorded(record)` and the command it asked for into `ControlRequest`, and `ControlRequestRefused(kind,
     message)` into `ControlRefusedError(kind, message)`. Closed by card `67fd98f3`:
@@ -210,8 +210,10 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 48. The reset texts name `unlit cancel`, `unlit reset`, `unlit resume`, `unlit run` and `unlit runs` where `am` named
     `am` and `agent-manager runs` (design §5) (`DE`, `ZL`). None, by design.
 49. Every reset refusal is one variant, `ResetRefused(kind, message)`, as pause and cancel's `ControlRefused`; both live
-    wordings are kind `RunIsLiveError`, the recorded `type` (`ZC::test_reset`). The fake's `held_runs` maps a run to
-    `Run | None`, so a run that vanished under the hold can be scripted. None, by design.
+    wordings are kind `RunIsLiveError`, the recorded `type` (`ZC::test_reset` row `live`). A live holder that takes
+    the lease between reset's liveness check and its hold, a run that turns `done` or vanishes under the hold, and a
+    store that stays busy entering the hold or reading the cards are races or retries inside one call that no edge can
+    time, so no test drives them over the real store. None, by design.
 50. What a resume leaves in the store over real rows (the orphan `attempt_upsert` events before the `run_upsert`, the
     lease taken and released around a checkpoint refusal with no event, nothing written for a refusal before the hold,
     the located `RepoDirError` text) is the `RunRecords` adapter's; `VT` and `VS` prove the calls and their order.
@@ -264,7 +266,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 61. `HarnessIsolation`, the adapter of `IsolationProbe` over `harness`'s `ResolveIsolation`, is not built: an adapter
     of `runs` importing `harness`'s `contract/` closes a cycle (`harness` imports `runstore`, `runstore` imports
     `runs`), which `xarch check --strict` refuses (`cycles`), and a unit test of an adapter may not call `.resolve()`.
-    `IsolationProbe` and `FakeIsolationProbe` exist and `ResumeService` is proved over the fake (`VQ`, `VS`). The
+    `IsolationProbe` exists, and `ResumeService` is now proved over its real adapter (`VS`). The
     composition root cannot build `ResumeService` without a real `IsolationProbe`, so the card that builds
     `RunsController` supplies one over `harness`'s `ResolveIsolation` where no cycle forms. Closed by card `67fd98f3`:
     `HarnessIsolationProbe` is built in `unlit/bootstrap/`, where `harness` and `runstore` meeting `runs` forms no
@@ -457,16 +459,14 @@ For `watch`: `LW` is `tests/modules/runstore/application/logic/test_watch.py`; `
 `tests/modules/runstore/adapters/test_db_watch_reader.py`; `IW` is `tests/modules/runstore/application/test_watch.py`;
 `CW` is `tests/cli/commands/test_watch.py`; `XW` is `tests/acceptance/test_watch.py`.
 For `resume`: `SR` is `tests/modules/runs/application/logic/test_resume_selection.py`.
-For the card preflight: `CF` is `tests/modules/runs/application/services/test_card_preflight_service.py`; `RB` is
-`tests/modules/runs/application/ports/test_runs_board.py`; `DE` is `tests/modules/runs/domain/test_errors.py`; `DP` is
-`tests/modules/runs/domain/test_preflight.py`.
+For the card preflight: `CF` is `tests/modules/runs/application/services/test_card_preflight_service.py`; `DE` is
+`tests/modules/runs/domain/test_errors.py`; `DP` is `tests/modules/runs/domain/test_preflight.py`.
 
 For the card run: `KR` is `tests/modules/runs/application/services/test_card_run_service.py`; `KD` is
 `tests/modules/runs/application/services/test_subtask_drive_service.py`; `KS` is
 `tests/modules/runs/application/logic/test_card_run_status.py`; `KC` is
 `tests/modules/runs/application/logic/test_card_outcome_comment.py`; `DC` is `tests/modules/runs/domain/test_claims.py`;
-`DS` is `tests/modules/runs/domain/test_steps.py`; `PR` is `tests/modules/runs/application/ports/test_run_records.py`;
-`PW` is `tests/modules/runs/application/ports/test_subtask_walker.py`.
+`DS` is `tests/modules/runs/domain/test_steps.py`.
 
 For the detached runs: `HO` is `tests/modules/runs/application/services/test_hand_off_service.py`; `DX` is
 `tests/modules/runs/application/services/test_detach_run_service.py`; `RN` is
@@ -495,7 +495,7 @@ For resume: `VP` is `tests/modules/runs/application/logic/test_checkpoint_resume
 `tests/modules/runs/application/logic/test_kept_suite.py`; `VW` is `tests/modules/runs/application/logic/test_suite_warnings.py`;
 `VR` is `tests/modules/runs/application/logic/test_resumed_run.py`; `VF` is
 `tests/modules/runs/application/logic/test_resume_refusals.py`; `VY` is
-`tests/modules/runs/application/logic/test_task_resume_payload.py`; `VQ` is `tests/modules/runs/application/ports/test_isolation_probe.py`;
+`tests/modules/runs/application/logic/test_task_resume_payload.py`;
 `VT` is `tests/modules/runs/application/services/test_task_resume_service.py`; `VS` is
 `tests/modules/runs/application/services/test_resume_service.py`; `VC` is `tests/modules/runs/application/test_resume.py`;
 `CV` is `tests/cli/commands/test_resume.py`; `MN` is `tests/modules/runs/application/services/test_milestone_run_service.py`;
@@ -586,14 +586,14 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_drive_subtask_async_hands_stop_to_the_engine:1807` | reshaped | `KD::test_the_stop_handed_to_the_walk_is_the_one_given` | row `untriggered` |
 | `test_drive_subtask_async_hands_stop_and_resume_from_together:1857` | reshaped | `KD::test_a_checkpoint_reaches_the_walk_beside_the_stop` | row `checkpoint` |
 | `test_two_async_drives_on_one_loop_each_hand_their_own_stop:1881` | reshaped | `KD::test_two_drives_each_hand_their_own_stop` | two synchronous drives, no event loop |
-| `test_drive_subtask_async_lets_an_engine_error_out:1909` | reshaped | `KD::test_a_walk_failure_propagates_as_the_same_object` | row `runtime-error` |
+| `test_drive_subtask_async_lets_an_engine_error_out:1909` | reshaped | `KD::test_a_walk_failure_propagates_as_the_same_object` | rows `checkpoint-mismatch`, `walk-refused`: the real walker's errors come out of the drive; an arbitrary engine exception has no edge that raises it through the real walker |
 | `test_drive_subtask_inside_a_running_loop_still_raises:1931` | left | | there is no async drive and no `asyncio.run` form: the drive is synchronous and lanes run it on worker threads (`test_orchestrate.md` Finding 33); none, by design |
 | `test_the_command_prints_an_ok_envelope_and_exits_zero:1981` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | row `card-done` |
 | `test_an_escalated_subtask_is_ok_true_and_exit_one:1993` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | row `card-escalated` |
 | `test_a_failed_best_effort_board_phase_shows_up_in_warnings:2015` | reshaped | `KR::test_the_warnings_are_a_new_list_the_drive_s_first`, `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | the warnings are the report's own; the command prints the payload unchanged |
 | `test_the_runners_own_warnings_join_the_summarys_in_the_payload:2036` | reshaped | `KR::test_the_warnings_are_a_new_list_the_drive_s_first`, `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | the warnings are the report's own; the command prints the payload unchanged |
 | `test_the_run_id_is_minted_from_the_clock_the_caller_injected:2069` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `RN::test_run` | row `a clean card run is reported`: the run id is minted from the clock |
-| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_recorded_holds_then_records_started_and_yields_the_token`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the rows are written through `RunRecords` over `FakeRunRecords`; the replay compares them over the real store |
+| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_recorded_holds_then_records_started_and_yields_the_token`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the rows are read back from the real store; the replay compares them with `am`'s |
 | `test_no_run_artifact_is_written_inside_the_repository:2123` | left |  | a run's rows live in the run store and nowhere in the repository: no `unlit` code writes a run artifact there, and no test lists the repository's files after a run |
 | `test_the_events_open_with_the_run_story_and_subtask_lines:2147` | reshaped | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the recording's events open `lease_acquired`, `run_upsert`, `story_upsert`, `subtask_upsert`, and the replay compares them |
 | `test_the_rows_exist_even_when_the_first_agent_phase_blows_up:2165` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `KR::test_recorded_holds_then_records_started_and_yields_the_token` | the run, story and subtask rows are recorded before the drive starts |
@@ -602,7 +602,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_failing_parent_lookup_is_an_envelope_and_leaves_no_run_directory:2223` | reshaped | `RN::test_run`, `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | row `a board that is down` of `RN`; row `board-failed` of `CN` |
 | `test_a_repo_dir_that_is_not_a_directory_is_an_envelope:2245` | reshaped | `SE::test_settle`, `CN::test_a_settle_refusal_is_an_envelope_at_exit_3_and_run_is_not_called` | rows `repo-dir` and `repo-dir` |
 | `test_a_card_id_that_is_not_a_uuid_is_an_envelope_not_a_traceback:2267` | reshaped | `CF::test_a_board_refusal_leaves_nothing_behind`, `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | an id the board does not know is the board's refusal, rendered as the envelope, never a traceback; row `board-failed` |
-| `test_an_engine_error_escaping_the_walk_reaches_the_operator:2292` | reshaped | `RN::test_run`, `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | row `a refused integrate walk` of `RN`; row `walk-failed` of `CN` |
+| `test_an_engine_error_escaping_the_walk_reaches_the_operator:2292` | reshaped | `RN::test_run`, `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | row `a card walk whose task edits do not resolve` of `RN`; row `walk-failed` of `CN` |
 | `test_no_harness_is_ever_launched:2311` | left |  | no harness runs under `CN`, which drives a mock controller; a launch is `workflow`'s |
 | `test_allow_no_verification_flips_the_gate_the_cli_supplies_arguments_for:2333` | reshaped | `CN::test_the_settled_values_reach_run`, `KD::test_the_drive_walks_task_with_the_gate_parameters` | row `opt-out` |
 | `test_repeated_verify_options_reach_run_card_in_command_line_order:2403` | reshaped | `CN::test_the_flags_reach_settle_as_typed` | row `verify-repeated-in-order` |
@@ -612,15 +612,15 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_run_without_branch_prefix_is_a_usage_error_not_an_envelope:2503` | reshaped | `CN::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called`, `TG::test_a_bad_combination_of_targets_is_refused` | row `missing-prefix` |
 | `test_the_branch_prefix_the_operator_gave_lands_in_the_payloads_branch:2532` | reshaped | `CN::test_the_settled_values_reach_run`, `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | row `card`: the prefix reaches `RunCard` |
 | `test_the_run_success_envelope_keys_are_frozen:2562` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target`, `KR::test_a_card_run_ends` | the payload's frozen keys are printed unchanged |
-| `test_the_milestone_dry_run_stacks_each_story_on_the_previous_ones_tip:2728` | reshaped | `DY::test_a_milestone_preview_stacks_each_story_on_the_previous_ones_tip`, `RN::test_run` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes`; row `a milestone is previewed` |
-| `test_done_work_is_already_done_and_still_anchors_the_stack:2776` | reshaped | `DY::test_done_work_is_already_done_and_still_anchors_the_stack` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
-| `test_the_milestone_dry_run_shows_the_integrate_plan_and_writes_nothing:2821` | reshaped | `DY::test_a_milestone_preview_shows_the_integrate_plan_over_every_story` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
-| `test_a_title_substring_names_the_same_milestone_as_its_id:2855` | reshaped | `DY::test_a_title_piece_names_the_same_milestone_as_its_id` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_milestone_dry_run_stacks_each_story_on_the_previous_ones_tip:2728` | reshaped | `DY::test_a_milestone_preview_stacks_each_story_on_the_previous_ones_tip`, `RN::test_run` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run; row `a milestone is previewed` |
+| `test_done_work_is_already_done_and_still_anchors_the_stack:2776` | reshaped | `DY::test_done_work_is_already_done_and_still_anchors_the_stack` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
+| `test_the_milestone_dry_run_shows_the_integrate_plan_and_writes_nothing:2821` | reshaped | `DY::test_a_milestone_preview_shows_the_integrate_plan_over_every_story` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
+| `test_a_title_substring_names_the_same_milestone_as_its_id:2855` | reshaped | `DY::test_a_title_piece_names_the_same_milestone_as_its_id` | CLI and real `brd`/git → the service over the wired program |
 | `test_the_milestone_dry_run_echoes_the_lane_bound_and_writes_nothing:2870` | reshaped | `DY::test_a_milestone_preview_echoes_its_bound` | row `4`; the default 4 is the profile's (card 03.5.8.4) |
 | `test_a_milestone_dry_run_passes_the_lane_bound_to_the_preview:2891` | reshaped | `DY::test_a_milestone_preview_echoes_its_bound` | row `3`; the default 4 is the profile's (card 03.5.8.4) |
 | `test_a_story_cycle_from_the_board_is_an_envelope_naming_both_stories:2934` | reshaped | `DY::test_a_milestone_preview_refusal_reads_and_writes_nothing` | row `sibling-cycle` |
 | `test_a_story_cycle_in_the_census_is_named_as_a_trail_by_the_dag_check:2980` | reshaped | `PY::test_a_blocker_cycle_is_refused_before_any_geometry`, `RN::test_run` | row `stories that block each other`; through the board a sibling cycle is `CensusOrderError`, the trail is the payload's |
-| `test_a_story_blocked_by_two_stories_dry_runs_on_a_merged_base:3005` | reshaped | `DY::test_a_story_blocked_by_two_stories_previews_on_a_merged_base` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_a_story_blocked_by_two_stories_dry_runs_on_a_merged_base:3005` | reshaped | `DY::test_a_story_blocked_by_two_stories_previews_on_a_merged_base` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
 | `test_an_unknown_milestone_is_an_envelope:3041` | reshaped | `DY::test_a_milestone_preview_refusal_reads_and_writes_nothing` | row `unknown-milestone` |
 | `test_a_milestone_dry_run_with_a_missing_repo_dir_is_an_envelope:3050` | reshaped | `SE::test_settle`, `CN::test_a_settle_refusal_is_an_envelope_at_exit_3_and_run_is_not_called` | row `repo-dir`: a `SettleRefused` never calls `Run`, so nothing is opened |
 | `test_a_milestone_dry_run_outside_a_brd_project_is_a_board_error:3061` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`, `CN::test_a_settle_refusal_is_an_envelope_at_exit_3_and_run_is_not_called` | rows `board-failed` and `profile` |
@@ -639,18 +639,18 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_check_run_targets_words_each_board_refusal_like_the_card_milestone_conflict:3430` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | rows `board-and-card`, `board-and-milestone`, `no-target`, `no-prefix-milestone`, `no-prefix-card`, `empty-board-prefix`, `blank-board-prefix`, `max-concurrent-with-card`, `max-concurrent-zero-board`; the hint is `RunFlagError.option` |
 | `test_check_run_targets_accepts_board_with_or_without_a_prefix_and_with_dry_run:3450` | moved | `TG::test_an_accepted_combination_passes` | rows `board`, `board-with-prefix-and-bound`, `board-dry-run` |
 | `test_bad_board_targets_are_usage_errors_that_start_nothing:3482` | reshaped | `CN::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called`, `TG::test_a_bad_combination_of_targets_is_refused` | rows `no-target`, `two-targets` |
-| `test_the_board_dry_run_previews_every_open_milestone_by_level_and_writes_nothing:3575` | reshaped | `DY::test_a_board_preview_shows_every_open_milestone_by_level` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
-| `test_the_board_dry_run_derives_prefixes_from_a_given_prefix_and_drops_done_milestones:3681` | reshaped | `DY::test_a_board_preview_derives_prefixes_from_a_given_prefix_and_drops_done_milestones` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_board_dry_run_previews_every_open_milestone_by_level_and_writes_nothing:3575` | reshaped | `DY::test_a_board_preview_shows_every_open_milestone_by_level` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
+| `test_the_board_dry_run_derives_prefixes_from_a_given_prefix_and_drops_done_milestones:3681` | reshaped | `DY::test_a_board_preview_derives_prefixes_from_a_given_prefix_and_drops_done_milestones` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run but the lookup of the done blocker's integrate branch |
 | `test_an_empty_board_dry_runs_to_no_levels_and_exits_zero:3735` | reshaped | `DY::test_an_empty_board_previews_no_levels` | the exit code is the `run` command's |
 | `test_the_board_dry_run_data_has_exactly_its_keys_and_no_ok_or_run_id:3750` | reshaped | `DY::test_a_board_preview_shows_every_open_milestone_by_level` | the key lists and `keys_anywhere` |
-| `test_the_board_dry_run_puts_independent_milestones_on_the_base_branch:3788` | reshaped | `DY::test_independent_milestones_preview_on_the_base_branch` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_board_dry_run_puts_independent_milestones_on_the_base_branch:3788` | reshaped | `DY::test_independent_milestones_preview_on_the_base_branch` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
 | `test_the_board_dry_run_stacks_a_milestone_on_its_open_blockers_integrate_branch:3826` | reshaped | `DY::test_a_milestone_previews_on_its_open_blockers_integrate_branch` | rows `derived-prefix`, `given-prefix` |
 | `test_the_board_dry_run_stacks_on_a_done_blockers_branch_only_while_it_exists_locally:3891` | reshaped | `DY::test_a_milestone_previews_on_a_done_blockers_branch_only_while_it_exists_locally` | rows `branch-kept`, `branch-gone` |
 | `test_the_board_dry_run_never_stacks_on_or_asks_git_about_a_landed_blocker:3932` | reshaped | `DY::test_a_landed_blocker_is_never_looked_up` | rows `merged`, `canceled`, `archived` |
-| `test_the_board_dry_run_stacks_on_the_one_open_blocker_among_landed_and_unknown_ones:3970` | reshaped | `DY::test_the_one_open_blocker_among_landed_and_unknown_ones_is_the_base` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_the_board_dry_run_stacks_on_the_one_open_blocker_among_landed_and_unknown_ones:3970` | reshaped | `DY::test_the_one_open_blocker_among_landed_and_unknown_ones_is_the_base` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run; the unknown blocker is a card that is no milestone |
 | `test_a_board_dry_run_refusal_is_an_envelope_and_writes_nothing:4051` | reshaped | `DY::test_a_board_preview_refusal_writes_nothing` | the envelope's `type` and exit code are the `run` command's |
 | `test_the_board_dry_run_asks_real_git_for_a_done_blockers_local_integrate_branch:4086` | reshaped | `DY::test_a_milestone_previews_on_a_done_blockers_branch_only_while_it_exists_locally`, `tests/git/modules/workflow/adapters/test_git_cli.py::test_the_local_branch_lookup_answers_for_local_branches_only` | the lookup is `refs/heads/<branch>`, so a tag does not count, as real git shows (row `a tag is no branch`) |
-| `test_the_board_dry_run_lets_a_git_error_from_a_non_repository_propagate:4130` | reshaped | `DY::test_a_board_preview_lets_a_failed_lookup_propagate` | a git failure is `WorkflowStepError`, answered `WorkflowStepFailed` (Finding 37) |
+| `test_the_board_dry_run_lets_a_git_error_from_a_non_repository_propagate:4130` | reshaped | `DY::test_a_board_preview_lets_a_failed_lookup_propagate` | the repository's `.git` is gone; a git failure is `WorkflowStepError`, answered `WorkflowStepFailed` (Finding 37) |
 | `test_a_board_run_calls_run_board_once_with_the_run_options:4203` | reshaped | `CN::test_the_settled_values_reach_run` | rows `board-without-a-prefix`, `every-settled-value` |
 | `test_a_board_run_with_a_prefix_hands_run_board_prefix_dash_stem:4235` | reshaped | `CN::test_the_settled_values_reach_run`, `RN::test_run`, `BX::test_a_given_prefix_is_joined_to_the_stem_and_never_used_verbatim` | row `board-with-a-prefix`; row `a-board-prefix-is-derived-per-milestone` |
 | `test_an_explicit_max_concurrent_reaches_run_board:4249` | reshaped | `CN::test_the_settled_values_reach_run`, `CN::test_the_flags_reach_settle_as_typed` | row `every-settled-value`; row `max-concurrent` |
@@ -827,11 +827,11 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_checkpoint_resume_phase_refuses_an_escalated_row_with_no_turn_left:8708` | moved | `VP::test_checkpoint_resume_phase` | row `escalated-no-turn` |
 | `test_checkpoint_resume_phase_continues_an_escalated_row_that_still_holds_a_turn:8719` | moved | `VP::test_checkpoint_resume_phase` | row `escalated-with-a-turn` |
 | `test_continuable_checkpoint_is_the_open_matching_row_or_none:8751` | reshaped | `tests/modules/runs/application/services/test_lane_service.py::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh`, `tests/modules/runstore/adapters/test_db_run_store.py::test_latest_open_checkpoint_across_runs`, `tests/modules/runs/application/logic/test_continuable_checkpoint.py::test_a_checkpoint_is_continuable_only_under_the_task_digest_with_a_turn_left` | the lane's rows (a turn under the digest, another digest, no turn left); the read's rows (a closed card, an unsaved card); the judgment |
-| `test_a_pygents_run_killed_in_plan_resumes_at_plan_from_its_checkpoint:8980` | reshaped | `VT::test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint`, `WS::test_walk_subtask` | the checkpoint reaches the drive as `resume_from`; row `a kept resume continues at its pending phase`; the `run` half is the setup |
+| `test_a_pygents_run_killed_in_plan_resumes_at_plan_from_its_checkpoint:8980` | reshaped | `VT::test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint`, `WS::test_walk_subtask` | the walk goes on from the saved turn, its orphan marked before; row `a kept resume continues at its pending phase`; the `run` half is the setup |
 | `test_a_pygents_resume_with_its_worktree_deleted_re_adds_it_and_resumes_at_implement:9023` | reshaped | `VT::test_the_payload_s_warnings_are_the_flush_s_then_the_kept_suite_s_then_the_drive_s`, `WS::test_walk_subtask` | row `all-three` (the walk's warnings reach the payload); row `a missing worktree on a surviving branch is re-added` (Finding 52) |
 | `test_a_pygents_resume_with_worktree_and_branch_gone_declines_the_checkpoint:9047` | reshaped | `VY::test_the_payload_reports_the_resume`, `WS::test_walk_subtask` | row `declined`; row `a missing worktree on a gone branch starts over` (Finding 52) |
 | `test_a_pygents_resume_marks_the_orphan_attempt_harness_error:9075` | reshaped | `VT::test_an_orphan_attempt_is_discarded_and_reported` | recorded `harness_error` before the run row |
-| `test_a_task_resume_posts_its_runs_pending_comments_before_the_walk_goes_on:9088` | reshaped | `VT::test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint` | `pending_comments` asked between the hold and the first write |
+| `test_a_task_resume_posts_its_runs_pending_comments_before_the_walk_goes_on:9088` | reshaped | `VT::test_a_resume_holds_flushes_marks_records_and_drives_from_the_checkpoint` | the leftover comment is on the board before the walk goes on |
 | `test_a_task_resume_whose_start_flush_fails_warns_and_still_walks:9129` | reshaped | `VT::test_the_payload_s_warnings_are_the_flush_s_then_the_kept_suite_s_then_the_drive_s` | row `flush-fails` |
 | `test_a_task_resume_with_a_different_verify_announces_the_kept_suite:9173` | reshaped | `VW::test_kept_suite_warnings`, `VT::test_the_payload_s_warnings_are_the_flush_s_then_the_kept_suite_s_then_the_drive_s` | row `differs`; row `all-three` |
 | `test_a_task_resume_with_the_same_verify_says_nothing_of_the_suite:9190` | reshaped | `VW::test_kept_suite_warnings`, `VT::test_the_payload_s_warnings_are_the_flush_s_then_the_kept_suite_s_then_the_drive_s` | row `same`; row `same-verify` |
@@ -915,20 +915,20 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_refuse_claimed_for_an_unseen_project_creates_no_project_row:11495` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_reads_of_a_missing_database_create_nothing` | no project row is created by a read (Finding 32) |
 | `test_run_lease_turns_a_held_claim_into_claimed_error_and_takes_nothing:11529` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight`; that a refused hold takes nothing is `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_live_lease_refuses_a_second_hold_with_nothing_taken` (Finding 33) |
 | `test_run_lease_turns_a_held_lease_into_c10s_run_is_live_error:11558` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written`, `DE::test_a_run_still_live_names_its_holder_its_heartbeat_age_and_unlit_status` | row `lease-held`; the text names `unlit status` |
-| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, is the adapter's order (Finding 33) |
+| `test_run_lease_releases_its_claims_and_lease_when_the_body_raises:11578` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `tests/modules/runstore/adapters/test_db_run_holds.py::test_release_frees_the_claims_then_the_lease` | claims, then lease, is the adapter's order (Finding 33) |
 | `test_a_card_run_is_refused_while_another_live_run_claims_the_card:11620` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written`, `RN::test_run` | row `a card another run claims` of `RN` |
 | `test_a_claim_taken_after_the_preflight_is_refused_leaving_no_run_dir:11662` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
-| `test_a_dead_claim_does_not_refuse:11692` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`, `tests/modules/runstore/application/test_find_live_claim.py::test_liveness_is_judged_at_the_clocks_now_on_this_host`, `tests/modules/runstore/domain/test_lease_row.py::test_is_live`, `PR::test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims` | proved in links: a claim under a lease judged dead is skipped over real rows, and the judgement is the lease row's |
+| `test_a_dead_claim_does_not_refuse:11692` | reshaped | `tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`, `tests/modules/runstore/application/test_find_live_claim.py::test_liveness_is_judged_at_the_clocks_now_on_this_host`, `tests/modules/runstore/domain/test_lease_row.py::test_is_live` | proved in links: a claim under a lease judged dead is skipped over real rows, and the judgement is the lease row's |
 | `test_the_lease_is_bound_before_the_first_journal_line:11718` | reshaped | `KR::test_recorded_holds_then_records_started_and_yields_the_token` | the lease is bound before the run row is written |
 | `test_a_card_run_releases_its_claims_on_every_exit:11753` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | the claims are released on every exit |
 | `test_a_lease_lost_mid_walk_is_an_envelope_at_exit_3:11797` | reshaped | `CN::test_a_lost_lease_is_an_envelope_at_exit_3` | the raise from real rows is Finding 70's |
 | `test_a_busy_store_mid_walk_is_a_store_busy_envelope_at_exit_3:11858` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | row `records-refused-store-busy`; the raise from real rows is Finding 70's |
 | `test_resume_takes_over_a_dead_lease_and_says_so:11919` | reshaped | `VT::test_a_displaced_dead_holder_is_reported_under_took_over`, `VS::test_a_dead_lease_does_not_block_a_resume` | |
 | `test_a_resume_refuses_a_card_another_live_run_claims_and_writes_nothing:11946` | reshaped | `VT::test_a_refusal_before_the_hold_holds_and_writes_nothing` | row `claimed` |
-| `test_a_resume_refuses_a_claimed_card_before_opening_the_store:11981` | reshaped | `VT::test_a_refusal_before_the_hold_holds_and_writes_nothing` | row `claimed`: `hold` never asked |
+| `test_a_resume_refuses_a_claimed_card_before_opening_the_store:11981` | reshaped | `VT::test_a_refusal_before_the_hold_holds_and_writes_nothing` | row `claimed`: no lease event is recorded |
 | `test_a_resume_that_loses_the_lease_race_is_run_is_live_and_writes_nothing:12007` | reshaped | `VT::test_a_live_holder_or_claim_met_on_entry_is_refused_with_nothing_written` | row `lease` |
 | `test_status_lists_the_claims_of_the_live_lease:12044` | reshaped | `R::test_the_lease_requests_and_claims_are_read_as_stored`, `I::test_status` | rows `live`, `stale`; rows `live-local-lease`, `stale-lease-claims-hidden` |
-| `test_readers_never_take_a_lease_or_a_lock:12064` | reshaped | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_dry_run`, `DY::test_a_board_preview_checks_no_claim` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run half: no `hold`, no claim read |
+| `test_readers_never_take_a_lease_or_a_lock:12064` | reshaped | `R::test_reading_writes_nothing`, `RR::test_reading_writes_nothing`, `RL::test_reading_writes_nothing`, `RN::test_a_refusal_is_the_same_with_or_without_dry_run`, `DY::test_a_board_preview_checks_no_claim` | the status and `runs` halves; `logs` half: `RL::test_reading_writes_nothing`; the dry run half: under another run's live claim the board previews, every row of the databases the same before and after |
 | `test_a_done_card_run_leaves_one_done_comment_on_the_card_only:12137` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `done`: one comment, on the card only |
 | `test_an_escalated_card_run_leaves_one_escalation_comment_with_the_phase:12156` | reshaped | `KR::test_a_card_run_ends`, `KC::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first` | rows `escalated`: keyed by the hold's token |
 | `test_a_cancelled_card_run_leaves_one_cancelled_comment_naming_run_card:12175` | reshaped | `KR::test_a_card_run_ends`, `KC::test_a_cancel_comment_relaunches_with_unlit_run_card` | row `canceled`: `unlit run --card <id>` with the run's branch prefix and base ([deviation](../engine-deviations.md#a-relaunch-comment-carries-the-branch-prefix-and-the-base)); the `cancel` command itself is story S8's |
@@ -985,14 +985,14 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_watch_since_seq_and_since_both_filter:13729` | reshaped | `IW::test_watch_follows`, `IW::test_watch` | row `since-and-since-seq-both-filter`; row `since-and-since-seq` |
 | `test_watch_follow_since_seq_project_created_later:13769` | reshaped | `IW::test_watch_follows` | row `since-seq-project-created-later` |
 | `test_preflight_card_refuses_a_parentless_card_and_creates_no_run_directory:13845` | reshaped | `CF::test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read` | row `a root card`; "no run directory" is `records.journal == []` |
-| `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `another run`; `_plant_lease` is `FakeRunRecords(claims=...)`; `_claim_rows` unchanged is the fake keeping its holders |
+| `test_preflight_card_refuses_a_card_another_live_run_claims:13857` | reshaped | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `another run`; `_plant_lease` is a claim another live run holds in the store; `_claim_rows` unchanged is the store left as it was |
 | `test_preflight_card_returns_the_run_it_would_record_and_writes_nothing:13879` | reshaped | `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | `fake_board.writes == []` is `board.board.writes == []`; no run directory, recorded run or claim row is `records.journal == []` |
 | `test_preflight_card_records_the_suite_and_the_opt_out:13916` | moved | `CF::test_a_card_run_records_the_suite_and_the_opt_out` |  |
 | `test_preflight_card_records_the_launcher_and_its_warning:13937` | moved | `CF::test_a_card_run_records_the_launcher_and_its_warning` |  |
 | `test_run_card_and_its_detach_path_hand_the_suite_to_the_preflight:13966` | reshaped | `KR::test_a_card_run_ends`, `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` (the service hands every flag to the preflight); the detach half: `DX` |
 | `test_run_card_and_detach_card_hand_the_launcher_and_its_warning_to_preflight_card:13993` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run`, `DX::test_every_run_argument_reaches_the_card_preflight` | the `run_card` half: `KR` row `launcher-and-warning`; the detach half: `DX` |
 | `test_inside_recorded_card_run_the_run_is_recorded_and_leased_but_not_driven:14051` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | the `started` rows are written under the hold before the driver is built |
-| `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `PR::test_hold_releases_on_an_exception_and_lets_it_through` | claims, then lease, then the records closed is the adapter's (Finding 33) |
+| `test_leaving_recorded_card_run_on_an_error_releases_the_claim_and_lease_before_closing:14075` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `tests/modules/runstore/adapters/test_db_run_holds.py::test_release_frees_the_claims_then_the_lease` | claims, then lease, then the records closed is the adapter's (Finding 33) |
 | `test_a_claim_taken_after_card_preflight_is_refused_on_entry_with_nothing_recorded:14094` | reshaped | `KR::test_a_refused_hold_is_translated_with_nothing_written` | row `claim-taken-after-preflight` |
 | `test_run_card_hands_the_engine_the_lease_of_the_recorded_stage:14133` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order` | `controlled` runs the drive under the hold's token; the comment is posted before the release |
 | `test_a_crashing_card_engine_still_releases_the_claim_and_lease_before_closing:14185` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | rows `runtime-error`, `keyboard-interrupt` |
@@ -1007,7 +1007,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_the_detached_child_adopts_the_lease_reports_then_releases_before_closing:14498` | reshaped | `HO::test_the_child_adopts_runs_the_engine_reports_then_releases` | the records closed after the release are `RunRecords.adopt`'s contract; the adoption over real rows is `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_adopted_lease_writes_under_its_token` (`test_orchestrate.md` Finding 46) |
 | `test_the_detached_child_reports_a_handled_error_and_releases:14537` | reshaped | `HO::test_the_child_reports_a_reported_error_under_the_lease_and_returns` | `am`'s `UnknownCardError` is not a `runs` error: rows `a-value-error`, `a-claim`, `a-refused-store` stand for `HANDLED` |
 | `test_a_crashing_detached_child_writes_no_report_and_still_releases:14559` | reshaped | `HO::test_a_crashing_child_writes_no_report_and_still_releases` | |
-| `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | reshaped | `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises`, `PR::test_release_handed_off_is_journalled` | claims, then lease, then the records closed is the adapter's (`test_orchestrate.md` Finding 46) |
+| `test_release_handed_off_releases_the_claims_and_lease_and_closes:14580` | reshaped | `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises`, `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_handed_off_hold_releases_nothing_until_release_handed_off` | claims, then lease, then the records closed is the adapter's (`test_orchestrate.md` Finding 46) |
 | `test_reset_records_a_stopped_run_canceled_through_one_journal_line:14660` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards`, `ZC::test_reset` | row `reset`; both worktree rows: reset has no worktree port, so it cannot touch one; the one `run_upsert`, its `seq`, the lease row gone and the rebuilt status are the adapter's (Finding 46) |
 | `test_reset_closes_a_run_that_never_saved_a_checkpoint:14711` | reshaped | `ZC::test_reset` | row `no-checkpoint` |
 | `test_reset_journals_canceled:14725` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards` | `record_run` gets `canceled`; the raw line is the adapter's (Finding 46) |
@@ -1022,10 +1022,10 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_two_resets_of_one_run_leave_exactly_one_run_upsert:14928` | reshaped | `ZS::test_a_reset_holds_the_run_records_it_canceled_releases_then_reads_its_cards`, `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written` | the second reset is the already-canceled row |
 | `test_a_repeated_reset_reports_the_same_cards_and_writes_nothing:14954` | reshaped | `ZS::test_an_already_canceled_run_is_held_and_released_with_nothing_written` | the cards are still reported |
 | `test_reset_lists_every_pair_it_checkpointed_in_order_a_done_card_included:14978` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_checkpoint_cards_lists_each_card_and_workflow_once_in_order` | rows `done-card-included`, `ordered` |
-| `test_reset_reports_open_in_null_when_its_own_row_is_the_newest:15000` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | rows `own-row-is-open`, `none-open`; the newest-row rule is `runstore`'s |
+| `test_reset_reports_open_in_null_when_its_own_row_is_the_newest:15000` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | rows `own-row-is-open`, `none-open`; the newest-row rule is `runstore`'s: the run is recorded canceled before its cards are read, so its own row is never answered open |
 | `test_reset_names_the_run_a_newer_bases_row_keeps_the_card_open_in:15031` | reshaped | `ZL::test_the_payload_reports_the_reset_and_what_a_relaunch_continues`, `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue` | rows `another-run-keeps-it-open`, `another-run`, `only-its-own-pairs` |
-| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | reshaped | `ZS::test_a_live_holder_that_slips_past_the_check_is_refused_on_entry`, `ZC::test_reset` | row `live-at-hold` |
-| `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | reshaped | `ZS::test_the_status_is_reread_under_the_hold_and_a_done_run_is_never_overwritten` | |
+| `test_reset_is_refused_at_take_lease_when_a_live_holder_slips_past_the_check:15074` | left | | a holder taking the lease between the check and the hold is a race inside one call that no edge can time (Finding 49) |
+| `test_reset_rereads_the_status_under_the_lease_and_never_overwrites_done:15114` | left | | a run turning `done` between two reads of one call is a race no edge can time (Finding 49) |
 | `test_reset_of_a_run_whose_journal_is_torn_mid_file_succeeds_and_leaves_the_file:15145` | left | | no journal file exists in `unlit`: the events are rows of `runs.db` (Finding 8) |
 | `test_handled_takes_a_corrupt_journal_but_not_every_journal_error:15170` | left |  | `unlit` has no journal file, so `status` has no corrupt-journal refusal; a busy read is `D::test_reading_turns_an_operational_error_into_a_store_error` row `busy`, and `HANDLED` is the `run` command's table |
 | `test_handled_takes_store_busy_error:15178` | reshaped | `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`, `D::test_reading_turns_an_operational_error_into_a_store_error` | row `records-refused-store-busy` of `CN`; row `busy` of `D` |
@@ -1049,7 +1049,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_claimed_card_is_refused_the_same_with_or_without_detach:15709` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_card_preflight_refusal_opens_and_detaches_nothing` | `RN` row `a card another run claims`, `DX` row `claimed` |
 | `test_a_failed_detach_releases_the_claim_and_lease_and_prints_no_detached_envelope:15741` | reshaped | `DX::test_a_failed_detach_releases_the_claims_and_lease`, `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises` | the error is `DetachRefusedError`, not an `OSError` ([engine-deviations.md](../engine-deviations.md#a-refused-detach-raises-detachrefusederror)); no envelope: `RN::test_a_refused_detach_propagates_from_run`, and `CN::test_a_runtime_error_from_run_is_not_caught` (the command catches no error outside its refusals) |
 | `test_a_run_log_that_cannot_be_created_releases_through_the_recorded_stage:15761` | reshaped | `DX::test_a_run_log_that_cannot_be_opened_releases_through_the_recorded_stage` | the error is `DetachRefusedError`, not an `OSError` ([engine-deviations.md](../engine-deviations.md#a-refused-detach-raises-detachrefusederror)) |
-| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | reshaped | `HO::test_a_failed_holder_update_aborts_the_child_and_releases` | |
+| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | left | — | `set_holder` fails only on a busy or broken store; the store's busy retry sleeps on the real clock and a broken store fails `release_handed_off` the same way, so no edge reaches it |
 | `test_a_card_run_without_detach_still_prints_its_full_payload:15812` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | row `card-done`: the full payload is printed unchanged |
 | `test_run_help_and_examples_document_detach:15833` | reshaped | `CN::test_the_option_help_texts` | the `--detach` help |
 | `test_already_done_lists_finished_stories_and_subtasks:15843` | reshaped | `AD::test_a_finished_story_is_one_story_entry_and_its_subtasks_are_not_listed` |  |
@@ -1062,11 +1062,11 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_check_run_targets_accepts_story_with_dry_run_or_detach:15953` | moved | `TG::test_an_accepted_combination_passes` | rows `story`, `story-dry-run`, `story-detach` |
 | `test_check_run_targets_refuses_story_dry_run_with_detach:15962` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | row `detach-and-dry-run-story`; the use case refuses too: `RN::test_run` row `a detached dry run is refused` |
 | `test_check_run_targets_names_story_when_no_target_is_given:15977` | moved | `TG::test_a_bad_combination_of_targets_is_refused` | row `no-target` |
-| `test_dry_run_story_previews_only_that_story_with_no_integrate:16060` | reshaped | `DY::test_a_story_preview_shows_only_that_story_with_no_integrate` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_dry_run_story_previews_only_that_story_with_no_integrate:16060` | reshaped | `DY::test_a_story_preview_shows_only_that_story_with_no_integrate` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
 | `test_dry_run_story_roots_the_story_where_the_real_run_would:16120` | reshaped | `DY::test_a_story_preview_roots_the_story_where_the_real_run_would` | rows `done-tip-local`, `done-tip-gone`, `canceled-blocker` |
-| `test_dry_run_story_roots_on_a_merged_base_for_two_done_blockers:16168` | reshaped | `DY::test_a_story_preview_roots_on_a_merged_base_for_two_done_blockers` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_dry_run_story_roots_on_a_merged_base_for_two_done_blockers:16168` | reshaped | `DY::test_a_story_preview_roots_on_a_merged_base_for_two_done_blockers` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run but the lookup of each blocker's tip |
 | `test_dry_run_story_with_nothing_to_run_has_no_level:16202` | reshaped | `DY::test_a_story_with_nothing_to_run_previews_no_level` | rows `todo-done`, `done-done`, `canceled-todo` |
-| `test_dry_run_story_refuses_an_open_blocker_before_any_lookup:16225` | reshaped | `DY::test_a_story_preview_refuses_an_open_blocker_before_any_lookup` | CLI and real `brd`/git → the service over fakes; "writes nothing" → the journal and the board's `writes` |
+| `test_dry_run_story_refuses_an_open_blocker_before_any_lookup:16225` | reshaped | `DY::test_a_story_preview_refuses_an_open_blocker_before_any_lookup` | CLI and real `brd`/git → the service over the wired program; "writes nothing" → every row of the databases and the refs the same before and after, no `git` run |
 | `test_dry_run_story_refuses_a_needle_that_is_not_one_story:16245` | reshaped | `DY::test_a_story_preview_refuses_a_needle_that_is_not_one_story` | rows `none`, `several`, `milestone`, `milestone title`, `subtask` |
 | `test_dry_run_story_refuses_a_blocker_cycle_anywhere_in_the_milestone:16266` | reshaped | `DY::test_a_story_preview_refuses_a_cycle_anywhere_in_the_milestone` | two stories block each other on the board, so the census refuses with `CensusOrderError`; `am` patched the census |
 | `test_story_usage_errors_exit_2_and_dispatch_nothing:16412` | reshaped | `CN::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called`, `TG::test_a_bad_combination_of_targets_is_refused` | rows `no-target`, `two-targets`, `missing-prefix` |
@@ -1169,9 +1169,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 |---|---|
 | `DE::test_a_parentless_card_refusal_is_a_runtime_error_carrying_its_message` | `ParentlessCardError` is a `RuntimeError` carrying the caller's message |
 | `DP::test_a_card_preflight_is_frozen_and_equal_by_value` | `CardPreflight` is frozen and equal by value |
-| `RB::test_show_answers_one_runs_card_with_its_parent_status_and_blockers` | the fake's `show` answers `runs`' `Card` with its parent, derived status and blockers |
-| `RB::test_a_missing_card_shown_is_runs_board_error` | an unknown card's `show` is `runs`' `BoardError` with the board's message and kind |
-| `RB::test_a_down_or_failing_board_reaches_nothing` | rows `a down board refuses a show`, `a failing card refuses its show` |
 | `CF::test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read` | row `a card whose parent id is empty` |
 | `CF::test_a_card_another_live_run_claims_is_refused_leaving_nothing_written` | row `a run with the id this run would mint`: a card run excludes no run's claims |
 | `CF::test_a_board_refusal_leaves_nothing_behind` | an unknown card, a parent the board does not know and a board that is down |
@@ -1182,30 +1179,19 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `DC::test_a_lease_holder_is_frozen_and_equal_by_value` | `LeaseHolder` is frozen and equal by value |
 | `DE::test_a_held_lease_or_claim_keeps_its_holder` | `LeaseHeldError` and `ClaimHeldError` keep their holder and name it |
 | `DS::test_a_drive_s_skipped_phases_default_to_empty_and_take_part_in_equality` | `SubtaskDrive.skipped`: its default, its equality, and last so positional constructions keep their meaning |
-| `PR::test_a_run_write_is_journalled` | the fake journals `record_run` |
-| `PR::test_hold_yields_the_token_and_releases_it_on_leaving` | the fake's `hold` yields its token and journals `hold` then `release` |
-| `PR::test_hold_releases_on_an_exception_and_lets_it_through` | rows `runtime-error`, `keyboard-interrupt` |
-| `PR::test_a_refused_hold_raises_before_yielding_and_releases_nothing` | rows `lease-held`, `claim-held` |
-| `PR::test_controlled_applies_its_controls_in_order_then_runs_the_work` | the fake's controls reach the stop before the work, in order |
-| `PR::test_controlled_lets_an_exception_of_the_work_through` | no `closed` after a failing work |
-| `PW::test_task_walks_answer_their_drives_in_order_and_are_journalled` | the fake's `walk_task` journals every argument |
-| `PW::test_a_scripted_task_walk_exception_is_raised` | a refused walk and a checkpoint of another digest |
-| `PW::test_a_task_walk_past_the_last_drive_is_a_bug_of_the_test` | a `LookupError` past the last scripted drive |
-| `PW::test_task_walks_leave_the_integrate_ends_alone` | `drives` and `ends` are consumed apart |
 | `KD::test_the_walk_s_drive_comes_back_unchanged` | every field of the walk's drive, `warnings` and `skipped` included |
 | `KD::test_a_walk_failure_propagates_as_the_same_object` | rows `checkpoint-mismatch`, `walk-refused` |
-| `KR::test_a_card_run_ends` | row `late-cancel-after-done`: the run `canceled`, the rows and the comment `done` |
+| `KS::test_a_cancel_closes_the_run_and_nothing_else_changes_the_walk_s_status` | row `cancel-done`: a cancel that reaches a done walk closes the run `canceled`, the walk's rows stay `done` (the card run's late-cancel row moved here: no edge sits between the walk's end and the final control sweep) |
 | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome` | row `keyboard-interrupt` |
 | `KR::test_an_error_inside_the_hold_is_never_translated` | only entering the hold is translated |
 | `KR::test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list` | a list of commands |
 | `KR::test_the_warnings_are_a_new_list_the_drive_s_first` | the payload's `warnings` is a new list, the drive's first |
 | `KR::test_a_preflight_refusal_holds_nothing` | a preflight refusal takes no hold |
-| `KR::test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome_rows_and_the_release` | a flush failure that is not a board refusal propagates after the outcome rows, the hold released |
+| `tests/modules/runs/application/services/test_comment_outbox_service.py::test_a_lost_lease_while_marking_propagates_and_counts_no_failure` | a flush failure that is not a board refusal propagates (the card run's flush-failure test moved here: no edge sits between the outcome rows and the outbox's mark) |
 | `QD::test_a_pause_is_covered_by_a_pause_or_a_cancel_and_a_cancel_only_by_a_cancel` | `CONTROL_SUBSUMES` alone, with the first covering row reported |
 | `QD::test_cancel_beats_pause_in_the_effective_command` | the effective command of a lease's life |
 | `QA::test_is_live_is_asked_once_about_the_lease_and_never_without_one` | rows `lease`, `no-lease` |
 | `QI::test_the_store_is_asked_as_the_located_repository_not_as_the_path_typed` | the store gets the resolved repository folder, not `--repo-dir` as typed |
-| `PR::test_a_control_request_answers_its_script_and_is_journalled` | rows `answered`, `refused`, `unscripted` |
 | `DE::test_a_control_refusal_keeps_its_kind_and_reads_as_its_message` | `ControlRefusedError` reads as its message, unlike `RecordsRefusedError` |
 | `QP::test_a_pause_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
 | `QC::test_a_cancel_asks_the_records_once_with_the_run_and_the_folder_as_given` | nothing but the one request is asked |
@@ -1216,14 +1202,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `tests/modules/runs/contract/test_commands.py::test_the_control_commands_are_frozen_and_compare_by_value` | `PauseRun`, `CancelRun` |
 | `tests/modules/runs/contract/test_results.py::test_the_control_results_are_frozen_and_compare_by_value` | `ControlRequested`, `ControlRefused` |
 | `tests/modules/runs/contract/test_results.py::test_a_pause_or_a_cancel_is_requested_or_refused` | the members of `PauseResult` and `CancelResult` |
-| `PR::test_locate_answers_the_located_folder_or_raises_its_refusal` | the fake's `locate`: rows `located`, `refused`; `located_from` keeps the folder as typed |
-| `PR::test_live_lease_answers_the_runs_holder_and_none_for_another_run` | the fake's `live_lease`: rows `held`, `another-run`, `none` |
-| `PR::test_checkpoint_cards_lists_the_runs_pairs_once_in_order_and_is_journalled` | the fake's `checkpoint_cards`: the run's sorted distinct pairs, journalled |
-| `PR::test_load_run_answers_the_held_run_inside_a_hold` | the fake's `held_runs`: outside, inside and after the hold |
-| `PR::test_a_hold_refusal_is_raised_on_entry_after_the_hold_is_journalled` | the fake's `hold_refusal`: raised on entry, nothing released |
-| `ZS::test_a_store_refusal_on_entry_propagates_with_nothing_written` | a `StoreBusyError` entering the hold propagates as it is |
-| `ZS::test_a_run_missing_under_the_hold_is_closed_from_the_first_read` | the run closed from the read before the hold |
-| `ZS::test_a_refusal_reading_the_cards_propagates_after_the_status_is_recorded` | the `canceled` write stays when reading the cards fails |
 | `ZC::test_a_reset_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
 | `CZ::test_reset_without_a_run_id_is_a_usage_error` | exit 2, the controller never asked |
 | `CZ::test_reset_help_names_its_argument_and_options` | the help's two sentences, `RUN_ID`, `--repo-dir`, `--pretty` |
@@ -1235,7 +1213,6 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `VW::test_the_payload_is_not_changed` | `with_trailing_warnings` copies the report and its list |
 | `VR::test_the_loaded_run_is_not_changed` | `resumed_run` leaves the loaded run as it was |
 | `VY::test_the_payload_s_lists_are_new` | the payload's `warnings` and `skipped` are copies |
-| `VQ::test_the_fake_answers_records_and_raises` | `FakeIsolationProbe` answers, records each request and raises |
 | `VT::test_the_outcome_comment_is_posted_after_the_walk` | a resumed task run posts its outcome comment (Finding 58) |
 | `VC::test_a_resume_locates_the_folder_as_given` | `--repo-dir` reaches `locate` as typed |
 | `tests/modules/runs/contract/test_commands.py::test_the_resume_command_is_frozen_and_compares_by_value` | `ResumeRun` and its defaults |

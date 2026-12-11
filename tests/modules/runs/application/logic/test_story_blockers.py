@@ -78,8 +78,13 @@ def test_a_blocker_outside_the_stories_is_ignored():
 def test_a_blocker_named_twice_gives_its_tip_once():
     done = a_plan_story(1, [a_plan_subtask(11, "done")], status="done")
     selected = a_plan_story(2, [a_plan_subtask(21)], blocked_by=[done.id, done.id])
+    stories = [done, selected]
 
-    assert blocker_tips([done, selected], selected, branch_prefix=PREFIX) == [tip_of(done)]
+    tips = blocker_tips(stories, selected, branch_prefix=PREFIX)
+
+    assert (tips, edges(restricted_stories(stories, selected, branch_prefix=PREFIX, local_tips=set(tips)))) == (
+        [tip_of(done)], [(done.id, []), (selected.id, [done.id])],
+    )
 
 
 def test_restricted_stories_keeps_a_done_blocker_only_when_its_tip_is_local():

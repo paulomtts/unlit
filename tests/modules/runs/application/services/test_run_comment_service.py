@@ -1,87 +1,106 @@
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from datetime import timedelta
 
-import pytest
-
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_outbox_records import FakeOutboxRecords
-from tests.fakes.fake_runs_board import FakeRunsBoard
+from tests.fakes.edges import NOW, REPO
+from tests.modules.runs.application.wired import CardSeed, RunSeed, Wired, a_repository, wired
+from tests.modules.runs.builders import a_card_uuid, a_run
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import BoardLockError
+from unlit.modules.runs.domain.outbox import PendingComment
 
-REPO = Path("/w/repo")
-NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
 RUN_ID = "20260930T080030Z-0000000a"
 OTHER_RUN = "20260930T075900Z-0000beef"
 TOKEN = "lease-token"
-CARD, OTHER_CARD = "card-1", "card-2"
-KEY = f"{RUN_ID}/{CARD}/done"
-BODY = f"unlit · done · run {RUN_ID}\nbranch: m3/a\nunlit-key: {KEY}"
-COMMENT = Comment(card_id=CARD, key=KEY, body=BODY)
-LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
+CARD, OTHER_CARD = "card one", "card two"
+MISSING = a_card_uuid("ffffffff")
 
 
-def a_poster() -> tuple[RunCommentService, FakeOutboxRecords, FakeRunsBoard]:
-    board = FakeRunsBoard()
-    board.board.add_card("card one", card_id=CARD)
-    board.board.add_card("card two", card_id=OTHER_CARD)
-    outbox = FakeOutboxRecords(caller_holds=True)
-    clock = FakeClock(NOW)
-    return RunCommentService(CommentOutboxService(outbox, board, clock), clock, RUN_ID, TOKEN), outbox, board
+def key(card_id: str) -> str:
+    return f"{RUN_ID}/{card_id}/done"
+
+
+def body(card_id: str) -> str:
+    return f"unlit · done · run {RUN_ID}\nbranch: m3/a\nunlit-key: {key(card_id)}"
+
+
+def comment(card_id: str) -> Comment:
+    return Comment(card_id=card_id, key=key(card_id), body=body(card_id))
+
+
+def a_board() -> Wired:
+    a_repository()
+    runs = [RunSeed(a_run().model_copy(update={"id": run_id, "repo_dir": REPO})) for run_id in (RUN_ID, OTHER_RUN)]
+    w = wired(cards=[CardSeed(CARD), CardSeed(OTHER_CARD)], recorded=runs)
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+def a_poster(w: Wired, token: str = TOKEN) -> RunCommentService:
+    ports = w.app.ports.runs
+    return RunCommentService(
+        CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock, RUN_ID, token,
+    )
+
+
+def posted(w: Wired, queued: Comment) -> list[str]:
+    with w.app.ports.runs.records.hold(RUN_ID, ()) as token:
+        return a_poster(w, token).post(queued, REPO)
+
+
+def pending(w: Wired) -> list[PendingComment]:
+    return w.app.ports.runs.outbox.pending_comments(None, None)
 
 
 def test_the_poster_keeps_its_run_and_token_and_construction_touches_nothing():
-    poster, outbox, board = a_poster()
+    w = a_board()
 
-    assert (poster.run_id, poster.token, outbox.calls, board.board.writes) == (RUN_ID, TOKEN, [], [])
+    poster = a_poster(w)
+
+    assert (poster.run_id, poster.token, pending(w), w.posts()) == (
+        RUN_ID, TOKEN, [], {CARD: [], OTHER_CARD: []},
+    )
 
 
 def test_post_queues_under_the_run_at_the_clocks_now_then_flushes_only_its_card():
-    poster, outbox, board = a_poster()
-    outbox.enqueue_comment(run_id=RUN_ID, card_id=OTHER_CARD, key="other", body="on the other card", now=NOW)
+    w = a_board()
+    with w.app.ports.runs.records.hold(RUN_ID, ()):
+        w.app.ports.runs.outbox.enqueue_comment(
+            run_id=RUN_ID, card_id=w.ids[OTHER_CARD], key="other", body="on the other card", now=NOW,
+        )
 
-    warnings = poster.post(COMMENT, REPO)
+    warnings = posted(w, comment(w.ids[CARD]))
 
-    row = outbox.rows[KEY]
-    assert (warnings, row.run_id, row.queued_at, row.state, outbox.rows["other"].state) == (
-        [], RUN_ID, NOW, "posted", "pending",
+    assert (warnings, w.posts(), pending(w)) == (
+        [],
+        {CARD: [body(w.ids[CARD])], OTHER_CARD: []},
+        [PendingComment(run_id=RUN_ID, card_id=w.ids[OTHER_CARD], key="other", body="on the other card",
+                        failed_attempts=0)],
     )
-    assert board.board.writes == [("comment_add", CARD, BODY, "unlit")]
-    assert BODY.splitlines()[-1] == f"unlit-key: {KEY}"
+    assert body(w.ids[CARD]).splitlines()[-1] == f"unlit-key: {key(w.ids[CARD])}"
 
 
 def test_a_board_refusal_is_one_warning_and_the_comment_stays_pending():
-    poster, outbox, board = a_poster()
-    board.lock_error = LOCK_BUSY
+    w = a_board()
 
-    warnings = poster.post(COMMENT, REPO)
+    warnings = posted(w, comment(MISSING))
 
-    assert (warnings, outbox.rows[KEY].state, board.board.writes) == (
-        [f"board comment {KEY} on card {CARD} not posted (attempt 1 of 3), will retry: the board lock is busy"],
-        "pending",
-        [],
+    assert (warnings, pending(w), w.posts()) == (
+        [
+            f"board comment {key(MISSING)} on card {MISSING} not posted (attempt 1 of 3), will retry: "
+            f"no entity with id {MISSING}",
+        ],
+        [PendingComment(run_id=RUN_ID, card_id=MISSING, key=key(MISSING), body=body(MISSING), failed_attempts=1)],
+        {CARD: [], OTHER_CARD: []},
     )
-
-
-def test_a_flush_failing_other_than_on_the_board_propagates():
-    poster, outbox, _board = a_poster()
-    failure = RuntimeError("the outbox is gone")
-    outbox.errors["pending_comments"] = [failure]
-
-    with pytest.raises(RuntimeError) as caught:
-        poster.post(COMMENT, REPO)
-
-    assert (caught.value, outbox.rows[KEY].state) == (failure, "pending")
 
 
 def test_a_leftover_row_of_an_earlier_run_on_the_same_card_is_posted_by_the_same_call():
-    poster, outbox, board = a_poster()
-    outbox.enqueue_comment(
-        run_id=OTHER_RUN, card_id=CARD, key="leftover", body="left over", now=NOW - timedelta(hours=1),
-    )
+    w = a_board()
+    with w.app.ports.runs.records.hold(OTHER_RUN, ()):
+        w.app.ports.runs.outbox.enqueue_comment(
+            run_id=OTHER_RUN, card_id=w.ids[CARD], key="leftover", body="left over", now=NOW - timedelta(hours=1),
+        )
 
-    warnings = poster.post(COMMENT, REPO)
+    warnings = posted(w, comment(w.ids[CARD]))
 
-    assert (warnings, [write[2] for write in board.board.writes]) == ([], ["left over", BODY])
+    assert (warnings, w.posts()[CARD], pending(w)) == ([], ["left over", body(w.ids[CARD])], [])

@@ -4,8 +4,7 @@ Source: `am` at `74cc2a0`, `tests/test_base_branch.py`, which tests `src/agent_m
 `resolve_base_branch` (l. 130-164). Card `7cccc24d`.
 
 Abbreviations: `BS` is `tests/modules/runs/application/services/test_base_branch_service.py`, `BB` is
-`tests/modules/runs/application/logic/test_base_branch.py`, `WS` is
-`tests/modules/runs/application/ports/test_workflow_steps.py`, `RE` is `tests/modules/runs/domain/test_errors.py`.
+`tests/modules/runs/application/logic/test_base_branch.py`, `RE` is `tests/modules/runs/domain/test_errors.py`.
 
 ## Findings
 
@@ -18,8 +17,8 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_base_branch
    (`tests/modules/runs/application/test_settle.py::test_settle` row `base-derived`) and the command hands it to the
    dry run (`tests/cli/commands/test_run.py::test_the_settled_values_reach_run` row
    `dry-run-keeps-the-settled-values`). Closed by card `76c49443`.
-3. Every base-branch row scripts git's answers through `FakeWorkflowSteps`; that real git answers those commands as
-   scripted (exit 1 for a missing ref, `origin/<name>` from `symbolic-ref --short`) is proved by
+3. Every base-branch row reads a repository of real git. What git answers to each command the resolution sends (exit 1
+   for a missing ref, `origin/<name>` from `symbolic-ref --short`) is also proved by
    `tests/git/modules/workflow/adapters/test_git_cli.py::test_the_local_branch_lookup_answers_for_local_branches_only`,
    `::test_the_short_symbolic_ref_lookups_of_a_base_branch` and its `for-each-ref` rows, and a card run with no
    `--base-branch` derives one through the real wiring. Closed by card `67fd98f3`:
@@ -59,7 +58,3 @@ As in [test_runs.md](test_runs.md#where-each-name-went): `resolve_base_branch` a
 | `BB::test_the_git_commands_keep_their_arguments` | the four git commands' arguments |
 | `BB::test_derived_names_take_origin_head_then_the_checked_out_branch_then_master` | the derived order, stripping and the `origin/` prefix |
 | `BB::test_listed_branches_are_the_lines_of_the_answer` | the branch listing |
-| `WS::test_a_scripted_stdout_is_returned_as_it_is` | the fake honours the port |
-| `WS::test_a_scripted_failure_is_none` | the fake honours the port |
-| `WS::test_every_call_is_recorded_in_order_with_its_repo` | the fake records each call |
-| `WS::test_an_unscripted_argv_is_a_bug_of_the_test` | an unscripted git call is a `LookupError` |

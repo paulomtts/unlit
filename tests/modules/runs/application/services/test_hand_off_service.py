@@ -1,125 +1,108 @@
-from datetime import UTC, datetime
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
-from tests.fakes.fake_run_detacher import FakeRunDetacher
-from tests.fakes.fake_run_records import FakeRunRecords
+from tests.fakes.edges import NOW, REPO
+from tests.modules.runs.application.wired import Wired, wired
 from unlit.modules.runs.application.logic.report_text import error_report, ok_report
-from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.detach import RunFiles
-from unlit.modules.runs.domain.errors import ClaimedError, DetachRefusedError, RecordsRefusedError
+from unlit.modules.runs.domain.errors import (
+    ClaimedError,
+    ClaimHeldError,
+    DetachRefusedError,
+    LeaseHeldError,
+    RecordsRefusedError,
+)
 
 RUN_ID = "20260930T080030Z-0000000b"
-TOKEN = "lease-token"
-PID = 4242
-FILES = RunFiles(Path(f"/data/runs/{RUN_ID}/run.log"), Path(f"/data/runs/{RUN_ID}/report.json"))
+CLAIMS = ("card:c1",)
 PAYLOAD = {"run_id": RUN_ID, "status": "done"}
-NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
 CLAIM = ClaimHolder(key="card:c1", run_id="r2", pid=7, host="box", heartbeat_at=NOW)
+CHILD_PID = 4242
+LOST = f"this process lost the lease of run '{RUN_ID}': no process holds it now"
 
 
-class Rig:
-    def __init__(self, **records: Any) -> None:
-        self.journal: list[tuple] = []
-        self.records = FakeRunRecords(self.journal, settled=True, **records)
-        self.detacher = FakeRunDetacher(self.journal, pid=PID)
-        self.service = HandOffService(self.records, self.detacher)
+def a_handed_off() -> tuple[Wired, str, RunFiles]:
+    w = wired(alive={CHILD_PID: True})
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    with records.hold(RUN_ID, CLAIMS) as token:
+        records.hand_off(token)
+    w.fakes.detacher.pid = CHILD_PID
+    return w, token, w.app.ports.runs.detacher.open_run_log(RUN_ID)
 
-    def engine(self, answer: dict[str, Any] | BaseException = PAYLOAD):
-        def run() -> dict[str, Any]:
-            self.journal.append(("engine",))
-            if isinstance(answer, BaseException):
-                raise answer
-            return answer
 
-        return run
+def an_engine(answer: dict[str, Any] | BaseException = PAYLOAD) -> tuple[Callable[[], dict[str, Any]], list[str]]:
+    ran: list[str] = []
 
-    def handed_off(self) -> None:
-        with self.records.hold(RUN_ID, ["card:c1"]) as token:
-            self.records.hand_off(token)
+    def run() -> dict[str, Any]:
+        ran.append("engine")
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
-    def hand_off(self, engine: Any = None) -> dict[str, Any]:
-        return self.service.hand_off(
-            run_id=RUN_ID, token=TOKEN, files=FILES, engine=self.engine() if engine is None else engine,
-        )
+    return run, ran
 
-    def child(self, answer: dict[str, Any] | BaseException = PAYLOAD) -> None:
-        self.service.child(run_id=RUN_ID, token=TOKEN, report=FILES.report, engine=self.engine(answer))
+
+def released(w: Wired) -> bool:
+    try:
+        with w.app.ports.runs.records.hold(RUN_ID, CLAIMS):
+            return True
+    except (LeaseHeldError, ClaimHeldError):
+        return False
 
 
 def test_the_child_is_detached_only_after_the_hold_is_closed_then_pointed_at_then_let_go():
-    rig = Rig()
-    rig.handed_off()
+    w, token, files = a_handed_off()
+    engine, ran = an_engine()
 
-    payload = rig.hand_off()
+    payload = w.hand_offs().hand_off(run_id=RUN_ID, token=token, files=files, engine=engine)
 
-    assert (list(payload.items()), rig.journal) == (
-        [("run_id", RUN_ID), ("pid", PID), ("log", str(FILES.log)), ("detached", True)],
-        [
-            ("hold", RUN_ID, ("card:c1",)),
-            ("hand_off", TOKEN),
-            ("close", TOKEN),
-            ("detach", FILES.log),
-            ("set_holder", RUN_ID, TOKEN, PID),
-            ("go", PID),
-        ],
+    holder = w.app.ports.runs.records.live_lease(RUN_ID)
+    assert (
+        list(payload.items()), [log for _, log in w.fakes.detacher.spawns], w.fakes.detacher.signals,
+        holder.pid if holder else None, ran, released(w),
+    ) == (
+        [("run_id", RUN_ID), ("pid", w.fakes.detacher.pid), ("log", str(files.log)), ("detached", True)],
+        [files.log], ["go"], w.fakes.detacher.pid, [], False,
     )
 
 
 def test_a_refused_detach_releases_the_handed_off_lease_and_raises():
-    rig = Rig()
-    refused = DetachRefusedError("BlockingIOError", "[Errno 11] Resource temporarily unavailable")
-    rig.detacher.refusals["detach"] = refused
+    w, token, files = a_handed_off()
+    w.fakes.detacher.refusal = BlockingIOError(11, "Resource temporarily unavailable")
+    engine, ran = an_engine()
 
     with pytest.raises(DetachRefusedError) as caught:
-        rig.hand_off()
+        w.hand_offs().hand_off(run_id=RUN_ID, token=token, files=files, engine=engine)
 
-    assert (caught.value, rig.journal) == (refused, [("detach", FILES.log), ("release_handed_off", RUN_ID, TOKEN)])
-
-
-def test_a_failed_holder_update_aborts_the_child_and_releases():
-    locked = RuntimeError("database is locked")
-    rig = Rig(holder_refusal=locked)
-
-    with pytest.raises(RuntimeError) as caught:
-        rig.hand_off()
-
-    assert (caught.value, rig.journal) == (
-        locked,
-        [
-            ("detach", FILES.log),
-            ("set_holder", RUN_ID, TOKEN, PID),
-            ("abort", PID),
-            ("release_handed_off", RUN_ID, TOKEN),
-        ],
+    assert ((caught.value.kind, caught.value.message), w.fakes.detacher.signals, ran, released(w)) == (
+        ("BlockingIOError", "[Errno 11] Resource temporarily unavailable"), [], [], True,
     )
 
 
 def test_the_detached_body_is_the_child_of_this_run():
-    rig = Rig()
-    rig.hand_off()
+    w, token, files = a_handed_off()
+    engine, ran = an_engine()
+    w.hand_offs().hand_off(run_id=RUN_ID, token=token, files=files, engine=engine)
 
-    rig.detacher.bodies[0]()
+    w.fakes.detacher.spawns[0][0]()
 
-    assert rig.journal[3:] == [
-        ("adopt", RUN_ID, TOKEN),
-        ("engine",),
-        ("write_report", FILES.report, ok_report(PAYLOAD)),
-        ("release", TOKEN),
-    ]
+    assert (ran, files.report.read_text(encoding="utf-8"), released(w)) == (
+        ["engine"], ok_report(PAYLOAD) + "\n", True,
+    )
 
 
 def test_the_child_adopts_runs_the_engine_reports_then_releases():
-    rig = Rig()
+    w, token, files = a_handed_off()
+    engine, ran = an_engine()
 
-    rig.child()
+    answer = w.hand_offs().child(run_id=RUN_ID, token=token, report=files.report, engine=engine)
 
-    assert (rig.journal, rig.detacher.reports) == (
-        [("adopt", RUN_ID, TOKEN), ("engine",), ("write_report", FILES.report, ok_report(PAYLOAD)), ("release", TOKEN)],
-        {FILES.report: ok_report(PAYLOAD)},
+    assert (answer, ran, files.report.read_text(encoding="utf-8"), released(w)) == (
+        None, ["engine"], ok_report(PAYLOAD) + "\n", True,
     )
 
 
@@ -129,47 +112,49 @@ def test_the_child_adopts_runs_the_engine_reports_then_releases():
     pytest.param(RecordsRefusedError("StoreBusyError", "the store is busy"), id="a-refused-store"),
 ])
 def test_the_child_reports_a_reported_error_under_the_lease_and_returns(error):
-    rig = Rig()
+    w, token, files = a_handed_off()
+    engine, ran = an_engine(error)
 
-    answer = rig.child(error)
+    answer = w.hand_offs().child(run_id=RUN_ID, token=token, report=files.report, engine=engine)
 
-    assert (answer, rig.journal) == (
-        None,
-        [("adopt", RUN_ID, TOKEN), ("engine",), ("write_report", FILES.report, error_report(error)), ("release", TOKEN)],
+    assert (answer, ran, files.report.read_text(encoding="utf-8"), released(w)) == (
+        None, ["engine"], error_report(error) + "\n", True,
     )
 
 
 def test_a_crashing_child_writes_no_report_and_still_releases():
-    rig = Rig()
+    w, token, files = a_handed_off()
     bug = RuntimeError("engine bug")
+    engine, ran = an_engine(bug)
 
     with pytest.raises(RuntimeError) as caught:
-        rig.child(bug)
+        w.hand_offs().child(run_id=RUN_ID, token=token, report=files.report, engine=engine)
 
-    assert (caught.value, rig.journal, rig.detacher.reports) == (
-        bug, [("adopt", RUN_ID, TOKEN), ("engine",), ("release", TOKEN)], {},
-    )
+    assert (caught.value, ran, files.report.exists(), released(w)) == (bug, ["engine"], False, True)
 
 
 def test_a_refused_adopt_runs_no_engine_and_writes_no_report():
-    lost = RuntimeError("the lease is no longer under lease-token")
-    rig = Rig(adopt_refusal=lost)
+    w, token, files = a_handed_off()
+    w.app.ports.runs.records.release_handed_off(RUN_ID, token)
+    engine, ran = an_engine()
 
-    with pytest.raises(RuntimeError) as caught:
-        rig.child()
+    with pytest.raises(RecordsRefusedError) as caught:
+        w.hand_offs().child(run_id=RUN_ID, token=token, report=files.report, engine=engine)
 
-    assert (caught.value, rig.journal, rig.detacher.reports) == (lost, [("adopt", RUN_ID, TOKEN)], {})
+    assert ((caught.value.kind, caught.value.message), ran, files.report.exists()) == (
+        ("LeaseLostError", LOST), [], False,
+    )
 
 
 def test_a_refused_report_write_propagates_and_still_releases():
-    rig = Rig()
-    full = DetachRefusedError("OSError", "[Errno 28] No space left on device")
-    rig.detacher.refusals["write_report"] = full
+    w, token, files = a_handed_off()
+    files.report.mkdir(parents=True)
+    engine, ran = an_engine()
 
     with pytest.raises(DetachRefusedError) as caught:
-        rig.child()
+        w.hand_offs().child(run_id=RUN_ID, token=token, report=files.report, engine=engine)
 
-    assert (caught.value, rig.journal) == (
-        full,
-        [("adopt", RUN_ID, TOKEN), ("engine",), ("write_report", FILES.report, ok_report(PAYLOAD)), ("release", TOKEN)],
-    )
+    assert (
+        caught.value.kind, caught.value.message.startswith("[Errno 21] Is a directory: "),
+        caught.value.message.endswith(f" -> '{files.report}'"), ran, released(w),
+    ) == ("IsADirectoryError", True, True, ["engine"], True)
