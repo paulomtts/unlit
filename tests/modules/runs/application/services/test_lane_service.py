@@ -498,6 +498,10 @@ def killed_at(
     return lane.run_id
 
 
+def resumed_lines(body: str) -> list[str]:
+    return [line for line in body.splitlines() if "resumed" in line]
+
+
 AFRESH = ("explore", "implement", "review")
 """The agents of a walk from the first phase of a branch whose spec and plan are committed."""
 NO_TURN = "reason = 'parked', agent = json_set(agent, '$.current_turn', NULL, '$.queue', json('[]'))"
@@ -526,9 +530,7 @@ def test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fre
 
     [comment] = w.posts()["s1"]
     assert launched(w, agent) == [*phases("s1", agents), *phases("s2")]
-    assert [line for line in comment.splitlines() if "resumed" in line] == (
-        [] if resumed_at is None else [f"(resumed at {resumed_at})"]
-    )
+    assert resumed_lines(comment) == ([] if resumed_at is None else [f"(resumed at {resumed_at})"])
     assert lane.written() == [
         *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "done"),
     ]
@@ -554,10 +556,6 @@ def with_the_checkpoints_of_s1(w: Wired) -> None:
                 tuple(copied.values()),
             )
         connection.commit()
-
-
-def resumed_lines(body: str) -> list[str]:
-    return [line for line in body.splitlines() if "resumed" in line]
 
 
 def test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one():
