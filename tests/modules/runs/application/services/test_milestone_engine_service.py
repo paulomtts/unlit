@@ -7,7 +7,6 @@ from contextlib import nullcontext
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
-from pathlib import Path
 from typing import Any, Literal
 
 import pytest
@@ -16,8 +15,6 @@ from typer.testing import CliRunner
 from tests.fakes.edges import DATA, HERE, REPO, fresh_sandbox
 from tests.fakes.edges import NOW as SANDBOX_NOW
 from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.fakes.scripted_agent import Answers, Garbles, Play
 from tests.modules.runs.application.services.board_seeds import MILESTONE, seed_story
 from tests.modules.runs.application.services.milestone_program import (
@@ -35,6 +32,7 @@ from tests.modules.runs.application.services.milestone_program import (
     RED_SUITE,
     Call,
     DoneClock,
+    Held,
     OnceClock,
     Steering,
     a_board,
@@ -55,6 +53,7 @@ from tests.modules.runs.application.services.milestone_program import (
     playing,
     posted,
     refused,
+    run_id,
     run_rows,
     stored,
     suites,
@@ -67,13 +66,9 @@ from tests.modules.runs.application.services.story_rig import (
     A1,
     A1_BRANCH,
     A2,
-    A2_BRANCH,
     B1,
-    B1_BRANCH,
-    CLEAN_MERGE,
     DIGESTS,
     EDITS,
-    INTEGRATION,
     MILESTONE_RUN_ID,
     NO_LONGER_RESOLVES,
     NOW,
@@ -101,7 +96,6 @@ from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command, StopSignal
 from unlit.modules.runs.application.logic.comments import (
     compose_canceled,
-    compose_done,
     compose_escalated,
     compose_run_end,
 )
@@ -111,13 +105,11 @@ from unlit.modules.runs.application.logic.milestone_integration import (
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.integration_service import IntegrationService
-from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
+from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.claims import LeaseHolder
-from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import (
-    BoardLockError,
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
@@ -127,14 +119,13 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     WorkflowStepError,
 )
-from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
-from unlit.modules.runs.domain.resume import RunCheckpoint
-from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
+from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW, RunCheckpoint
+from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, WalkEnd
 
 OTHER_RUN = "20260930T075900Z-0000beef"
 BEAT = NOW - timedelta(seconds=12.9)
-LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
 RELAUNCH = f"unlit run --story {A} --branch-prefix {PREFIX} --base-branch main"
 ESCALATED = SubtaskDrive("escalated", "review", "gave up")
 STOPPED_AT_IMPLEMENT = SubtaskDrive("stopped", before_phase="implement")
@@ -146,10 +137,7 @@ CANCELED = {
     "pending": [],
     "warnings": [],
 }
-CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py",))
-GAVE_UP = WalkEnd("escalated", "resolve", "could not finish the merge")
 RED = "verification failed: uv run pytest — exit 1 — 1 failed"
-INTEGRATE_NAMES = frozenset({"integrations", "merge_tip", "verify_suite"})
 TURNS = 20
 C = a_plan_id(3)
 DEAD_LEASE = LeaseHolder(run_id=MILESTONE_RUN_ID, pid=4141, host="old-box", heartbeat_at=NOW - timedelta(minutes=5))
@@ -181,27 +169,6 @@ def requesting(command: Command, answer: SubtaskDrive) -> Callable[[StopSignal],
     return drive
 
 
-def rig_refused(key: str, attempt: int, card: str = MILESTONE) -> str:
-    return f"board comment {key} on card {card} not posted (attempt {attempt} of 3), will retry: the board lock is busy"
-
-
-class HeldMerge(FakeWorkflowSteps):
-    def __init__(self, journal: list[tuple], merges: Mapping[str, TipMerge]) -> None:
-        super().__init__(journal=journal, merges=merges)
-        self.entered = threading.Event()
-        self.go = threading.Event()
-
-    def merge_tip(self, repo_dir: Path, worktree: Path, integration_branch: str, base_branch: str, tip: str) -> TipMerge:
-        answer = super().merge_tip(repo_dir, worktree, integration_branch, base_branch, tip)
-        self.entered.set()
-        self.go.wait()
-        return answer
-
-
-def done_on(card_id: str, branch: str, run_id: str = MILESTONE_RUN_ID) -> Comment:
-    return compose_done(run_id=run_id, card_id=card_id, results={}, branch=branch, resumed_at=None)
-
-
 def a_capped_milestone_run(cap: int | None, stories: Sequence[StoryRun] = ()) -> Run:
     run = a_recorded_milestone_run(stories)
     check = None if cap is None else CheckConfig(commands=["c"], max_fixes=cap)
@@ -221,10 +188,12 @@ def of_m(w: Wired, **overrides: Any) -> MilestonePreflight:
 
 
 def drive(
-    w: Wired, pre: MilestonePreflight, supervisors: SuperviseFactory | None = None, **given: Any,
+    w: Wired, pre: MilestonePreflight, supervisors: SuperviseFactory | None = None,
+    integrations: IntegrationFactory | None = None, **given: Any,
 ) -> dict[str, Any]:
-    """The report of the run `pre`, recorded and driven by one engine of `w` with the suite `true` and `given`."""
-    engine = w.engine(supervisors)
+    """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors` and `integrations`,
+    with the suite `true` and `given`."""
+    engine = w.engine(supervisors, integrations=integrations)
 
     async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
@@ -760,124 +729,166 @@ def test_an_integrate_escalation_records_escalated_and_reports_its_payload(arran
     assert any(line.startswith("integrate failed at integrate") for line in end.splitlines())
 
 
-@pytest.mark.parametrize("drive, controls", [
-    pytest.param(requesting("cancel", STOPPED_AT_IMPLEMENT), (), id="canceled"),
-    pytest.param(None, ("pause",), id="paused"),
-    pytest.param(ESCALATED, (), id="escalated"),
+def built_by(w: Wired, built: list[Run]) -> IntegrationFactory:
+    """The integrations of `w`, each run one is built for added to `built`."""
+
+    def integrations(run: Run) -> IntegrationService:
+        built.append(run)
+        return w.integrations(run)
+
+    return integrations
+
+
+@pytest.mark.parametrize("steer, ended_as", [
+    pytest.param(lambda w: asked_during(w, "a1", "validate_plan", "cancel"), "canceled", id="canceled"),
+    pytest.param(lambda w: asked_during(w, "a1", "validate_plan", "pause"), "paused", id="paused"),
+    pytest.param(blocked_at_the_review, "escalated", id="escalated"),
 ])
-def test_integrate_is_never_reached_by_a_cancel_a_pause_or_an_escalated_lane(drive, controls):
-    rig = a_milestone_rig()
-    if drive is not None:
-        rig.driver.drives[A1] = drive
-    rig.records.controls = controls
+def test_integrate_is_never_reached_by_a_cancel_a_pause_or_an_escalated_lane(steer, ended_as):
+    w = two_stories()
+    built: list[Run] = []
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, of_m(w), steer(w).supervisors, integrations=built_by(w, built))
 
-    assert (rig.names(INTEGRATE_NAMES), "integrated" in report) == ([], False)
-
-
-def test_a_story_run_never_builds_integrate():
-    rig = a_milestone_rig()
-
-    report = rig.run_engine()
-
-    assert (rig.names(INTEGRATE_NAMES), "integrated" in report, report["done"]) == ([], False, True)
-
-
-@pytest.mark.parametrize("where", ["factory", "integrate"])
-def test_an_integrate_that_raises_propagates_with_no_final_row_or_comment_and_releases(where):
-    rig = a_milestone_rig()
-    raised = RuntimeError("integrate fell over")
-    if where == "factory":
-        rig.integration_error = raised
-    else:
-        rig.steps.merges[A2_BRANCH] = raised
-
-    with pytest.raises(RuntimeError) as caught:
-        rig.run_engine(rig.milestone_preflight())
-
-    assert (caught.value, [run.status for run in rig.runs()], [write[1] for write in rig.posts()], rig.journal[-1]) == (
-        raised, ["started"], [A1, A2, B1], ("release", TOKEN),
+    assert (report[ended_as], "integrated" in report, built, git(REPO, "branch", "--list", INTEGRATED_BRANCH)) == (
+        True, False, [], "",
     )
 
 
-@pytest.mark.parametrize("arrange, raised", [
-    pytest.param(lambda rig: None, None, id="clean"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: ESCALATED}), None, id="escalated"),
-    pytest.param(lambda rig: setattr(rig.records, "controls", ("pause",)), None, id="paused"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: requesting("cancel", STOPPED_AT_IMPLEMENT)}), None,
-                 id="canceled"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: Killed()}), Killed, id="lanes-raise"),
-    pytest.param(lambda rig: rig.steps.merges.update({A2_BRANCH: RuntimeError("git fell over")}), RuntimeError,
-                 id="integrate-raises"),
-    pytest.param(lambda rig: setattr(rig, "integration_error", KeyboardInterrupt()), KeyboardInterrupt,
-                 id="keyboard-interrupt"),
+def test_a_story_run_never_builds_integrate():
+    w = two_stories()
+    built: list[Run] = []
+
+    report = drive(w, of_a(w), integrations=built_by(w, built))
+
+    assert (report["done"], "integrated" in report, built, git(REPO, "branch", "--list", INTEGRATED_BRANCH)) == (
+        True, False, [], "",
+    )
+
+
+def a_worktree_that_is_a_file() -> None:
+    """The folder of the integration worktree taken by a file, so `git` cannot add the worktree."""
+    INTEGRATED_WORKTREE.parent.mkdir(parents=True)
+    INTEGRATED_WORKTREE.write_text("not a worktree\n", encoding="utf-8")
+
+
+def raising(error: BaseException) -> Callable[..., Any]:
+    """A callable that raises `error`, whatever it is called with."""
+
+    def call(*_: object) -> Any:
+        raise error
+
+    return call
+
+
+@pytest.mark.parametrize("where, error, message", [
+    pytest.param("factory", RuntimeError, "^integrate fell over$", id="factory"),
+    pytest.param("integrate", WorkflowStepError, f"'{INTEGRATED_WORKTREE}' already exists", id="integrate"),
 ])
-def test_the_hold_is_released_on_every_exit(arrange, raised):
-    rig = a_milestone_rig()
-    arrange(rig)
+def test_an_integrate_that_raises_propagates_with_no_final_row_or_comment_and_releases(where, error, message):
+    w = two_stories()
+    integrations = raising(RuntimeError("integrate fell over")) if where == "factory" else None
+    if where == "integrate":
+        a_worktree_that_is_a_file()
+
+    with pytest.raises(error, match=message):
+        drive(w, of_m(w), integrations=integrations)
+
+    assert (run_rows(w), [card for card, _body in posted(w)], len(queued(w)), lease_rows(w)) == (
+        ["started"], [w.ids[title] for title in ("a1", "a2", "b1")], 3, [],
+    )
+
+
+def killed_in_the_first_lane(w: Wired) -> Steering:
+    """The agent that explores `a1` raises `Killed`."""
+    playing(w, calls={("a1", "explore"): raising(Killed())})
+    return Steering(w)
+
+
+def failing_to_integrate(w: Wired) -> Steering:
+    """The lanes end clean, then `git` cannot add the integration worktree."""
+    a_worktree_that_is_a_file()
+    return Steering(w)
+
+
+@pytest.mark.parametrize("steer, integrations, raised, rows", [
+    pytest.param(Steering, None, None, ["started", "done"], id="clean"),
+    pytest.param(blocked_at_the_review, None, None, ["started", "escalated"], id="escalated"),
+    pytest.param(lambda w: asked_during(w, "a1", "explore", "pause"), None, None, ["started", "stopped"], id="paused"),
+    pytest.param(lambda w: asked_during(w, "a1", "explore", "cancel"), None, None, ["started", "canceled"], id="canceled"),
+    pytest.param(killed_in_the_first_lane, None, Killed, ["started"], id="lanes-raise"),
+    pytest.param(failing_to_integrate, None, WorkflowStepError, ["started"], id="integrate-raises"),
+    pytest.param(Steering, raising(KeyboardInterrupt()), KeyboardInterrupt, ["started"], id="keyboard-interrupt"),
+])
+def test_the_hold_is_released_on_every_exit(steer, integrations, raised, rows):
+    w = two_stories()
+    pre = of_m(w)
+    held: list[tuple] = []
+    steered = steer(w)
+
+    def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
+        held.extend(lease_rows(w))
+        return steered.supervisors(run, poster)
 
     with pytest.raises(raised) if raised is not None else nullcontext():
-        rig.run_engine(rig.milestone_preflight())
+        drive(w, pre, supervisors, integrations=integrations)
 
-    assert (rig.names(frozenset({"hold", "release"})), rig.journal[-1]) == (["hold", "release"], ("release", TOKEN))
+    [token] = tokens(w)
+    assert (run_rows(w), held, lease_rows(w)) == (rows, [(pre.run_id, token, 1)], [])
+    with w.app.ports.runs.records.hold(EARLIER_RUN, pre.keys) as taken:
+        assert lease_rows(w) == [(EARLIER_RUN, taken, 1)]
 
 
-def test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released():
-    rig = a_milestone_rig()
-    steps = HeldMerge(rig.journal, {A2_BRANCH: CLEAN_MERGE, B1_BRANCH: CLEAN_MERGE})
-    rig.steps = steps
-    pre = rig.milestone_preflight()
-    engine = rig.engine()
+def test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    pre = of_m(w)
+    merge = Held(lambda argv, *_: "merge" in argv and "--no-ff" in argv)
+    monkeypatch.setattr(w.fakes.git, "run", merge.before(w.fakes.git.run))
+    engine = w.engine()
 
-    async def whole() -> dict:
+    async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
-            return await engine.run(pre, recorded)
+            return await engine.run(pre, recorded, commands=["true"])
 
-    async def cancelled_mid_merge() -> tuple[bool, bool]:
+    async def cancelled_mid_merge() -> tuple[bool, int]:
         task = asyncio.create_task(whole())
-        await asyncio.to_thread(steps.entered.wait)
+        assert await asyncio.to_thread(merge.entered.wait, HANG_GUARD)
         task.cancel()
         for _ in range(TURNS):
             await asyncio.sleep(0)
-        held = (task.done(), ("release", TOKEN) in rig.journal)
-        steps.go.set()
+        waiting = (task.done(), len(lease_rows(w)))
+        merge.go.set()
         with pytest.raises(asyncio.CancelledError):
             await task
-        return held
+        return waiting
 
-    held = asyncio.run(cancelled_mid_merge())
+    waiting = asyncio.run(cancelled_mid_merge())
 
-    assert held == (False, False)
-    assert rig.names(frozenset({"merge_tip", "verify_suite", "record_run", "release"})) == [
-        "record_run", "merge_tip", "merge_tip", "verify_suite", "release",
-    ]
-    assert [write[1] for write in rig.posts()] == [A1, A2, B1]
+    assert (waiting, merge.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], ["started"])
+    assert (merged_into_the_integration(w), suites(w)[-1]) == (
+        [branch(w, "a2"), branch(w, "b1")], str(INTEGRATED_WORKTREE),
+    )
+    assert [card for card, _body in posted(w)] == [w.ids[title] for title in ("a1", "a2", "b1")]
 
 
 def test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_released():
-    rig = a_milestone_rig()
-    rig.steps.merges[A2_BRANCH] = CONFLICT
+    w = two_stories()
+    pre = of_m(w)
+    steer = Steering(w)
     entered, aborted = threading.Event(), threading.Event()
-    seen: list[bool] = []
+    seen: list[tuple[bool, int]] = []
 
-    class Resolving(FakeSubtaskWalker):
-        def walk_integrate(self, **given: Any) -> WalkEnd:
-            stop = given["stop"]
-            if stop is not None:
-                stop.on_abort(aborted.set)
-            entered.set()
-            seen.append(aborted.wait(HANG_GUARD))
-            rig.journal.append(("resolver returned",))
-            return GAVE_UP
+    def resolving() -> None:
+        steer.stop.on_abort(aborted.set)
+        entered.set()
+        seen.append((aborted.wait(HANG_GUARD), len(lease_rows(w))))
 
-    rig.integrations = lambda run: IntegrationService(rig.steps, Resolving((), rig.journal), rig.records)
-    pre = rig.milestone_preflight()
-    engine = rig.engine()
+    playing(w, calls={("B", "resolve"): resolving})
+    engine = w.engine(steer.supervisors)
 
-    async def whole() -> dict:
+    async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
-            return await engine.run(pre, recorded)
+            return await engine.run(pre, recorded, commands=["true"])
 
     async def cancelled_mid_resolve() -> None:
         task = asyncio.create_task(whole())
@@ -888,73 +899,91 @@ def test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_releas
 
     asyncio.run(cancelled_mid_resolve())
 
-    assert seen == [True]
-    assert rig.names(frozenset({"resolver returned", "release"})) == ["resolver returned", "release"]
+    assert (seen, lease_rows(w), run_rows(w)) == ([(True, 1)], [], ["started"])
+
+
+def interrupted(w: Wired) -> Run:
+    """The run `run_id(w)` of `M`, recorded `escalated` in the store with no story, and held by nobody."""
+    run = Run(
+        id=run_id(w), workflow=MILESTONE_WORKFLOW, repo_dir=REPO, base_branch="main", branch_prefix=PREFIX,
+        status="escalated", started_at=SANDBOX_NOW, config=RunConfig(max_concurrent_stories=1), milestone_id=w.ids["M"],
+    )
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+    return run
+
+
+def resumed(w: Wired) -> MilestonePreflight:
+    """The preflight of the resume of the run `run_id(w)`."""
+    return w.milestone_preflights().preflight(None, root=REPO, resume_run_id=run_id(w))
 
 
 @pytest.mark.parametrize("status, message", [
-    pytest.param(
-        "canceled", f"run {MILESTONE_RUN_ID} was canceled; start new work with unlit run --milestone", id="reset",
-    ),
-    pytest.param(
-        "done", f"run {MILESTONE_RUN_ID} finished; start new work with unlit run --milestone", id="finished",
-    ),
+    pytest.param("canceled", "run {run} was canceled; start new work with unlit run --milestone", id="reset"),
+    pytest.param("done", "run {run} finished; start new work with unlit run --milestone", id="finished"),
 ])
-def test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written(status, message):
-    rig = a_milestone_rig()
-    run = a_recorded_milestone_run()
-    pre = rig.resumed_preflight(run)
-    rig.records.held_runs = {run.id: run.model_copy(update={"status": status})}
+def test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written(status, message, monkeypatch):
+    w = two_stories()
+    run = interrupted(w)
+    pre = resumed(w)
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run.model_copy(update={"status": status}))
+    before = len(events(w))
+    ran: list[Sequence[str]] = []
+    monkeypatch.setattr(w.fakes.git, "run", lambda argv, *_, **__: ran.append(argv))
 
-    with pytest.raises(NotResumableError) as caught, rig.engine().recorded(pre):
-        pass
+    with pytest.raises(NotResumableError) as caught, w.engine().recorded(pre):
+        pytest.fail("the recorded stage was entered")
 
-    assert str(caught.value) == message
-    assert rig.names(frozenset({"hold", "release", "record_run", "record_story", "record_subtask", "refresh_repository"})) == [
-        "hold", "release",
-    ]
+    assert str(caught.value) == message.format(run=run.id)
+    assert ([kind for _run, kind in events(w)[before:]], ran, lease_rows(w)) == (["lease_acquired"], [], [])
 
 
 def test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token():
-    rig = a_milestone_rig()
-    pre = rig.milestone_preflight()
+    w = two_stories()
+    pre = of_m(w)
+    built: list[tuple[Run, str, str]] = []
 
-    rig.run_engine(pre)
+    def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
+        built.append((run, poster.run_id, poster.token))
+        return w.supervisors(run, poster)
 
-    assert (rig.built, [(poster.run_id, poster.token) for poster in rig.posters]) == (
-        [pre.run_record], [(MILESTONE_RUN_ID, TOKEN)],
-    )
+    drive(w, pre, supervisors)
+
+    [token] = tokens(w)
+    assert built == [(pre.run_record, pre.run_id, token)]
 
 
 def test_a_clean_run_leaves_a_done_comment_per_subtask_and_a_run_end_comment():
-    rig = a_milestone_rig()
+    w = two_stories()
+    pre = of_m(w)
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, pre)
 
-    assert rig.posts() == [
-        post(done_on(A1, A1_BRANCH)), post(done_on(A2, A2_BRANCH)), post(done_on(B1, B1_BRANCH)),
-        post(run_end(report, total=3, run_id=MILESTONE_RUN_ID)),
+    assert posted(w) == [
+        *(done_comment(w, title, pre.run_id) for title in ("a1", "a2", "b1")), (w.ids["M"], ended(w, report, total=3)),
     ]
-    assert any(line == f"integrated: {INTEGRATION}" for line in rig.posts()[-1][2].splitlines())
+    assert f"integrated: {INTEGRATED_BRANCH}" in posted(w)[-1][1].splitlines()
 
 
-@pytest.mark.parametrize("lock, expected", [
-    pytest.param(None, lambda escalation, end: ([post(escalation), post(end)], []), id="posted"),
-    pytest.param(LOCK_BUSY, lambda escalation, end: ([], [rig_refused(escalation.key, 1, A1), rig_refused(end.key, 1)]),
-                 id="refused"),
-])
-def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock, expected):
-    rig = a_milestone_rig()
-    rig.driver.drives[A1] = ESCALATED
-    rig.board.lock_error = lock
+@pytest.mark.parametrize("lock", [pytest.param(None, id="posted"), pytest.param("refused", id="refused")])
+def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock):
+    w = two_stories()
+    pre = of_m(w)
+    calls: dict[tuple[str, str], Call] = {} if lock is None else {("a1", "review"): partial(board_lock_refused, w)}
+    playing(w, {"review": [BLOCKED]}, calls)
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, pre)
 
-    escalation = compose_escalated(
-        run_id=MILESTONE_RUN_ID, card_id=A1, token=TOKEN, failed_phase="review", detail="gave up", reason=None,
-    )
-    end = run_end(report, total=3, run_id=MILESTONE_RUN_ID)
-    assert (rig.posts(), report["warnings"]) == expected(escalation, end)
+    escalation = escalation_comment(w, pre.run_id)
+    escalation_key = escalation[1].splitlines()[-1].removeprefix("unlit-key: ")
+    expected = {
+        None: ([escalation, (w.ids["M"], ended(w, report, total=3))], []),
+        "refused": ([], [refused(escalation_key, w.ids["a1"]), refused(run_end_key(w, pre.run_id), w.ids["M"])]),
+    }[lock]
+    assert (posted(w), report["warnings"]) == expected
 
 
 def test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens():

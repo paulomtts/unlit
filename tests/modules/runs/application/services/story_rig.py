@@ -17,7 +17,6 @@ from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
 from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_milestone, seed_story
 from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.comments import compose_run_end
-from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
@@ -56,7 +55,6 @@ B1_BRANCH = subtask_branch(PREFIX, SubtaskPlan(B1, "Story 2 subtask 1", "todo"))
 RUN_ID = mint_run_id(A, NOW)
 MILESTONE_RUN_ID = mint_run_id(MILESTONE, NOW)
 DIGESTS = {"task": TASK_DIGEST, "integrate": "integrate-digest-1"}
-INTEGRATION = integration_branch(PREFIX)
 CLEAN_MERGE = TipMerge(conflict=False, already_merged=False, files=())
 
 WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]]
@@ -124,19 +122,13 @@ class Rig:
     clock: FakeClock
     graph: FakeGraphRunner = field(default_factory=FakeGraphRunner)
     built: list[Run] = field(default_factory=list)
-    factory_error: BaseException | None = None
-    posters: list[RunCommentService] = field(default_factory=list)
     integrate_ends: list[WalkEnd | Exception] = field(default_factory=list)
     integrate_repairs: list[WalkEnd | Exception] = field(default_factory=list)
-    integration_error: BaseException | None = None
     workflow_digests: WorkflowDigests = RUN_DIGESTS
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         self.journal.append(("supervisors", run.id))
-        if self.factory_error is not None:
-            raise self.factory_error
         self.built.append(run)
-        self.posters.append(poster)
         bases = BasesService(self.steps, FakeSubtaskWalker((), self.journal), self.records)
         lane = LaneService(
             self.records, self.board, bases, BaseOnlyLaneService(bases, self.records, poster), self.driver,
@@ -146,8 +138,6 @@ class Rig:
 
     def integrations(self, run: Run) -> IntegrationService:
         self.journal.append(("integrations", run.id))
-        if self.integration_error is not None:
-            raise self.integration_error
         walker = FakeSubtaskWalker(self.integrate_ends, self.journal, repairs=self.integrate_repairs)
         return IntegrationService(self.steps, walker, self.records)
 
