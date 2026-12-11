@@ -1,9 +1,14 @@
+import json
+import os
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
+from tests.fakes.edges import HERE, REPO, SANDBOX
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_run_records import FakeRunRecords
 from tests.fakes.fake_runs_board import FakeRunsBoard
@@ -19,7 +24,18 @@ from tests.modules.runs.application.services.board_seeds import (
     shape_problem,
     shape_refusal,
 )
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    CardSeed,
+    Wired,
+    added,
+    blocked_into_a_cycle,
+    events,
+    git,
+    wired,
+)
 from tests.modules.runs.builders import a_plan_id
+from unlit.modules.runs.application.logic.claim_keys import branch_claim, card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
@@ -53,6 +69,19 @@ CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["test
 OTHER = CheckConfig(commands=["uv run ruff check"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
 OTHER_EDITS = {"name": "task", "remove": ["review"]}
+INTEGRATE = f"{PREFIX}-integrate"
+TRACE = SANDBOX / "git-trace.json"
+REFRESH = [["-C", str(REPO), "remote"], ["-C", str(REPO), "worktree", "prune"]]
+"""The `git` commands of one refresh of `REPO`, which has no `origin`."""
+STORE_READS = 1
+"""How often the real store reads the clock to judge the leases of one claim check."""
+UNCHAINED_STORY_2 = (
+    'subtask "Story 2 subtask 2" (<Story 2 subtask 2>) of story "Story 2" (<Story 2>) is not blocked by'
+    ' "Story 2 subtask 1" (<Story 2 subtask 1>), the subtask before it'
+)
+DEEP_STORY_2 = (
+    'card "Story 2 deep card" (<Story 2 deep card>) sits under subtask "Story 2 subtask 1" (<Story 2 subtask 1>)'
+)
 
 
 @dataclass
@@ -117,10 +146,6 @@ def a_holder(key: str, run_id: str = OTHER_RUN) -> ClaimHolder:
     return ClaimHolder(key=key, run_id=run_id, pid=4242, host="box", heartbeat_at=NOW - timedelta(seconds=12.9))
 
 
-def driven(what: str) -> str:
-    return f"{what} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for it, or `unlit pause {OTHER_RUN}`"
-
-
 def edges(census: Census) -> list[tuple[str, list[str]]]:
     return [(story.id, story.blocked_by) for story in census.stories]
 
@@ -142,31 +167,152 @@ def a_sibling_cycle(rig: Rig) -> None:
     seed_story(rig.board.board, MILESTONE, 3, blocked_by=[a_plan_id(2)])
 
 
-def test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record():
-    rig = a_seeded_rig()
+def story(
+    n: int, *, subtasks: int = 1, chained: bool = True, first_status: str | None = None, blocked_by: Sequence[str] = (),
+) -> list[CardSeed]:
+    """The seeds of `Story <n>` under `MILESTONE_TITLE`, blocked by the cards `blocked_by` names, with its subtasks
+    `Story <n> subtask <k>`, each blocked by the one before it when `chained`, the first one of `first_status`."""
+    seeds = [CardSeed(f"Story {n}", parent=MILESTONE_TITLE, blocked_by=blocked_by)]
+    for k in range(1, subtasks + 1):
+        before = [f"Story {n} subtask {k - 1}"] if chained and k > 1 else []
+        seeds.append(CardSeed(
+            f"Story {n} subtask {k}", parent=f"Story {n}", blocked_by=before, status=first_status if k == 1 else None,
+        ))
+    return seeds
 
-    pre = rig.fresh()
+
+def a_deep_story(n: int) -> list[CardSeed]:
+    """The seeds of `Story <n>` with one subtask and a card `Story <n> deep card` under that subtask."""
+    return [*story(n), CardSeed(f"Story {n} deep card", parent=f"Story {n} subtask 1")]
+
+
+def a_board(*stories: list[CardSeed], cycle: tuple[str, str] | None = None) -> Wired:
+    """The program over `REPO` at `NOW` with `MILESTONE_TITLE` and `stories` on its board, every card with its own short
+    id, then the card `cycle[0]` blocked by the card `cycle[1]` too; `REPO` is located."""
+    w = wired(
+        cards=[CardSeed(MILESTONE_TITLE), *(seed for seeds in stories for seed in seeds)], now=NOW, uuids=SPREAD_UUIDS,
+    )
+    if cycle is not None:
+        blocked_into_a_cycle(w, *cycle)
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+def a_chained_milestone() -> Wired:
+    return a_board(story(1, subtasks=2))
+
+
+def an_escalated_run(w: Wired, **config: object) -> Run:
+    """The milestone run `RESUME_RUN_ID` of `w`'s milestone, three stories at once and its config updated with `config`,
+    as the store holds it once recorded `escalated`."""
+    records = w.app.ports.runs.records
+    run = Run(
+        id=RESUME_RUN_ID, workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX,
+        status="escalated", config=RunConfig(max_concurrent_stories=3, **config), milestone_id=w.ids[MILESTONE_TITLE],
+    )
+    with records.hold(run.id, ()):
+        records.record_run(run)
+    return w.run(run.id)
+
+
+def held(w: Wired, *claims: str) -> None:
+    """`OTHER_RUN` holds `claims` under a live lease of this process."""
+    records = w.app.ports.runs.records
+    with records.hold(OTHER_RUN, claims) as token:
+        records.hand_off(token)
+
+
+def fresh(w: Wired, **overrides: object) -> MilestonePreflight:
+    given: dict[str, object] = {"root": REPO, "base_branch": "main", "branch_prefix": PREFIX, "max_concurrent": 1}
+    given.update(overrides)
+    return w.milestone_preflights().preflight(w.ids[MILESTONE_TITLE], **given)
+
+
+def resumed(w: Wired, **overrides: object) -> MilestonePreflight:
+    return w.milestone_preflights().preflight(None, root=REPO, resume_run_id=RESUME_RUN_ID, **overrides)
+
+
+@contextmanager
+def traced() -> Iterator[list[list[str]]]:
+    """A list that holds, once the block has ended, the arguments of each `git` the program started in it, in
+    order; a `git` that another `git` started is left out."""
+    started: list[list[str]] = []
+    TRACE.unlink(missing_ok=True)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GIT_TRACE2_EVENT", str(TRACE))
+        patch.delenv("GIT_TRACE2_PARENT_SID", raising=False)
+        yield started
+    lines = TRACE.read_text(encoding="utf-8").splitlines() if TRACE.exists() else []
+    starts = [entry for entry in map(json.loads, lines) if entry["event"] == "start"]
+    started.extend(entry["argv"][1:] for entry in starts if "/" not in entry["sid"])
+
+
+def trail(w: Wired) -> tuple[object, ...]:
+    """What a preflight could have left: the store's events and its run `RESUME_RUN_ID`, each card's status and
+    comments, the repository's refs, the agents launched and the commands run."""
+    return (
+        events(w), w.run(RESUME_RUN_ID), w.statuses(), w.posts(), git(REPO, "for-each-ref"), list(w.agent.launches),
+        list(w.fakes.commands.calls),
+    )
+
+
+def refreshed(w: Wired) -> MilestonePreflight:
+    """What a fresh preflight answers, having left the trail as it was, run the `git` commands of one refresh and no
+    other, and read the clock once beside the store's own reads."""
+    before, reads = trail(w), w.fakes.clock.reads
+    with traced() as started:
+        pre = fresh(w)
+    assert (started, w.fakes.clock.reads - reads, trail(w)) == (REFRESH, STORE_READS + 1, before)
+    return pre
+
+
+def refused(
+    w: Wired, error: type[BaseException], act: Callable[[Wired], MilestonePreflight] = fresh, *, reads: int = 0,
+) -> BaseException:
+    """The `error` that `act` raises, having left the trail as it was, run no `git` and read the clock `reads` times."""
+    before, read = trail(w), w.fakes.clock.reads
+    with traced() as started:
+        with pytest.raises(error) as caught:
+            act(w)
+    assert (started, w.fakes.clock.reads - read, trail(w)) == ([], reads, before)
+    return caught.value
+
+
+def named(text: str, ids: Mapping[str, str]) -> str:
+    """`text` with every `<title>` of `ids` replaced by that card's id."""
+    for title, card_id in ids.items():
+        text = text.replace(f"<{title}>", card_id)
+    return text
+
+
+def test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record():
+    w = a_chained_milestone()
+    milestone = w.ids[MILESTONE_TITLE]
+
+    pre = refreshed(w)
 
     assert (
         pre.root, pre.resumed, pre.milestone_card.id, pre.run_id, pre.run_record,
-        (pre.base_branch, pre.branch_prefix, pre.max_concurrent), pre.keys, rig.behind(),
+        (pre.base_branch, pre.branch_prefix, pre.max_concurrent), pre.keys,
     ) == (
-        ROOT, None, MILESTONE, mint_run_id(MILESTONE, NOW),
+        REPO, None, milestone, mint_run_id(milestone, NOW),
         Run(
-            id=mint_run_id(MILESTONE, NOW), workflow="milestone", repo_dir=ROOT, base_branch="main", branch_prefix=PREFIX,
-            status="started", started_at=NOW, config=RunConfig(max_concurrent_stories=1), milestone_id=MILESTONE,
+            id=mint_run_id(milestone, NOW), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX,
+            status="started", started_at=NOW, config=RunConfig(max_concurrent_stories=1), milestone_id=milestone,
         ),
         ("main", PREFIX, 1),
-        [f"card:{MILESTONE}", f"card:{a_plan_id(11)}", f"card:{a_plan_id(12)}", f"branch:{PREFIX}-integrate"],
-        (REFRESHED, [], 1),
+        [
+            f"card:{milestone}", f"card:{w.ids['Story 1 subtask 1']}", f"card:{w.ids['Story 1 subtask 2']}",
+            f"branch:{INTEGRATE}",
+        ],
     )
 
 
 def test_a_fresh_run_records_the_suite_and_the_opt_out():
-    rig = a_seeded_rig()
+    w = a_chained_milestone()
 
-    pre = rig.fresh(commands=("x",), allow_no_verification=True)
-    default = rig.fresh()
+    pre = fresh(w, commands=("x",), allow_no_verification=True)
+    default = fresh(w)
 
     assert (pre.run_record.config, default.run_record.config) == (
         RunConfig(max_concurrent_stories=1, verify=["x"], allow_no_verification=True),
@@ -175,11 +321,11 @@ def test_a_fresh_run_records_the_suite_and_the_opt_out():
 
 
 def test_a_fresh_run_records_the_launcher_and_its_warning():
-    rig = a_seeded_rig()
+    w = a_chained_milestone()
 
-    fallback = rig.fresh(launcher="direct", isolation_warning=FALLBACK_WARNING)
-    isolated = rig.fresh(launcher="bwrap")
-    default = rig.fresh()
+    fallback = fresh(w, launcher="direct", isolation_warning=FALLBACK_WARNING)
+    isolated = fresh(w, launcher="bwrap")
+    default = fresh(w)
 
     assert (fallback.run_record.config, isolated.run_record.config, default.run_record.config) == (
         RunConfig(max_concurrent_stories=1, launcher="direct", isolation_warning=FALLBACK_WARNING),
@@ -189,91 +335,92 @@ def test_a_fresh_run_records_the_launcher_and_its_warning():
 
 
 def test_a_fresh_run_records_its_harness_timeouts_and_ignores_an_override():
-    rig = a_seeded_rig()
-
-    pre = rig.fresh(harness_timeout=600.0, harness_timeouts={"review": 900.0}, harness_override=(1.0, {"plan": 2.0}))
+    pre = fresh(
+        a_chained_milestone(), harness_timeout=600.0, harness_timeouts={"review": 900.0},
+        harness_override=(1.0, {"plan": 2.0}),
+    )
 
     assert (pre.run_record.config.harness_timeout, pre.run_record.config.harness_timeouts) == (600.0, {"review": 900.0})
 
 
 def test_a_fresh_run_records_its_limit_wait():
-    assert a_seeded_rig().fresh(max_limit_wait_hours=6.0).run_record.config.max_limit_wait_hours == 6.0
+    assert fresh(a_chained_milestone(), max_limit_wait_hours=6.0).run_record.config.max_limit_wait_hours == 6.0
 
 
 def test_a_resume_keeps_the_recorded_limit_wait():
-    rig = a_seeded_rig()
-    recorded(rig, a_recorded_run(max_limit_wait_hours=2.0))
+    w = a_chained_milestone()
+    an_escalated_run(w, max_limit_wait_hours=2.0)
 
-    pre = rig.resume(max_limit_wait_hours=6.0)
+    pre = resumed(w, max_limit_wait_hours=6.0)
 
     assert pre.run_record.config.max_limit_wait_hours == 2.0
 
 
 def test_a_fresh_run_records_its_checker():
-    rig = a_seeded_rig()
+    w = a_chained_milestone()
 
-    pre = rig.fresh(checks=CHECK)
-    default = rig.fresh()
+    pre = fresh(w, checks=CHECK)
+    default = fresh(w)
 
     assert (pre.run_record.config.check, default.run_record.config.check) == (CHECK, None)
 
 
 def test_a_resume_keeps_the_recorded_checker():
-    rig = a_seeded_rig()
-    recorded(rig, a_recorded_run(check=CHECK))
+    w = a_chained_milestone()
+    an_escalated_run(w, check=CHECK)
 
-    given = rig.resume(checks=OTHER)
-    omitted = rig.resume()
+    given = resumed(w, checks=OTHER)
+    omitted = resumed(w)
 
     assert (given.run_record.config.check, omitted.run_record.config.check) == (CHECK, CHECK)
 
 
 def test_a_resume_of_a_run_without_a_checker_stays_without_one():
-    rig = a_seeded_rig()
-    recorded(rig, a_recorded_run())
+    w = a_chained_milestone()
+    an_escalated_run(w)
 
-    pre = rig.resume(checks=CHECK)
+    pre = resumed(w, checks=CHECK)
 
     assert pre.run_record.config.check is None
     assert "check" not in pre.run_record.model_dump(mode="json", exclude={"stories"})["config"]
 
 
 def test_a_fresh_run_records_its_task_edits():
-    rig = a_seeded_rig()
+    w = a_chained_milestone()
 
-    pre = rig.fresh(task_edits=EDITS)
-    default = rig.fresh()
+    pre = fresh(w, task_edits=EDITS)
+    default = fresh(w)
 
     assert (pre.run_record.config.task_edits, default.run_record.config.task_edits) == (EDITS, None)
     assert "task_edits" not in default.run_record.model_dump(mode="json", exclude={"stories"})["config"]
 
 
 def test_a_resume_keeps_the_recorded_task_edits():
-    rig = a_seeded_rig()
-    recorded(rig, a_recorded_run(task_edits=EDITS))
+    w = a_chained_milestone()
+    an_escalated_run(w, task_edits=EDITS)
 
-    given = rig.resume(task_edits=OTHER_EDITS)
-    omitted = rig.resume()
+    given = resumed(w, task_edits=OTHER_EDITS)
+    omitted = resumed(w)
 
     assert (given.run_record.config.task_edits, omitted.run_record.config.task_edits) == (EDITS, EDITS)
 
 
 def test_a_resume_of_a_run_without_task_edits_stays_without_them():
-    rig = a_seeded_rig()
-    recorded(rig, a_recorded_run())
+    w = a_chained_milestone()
+    an_escalated_run(w)
 
-    pre = rig.resume(task_edits=EDITS)
+    pre = resumed(w, task_edits=EDITS)
 
     assert pre.run_record.config.task_edits is None
     assert "task_edits" not in pre.run_record.model_dump(mode="json", exclude={"stories"})["config"]
 
 
 def test_a_resume_with_a_launcher_and_a_harness_override_keeps_the_recorded_checker():
-    rig = a_seeded_rig()
-    recorded(rig, a_recorded_run(check=CHECK))
+    w = a_chained_milestone()
+    an_escalated_run(w, check=CHECK)
 
-    pre = rig.resume(
-        checks=OTHER, launcher="bwrap", isolation_warning=FALLBACK_WARNING, commands=["uv run pytest -q"],
+    pre = resumed(
+        w, checks=OTHER, launcher="bwrap", isolation_warning=FALLBACK_WARNING, commands=["uv run pytest -q"],
         harness_override=(None, {"implement": 1200.0}),
     )
 
@@ -283,79 +430,76 @@ def test_a_resume_with_a_launcher_and_a_harness_override_keeps_the_recorded_chec
 
 
 def test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch():
-    rig = a_rig()
-    seed_milestone(rig.board.board)
+    w = a_board()
+    milestone = w.ids[MILESTONE_TITLE]
 
-    pre = rig.fresh()
+    pre = refreshed(w)
 
-    assert (pre.plan, pre.levels, pre.tips, pre.keys, pre.run_record.milestone_id, rig.behind()) == (
-        Census(MILESTONE_TITLE, []), [], [], [f"card:{MILESTONE}", f"branch:{PREFIX}-integrate"], MILESTONE,
-        (REFRESHED, [], 1),
+    assert (pre.plan, pre.levels, pre.tips, pre.keys, pre.run_record.milestone_id) == (
+        Census(MILESTONE_TITLE, []), [], [], [f"card:{milestone}", f"branch:{INTEGRATE}"], milestone,
     )
 
 
-@pytest.mark.parametrize("key, message", [
-    pytest.param(f"card:{MILESTONE}", driven(f"card {MILESTONE}"), id="a live claim on the milestone card"),
-    pytest.param(f"card:{a_plan_id(12)}", driven(f"card {a_plan_id(12)}"), id="a live claim on a remaining subtask"),
-    pytest.param(f"branch:{PREFIX}-integrate", driven(f"branch {PREFIX}-integrate"),
-                 id="a live claim on the integration branch"),
+@pytest.mark.parametrize("claim", [
+    pytest.param(f"card:<{MILESTONE_TITLE}>", id="a live claim on the milestone card"),
+    pytest.param("card:<Story 1 subtask 2>", id="a live claim on a remaining subtask"),
+    pytest.param(f"branch:{INTEGRATE}", id="a live claim on the integration branch"),
 ])
-def test_a_live_claim_refuses_before_git_naming_its_holder(key, message):
-    rig = a_seeded_rig()
-    rig.records.claims = (a_holder(key),)
+def test_a_live_claim_refuses_before_git_naming_its_holder(claim):
+    w = a_chained_milestone()
+    key = named(claim, w.ids)
+    held(w, key)
+    w.fakes.clock.advance(12.9)
 
-    with pytest.raises(ClaimedError) as raised:
-        rig.fresh()
+    error = refused(w, ClaimedError, reads=STORE_READS + 1)
 
-    assert (raised.value.key, raised.value.run_id, str(raised.value), rig.behind()) == (key, OTHER_RUN, message, ([], [], 1))
+    assert (error.key, error.run_id, str(error)) == (
+        key, OTHER_RUN,
+        f"{key.replace(':', ' ', 1)} is being driven by run {OTHER_RUN} (pid {os.getpid()} on {HERE}, heartbeat 12s ago);"
+        f" wait for it, or `unlit pause {OTHER_RUN}`",
+    )
 
 
 def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
-    rig = a_seeded_rig()
-    rig.board.board.set_status(a_plan_id(11), "done")
-    rig.records.claims = (a_holder(f"card:{a_plan_id(11)}"),)
+    w = a_board(story(1, subtasks=2, first_status="done"))
+    done = card_claim(w.ids["Story 1 subtask 1"])
+    held(w, done)
 
-    pre = rig.fresh()
+    pre = refreshed(w)
 
-    assert (pre.keys, rig.steps.journal) == (
-        [f"card:{MILESTONE}", f"card:{a_plan_id(12)}", f"branch:{PREFIX}-integrate"], REFRESHED,
+    assert (pre.keys, w.app.ports.runs.records.live_claim([done], excluding=None).run_id) == (
+        [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1 subtask 2"]), branch_claim(INTEGRATE)], OTHER_RUN,
     )
 
 
 def test_a_misshapen_milestone_is_refused_leaving_nothing_behind():
-    rig = a_seeded_rig()
-    seed_misshapen_story(rig.board.board, MILESTONE, 2, "unchained")
-    rig.records.claims = (a_holder(f"card:{MILESTONE}"),)
+    w = a_board(story(1, subtasks=2), story(2, subtasks=2, chained=False))
+    held(w, card_claim(w.ids[MILESTONE_TITLE]))
 
-    with pytest.raises(CardShapeError) as raised:
-        rig.fresh()
+    error = refused(w, CardShapeError)
 
-    assert (str(raised.value), rig.behind()) == (
-        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "unchained")), ([], [], 0),
-    )
+    assert str(error) == named(shape_refusal(f"<{MILESTONE_TITLE}>", MILESTONE_TITLE, UNCHAINED_STORY_2), w.ids)
 
 
 def test_a_sibling_cycle_is_refused_before_a_misshapen_story():
-    rig = a_seeded_rig()
-    a_sibling_cycle(rig)
-    seed_misshapen_story(rig.board.board, MILESTONE, 4, "unchained")
+    w = a_board(
+        story(1, subtasks=2), story(2), story(3, blocked_by=["Story 2"]), story(4, subtasks=2, chained=False),
+        cycle=("Story 2", "Story 3"),
+    )
 
-    with pytest.raises(CensusOrderError, match="could not be ordered"):
-        rig.fresh()
-
-    assert rig.behind() == ([], [], 0)
+    assert "could not be ordered" in str(refused(w, CensusOrderError))
 
 
 def test_a_resumed_milestone_run_is_refused_when_its_milestone_became_misshapen():
-    rig = a_seeded_rig()
-    loaded = recorded(rig, a_recorded_run())
-    seed_misshapen_story(rig.board.board, MILESTONE, 2, "deep card")
+    w = a_chained_milestone()
+    loaded = an_escalated_run(w)
+    before = resumed(w)
+    ids = {**w.ids, **added(w, a_deep_story(2))}
 
-    with pytest.raises(CardShapeError) as raised:
-        rig.resume()
+    error = refused(w, CardShapeError, resumed)
 
-    assert (str(raised.value), rig.behind(), loaded.status) == (
-        shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "deep card")), ([], [], 0), "escalated",
+    assert (before.resumed, str(error), w.run(RESUME_RUN_ID).status) == (
+        loaded, named(shape_refusal(f"<{MILESTONE_TITLE}>", MILESTONE_TITLE, DEEP_STORY_2), ids), "escalated",
     )
 
 
