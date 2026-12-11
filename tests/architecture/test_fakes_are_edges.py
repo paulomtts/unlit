@@ -58,20 +58,15 @@ LEGACY_BOARD = (
     "FakeSnapshotFile",
 )
 
-LEGACY_PROJECTS = (
-    "FakeProjectRepo",
-    "FakeDataFolder",
-)
+LEGACY_PROJECTS = ()
 
-LEGACY_PROFILE = ("FakeProfileFile",)
+LEGACY_PROFILE = ()
 
 LEGACY_RUNSTORE: tuple[str, ...] = ()
 
 EDGE_MOCKS = ("Reexec",)
 
-LEGACY_MOCKS = (
-    "DocumentBackups",
-)
+LEGACY_MOCKS: tuple[str, ...] = ()
 
 _LEGACY_TUPLES = (
     LEGACY_RUNS,

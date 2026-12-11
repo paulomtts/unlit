@@ -1,12 +1,10 @@
 """Use case: forget a registered project."""
 from pathlib import Path
-from unittest.mock import Mock
 
 import pytest
 
-from tests.modules.projects.application.helpers import controller
+from tests.modules.projects.application.wired import BACKUPS, controller
 from tests.modules.projects.builders import a_project
-from unlit.modules.projects.application.ports.document_backups import DocumentBackups
 from unlit.modules.projects.contract import (
     ForgetProject,
     Forgotten,
@@ -86,15 +84,13 @@ def test_a_forgotten_nested_project_hands_its_folder_back_to_the_outer_one():
     pytest.param(ForgetProject(Path("/elsewhere"), None, None), id="nothing above"),
 ])
 def test_a_refusal_forgets_nothing_and_discards_no_backup(when):
-    backups = Mock(spec=DocumentBackups)
-    projects = controller(projects=(A, C), documents={A_ID: ("d1", "d2")}, backups=backups)
+    projects = controller(projects=(A, C), documents={A_ID: ("d1", "d2")})
     projects.forget(when)
     assert projects.list_projects(ListProjects()) == Listed((A, C))
-    backups.discard.assert_not_called()
+    assert (BACKUPS / "d1.md").exists() and (BACKUPS / "d2.md").exists()
 
 
 def test_forgetting_discards_the_backups_of_the_projects_documents_once():
-    backups = Mock(spec=DocumentBackups)
-    controller(projects=(A, C), documents={A_ID: ("d1", "d2"), C_ID: ("d3",)}, backups=backups).forget(
-        ForgetProject(Path("/r/repo"), None, None))
-    backups.discard.assert_called_once_with(("d1", "d2"))
+    projects = controller(projects=(A, C), documents={A_ID: ("d1", "d2"), C_ID: ("d3",)})
+    assert projects.forget(ForgetProject(Path("/r/repo"), None, None)) == Forgotten(A)
+    assert [(BACKUPS / f"{name}.md").exists() for name in ("d1", "d2", "d3")] == [False, False, True]
