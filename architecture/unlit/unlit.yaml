@@ -244,19 +244,23 @@ tiers:
   integration:
     proves: one `Result` variant per path, driven through the controller
     litmus: >-
-      Does it drive one use case through its real controller, from the state in `given` with the command in `when`,
-      and assert the `Result` in `then`? If yes, it is an integration test. If it asserts what a fake holds instead of
-      the `Result`, check first that the `Result` would not already say it. If it asserts how a row is stored or read
-      back, it is a unit test of the adapter. If it mocks a repo to assert it was called, fake the repo and assert the
-      `Result`.
+      Does it drive one use case through its real controller, wired as the program wires it, from the state in `given`
+      with the command in `when`, and assert the `Result` in `then`? If yes, it is an integration test. If it asserts
+      what a fake of `unlit`'s own code holds, it proves the fake: assert the `Result`, or what a real read gives back.
+      If it asserts how a row is stored or read back, it is a unit test of the adapter. If it needs a fake that is not
+      an edge, the fake is the bug.
+    imports: {also: [parts.bootstrap]}
     docs:
       subject: "`application/controller.py`, with the services behind it"
-      may_touch: real controllers only; their ports are `tests/fakes/`, or `Mock(spec=<Port>)` for fire-only ports
+      may_touch: >-
+        the real controller over the real adapters, other modules included, as `bootstrap/` wires them; fakes only for
+        the edges (section 6); files and SQLite in the sandbox folder; real `git` only in a repository in the sandbox
       one_file_per: use case
       cases_from: "a Given / When / Then table: a row for every `Result` variant, happy and unhappy"
       data: >-
-        the `given` column: the state the fakes start with; a builder per aggregate for the common shape, never a
-        shared dataset
+        the `given` column: what the real stores hold, written through the real controllers or ports by the module's
+        `wired(...)` helper, and what the edges answer; a builder per aggregate for the common shape, never a shared
+        dataset
       example: tests/modules/documents/application/test_publish.py
       helpers: [tests/modules/documents/application/helpers.py]
 
@@ -371,6 +375,14 @@ fakes:
   folder: fakes
   for: [ports]
   prefix: Fake
+  only:
+    - modules/harness/application/ports/process_launcher.py:ProcessLauncher
+    - modules/harness/application/ports/probe_runner.py:ProbeRunner
+    - modules/harness/application/ports/detacher.py:Detacher
+    - modules/workflow/application/ports/command_runner.py:CommandRunner
+    - modules/workflow/application/ports/git.py:GitPort
+    - modules/runstore/application/ports/polls.py:Polls
+    - modules/runstore/application/ports/processes.py:Processes
 
 guards:
   scenario-coverage:
