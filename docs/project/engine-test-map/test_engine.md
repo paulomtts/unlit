@@ -6,20 +6,26 @@ busy-store matrix are card `6215a331`'s.
 
 ## Findings
 
-1. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) is not built: the
-   use case is tested over fakes and the adapter over stubs. Milestone 5.
+1. The walk's real composition (`RunstoreJournal`, `SystemClock`, `HarnessLauncher`, the git adapter) was not built.
+   `_workflow` in `unlit/bootstrap/app.py` builds `WalkService` over them, and no fake of `unlit`'s own code stands in
+   for them. Closed by card `67fd98f3`:
+   `tests/acceptance/test_composition.py::test_a_walk_reads_the_repositorys_documents_through_the_reader` walks through
+   that composition.
 2. `SavedCheckpoint.kept_commands` has no caller outside tests: the resume report reads the kept suite with `runs`'
    `kept_suite` (same rule over `RunCheckpoint.agent`,
    `tests/modules/runs/application/logic/test_kept_suite.py::test_kept_suite`), because `runs` may not import
    `workflow`'s domain; `SavedCheckpoint.kept_commands` stays `workflow`'s. None, by design.
-3. `am`'s default clock is not brought over: the walk is always given its `Clock`, and the system clock is composed in
-   milestone 5's root. Milestone 5.
+3. `am`'s default clock is not brought over: the walk is always given its `Clock`. `build_app` makes one `SystemClock`
+   and `_workflow` gives it to the walk. Closed by card `67fd98f3`:
+   `tests/acceptance/test_composition.py::test_a_walk_reads_the_repositorys_documents_through_the_reader`.
 4. The controller's `JournalBusy` to `WalkBusy` clause (`unlit/modules/workflow/application/controller.py`) has no
-   direct test since `U::test_walk_subtask[a busy journal is busy]` went with the fake engine: the real journal answers
-   `JournalBusy` only after `BusyRetry`'s real sleeps, which a workflow test may not spend. A busy journal is proven
-   below the controller by `T::test_a_busy_journal_triggers_the_stop_and_propagates` and
-   `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_busy_refusal_is_journal_busy`. A `BusyRetry` built
-   in `bootstrap/` over the edges' clock and sleeper would let a walk reach it. Milestone 10, the maintainer's call.
+   workflow-tier test since `U::test_walk_subtask[a busy journal is busy]` went with the fake engine: the real journal
+   answers `JournalBusy` only after `BusyRetry`'s real sleeps, which a workflow test may not spend. The clause is reached
+   end to end through the real composition, where a foreign writer holds the store's lock and the walker answers
+   `RecordsRefusedError` with the store's `StoreBusyError`
+   (`tests/acceptance/test_composition.py::test_a_busy_journal_crosses_the_walker_as_the_stores_refusal`), and a busy
+   journal is proved below the controller by `T::test_a_busy_journal_triggers_the_stop_and_propagates` and
+   `tests/modules/workflow/adapters/test_runstore_journal.py::test_a_busy_refusal_is_journal_busy`. None, by design.
 
 ## Where each name went
 

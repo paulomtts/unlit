@@ -19,11 +19,11 @@ is `tests/modules/workflow/domain/test_errors.py`.
 1. The contract's cases run on the real board alone (`A`, acceptance, over the wired adapter): the port test that
    repeated them over a fake is gone, and the meta-test proves every row of `## The contract on the real board` names
    tests that exist. Closed by card `f910f5f1`.
-2. The workflow controller has no use case "write a card's status and roll it up" (milestone design §3): no command
-   reaches `workflow` yet, and an acceptance test may build no `workflow` command. The rollup runs over the real board
-   of a wired program in its integration tests ([test_rollup.md](test_rollup.md)), and the adapter's lock over the real
-   board (`A`). Milestone 5 (the README's milestone-wide finding of milestone 4
-   records the check against `runs`' needs).
+2. The workflow controller had no use case "write a card's status and roll it up" (milestone design §3).
+   `WorkflowController.set_card_status` (card `8742a042`) is that use case. The rollup runs over the real board of a
+   wired program in its integration tests ([test_rollup.md](test_rollup.md)) and the adapter's lock over the real board
+   (`A`). Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation) rolls the subtask's `done` up to its story
+   and milestone on the real board.
 3. `show` of an issue's or a document's id is refused by the adapter as `CardNotFoundError`, where `am` answered the
    issue as a card; see [engine-deviations.md](../engine-deviations.md). None, by design.
 4. A comment body holding `[[card-id]]` also makes a link ref on the real board; the port's records carry no refs, and

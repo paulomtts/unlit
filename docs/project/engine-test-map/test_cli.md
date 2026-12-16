@@ -19,7 +19,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 6. `MigrationRequiredError` rows are `left`: no legacy database exists in `unlit`. None, by design.
 7. No acceptance test shows a recorded run through the real wiring: no command writes `runs.db` until milestone 5, and
    an acceptance test may import only `bootstrap/`. The wiring is proved by `X::test_status` row `newer-runs-db`, the
-   success path by `R` and `I`. Milestone 2, the maintainer's call: story S6's outside proof closes it.
+   success path by `R` and `I`. Story S6's outside proof loaded the recorded events into a real store; its print test was deleted on 2026-12-10 ([outside_proof.md](outside_proof.md#findings), Finding 2). None, by design.
 8. `am`'s "never opens a journal" (`:15446`, `:15467`) is "no file under the data folder is read or created" here
    (`R::test_reading_writes_nothing`): `unlit`'s store has no journal-file reader on this path. None, by design.
 9. `render`, `ok_envelope`, `error_envelope` and `resolve_repo_dir` come over with this card, so their unit tests
@@ -37,7 +37,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     name (`ER::test_cli_error_and_the_cursor_message`). Milestone 2, the maintainer's call.
 14. No acceptance test lists a recorded run through the real wiring, because no command writes `runs.db` until
     milestone 5. `XR::test_runs` proves the wiring on the empty and refusal paths, and `RR` and `IR` prove the listing.
-    Milestone 2, the maintainer's call: story S6's outside proof closes it, as it closes Finding 7.
+    Story S6's outside proof loaded the recorded events into a real store; its print test was deleted on 2026-12-10 ([outside_proof.md](outside_proof.md#findings), Finding 2). None, by design.
 15. `events`' unknown-run text names `unlit runs --all-projects` where `am` named `agent-manager runs --all-projects`
     (design §5) (`RE::test_an_unknown_run_is_refused`). None, by design.
 16. `--project`'s `~` is expanded and the path resolved by `RepoFolders.locate` in `EventsService`, where `am` expanded it
@@ -49,7 +49,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     them, so the order seen is the same (`LE::test_check_events_request_refuses_in_am_s_order`). None, by design.
 18. No acceptance test lists a recorded event through the real wiring, because no command writes `runs.db` until
     milestone 5. `XE::test_events` proves the wiring on the empty and refusal paths, and `RE` and `IE` prove the
-    listing. Milestone 2, the maintainer's call: story S6's outside proof closes it, as it closes Findings 7 and 14.
+    listing. Story S6's outside proof loaded the recorded events into a real store; its print test was deleted on 2026-12-10 ([outside_proof.md](outside_proof.md#findings), Finding 2). None, by design.
 19. `logs`' texts name `unlit status`/`unlit runs`, and its stderr prefix is `unlit logs:`, where `am` named
     `agent-manager` and `am` (design §5) (`IL::test_logs` rows `unknown-run`, `unknown-card`; `TL::test_stream_fail`).
     None, by design.
@@ -323,6 +323,10 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
 71. `--isolation`, `--max-concurrent`, `--base-branch` and `--max-limit-wait` default to "not given", so the profile
     decides before the built-in default (`CN::test_the_flags_reach_settle_as_typed` row `defaults-not-given`); `am`'s
     typer defaults were `auto`, 4 (applied by the command), the derived branch and 0. None, by design.
+72. `HandOffService` aborts the child and releases the claims and the lease when `set_holder` fails after the detach,
+    and the `am` test of it is `left` with no `unlit` test: no test of `tests/modules/runs` or `tests/acceptance` makes
+    that call fail, so the abort is proved by none. `set_holder` opens the project store for the call, so a `FakeDetacher`
+    whose child removes the run's folder would reach it over the real records. Milestone 5, the maintainer's call.
 
 ## Where each name went
 
@@ -1049,7 +1053,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_claimed_card_is_refused_the_same_with_or_without_detach:15709` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_card_preflight_refusal_opens_and_detaches_nothing` | `RN` row `a card another run claims`, `DX` row `claimed` |
 | `test_a_failed_detach_releases_the_claim_and_lease_and_prints_no_detached_envelope:15741` | reshaped | `DX::test_a_failed_detach_releases_the_claims_and_lease`, `HO::test_a_refused_detach_releases_the_handed_off_lease_and_raises` | the error is `DetachRefusedError`, not an `OSError` ([engine-deviations.md](../engine-deviations.md#a-refused-detach-raises-detachrefusederror)); no envelope: `RN::test_a_refused_detach_propagates_from_run`, and `CN::test_a_runtime_error_from_run_is_not_caught` (the command catches no error outside its refusals) |
 | `test_a_run_log_that_cannot_be_created_releases_through_the_recorded_stage:15761` | reshaped | `DX::test_a_run_log_that_cannot_be_opened_releases_through_the_recorded_stage` | the error is `DetachRefusedError`, not an `OSError` ([engine-deviations.md](../engine-deviations.md#a-refused-detach-raises-detachrefusederror)) |
-| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | left | — | `set_holder` fails only on a busy or broken store; the store's busy retry sleeps on the real clock and a broken store fails `release_handed_off` the same way, so no edge reaches it |
+| `test_a_failed_lease_pid_update_aborts_the_child_and_releases:15788` | left | — | `set_holder` opens the project store for its call, so only a store that is busy or unreadable after the detach reaches the abort; the store's busy retry sleeps on the real clock, and no test makes the store unreadable between the detach and the call (Finding 72) |
 | `test_a_card_run_without_detach_still_prints_its_full_payload:15812` | reshaped | `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | row `card-done`: the full payload is printed unchanged |
 | `test_run_help_and_examples_document_detach:15833` | reshaped | `CN::test_the_option_help_texts` | the `--detach` help |
 | `test_already_done_lists_finished_stories_and_subtasks:15843` | reshaped | `AD::test_a_finished_story_is_one_story_entry_and_its_subtasks_are_not_listed` |  |

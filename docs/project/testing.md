@@ -52,11 +52,13 @@ How the system is tested: which kind of test each part admits, where a test is p
 
 ## 2. Running
 
-One command runs every tier. It appears here and nowhere else.
+The commands that run the tiers appear here and nowhere else.
 
-- unit, integration, rendering, guard: `<command>`
+- unit, integration, rendering, acceptance, git, guard: `uv run pytest -q -n 4`, which runs the suite on four `pytest-xdist` workers; it does not collect `tests/scenario/` or `tests/soak/`
+- scenario: `uv run pytest tests/scenario -q`, its own CI job, on pull requests into `main`
+- soak: `uv run pytest tests/soak -q`
 
-The suite has a time budget: the one command above stays under 300 s on the maintainer's machine, so it can gate every card. Measured on 2026-12-16, with every test over real code and fakes only at the edges, and the temporary folder in memory (a `tmpfs`; with it on disk, SQLite's writes make the suite many times slower): 15387 tests in 288 s. If the budget is missed, the levers, in order: fewer `git` processes per runs test (seed refs with `git update-ref` in the template repository); a disk or database fake at the `infra/` client where a profile shows the cost; running the tests in parallel with `pytest-xdist`, a new dev dependency and the maintainer's call.
+The suite has a time budget: the gate command above stays under 300 s on the maintainer's machine, so it can gate every card. Measured on 2026-12-16, with every test over real code and fakes only at the edges, and the temporary folder in memory (a `tmpfs`; with it on disk, SQLite's writes make the suite many times slower): 15387 tests in 288 s, run on four `pytest-xdist` workers (`-n 4`). If the budget is missed, the levers, in order: fewer `git` processes per runs test (seed refs with `git update-ref` in the template repository); a disk or database fake at the `infra/` client where a profile shows the cost; more `pytest-xdist` workers than four, where the machine has the cores.
 
 The project also ships a linter config, `ruff.toml`, for the rules that are the same in every file (imports sorted and absolute, a return type on public functions, no `print`, no naive datetime, pytest style). What differs by part, such as which imports, names and outside packages a part may use, lives in the profile and is checked by `xarch check`, not in the linter config.
 
