@@ -30,10 +30,9 @@ is `tests/modules/workflow/domain/test_errors.py`.
    no engine code reads them. None, by design.
 5. The wired adapter waits the harness's default ten minutes for the lock; no setting changes it, so a zero wait is
    proved only on the adapter over a stub harness (`U`). Milestone 5.
-6. The fake follows the board's release rule (`FakeBoardPort.resolved`, mirroring `derived_status.py`, which the profile
-   keeps `tests/fakes/` from importing): a blocker releases on `done`, `merged`, `canceled` or `archived`, or when it
-   has children and all are released, and a blocker id the board does not hold holds the card back. Every case but the
-   last runs on the real board (`A`), which refuses to seed an unknown blocker. None, by design.
+6. The board's release rule (`derived_status.py`) is proved on the real board (`A`): a blocker releases on `done`,
+   `merged`, `canceled` or `archived`, or when it has children and all are released. The real board refuses to seed a
+   blocker id it does not hold, so that case, which only a fake could reach, was dropped as fake-only. None, by design.
 
 ## Where each name went
 

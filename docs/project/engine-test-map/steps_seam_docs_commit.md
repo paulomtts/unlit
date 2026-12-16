@@ -4,9 +4,9 @@ Source: cards `3429c885` and `9f7e3355`; the steps' seam recording, `tests/scena
 `74cc2a0` (format 1); its 60 cases whose `call` is `docs_commit`. The `am` tests behind them are mapped in
 [test_docs_commit.md](test_docs_commit.md).
 
-Each replay holds the case folder `/case` in a fresh `FakeFiles`: `<case>` is that folder, a `repo` step makes its
-folder, a `write` step writes its text, and a `card_details` `$object` is a `types.SimpleNamespace`. A raised call is
-asserted by its class name and its whole message.
+Each replay holds the case folder `case` under the sandbox, over the real files and scratch of a wired program:
+`<case>` is that folder, a `repo` step makes its folder, a `write` step writes its text, and a `card_details`
+`$object` is a `types.SimpleNamespace`. A raised call is asserted by its class name and its whole message.
 
 ## Findings
 
@@ -39,7 +39,7 @@ unique ids, exactly the union of the disjoint sets `PURE` (9), `REFUSED` (16), `
 | `only_the_two_declared_documents_are_committed` | left | `S::test_commit_documents[tracked documents are added and committed under the exact subject and trailer]`, `G::test_what_each_docs_commit_command_does_to_a_repository[add of the two documents stages exactly them]`, `G::test_what_each_docs_commit_command_does_to_a_repository[commit with pathspecs leaves an untracked and a modified file alone]` | real repositories (Finding 1); proved by the tests named |
 | `an_unrelated_already_staged_file_is_not_swept_into_the_docs_commit` | left | `S::test_commit_documents[tracked documents are added and committed under the exact subject and trailer]`, `G::test_what_each_docs_commit_command_does_to_a_repository[commit with two messages and pathspecs commits only the documents]` | real repositories (Finding 1); proved by the tests named |
 | `the_step_runs_no_forbidden_git_verb_documents_only` | replayed | `R::test_a_called_case_runs_the_calls_am_recorded[the_step_runs_no_forbidden_git_verb_documents_only]` | the probes on `main`; with `S::test_the_step_runs_no_forbidden_git_verb` |
-| `the_step_runs_no_forbidden_git_verb_unstamped_drafts` | replayed | `R::test_a_called_case_runs_the_calls_am_recorded[the_step_runs_no_forbidden_git_verb_unstamped_drafts]` | the scratch path is `FakeScratch`'s ([engine-deviations.md](../engine-deviations.md)) |
+| `the_step_runs_no_forbidden_git_verb_unstamped_drafts` | replayed | `R::test_a_called_case_runs_the_calls_am_recorded[the_step_runs_no_forbidden_git_verb_unstamped_drafts]` | the scratch path is `SCRATCH`, which `Scratched` (`tests/modules/workflow/application/services/docs_commit_answers.py`) hands to git in place of the real scratch file's ([engine-deviations.md](../engine-deviations.md)) |
 | `a_second_call_commits_nothing_and_returns_the_same_hash` | left | `S::test_commit_documents[nothing staged and a branch commit carries the hash commits nothing]`, `G::test_what_each_docs_commit_command_does_to_a_repository[diff cached of committed documents prints nothing]`, `G::test_what_each_docs_commit_command_does_to_a_repository[log lists the trailer line of a commit]` | real repositories (Finding 1); proved by the tests named |
 | `a_plan_edited_between_runs_gets_its_own_commit_with_the_new_hash` | left | `S::test_a_plan_edited_between_runs_gets_its_own_commit` | real repositories (Finding 1); proved by the test named |
 | `documents_committed_without_a_trailer_raise_instead_of_lying` | left | `S::test_commit_documents[nothing staged and only another hash on the branch raises untagged]`, `G::test_what_each_docs_commit_command_does_to_a_repository[diff cached of committed documents prints nothing]` | real repositories (Finding 1); proved by the tests named |

@@ -3,9 +3,9 @@
 Source: `am` at `74cc2a0`, `tests/test_fake_board.py` (33 test functions). Card `6cd37fc7`.
 
 `am`'s `FakeBoard` sat under the real `board.py` in place of the `brd` command: it answered an argv with a
-`CompletedProcess` holding `brd`'s JSON envelope. `FakeBoardPort` (`tests/fakes/fake_board_port.py`) stands in for
-`BoardPort` itself and answers the records `Card`, `CardNode` and `BoardComment`: it has no argv, no envelope and no
-payload keys, and the tests of those are `left`.
+`CompletedProcess` holding `brd`'s JSON envelope. No fake stands in for `BoardPort`: its cases run on the real board,
+through `BoardModuleBoard` in a wired program (`A`), which answers the records `Card`, `CardNode` and `BoardComment`.
+It has no argv, no envelope and no payload keys, and the tests of those are `left`.
 
 ## Findings
 
@@ -14,7 +14,7 @@ payload keys, and the tests of those are `left`.
    card `f910f5f1`.
 2. The fake stored any status but `blocked` and answered `blocked_by` in insertion order, where the board refuses a
    status outside `todo`, `in_progress`, `done`, `merged`, `canceled` and `archived` (matched exactly) and answers
-   `blocked_by` ascending by id. The fake now does both; the board's own rule is pinned by
+   `blocked_by` ascending by id. The fake is gone, and the board's own rule is pinned by
    `A::test_the_real_board_refuses[set_status to a status outside the board's vocabulary]` and
    `A::test_the_real_board[blocked_by lists the ids ascending]`. Closed by card `3f7d3404`.
 

@@ -10,7 +10,8 @@ Card `6f22906b`. Two `am` files are named `test_integrate.py`; `tests/workflow/t
    domain, and `IntegrateService` and `MergeGateService` are services, so no tier runs them over the real `GitCli`. `G`
    proves what each command the step issues does to a real repository; `S` and `M` prove that the services issue the
    right commands, with the right arguments, in the right order, and read each answer right, for every state, over
-   `FakeGitPort` and `FakeFiles`. Every `G` row also proves the base `main` did not move. Milestone 5.
+   `FakeGitPort` and the real files of a wired program. Every `G` row also proves the base `main` did not move.
+   Milestone 5.
 2. **`dirty_paths` stripped each porcelain line**, so a staged and an unstaged modification (`M  b.js`, ` M b.js`)
    differed in the verdict only by a second space. A change that is only staged now reads `M b.js (staged)`; an
    unstaged one reads as the recording pins

@@ -1038,7 +1038,8 @@ a fact that leaves nothing to close.
 
 1. `ensure` is proved in two halves, never on real git end to end: the git tier proves what each command does to a real
    repository, the services tier that `WorktreeService` issues the right commands in the right order over `FakeGitPort`
-   and `FakeFiles`. The other states of `ensure` stay proved in two halves. Closed by card `67fd98f3`:
+   and the real files of a wired program. The other states of `ensure` stay proved in two halves. Closed by card
+   `67fd98f3`:
    `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` runs
    `ensure` through the real composition on a real repository. [test_worktree.md, Finding 1](test_worktree.md#findings)
 2. `am`'s `git_runner=` parameter is the `GitPort` port, its recorders are `FakeGitPort.calls`, and the missing-git
@@ -1078,12 +1079,13 @@ a fact that leaves nothing to close.
 
 **test_plan_check.md**
 
-9. The step on a real file system is proved in two halves: `DiskFiles` on real files, `PlanCheckService` and the
-   recording's replay over `FakeFiles`, whose error texts are pinned equal to the real ones. Closed by card `77cfa7d5`:
+9. The step on a real file system was proved in two halves: `DiskFiles` on real files, `PlanCheckService` and the
+   recording's replay over a fake of `Files`. Both now run over the real files of a wired program in the sandbox.
+   Closed by card `77cfa7d5`:
    the replay row `one_card_run` (deviation) runs `plan_check` on disk. [test_plan_check.md, Finding
    1](test_plan_check.md#findings)
-10. `am`'s `list=` and `read=` callables are the `Files` port; the tests that injected `read=` put the error in
-    `FakeFiles.refused`. None, by design. [test_plan_check.md, Finding 2](test_plan_check.md#findings)
+10. `am`'s `list=` and `read=` callables are the `Files` port; the tests that injected `read=` give the plan mode
+    `000`, so the real read refuses it. None, by design. [test_plan_check.md, Finding 2](test_plan_check.md#findings)
 
 **test_docs_commit.md**
 
@@ -1138,9 +1140,10 @@ a fact that leaves nothing to close.
 
 **test_rollup.md**
 
-21. The rollup runs over `FakeBoardPort`, whose lock is one in-process `RLock`; the wired board's cross-process write
-    lock is proved over the real board module by the lock tests of `tests/acceptance/test_workflow_board.py`. Closed
-    by card `3f7d3404`. [test_rollup.md, Finding 1](test_rollup.md#findings)
+21. The rollup ran over a fake board whose lock was one in-process `RLock`; it now runs over the real board of a wired
+    program, and the wired board's cross-process write lock is proved over the real board module by the lock tests of
+    `tests/acceptance/test_workflow_board.py`. Closed by card `3f7d3404`. [test_rollup.md, Finding
+    1](test_rollup.md#findings)
 
 **test_board.md**
 
@@ -1159,8 +1162,8 @@ a fact that leaves nothing to close.
 26. The wired adapter waits the harness's default ten minutes for the lock and no setting changes it, so a zero wait is
     proved only over a stub harness. None, by design (`am`'s zero wait was only a test's monkeypatch, and the
     composition root wires the default wait as `am` does). [test_board.md, Finding 5](test_board.md#findings)
-27. The fake's release rule is narrower than the board's (it releases a blocker only on `done` and ignores a blocker
-    id it does not hold); no shared case depends on the difference. Milestone 4, the maintainer's call.
+27. The board's release rule is proved on the real board alone; the one case only a fake could reach (a blocker id
+    the board does not hold) was dropped, as the real board refuses to seed it. None, by design.
     [test_board.md, Finding 6](test_board.md#findings)
 
 **test_fake_board.md**
@@ -1185,8 +1188,8 @@ a fact that leaves nothing to close.
     [test_dispatch.md, Finding 4](test_dispatch.md#findings)
 34. `next_attempt` counts attempt folders only, a deviation recorded in [engine-deviations.md](../engine-deviations.md).
     None, by design. [test_dispatch.md, Finding 5](test_dispatch.md#findings)
-35. `adopt` reads another run through the `RecordedRuns` port, which no adapter implements: only `FakeRecordedRuns`
-    does. Closed by card `67fd98f3`: `RunstoreRecordedRuns`, built once in `_workflow`
+35. `adopt` reads another run through the `RecordedRuns` port, which no adapter implemented: only a fake did.
+    Closed by card `67fd98f3`: `RunstoreRecordedRuns`, built once in `_workflow`
     (`tests/modules/workflow/adapters/test_runstore_recorded_runs.py::test_a_recorded_run_is_its_subtasks_phases_and_attempts`).
     [test_dispatch.md, Finding 6](test_dispatch.md#findings)
 36. The journal port `PhaseJournal` has no adapter: `RunstoreJournal` does not record attempts, and the walk tests hand
@@ -1328,14 +1331,15 @@ a fact that leaves nothing to close.
     `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` runs
     `ensure` over the real `GitCli`, and every replay row's `worktree` phase does too. [steps_seam_worktree.md, Finding
     1](steps_seam_worktree.md#findings)
-67. Of the 8 lock cases, 2 are replayed over `FakeRepositoryLock`; the 6 others observe real threads and the real lock
-    and are proved in halves. Closed by card `67fd98f3`:
+67. Of the 8 lock cases, 2 are replayed over the real repository lock; the 6 others observe real threads and the real
+    lock and are proved in halves. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` holds
     the real git lock across processes. [steps_seam_worktree.md, Finding 2](steps_seam_worktree.md#findings)
 
 **steps_seam_plan_check.md**
 
-68. The cases are replayed over `FakeFiles`, not on real files. Closed by card `77cfa7d5`: the replay row `one_card_run`
+68. The cases were replayed over a fake of `Files`; they run on real files in the sandbox since card `f2bbad6f`.
+    Closed by card `77cfa7d5`: the replay row `one_card_run`
     (deviation), whose `plan_check` phase runs on disk. [steps_seam_plan_check.md, Finding
     1](steps_seam_plan_check.md#findings)
 
@@ -1592,7 +1596,7 @@ Milestone 4 brought over, into `workflow` unless named:
 - `board.py` in full ([test_board.md](test_board.md), [test_fake_board.md](test_fake_board.md)): the port
   `BoardPort`, the adapter `BoardModuleBoard` over the board module's controller and `harness`'s `HoldProjectLock`,
   the records in `domain/board.py`, `BoardError` and `BoardLockError` in `domain/errors.py`; `tests/conftest.py`'s
-  fake board as `FakeBoardPort`.
+  fake board by none: its cases run on the real board (`tests/acceptance/test_workflow_board.py`).
 - `dispatch.py` in full ([test_dispatch.md](test_dispatch.md)): the records in `domain/dispatch.py`, the rules in
   `application/logic/dispatch.py` and `application/logic/limit_wait.py`, `next_attempt`, `read_result`, `classify`
   and `RenderedPrompt.write` as `AttemptService`, `AgentRunner` as `AgentRunnerService`, over the ports
@@ -1688,7 +1692,7 @@ closing that replaced each, in the findings sections above. The milestone-5 maps
 The "none" row holds `am`'s meta tests: tests of its own documents and test tiers. The design's table (l. 142-148)
 names none of them. In this repository, the `xarch` guard and `docs/project/testing.md` cover the same ground. This
 README sets them aside as a judgement call (milestone-wide finding 3). `tests/conftest.py` also holds `am`'s fake
-board, and that half is `FakeBoardPort` ([test_fake_board.md](test_fake_board.md)).
+board, and that half runs on the real board ([test_fake_board.md](test_fake_board.md)).
 
 The `am` pin's `tests/e2e/` is not listed. Milestone 0 carried it as recordings or left it as the paid harness
 (`tests/scenario/TEST_MAP.md`).

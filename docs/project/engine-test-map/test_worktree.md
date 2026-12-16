@@ -8,17 +8,17 @@ Source: `am` at `74cc2a0`, `tests/steps/test_worktree.py`, which tests `src/agen
 1. **`ensure` is proved in two halves, never on real git end to end.** The git tier may import only adapters and
    domain, and `WorktreeService` is a service, so no tier runs it over the real `GitCli`. `G` proves that each command
    `ensure` issues does to a real repository what the service assumes; `S` proves that the service issues the right
-   commands in the right order for every state, over `FakeGitPort` and `FakeFiles`. Milestone 5.
+   commands in the right order for every state, over `FakeGitPort` and the real files of a wired program. Milestone 5.
 2. **The port replaces the runner.** `am`'s `git_runner=` parameter is the `GitPort` port; its tests' recorders are
    `FakeGitPort.calls`, and the missing-git test points `GitCli`'s `executable` at a missing file instead of patching
    `GIT`. None, by design.
-3. **The repository lock is a port with a fake, and no adapter.** `ensure` holds `RepositoryLock` around its
-   re-check and its `worktree add`, and the `fast_forward` parameter and the `base_fast_forwarded` key are here. The
-   `harness` use case that holds a project lock across a block is `HoldProjectLock` (card `5c5fda84`), but no adapter
-   implements `RepositoryLock` over it (only `FakeRepositoryLock` does), and nothing outside the tests builds the
-   workflow controller: `unlit/bootstrap/app.py` builds only `BoardModuleBoard`. Milestone 5.
+3. **The repository lock is a port.** `ensure` holds `RepositoryLock` around its re-check and its `worktree add`, and
+   the `fast_forward` parameter and the `base_fast_forwarded` key are here. `HarnessRepositoryLock`
+   (`unlit/modules/workflow/adapters/harness_repository_lock.py`, built in `unlit/bootstrap/app.py`) implements it over
+   the `harness` use case `HoldProjectLock` (card `5c5fda84`); `HR` proves the adapter, and `S` runs it in a wired
+   program. Milestone 5.
 4. **The disk questions are on `Files`.** `os.path.realpath` and `Path.is_dir` are `Files.same_place` and
-   `Files.is_folder`; `FakeFiles` has no symlinks, so a symlinked spelling is proved on real disk only (`D`). None, by
+   `Files.is_folder`; a symlinked spelling is proved on real disk by `D`, whose cases make the symlinks. None, by
    design.
 5. **Threads on real git are proved in halves.** `S` shows the re-check and the add held under the lock, and the
    re-check finding a worktree another thread or process added; `HL` shows two threads serialise on one lock. No tier
