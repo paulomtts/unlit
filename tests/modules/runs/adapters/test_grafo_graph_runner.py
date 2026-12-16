@@ -156,6 +156,20 @@ def test_after_an_error_no_node_that_has_not_started_starts():
     assert run == GraphRun(frozenset({"b"}), (error,))
 
 
+def test_errors_keep_the_order_they_were_raised_in():
+    timeline: list[tuple] = []
+    b_raised = asyncio.Event()
+    first, second = RuntimeError("b failed first"), RuntimeError("a failed second")
+    nodes = [
+        a_node("a", working(timeline, "a", b_raised.wait, raises=second)),
+        a_node("b", working(timeline, "b", setting(b_raised), raises=first)),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert run == GraphRun(frozenset(), (first, second))
+
+
 def test_a_node_answering_none_is_not_succeeded():
     timeline: list[tuple] = []
     nodes = [a_node("a", working(timeline, "a", answers=False)), a_node("b", working(timeline, "b"), "a")]

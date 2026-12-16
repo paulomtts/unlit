@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
 from unlit.modules.harness.domain.outcome import Outcome
 from unlit.modules.workflow.application.logic.brief import RESULT_HEADING
@@ -104,7 +105,15 @@ class Acts:
     then: Passes | Answers | Garbles | Ends | Exits | TimesOut = Passes()
 
 
-Play = Passes | Answers | Garbles | Ends | Acts | Exits | TimesOut
+@dataclass(frozen=True)
+class Stops:
+    """Trigger `stop` for `story`, as a sibling lane does while this agent runs, then act as `Passes`."""
+
+    stop: StopSignal
+    story: str
+
+
+Play = Passes | Answers | Garbles | Ends | Acts | Exits | TimesOut | Stops
 """What the agent does on one launch."""
 
 
@@ -127,27 +136,28 @@ class ScriptedAgent:
     def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Outcome:
         """Read the brief the `-p` sentence of `argv` names, record the launch, and act out its play.
 
-        `Passes`, `Answers` and `Garbles` write the result file (its folders made, an old file replaced), append one
-        line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0, stdout_path)`.
-        `Ends` writes nothing and answers its outcome. `Exits` writes no result file, appends its `output` to
-        `stdout_path` (its folders made) and answers `Outcome(argv, code, False, 0.0, stdout_path)`. `TimesOut` writes no
-        result file, appends its `output` to `stdout_path` (its folders made) and answers
+        `Passes`, `Answers`, `Garbles` and `Stops` write the result file (its folders made, an old file replaced),
+        append one line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0,
+        stdout_path)`. `Ends` writes nothing and answers its outcome. `Exits` writes no result file, appends its
+        `output` to `stdout_path` (its folders made) and answers `Outcome(argv, code, False, 0.0, stdout_path)`.
+        `TimesOut` writes no result file, appends its `output` to `stdout_path` (its folders made) and answers
         `Outcome(argv, None, True, duration, stdout_path)`. `Acts` calls its `effect` once the launch is recorded, then
-        acts out its `then` as this launch's play; what `effect` raises propagates, and nothing is written. A brief with
-        no `-p` sentence in `argv` or no `# phase:`/`# role:` head raises `LookupError` before anything is recorded; so
+        acts out its `then` as this launch's play; what `effect` raises propagates, and nothing is written. A `Stops`
+        launch triggers its stop for its story once the launch is recorded, then plays as `Passes`. A brief with no
+        `-p` sentence in `argv` or no `# phase:`/`# role:` head raises `LookupError` before anything is recorded; so
         does a brief with no result contract with a path and a `json` fence when the play (or an `Acts`'s `then`) is
-        `Passes`, `Answers` or `Garbles`. `Ends`, `Exits` and `TimesOut` never read the result contract. A missing brief
-        file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
+        `Passes`, `Answers`, `Garbles` or `Stops`. `Ends`, `Exits` and `TimesOut` never read the result contract. A
+        missing brief file raises `FileNotFoundError`; a schema property the agent cannot fill raises `ValueError`.
 
-        Before its result is written, a `Passes` or `Answers` launch whose phase is `implement` or `resolve` and whose
-        `cwd` is inside a `git` work tree does that phase's work there. An `implement` writes `IMPLEMENTATION.md` naming
-        the brief's `## branch` (`this card` without one) and the number of this `implement` launch, counted from 1,
-        stages everything and commits `feat: implement this card`, with the trailer `Plan-Hash: <## plan_hash>` when the
-        brief has a non-empty `## plan_hash`. A `resolve` rewrites each file of the JSON list in `## conflict_files`
-        keeping both sides of every conflict block (ours, then theirs; marker lines and a diff3 base dropped), stages
-        it, and commits with `--no-edit` when a merge is in progress; a listed file that does not exist raises
-        `FileNotFoundError`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no result file
-        and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
+        Before its result is written, a `Passes`, `Answers` or `Stops` launch whose phase is `implement` or `resolve`
+        and whose `cwd` is inside a `git` work tree does that phase's work there. An `implement` writes
+        `IMPLEMENTATION.md` naming the brief's `## branch` (`this card` without one) and the number of this `implement`
+        launch, counted from 1, stages everything and commits `feat: implement this card`, with the trailer `Plan-Hash:
+        <## plan_hash>` when the brief has a non-empty `## plan_hash`. A `resolve` rewrites each file of the JSON list
+        in `## conflict_files` keeping both sides of every conflict block (ours, then theirs; marker lines and a diff3
+        base dropped), stages it, and commits with `--no-edit` when a merge is in progress; a listed file that does not
+        exist raises `FileNotFoundError`. A `git` command that fails raises `subprocess.CalledProcessError`, and then no
+        result file and no `stdout_path` line are written. A `cwd` outside a work tree, or missing, gets no work.
 
         A `Passes` or `Answers` result is the passing payload with these phase values, each only when the schema has
         its top-level key, and each replaced by an `Answers` field of the same key: an `explore`'s `summary` is
@@ -166,6 +176,8 @@ class ScriptedAgent:
         phase, role = _head(text, brief)
         launch = len([earlier for earlier in self.launches if earlier.phase == phase])
         chosen = _chosen(self.plays.get(phase, ()), launch)
+        if isinstance(chosen, Stops):
+            chosen = Acts(lambda stop=chosen.stop, story=chosen.story: stop.trigger(story))
         played = chosen.then if isinstance(chosen, Acts) else chosen
         if isinstance(played, Ends | Exits | TimesOut):
             self.launches.append(AgentLaunch(phase, role, cwd, brief))

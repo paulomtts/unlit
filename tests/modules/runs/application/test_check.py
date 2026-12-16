@@ -1,88 +1,128 @@
 """Use case: check that a board has the shape a run accepts, and plan nothing."""
 
-from pathlib import Path
+import contextlib
+from collections.abc import Mapping, Sequence
+from dataclasses import fields, replace
 
 import pytest
 
-from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_runs_board import FakeRunsBoard
-from tests.modules.runs.application.helpers import controller
-from tests.modules.runs.application.services.board_seeds import (
-    MILESTONE,
-    MILESTONE_TITLE,
-    seed_board_milestone,
-    seed_misshapen_board_milestone,
-    seed_misshapen_story,
-    seed_story,
-    shape_problem,
-    shape_refusal,
-)
-from tests.modules.runs.application.services.story_rig import a_bare_rig
-from tests.modules.runs.builders import a_plan_id
+from tests.fakes.edges import REPO, SANDBOX
+from tests.modules.runs.application.wired import CardSeed, Wired, blocked_into_a_cycle, wired
 from unlit.modules.runs.contract import CheckRefused, CheckShape, ShapeChecked
-from unlit.modules.runs.domain.errors import RecordsRefusedError
-from unlit.modules.runs.domain.published import CardNode
 
-FOLDER = Path("rel/repo")
+MILESTONE_TITLE = "Milestone 3: orchestration"
 
-REPO_DIR = "--repo-dir 'rel/repo' is not a directory (resolved to /work/rel/repo)"
+NOWHERE = SANDBOX / "nowhere"
 
-M1, M2, M3 = a_plan_id(901), a_plan_id(902), a_plan_id(903)
+REPO_DIR = f"--repo-dir '{NOWHERE}' is not a directory (resolved to {NOWHERE})"
 
+MILESTONE = f"<{MILESTONE_TITLE}>"
 
-def a_chained_milestone(board: FakeRunsBoard) -> None:
-    seed_story(board.board, MILESTONE, 1, subtasks=2)
+NO_BOARD = f"no registered project at or above {REPO}; run `unlit init` there"
 
 
-def nothing_more(board: FakeRunsBoard) -> None:
-    pass
+def a_chained_milestone() -> list[CardSeed]:
+    return [
+        CardSeed(MILESTONE_TITLE),
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 1", parent="Story 1"),
+        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
+    ]
 
 
-def a_board_that_is_down(board: FakeRunsBoard) -> None:
-    board.down = True
+def an_unchained_story() -> list[CardSeed]:
+    return [
+        CardSeed(MILESTONE_TITLE),
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 1", parent="Story 1"),
+        CardSeed("Story 1 subtask 2", parent="Story 1"),
+    ]
 
 
-def two_stories_that_block_each_other(board: FakeRunsBoard) -> None:
-    seed_story(board.board, MILESTONE, 1, blocked_by=[a_plan_id(2)])
-    seed_story(board.board, MILESTONE, 2, blocked_by=[a_plan_id(1)])
+def two_misshapen_milestones_one_after_the_other() -> list[CardSeed]:
+    return [
+        CardSeed(MILESTONE_TITLE),
+        CardSeed("Story 2", parent=MILESTONE_TITLE),
+        CardSeed("Story 2 subtask 1", parent="Story 2"),
+        CardSeed("Story 2 deep card", parent="Story 2 subtask 1"),
+        CardSeed("Milestone 901", blocked_by=[MILESTONE_TITLE]),
+        CardSeed("Story 1", parent="Milestone 901"),
+        CardSeed("Story 1 subtask 1", parent="Story 1"),
+        CardSeed("Story 1 subtask 2", parent="Story 1"),
+    ]
 
 
-def two_more_milestones_that_block_each_other(board: FakeRunsBoard) -> None:
-    seed_board_milestone(board.board, 902, 2, blocked_by=[903])
-    seed_board_milestone(board.board, 903, 3, blocked_by=[902])
+def two_stories_one_after_the_other() -> list[CardSeed]:
+    return [
+        CardSeed(MILESTONE_TITLE),
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 1", parent="Story 1"),
+        CardSeed("Story 2", parent=MILESTONE_TITLE, blocked_by=["Story 1"]),
+        CardSeed("Story 2 subtask 1", parent="Story 2"),
+    ]
 
 
-def an_unchained_story(board: FakeRunsBoard) -> None:
-    seed_misshapen_story(board.board, MILESTONE, 1, "unchained")
+def two_milestones_one_after_the_other() -> list[CardSeed]:
+    return [
+        CardSeed("Milestone 902"),
+        CardSeed("Story 2", parent="Milestone 902"),
+        CardSeed("Story 2 subtask 1", parent="Story 2"),
+        CardSeed("Milestone 903", blocked_by=["Milestone 902"]),
+        CardSeed("Story 3", parent="Milestone 903"),
+        CardSeed("Story 3 subtask 1", parent="Story 3"),
+    ]
 
 
-def two_misshapen_milestones_one_after_the_other(board: FakeRunsBoard) -> None:
-    seed_misshapen_story(board.board, MILESTONE, 2, "deep card")
-    seed_misshapen_board_milestone(board.board, 901, 1, "unchained", blocked_by=[900])
+def with_edges(w: Wired, edges: Sequence[tuple[str, str]]) -> None:
+    for title, blocker in edges:
+        blocked_into_a_cycle(w, title, blocker)
 
 
-class ABoardThatCrashes(FakeRunsBoard):
-    def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:
-        raise RuntimeError("not a refusal")
+def minted[T](value: T, ids: Mapping[str, str]) -> T:
+    """`value` with every `<title>` in its texts, at any depth of its fields, dicts and lists, replaced by the id the
+    board minted for `title`."""
+    if isinstance(value, str):
+        for title, card in ids.items():
+            value = value.replace(f"<{title}>", card)
+        return value
+    if isinstance(value, dict):
+        return {key: minted(each, ids) for key, each in value.items()}
+    if isinstance(value, list):
+        return [minted(each, ids) for each in value]
+    if hasattr(value, "__dataclass_fields__"):
+        return replace(value, **{field.name: minted(getattr(value, field.name), ids) for field in fields(value)})
+    return value
+
+
+def unchained(n: int) -> str:
+    return (
+        f'subtask "Story {n} subtask 2" (<Story {n} subtask 2>) of story "Story {n}" (<Story {n}>) '
+        f'is not blocked by "Story {n} subtask 1" (<Story {n} subtask 1>), the subtask before it'
+    )
+
+
+def deep_card(n: int) -> str:
+    return f'card "Story {n} deep card" (<Story {n} deep card>) sits under subtask "Story {n} subtask 1" (<Story {n} subtask 1>)'
+
+
+def shape_refusal(milestone: str, title: str, *problems: str) -> str:
+    return (
+        f'card shape: milestone "{title}" ({milestone}) has {len(problems)} problem(s) — '
+        + "; ".join(problems)
+        + " — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+    )
 
 
 @pytest.mark.parametrize("given, when, then", [
     pytest.param(
-        ({}, a_chained_milestone), CheckShape(FOLDER, MILESTONE),
+        (a_chained_milestone(), []), CheckShape(REPO, MILESTONE),
         ShapeChecked({"milestones": [{"milestone_id": MILESTONE, "title": MILESTONE_TITLE}]}),
         id="checked",
     ),
+    pytest.param(([], []), CheckShape(NOWHERE), CheckRefused("RepoDirError", REPO_DIR), id="records-refused"),
+    pytest.param(([], []), CheckShape(REPO), CheckRefused("BoardError", NO_BOARD), id="board-failed"),
     pytest.param(
-        ({"located": RecordsRefusedError("RepoDirError", REPO_DIR)}, nothing_more), CheckShape(FOLDER),
-        CheckRefused("RepoDirError", REPO_DIR),
-        id="records-refused",
-    ),
-    pytest.param(
-        ({}, a_board_that_is_down), CheckShape(FOLDER), CheckRefused("BoardError", "the board is down"),
-        id="board-failed",
-    ),
-    pytest.param(
-        ({}, a_chained_milestone), CheckShape(FOLDER, "nothing like it"),
+        (a_chained_milestone(), []), CheckShape(REPO, "nothing like it"),
         CheckRefused(
             "MilestoneNotFoundError",
             'no milestone card matching "nothing like it" — root cards are: Milestone 3: orchestration',
@@ -90,52 +130,46 @@ class ABoardThatCrashes(FakeRunsBoard):
         id="milestone-not-found",
     ),
     pytest.param(
-        ({}, two_stories_that_block_each_other), CheckShape(FOLDER, MILESTONE),
+        (two_stories_one_after_the_other(), [("Story 1", "Story 2")]), CheckShape(REPO, MILESTONE),
         CheckRefused(
             "CensusOrderError",
-            f"census: 2 card(s) could not be ordered — cyclic blocked_by among siblings: {a_plan_id(1)}, {a_plan_id(2)}",
+            "census: 2 card(s) could not be ordered — cyclic blocked_by among siblings: <Story 1>, <Story 2>",
         ),
         id="census-order",
     ),
     pytest.param(
-        ({}, two_more_milestones_that_block_each_other), CheckShape(FOLDER),
-        CheckRefused("DependencyCycleError", f"dag: dependency cycle among milestones #{M2}, #{M3}"),
+        (two_milestones_one_after_the_other(), [("Milestone 902", "Milestone 903")]), CheckShape(REPO),
+        CheckRefused("DependencyCycleError", "dag: dependency cycle among milestones #<Milestone 902>, #<Milestone 903>"),
         id="dependency-cycle",
     ),
     pytest.param(
-        ({}, an_unchained_story), CheckShape(FOLDER, MILESTONE),
-        CheckRefused("CardShapeError", shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(1, "unchained"))),
+        (an_unchained_story(), []), CheckShape(REPO, MILESTONE),
+        CheckRefused("CardShapeError", shape_refusal(MILESTONE, MILESTONE_TITLE, unchained(1))),
         id="card-shape",
     ),
     pytest.param(
-        ({}, two_misshapen_milestones_one_after_the_other), CheckShape(FOLDER),
+        (two_misshapen_milestones_one_after_the_other(), []), CheckShape(REPO),
         CheckRefused("CardShapeError", "\n".join([
-            shape_refusal(MILESTONE, MILESTONE_TITLE, shape_problem(2, "deep card")),
-            shape_refusal(M1, "Milestone 901", shape_problem(1, "unchained")),
+            shape_refusal(MILESTONE, MILESTONE_TITLE, deep_card(2)),
+            shape_refusal("<Milestone 901>", "Milestone 901", unchained(1)),
         ])),
         id="card-shape-several",
     ),
 ])
 def test_check(given, when, then):
-    records, seed = given
-    rig = a_bare_rig()
-    rig.records = FakeRunRecords(rig.journal, **records)
-    seed(rig.board)
-    assert controller(rig).check(when) == then
+    cards, edges = given
+    w = wired(cards=cards)
+    with_edges(w, edges)
 
-
-def test_an_error_that_is_no_refusal_propagates():
-    rig = a_bare_rig()
-    rig.board = ABoardThatCrashes(rig.board.board)
-
-    with pytest.raises(RuntimeError, match="not a refusal"):
-        controller(rig).check(CheckShape(FOLDER))
+    assert w.runs.check(minted(when, w.ids)) == minted(then, w.ids)
 
 
 def test_a_check_locates_the_folder_as_given():
-    rig = a_bare_rig()
-    a_chained_milestone(rig.board)
+    w = wired(cards=a_chained_milestone())
 
-    controller(rig).check(CheckShape(FOLDER, MILESTONE))
+    with contextlib.chdir(SANDBOX):
+        answer = w.runs.check(CheckShape(REPO.relative_to(SANDBOX), w.ids[MILESTONE_TITLE]))
 
-    assert rig.records.located_from == [FOLDER]
+    assert answer == ShapeChecked({
+        "milestones": [{"milestone_id": w.ids[MILESTONE_TITLE], "title": MILESTONE_TITLE}],
+    })

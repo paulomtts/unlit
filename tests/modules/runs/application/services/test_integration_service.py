@@ -1,31 +1,41 @@
-from collections.abc import Mapping, Sequence
+import contextlib
+import dataclasses
+import json
+import subprocess
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
-from tests.fakes.fake_workflow_steps import CLEAN_CHECK, FakeWorkflowSteps
-from tests.modules.runs.builders import a_card_uuid, a_story_plan, a_subtask_plan
-from unlit.kernel.stop import StopSignal
-from unlit.modules.runs.application.services.integration_service import IntegrationService
-from unlit.modules.runs.domain.census import SubtaskPlan
-from unlit.modules.runs.domain.errors import (
-    CheckpointMismatchError,
-    SubtaskWalkError,
-    UnfinishedMergeError,
-    WorkflowStepError,
+from tests.fakes.edges import DATA, REPO, fresh_sandbox
+from tests.fakes.fake_command_runner import a_result
+from tests.fakes.scripted_agent import Garbles, Play, Stops
+from tests.modules.runs.application.wired import (
+    VERIFIED_PROFILE,
+    CardSeed,
+    Wired,
+    a_repository,
+    events,
+    git,
+    wired,
 )
+from tests.modules.runs.builders import a_card_uuid, a_run, a_story_plan, a_subtask_plan, a_subtask_run
+from unlit.kernel.stop import StopSignal
+from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.contract import RunCard, RunReported, RunSettled, SettleRun, StartRun
+from unlit.modules.runs.domain.census import SubtaskPlan
+from unlit.modules.runs.domain.errors import CheckpointMismatchError, SubtaskWalkError, WorkflowStepError
 from unlit.modules.runs.domain.integration import IntegrateEscalation, IntegrateSuccess
-from unlit.modules.runs.domain.models import CheckConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.resume import RunCheckpoint
-from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge, WalkEnd
 
-REPO = Path("/w/repo")
 BRANCH = "m7-integrate"
-WT = Path("/w/repo/.claude/worktrees/m7-integrate")
+WT = worktree_for(REPO, BRANCH)
 SUITE = ("uv run pytest",)
+INTEGRATE = "integrate"
 A_ID, B_ID, C_ID, E_ID = (a_card_uuid(hex8) for hex8 in ("0000000a", "0000000b", "0000000c", "0000000e"))
 TIP_A = "m7/task-task-aaaa0001-aaaa0001"
 TIP_B = "m7/task-task-bbbb0001-bbbb0001"
@@ -44,13 +54,21 @@ EMPTY = a_story_plan(E_ID, subtasks=[])
 CENSUS = (B, C, EMPTY, A)
 PAIR = (B, A)
 ORDER = (C_ID, A_ID, B_ID)
-CLEAN = TipMerge(conflict=False, already_merged=False, files=())
-HELD = TipMerge(conflict=False, already_merged=True, files=())
-CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py", "README.md"))
-CONFLICT_C = TipMerge(conflict=True, already_merged=False, files=("docs/c.md",))
-DONE = WalkEnd("done")
-RED = "verification failed: uv run pytest — exit 1 — 1 failed"
-FAILED = f"the integrated branch failed its final verification in {WT}: {RED}"
+SEPARATE = {TIP_A: ["a.txt=a\n"], TIP_B: ["b.txt=b\n"], TIP_C: ["c.txt=c\n"]}
+"""Three story tips that each add a file of their own, so every merge is clean."""
+CONFLICTING = {
+    TIP_A: ["src/app.py=a\n", "README.md=a\n", "docs/c.md=a\n"],
+    TIP_B: ["src/app.py=b\n", "README.md=b\n"],
+    TIP_C: ["docs/c.md=c\n"],
+}
+"""Three story tips where `TIP_B` conflicts with `TIP_A` on `README.md` and `src/app.py`, and `TIP_C` with `TIP_A` on
+`docs/c.md`."""
+FILES = ("README.md", "src/app.py")
+FILES_C = ("docs/c.md",)
+GREEN = a_result()
+RED = a_result("1 failed", 1)
+RED_DETAIL = "verification failed: uv run pytest — exit 1 — 1 failed"
+FAILED = f"the integrated branch failed its final verification in {WT}: {RED_DETAIL}"
 MISSING = (
     "no full-suite command is available for this repo, so nothing downstream could verify this subtask — Ship would run"
     " zero commands and still report success. The caller passed an empty verification.fullSuite; the orchestrator"
@@ -62,44 +80,94 @@ UNFINISHED = (
     f"a merge is already in progress in {WT}: an earlier conflict was never resolved. A human must finish it "
     f"-- resolve the conflict and commit in {WT} -- then relaunch."
 )
-NO_TIP = f"git merge --no-edit {TIP_A} exited 1: merge: {TIP_A} - not something we can merge"
+OVERWRITTEN = (
+    "error: The following untracked working tree files would be overwritten by merge:\n\ta.txt\nPlease move or remove"
+    " them before you merge.\nAborting\nMerge with strategy ort failed."
+    f" (argv=['-C', '{WT}', 'merge', '--no-ff', '--no-edit', '{TIP_A}'], exit_code=2)"
+)
+RUN_ID = a_run().id
 LEFT = f"The branch and worktree are left as they are in {WT}; a human must finish the merge there, then relaunch."
+GARBLED = DATA / "unlit" / "runs" / RUN_ID / B_ID / "resolve.2" / "result.json"
 GAVE_UP = (
-    f"the resolver did not finish merging {TIP_B} into m7-integrate: phase 'resolve' ended escalated (MERGE_HEAD exists)."
-    f" {LEFT}"
+    f"the resolver did not finish merging {TIP_B} into m7-integrate: phase 'resolve' ended escalated ({GARBLED} is not"
+    f" valid JSON: Expecting value: line 1 column 1 (char 0)). {LEFT}"
 )
 PARKED = (
-    f"the resolver did not finish merging {TIP_B} into m7-integrate: phase 'verify' ended stopped (stopped before verify)."
+    f"the resolver did not finish merging {TIP_B} into m7-integrate: phase None ended stopped (stopped before verify)."
     f" {LEFT}"
 )
 CHECKS = CheckConfig(commands=["checker"])
-REPORT = {
-    "clean": False, "count": 1, "findings": [{"file": "src/app.py", "line": 3, "message": "unused import"}], "detail": "",
-    "protected": {},
-}
-FINDINGS = CheckVerdict("findings", REPORT)
+CHECKED = RunConfig(check=CHECKS)
+FOUND = a_result(json.dumps({"findings": [{"file": "src/app.py", "line": 3, "message": "unused import"}]}), 1)
+CLEAN_CHECK = a_result('{"findings": []}')
+NOT_FOUND = FileNotFoundError(2, "No such file or directory", "checker")
+BROKEN = f"the check of the integrated branch could not run in {WT}: could not run checker: {NOT_FOUND} (argv=['checker'])"
 CHECK_LEFT = (
     f"The branch and worktree are left as they are in {WT}; a human must fix what the check reports there and commit the"
     " fix, then resume the run."
 )
+CAPPED = DATA / "unlit" / "runs" / RUN_ID / "check" / "recheck.2" / "findings.json"
 NOT_CLEARED = (
-    f"the fixer did not clear the check of m7-integrate: phase 'recheck' ended escalated (1 finding(s) from the check)."
-    f" {CHECK_LEFT}"
+    "the fixer did not clear the check of m7-integrate: phase 'recheck' ended escalated (phase 'recheck' gate"
+    " 'no_findings_gate' failed: blocked=check, detail=1 finding(s) from the check:\n- src/app.py:3: unused import\nAll"
+    f" of them: {CAPPED}). {CHECK_LEFT}"
 )
-FIX_STOPPED = f"the fixer did not clear the check of m7-integrate: phase 'fix' ended stopped (stopped before fix). {CHECK_LEFT}"
+FIX_STOPPED = f"the fixer did not clear the check of m7-integrate: phase None ended stopped (stopped before fix). {CHECK_LEFT}"
+RECHECK_STOPPED = (
+    f"the fixer did not clear the check of m7-integrate: phase None ended stopped (stopped before recheck). {CHECK_LEFT}"
+)
+OTHER_DIGEST = "0" * 64
+SAVED_REPAIR = RunCheckpoint(
+    run_id=RUN_ID, card_id="check", seq=3, workflow="repair", digest="d-repair", reason="turn",
+    agent={"queue": [{"kwargs": {"phase": "fix", "loop": 0}}]},
+)
+"""A checkpoint of a repair walk that no store holds: read only when a checker is given."""
+RESUME = "the repair walk the run parked"
+"""In place of `repair_from`: the checkpoint `Given.before` answers."""
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What the integration left: whether the integration worktree exists and holds a merge in progress, the tips the
+    integration branch holds a merge commit of (oldest first), the agent phases launched in order, the integrate
+    story's stored status (`None` when not recorded) and its subtasks with their stored statuses, how many times this
+    call recorded the integrate story, and the commands run, in order: `suite` for the suite, `check` for the checker."""
+
+    cut: bool = True
+    merging: bool = False
+    merges: tuple[str, ...] = ()
+    phases: tuple[str, ...] = ()
+    story: str | None = None
+    subtasks: tuple[tuple[str, str], ...] = ()
+    recorded: int = 0
+    ran: tuple[str, ...] = ()
+
+
+NOTHING = Seen(cut=False)
+ALL = Seen(merges=(TIP_C, TIP_A, TIP_B), ran=("suite",))
+BOTH = Seen(merges=(TIP_A, TIP_B), ran=("suite",))
+RESOLVED_B = Seen(
+    merges=(TIP_A, TIP_B), phases=("resolve",), story="done", subtasks=((B_ID, "done"),), recorded=2, ran=("suite", "suite"),
+)
 
 
 @dataclass(frozen=True)
 class Given:
-    """The fakes' scripts: the tips that do not exist, each tip's merge, the walker's ends in order, the suite's
-    verdict, the check's verdict and the repair walks' ends in order."""
+    """The real state an integration starts from: the story tips `a_repository` makes, the suite's and the checker's
+    answers (a list is one answer per run), the agent's plays, the phase whose launch triggers the integration's stop,
+    whether the stop is triggered before the call, the run's settings, whether the command runner knows the worktree as
+    a folder, and what `before` does to the repository and the store first (it answers the checkpoint a `RESUME`
+    continues)."""
 
-    merges: Mapping[str, TipMerge | Exception] = field(default_factory=lambda: {TIP_A: CLEAN, TIP_B: CLEAN, TIP_C: CLEAN})
-    ends: Sequence[WalkEnd | Exception] = ()
-    verdict: SuiteVerdict | Exception = SuiteVerdict("verified")
-    missing: tuple[str, ...] = ()
-    checked: CheckVerdict | Exception = CLEAN_CHECK
-    repairs: Sequence[WalkEnd | Exception] = ()
+    branches: Mapping[str, Sequence[str]] = field(default_factory=lambda: SEPARATE)
+    suite: object = GREEN
+    checker: object = CLEAN_CHECK
+    plays: Mapping[str, Sequence[Play]] = field(default_factory=dict)
+    stopping: str | None = None
+    stopped: bool = False
+    config: RunConfig = field(default_factory=lambda: CHECKED)
+    known: bool = True
+    before: Callable[[Wired, IntegrationService], RunCheckpoint | None] | None = None
 
 
 def when(**changes: object) -> dict[str, object]:
@@ -112,327 +180,495 @@ def when(**changes: object) -> dict[str, object]:
     return arguments | changes
 
 
-def story(status: str = "started") -> tuple:
-    return ("record_story", StoryRun(card_id="integrate", title="Integrate", level=0, status=status, tip_branch=BRANCH))
-
-
-def subtask(story_id: str) -> SubtaskRun:
-    return SubtaskRun(card_id=story_id, branch=BRANCH, base_branch="main", status="started", worktree_path=WT)
-
-
-def recorded(story_id: str) -> tuple:
-    return ("record_subtask", "integrate", subtask(story_id))
-
-
-def exists(*tips: str) -> list[tuple]:
-    return [("ref_exists", REPO, tip) for tip in tips]
-
-
-def merge(tip: str) -> tuple:
-    return ("merge_tip", REPO, WT, BRANCH, "main", tip)
-
-
-def verify(commands: tuple[str, ...] = SUITE, allow: bool = False) -> tuple:
-    return ("verify_suite", WT, commands, allow)
-
-
-def walk(story_id: str, tip: str, files: Sequence[str]) -> tuple:
-    context = {
-        "merge_tip": tip, "conflict_files": list(files), "suite_cmds": list(SUITE), "allow_no_verification": False,
-        "caller_provided": False, "provided_verification": None,
-    }
-    return ("walk_integrate", "integrate", subtask(story_id), REPO, SUITE, context, None, None)
-
-
 def raised(error: type[Exception], message: str) -> tuple:
     return (error.__name__, message)
 
 
-def check() -> tuple:
-    return ("check", WT, CHECKS)
+def a_stop(triggered: bool = False) -> StopSignal:
+    stop = StopSignal()
+    if triggered:
+        stop.trigger(INTEGRATE)
+    return stop
 
 
-def check_subtask_row() -> SubtaskRun:
-    return SubtaskRun(card_id="check", branch=BRANCH, base_branch="main", status="started", worktree_path=WT)
+def merges() -> tuple[str, ...]:
+    """The tips merged into `BRANCH`, oldest first, read from its merge commits; empty when `BRANCH` does not exist."""
+    if not git(REPO, "branch", "--list", BRANCH).strip():
+        return ()
+    subjects = git(REPO, "log", "--merges", "--reverse", "--format=%s", BRANCH).splitlines()
+    return tuple(subject.split("'")[1] for subject in subjects)
 
 
-def recorded_check() -> tuple:
-    return ("record_subtask", "integrate", check_subtask_row())
+def merging() -> bool:
+    """Whether a merge is in progress in `WT`."""
+    if not WT.is_dir():
+        return False
+    return subprocess.run(["git", "-C", str(WT), "rev-parse", "-q", "--verify", "MERGE_HEAD"], capture_output=True).returncode == 0
 
 
-def repair(commands: tuple[str, ...] = SUITE, allow: bool = False) -> tuple:
-    context = {
-        "check": REPORT, "suite_cmds": list(commands), "allow_no_verification": allow, "caller_provided": False,
-        "provided_verification": None,
-    }
-    return ("walk_repair", "integrate", check_subtask_row(), REPO, commands, context, None, None)
-
-
-SAVED_REPAIR = RunCheckpoint(
-    run_id="20261208T090000Z-0a0b0c0d", card_id="check", seq=3, workflow="repair", digest="d-repair", reason="turn",
-    agent={"queue": [{"kwargs": {"phase": "fix", "loop": 0}}]},
-)
-"""The checkpoint of a repair walk an earlier life of the run saved before its `fix` turn."""
-
-
-def resumed_repair() -> tuple:
-    context = {"suite_cmds": list(SUITE), "allow_no_verification": False, "caller_provided": False,
-               "provided_verification": None}
-    return ("walk_repair", "integrate", check_subtask_row(), REPO, SUITE, context, None, SAVED_REPAIR)
-
-
-ALL = [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C), merge(TIP_A), merge(TIP_B)]
-BOTH = [*exists(TIP_A, TIP_B), merge(TIP_A), merge(TIP_B)]
-RESOLVED_B = [*BOTH, story(), recorded(B_ID), walk(B_ID, TIP_B, CONFLICT.files)]
-
-
-def integrated(given: Given, arguments: dict[str, object]) -> tuple[object, list[tuple]]:
-    journal: list[tuple] = []
-    refs = {tip: tip not in given.missing for tip in (TIP_A, TIP_B, TIP_C)}
-    steps = FakeWorkflowSteps(
-        refs=refs, merges=given.merges, verdict=given.verdict, checked=given.checked, journal=journal,
+def seen(w: Wired, kinds: Sequence[str]) -> Seen:
+    loaded = w.app.ports.runs.records.load_run(RUN_ID)
+    assert loaded is not None
+    stories = [story for story in loaded.stories if story.card_id == INTEGRATE]
+    ran = [argv for argv, _cwd, _env in w.fakes.commands.calls]
+    return Seen(
+        WT.is_dir(),
+        merging(),
+        merges(),
+        tuple(launch.phase for launch in w.agent.launches),
+        stories[0].status if stories else None,
+        tuple((subtask.card_id, subtask.status) for story in stories for subtask in story.subtasks),
+        kinds.count("story_upsert"),
+        tuple("check" if "checker" in argv else "suite" for argv in ran),
     )
-    walker = FakeSubtaskWalker(given.ends, journal, repairs=given.repairs)
-    service = IntegrationService(steps, walker, FakeRunRecords(journal, caller_holds=True))
-    try:
-        outcome: object = service.integrate(**arguments)
-    except (ValueError, WorkflowStepError, SubtaskWalkError, CheckpointMismatchError) as error:
-        outcome = raised(type(error), str(error))
-    return outcome, journal
+
+
+def service_of(w: Wired) -> IntegrationService:
+    return w.integrations(w.app.ports.runs.records.load_run(RUN_ID))
+
+
+@contextlib.contextmanager
+def held_run(w: Wired, config: RunConfig) -> Iterator[IntegrationService]:
+    """The integration service of the run `RUN_ID`, recorded in `REPO` with `config` and held until the block ends."""
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    with records.hold(RUN_ID, ()):
+        records.record_run(a_run(config=config).model_copy(update={"repo_dir": REPO}))
+        yield service_of(w)
+
+
+def integrated(given: Given, arguments: dict[str, object]) -> tuple[object, Seen]:
+    """The outcome of one `integrate` over the real program in a fresh sandbox, with the run `RUN_ID` recorded and
+    held, and what it left."""
+    fresh_sandbox()
+    a_repository(given.branches)
+    stop = a_stop(given.stopped)
+    plays = dict(given.plays) | ({given.stopping: [Stops(stop, INTEGRATE)]} if given.stopping is not None else {})
+    w = wired(
+        plays=plays, commands=[(["pytest"], given.suite), (["checker"], given.checker)],
+        directories=[str(WT)] if given.known else [],
+    )
+    with held_run(w, given.config) as service:
+        checkpoint = given.before(w, service) if given.before is not None else None
+        if arguments.get("repair_from") == RESUME:
+            arguments = arguments | {"repair_from": checkpoint}
+        start = len(events(w))
+        try:
+            outcome: object = service.integrate(**(arguments | {"stop": stop}))
+        except (ValueError, WorkflowStepError, SubtaskWalkError, CheckpointMismatchError) as error:
+            outcome = raised(type(error), str(error))
+        return outcome, seen(w, [kind for _run, kind in events(w)[start:]])
+
+
+def held(w: Wired, service: IntegrationService) -> None:
+    """`BRANCH` already holds a merge of every tip, in `WT`, as an earlier integration left it."""
+    git(REPO, "worktree", "add", "-q", "-b", BRANCH, str(WT), "main")
+    for tip in (TIP_C, TIP_A, TIP_B):
+        git(WT, "merge", "-q", "--no-ff", "--no-edit", tip)
+
+
+def overwritten(w: Wired, service: IntegrationService) -> None:
+    """`WT` made on `main`, holding an untracked `a.txt` the merge of `TIP_A` would overwrite."""
+    git(REPO, "worktree", "add", "-q", "-b", BRANCH, str(WT), "main")
+    (WT / "a.txt").write_text("in the way\n", encoding="utf-8")
+
+
+def unfinished(w: Wired, service: IntegrationService) -> None:
+    """`WT` made from `TIP_A`, with a conflicting merge of `TIP_B` started by hand and left in progress."""
+    git(REPO, "worktree", "add", "-q", "-b", BRANCH, str(WT), TIP_A)
+    with pytest.raises(subprocess.CalledProcessError):
+        git(WT, "merge", "--no-edit", TIP_B)
+
+
+def finished(w: Wired, service: IntegrationService) -> None:
+    """`BRANCH` in `WT` holds `TIP_A`, and a person finished the conflicting merge of `TIP_B` keeping `TIP_A`'s side."""
+    git(REPO, "worktree", "add", "-q", "-b", BRANCH, str(WT), "main")
+    git(WT, "merge", "-q", "--no-ff", "--no-edit", TIP_A)
+    with pytest.raises(subprocess.CalledProcessError):
+        git(WT, "merge", "--no-edit", TIP_B)
+    git(WT, "checkout", "--ours", "--", ".")
+    git(WT, "commit", "-q", "-a", "--no-edit")
+
+
+def parked(w: Wired, service: IntegrationService) -> RunCheckpoint | None:
+    """An earlier integration of `PAIR` with `CHECKS` whose repair walk was stopped before `fix`; answers the checkpoint
+    it parked, and forgets the launches and commands it made."""
+    service.integrate(**when(stories=PAIR, checks=CHECKS), stop=a_stop(True))
+    w.agent.launches.clear()
+    w.fakes.commands.calls.clear()
+    return w.app.ports.runs.records.latest_checkpoint("check")
+
+
+def mismatched(w: Wired, service: IntegrationService) -> RunCheckpoint | None:
+    checkpoint = parked(w, service)
+    assert checkpoint is not None
+    return dataclasses.replace(checkpoint, digest=OTHER_DIGEST)
+
+
+def repair_digest() -> str:
+    return wired(repository=REPO).app.ports.runs.steps.workflow_digests(2, None)["repair"]
 
 
 ROWS = [
-    pytest.param(Given(), when(), IntegrateSuccess(BRANCH, WT, ORDER, ()), [*ALL, verify()],
+    pytest.param(Given(), when(), IntegrateSuccess(BRANCH, WT, ORDER, ()), ALL,
                  id="clean tips merge in level then census order and walk nothing"),
-    pytest.param(Given(verdict=SuiteVerdict("failed", RED)), when(), IntegrateEscalation(None, (), FAILED), [*ALL, verify()],
+    pytest.param(Given(suite=RED), when(), IntegrateEscalation(None, (), FAILED), ALL,
                  id="a failing final verification escalates after the merges"),
-    pytest.param(Given(verdict=SuiteVerdict("missing", MISSING)), when(commands=[]), IntegrateEscalation(None, (), MISSING),
-                 [*ALL, verify(())], id="empty commands without the opt-out escalate after merging"),
+    pytest.param(Given(), when(commands=[]), IntegrateEscalation(None, (), MISSING), dataclasses.replace(ALL, ran=()),
+                 id="empty commands without the opt-out escalate after merging"),
     pytest.param(Given(), when(commands=[], allow_no_verification=True), IntegrateSuccess(BRANCH, WT, ORDER, ()),
-                 [*ALL, verify((), True)], id="empty commands with the opt-out skip the final check"),
-    pytest.param(Given(merges={TIP_A: HELD, TIP_B: HELD, TIP_C: HELD}), when(), IntegrateSuccess(BRANCH, WT, ORDER, ()),
-                 [*ALL, verify()], id="an already integrated milestone is a no-op"),
-    pytest.param(Given(merges={TIP_C: CLEAN, TIP_A: WorkflowStepError(NO_TIP)}), when(), raised(WorkflowStepError, NO_TIP),
-                 [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C), merge(TIP_A)], id="a failing merge propagates the workflow's error"),
-    pytest.param(Given(missing=(TIP_A, TIP_B)), when(),
+                 dataclasses.replace(ALL, ran=()), id="empty commands with the opt-out skip the final check"),
+    pytest.param(Given(before=held), when(), IntegrateSuccess(BRANCH, WT, ORDER, ()), ALL,
+                 id="an already integrated milestone is a no-op"),
+    pytest.param(Given(before=overwritten), when(), raised(WorkflowStepError, OVERWRITTEN), Seen(merges=(TIP_C,)),
+                 id="a failing merge propagates the workflow's error"),
+    pytest.param(Given(branches={TIP_C: ["c.txt=c\n"]}), when(),
                  IntegrateEscalation(A_ID, (), f"cannot integrate into m7-integrate: story tip {TIP_A}, {TIP_B} does not exist in {REPO}"),
-                 exists(TIP_C, TIP_A, TIP_B), id="a missing story tip escalates before anything is merged"),
-    pytest.param(Given(merges={TIP_C: UnfinishedMergeError(str(WT), UNFINISHED)}), when(),
-                 IntegrateEscalation(C_ID, (), UNFINISHED), [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C)],
-                 id="a merge already in progress escalates without walking"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE]), when(stories=PAIR),
-                 IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), [*RESOLVED_B, verify(), story("done")],
-                 id="a conflict is resolved under the integrate story"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[WalkEnd("escalated", "resolve", "MERGE_HEAD exists")]),
-                 when(stories=PAIR), IntegrateEscalation(B_ID, CONFLICT.files, GAVE_UP), [*RESOLVED_B, story("escalated")],
+                 NOTHING, id="a missing story tip escalates before anything is merged"),
+    pytest.param(Given(branches=CONFLICTING, before=unfinished), when(), IntegrateEscalation(C_ID, (), UNFINISHED),
+                 Seen(merging=True), id="a merge already in progress escalates without walking"),
+    pytest.param(Given(branches=CONFLICTING), when(stories=PAIR), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)),
+                 RESOLVED_B, id="a conflict is resolved under the integrate story"),
+    pytest.param(Given(branches=CONFLICTING, plays={"resolve": [Garbles("not json")]}), when(stories=PAIR),
+                 IntegrateEscalation(B_ID, FILES, GAVE_UP),
+                 Seen(merging=True, merges=(TIP_A,), phases=("resolve", "resolve"), story="escalated",
+                      subtasks=((B_ID, "escalated"),), recorded=2),
                  id="a resolver that does not finish escalates and leaves the merge for a person"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[WalkEnd("stopped", "verify", "stopped before verify")]),
-                 when(stories=PAIR), IntegrateEscalation(B_ID, CONFLICT.files, PARKED), [*RESOLVED_B, story("escalated")],
+    pytest.param(Given(branches=CONFLICTING, stopping="resolve"), when(stories=PAIR),
+                 IntegrateEscalation(B_ID, FILES, PARKED),
+                 Seen(merges=(TIP_A, TIP_B), phases=("resolve",), story="escalated", subtasks=((B_ID, "stopped"),),
+                      recorded=2),
                  id="a stopped resolver walk escalates the same way"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT, TIP_C: CONFLICT_C}, ends=[DONE, DONE]),
-                 when(stories=(A, B_FREE, C)), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID, C_ID), (B_ID, C_ID)),
-                 [*exists(TIP_A, TIP_B, TIP_C), merge(TIP_A), merge(TIP_B), story(), recorded(B_ID),
-                  walk(B_ID, TIP_B, CONFLICT.files), merge(TIP_C), recorded(C_ID), walk(C_ID, TIP_C, CONFLICT_C.files),
-                  verify(), story("done")],
+    pytest.param(Given(branches=CONFLICTING), when(stories=(A, B_FREE, C)),
+                 IntegrateSuccess(BRANCH, WT, (A_ID, B_ID, C_ID), (B_ID, C_ID)),
+                 Seen(merges=(TIP_A, TIP_B, TIP_C), phases=("resolve", "resolve"), story="done",
+                      subtasks=((B_ID, "done"), (C_ID, "done")), recorded=2, ran=("suite",) * 3),
                  id="two conflicting tips walk once each under one integrate story"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: HELD}), when(stories=PAIR), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()),
-                 [*BOTH, verify()], id="a relaunch after a person finished the merge succeeds without walking"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE], verdict=SuiteVerdict("failed", RED)),
-                 when(stories=PAIR), IntegrateEscalation(None, (), FAILED), [*RESOLVED_B, verify(), story("escalated")],
+    pytest.param(Given(branches=CONFLICTING, before=finished), when(stories=PAIR),
+                 IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), BOTH,
+                 id="a relaunch after a person finished the merge succeeds without walking"),
+    pytest.param(Given(branches=CONFLICTING, suite=[GREEN, RED]), when(stories=PAIR), IntegrateEscalation(None, (), FAILED),
+                 dataclasses.replace(RESOLVED_B, story="escalated"),
                  id="a failing final verification after a resolved conflict re-records the integrate story escalated"),
-    pytest.param(Given(merges={TIP_A: CONFLICT, TIP_B: UnfinishedMergeError(str(WT), UNFINISHED)}, ends=[DONE]),
-                 when(stories=PAIR), IntegrateEscalation(B_ID, (), UNFINISHED),
-                 [*exists(TIP_A, TIP_B), merge(TIP_A), story(), recorded(A_ID), walk(A_ID, TIP_A, CONFLICT.files), merge(TIP_B),
-                  story("escalated")],
-                 id="a merge in progress after a resolved conflict re-records the integrate story escalated"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[SubtaskWalkError("a journal write gave up")]),
-                 when(stories=PAIR), raised(SubtaskWalkError, "a journal write gave up"), RESOLVED_B,
-                 id="a subtask walk error propagates and leaves the story started"),
     pytest.param(Given(), when(repo_dir=Path("repo")),
-                 raised(ValueError, "worktree_for needs an absolute repo_dir, got PosixPath('repo')"), [],
+                 raised(ValueError, "worktree_for needs an absolute repo_dir, got PosixPath('repo')"), NOTHING,
                  id="a relative repository is refused before any port"),
-    pytest.param(Given(), when(stories=(EMPTY,)), IntegrateSuccess(BRANCH, WT, (), ()), [verify()],
+    pytest.param(Given(), when(stories=(EMPTY,)), IntegrateSuccess(BRANCH, WT, (), ()), Seen(cut=False, ran=("suite",)),
                  id="no story with a tip still verifies once and succeeds"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[CheckpointMismatchError("saved under another digest")]),
-                 when(stories=PAIR), raised(CheckpointMismatchError, "saved under another digest"), RESOLVED_B,
+    pytest.param(Given(checker=FOUND, before=mismatched), when(stories=PAIR, checks=CHECKS, repair_from=RESUME),
+                 lambda digest: raised(CheckpointMismatchError, f"checkpoint check#0 was saved under digest {OTHER_DIGEST},"
+                                       f" but workflow 'repair' has digest {digest}"),
+                 Seen(merges=(TIP_A, TIP_B), story="started", subtasks=(("check", "started"),), recorded=1),
                  id="a checkpoint mismatch propagates"),
-    pytest.param(Given(), when(stories=iter(CENSUS)), IntegrateSuccess(BRANCH, WT, ORDER, ()), [*ALL, verify()],
+    pytest.param(Given(), when(stories=iter(CENSUS)), IntegrateSuccess(BRANCH, WT, ORDER, ()), ALL,
                  id="a one-shot iterator of stories is read once"),
-    pytest.param(Given(verdict=ValueError(f"verify.run_suite needs an existing absolute worktree directory, got {WT!r}")),
-                 when(), raised(ValueError, f"verify.run_suite needs an existing absolute worktree directory, got {WT!r}"),
-                 [*ALL, verify()], id="a refused final verification propagates after the merges"),
+    pytest.param(Given(known=False), when(),
+                 raised(ValueError, f"verify.run_suite needs an existing absolute worktree directory, got {WT!r}"),
+                 dataclasses.replace(ALL, ran=()), id="a refused final verification propagates after the merges"),
 ]
 
 
-@pytest.mark.parametrize("given, when, then, journal", ROWS)
-def test_integrate(given, when, then, journal):
-    assert integrated(given, when) == (then, journal)
+@pytest.mark.parametrize("given, when, then, left", ROWS)
+def test_integrate(given, when, then, left):
+    outcome, after = integrated(given, when)
+    assert (outcome, after) == (then(repair_digest()) if callable(then) else then, left)
 
 
 def test_a_second_integrate_on_the_same_service_records_the_integrate_story_again():
-    journal: list[tuple] = []
-    refs = {TIP_A: True, TIP_B: True}
-    steps = FakeWorkflowSteps(refs=refs, merges={TIP_A: CLEAN, TIP_B: CONFLICT}, journal=journal)
-    service = IntegrationService(steps, FakeSubtaskWalker([DONE, DONE], journal), FakeRunRecords(journal, caller_holds=True))
-    first = service.integrate(**when(stories=PAIR))
-    second = service.integrate(**when(stories=PAIR))
-    one_pass = [*RESOLVED_B, verify(), story("done")]
-    assert (first, second, journal) == (
-        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)),
-        [*one_pass, *one_pass],
+    a_repository(CONFLICTING)
+    w = wired(commands=[(["pytest"], GREEN)], directories=[str(WT)])
+    with held_run(w, CHECKED) as service:
+        first = service.integrate(**when(stories=PAIR))
+        git(REPO, "checkout", "-q", TIP_B)
+        (REPO / "src" / "app.py").write_text("b again\n", encoding="utf-8")
+        git(REPO, "commit", "-q", "-a", "-m", "b again")
+        git(REPO, "checkout", "-q", "main")
+        second = service.integrate(**when(stories=PAIR))
+        after = seen(w, [kind for _run, kind in events(w)])
+
+    resolved = IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,))
+    assert (first, second, after) == (
+        resolved, resolved,
+        Seen(merges=(TIP_A, TIP_B, TIP_B), phases=("resolve", "resolve"), story="done", subtasks=((B_ID, "done"),),
+             recorded=4, ran=("suite",) * 4),
+    )
+
+
+@pytest.mark.parametrize("allow", [
+    pytest.param(False, id="no opt-out"),
+    pytest.param(True, id="the opt-out"),
+])
+def test_the_resolver_is_given_the_tip_its_conflict_files_the_callers_suite_and_opt_out(allow):
+    a_repository(CONFLICTING)
+    stop = a_stop()
+    w = wired(plays={"resolve": [Stops(stop, INTEGRATE)]}, directories=[str(WT)])
+    with held_run(w, CHECKED) as service:
+        outcome = service.integrate(**when(stories=PAIR, allow_no_verification=allow), stop=stop)
+        checkpoint = w.app.ports.runs.records.latest_checkpoint(B_ID)
+
+    assert checkpoint is not None
+    bound = checkpoint.agent["context_pool"]["items"][0]["content"]
+    given = {
+        "merge_tip": TIP_B, "conflict_files": list(FILES), "suite_cmds": list(SUITE), "allow_no_verification": allow,
+        "caller_provided": False, "provided_verification": None,
+    }
+    assert (outcome, {key: bound[key] for key in given}) == (IntegrateEscalation(B_ID, FILES, PARKED), given)
+
+
+def test_the_integrate_story_and_its_subtasks_are_stored_whole_and_the_merged_branches_are_untouched():
+    a_repository(CONFLICTING)
+    w = wired(commands=[(["pytest"], GREEN), (["checker"], [FOUND, CLEAN_CHECK])], directories=[str(WT)])
+    before = git(REPO, "rev-parse", "main", TIP_A, TIP_B, TIP_C)
+    with held_run(w, CHECKED) as service:
+        service.integrate(**when(stories=PAIR, checks=CHECKS))
+        run = w.app.ports.runs.records.load_run(RUN_ID)
+
+    assert run is not None
+    [story] = [story for story in run.stories if story.card_id == INTEGRATE]
+    stored = story.model_copy(update={"subtasks": [sub.model_copy(update={"phases": []}) for sub in story.subtasks]})
+    assert (stored, git(REPO, "rev-parse", "main", TIP_A, TIP_B, TIP_C)) == (
+        StoryRun(card_id=INTEGRATE, title="Integrate", level=0, status="done", tip_branch=BRANCH, subtasks=[
+            SubtaskRun(card_id=card_id, branch=BRANCH, base_branch="main", status="done", worktree_path=WT)
+            for card_id in (B_ID, "check")
+        ]),
+        before,
     )
 
 
 def test_without_a_checker_integrate_makes_the_calls_it_made():
-    clean = integrated(Given(merges={TIP_A: CLEAN, TIP_B: CLEAN}), when(stories=PAIR))
-    resolved = integrated(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE]), when(stories=PAIR))
+    clean = integrated(Given(), when(stories=PAIR))
+    resolved = integrated(Given(branches=CONFLICTING), when(stories=PAIR))
 
     assert (clean, resolved) == (
-        (IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), [*BOTH, verify()]),
-        (IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), [*RESOLVED_B, verify(), story("done")]),
+        (IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), BOTH),
+        (IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)), RESOLVED_B),
     )
 
 
 def test_a_clean_check_records_nothing_and_verifies():
     assert integrated(Given(), when(stories=PAIR, checks=CHECKS)) == (
-        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), [*BOTH, check(), verify()],
+        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), dataclasses.replace(BOTH, ran=("check", "suite")),
     )
 
 
 def test_findings_walk_the_repair_then_verify():
-    given = Given(checked=FINDINGS, repairs=[DONE])
+    given = Given(checker=[FOUND, CLEAN_CHECK])
 
     assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
         IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()),
-        [*BOTH, check(), story(), recorded_check(), repair(), verify(), story("done")],
+        Seen(merges=(TIP_A, TIP_B), phases=("fix",), story="done", subtasks=(("check", "done"),), recorded=2,
+             ran=("check", "check", "suite")),
     )
 
 
-@pytest.mark.parametrize("end, detail", [
-    pytest.param(WalkEnd("escalated", "recheck", "1 finding(s) from the check"), NOT_CLEARED, id="the fixer gave up"),
-    pytest.param(WalkEnd("stopped", "fix", "stopped before fix"), FIX_STOPPED, id="the repair walk was stopped"),
+@pytest.mark.parametrize("given, detail, left", [
+    pytest.param(Given(checker=FOUND), NOT_CLEARED,
+                 Seen(merges=(TIP_A, TIP_B), phases=("fix", "fix"), story="escalated", subtasks=(("check", "escalated"),),
+                      recorded=2, ran=("check",) * 3),
+                 id="the fixer gave up"),
+    pytest.param(Given(checker=FOUND, stopped=True), FIX_STOPPED,
+                 Seen(merges=(TIP_A, TIP_B), story="escalated", subtasks=(("check", "stopped"),), recorded=2, ran=("check",)),
+                 id="the repair walk was stopped"),
 ])
-def test_a_repair_that_does_not_finish_escalates_naming_no_story(end, detail):
-    given = Given(checked=FINDINGS, repairs=[end])
-
-    assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
-        IntegrateEscalation(None, (), detail),
-        [*BOTH, check(), story(), recorded_check(), repair(), story("escalated")],
-    )
+def test_a_repair_that_does_not_finish_escalates_naming_no_story(given, detail, left):
+    assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (IntegrateEscalation(None, (), detail), left)
 
 
 def test_a_broken_checker_escalates():
-    given = Given(checked=CheckVerdict("broken", None, "checker: command not found"))
-
-    assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
-        IntegrateEscalation(None, (), f"the check of the integrated branch could not run in {WT}: checker: command not found"),
-        [*BOTH, check()],
+    assert integrated(Given(checker=NOT_FOUND), when(stories=PAIR, checks=CHECKS)) == (
+        IntegrateEscalation(None, (), BROKEN), Seen(merges=(TIP_A, TIP_B), ran=("check",)),
     )
 
 
 def test_the_check_runs_after_the_last_merge_and_before_the_verification():
-    assert integrated(Given(), when(checks=CHECKS)) == (IntegrateSuccess(BRANCH, WT, ORDER, ()), [*ALL, check(), verify()])
+    assert integrated(Given(), when(checks=CHECKS)) == (
+        IntegrateSuccess(BRANCH, WT, ORDER, ()), dataclasses.replace(ALL, ran=("check", "suite")),
+    )
 
 
-@pytest.mark.parametrize("given, arguments, then, journal", [
-    pytest.param(Given(missing=(TIP_A,)), when(checks=CHECKS),
+@pytest.mark.parametrize("given, arguments, then, left", [
+    pytest.param(Given(branches={TIP_B: ["b.txt=b\n"], TIP_C: ["c.txt=c\n"]}), when(checks=CHECKS),
                  IntegrateEscalation(A_ID, (), f"cannot integrate into m7-integrate: story tip {TIP_A} does not exist in {REPO}"),
-                 exists(TIP_C, TIP_A, TIP_B), id="a missing tip"),
-    pytest.param(Given(merges={TIP_C: UnfinishedMergeError(str(WT), UNFINISHED)}), when(checks=CHECKS),
-                 IntegrateEscalation(C_ID, (), UNFINISHED), [*exists(TIP_C, TIP_A, TIP_B), merge(TIP_C)],
-                 id="an unfinished merge"),
-    pytest.param(Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[WalkEnd("escalated", "resolve", "MERGE_HEAD exists")]),
-                 when(stories=PAIR, checks=CHECKS), IntegrateEscalation(B_ID, CONFLICT.files, GAVE_UP),
-                 [*RESOLVED_B, story("escalated")], id="a resolver that did not finish"),
+                 NOTHING, id="a missing tip"),
+    pytest.param(Given(branches=CONFLICTING, before=unfinished), when(checks=CHECKS),
+                 IntegrateEscalation(C_ID, (), UNFINISHED), Seen(merging=True), id="an unfinished merge"),
+    pytest.param(Given(branches=CONFLICTING, plays={"resolve": [Garbles("not json")]}), when(stories=PAIR, checks=CHECKS),
+                 IntegrateEscalation(B_ID, FILES, GAVE_UP),
+                 Seen(merging=True, merges=(TIP_A,), phases=("resolve", "resolve"), story="escalated",
+                      subtasks=((B_ID, "escalated"),), recorded=2),
+                 id="a resolver that did not finish"),
 ])
-def test_an_escalation_before_the_merges_end_makes_no_check(given, arguments, then, journal):
-    assert integrated(given, arguments) == (then, journal)
+def test_an_escalation_before_the_merges_end_makes_no_check(given, arguments, then, left):
+    assert integrated(given, arguments) == (then, left)
 
 
 def test_a_repair_after_a_conflict_records_the_integrate_story_once():
-    given = Given(merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE], checked=FINDINGS, repairs=[DONE])
+    given = Given(branches=CONFLICTING, checker=[FOUND, CLEAN_CHECK])
 
     assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
         IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), (B_ID,)),
-        [*RESOLVED_B, check(), recorded_check(), repair(), verify(), story("done")],
+        Seen(merges=(TIP_A, TIP_B), phases=("resolve", "fix"), story="done", subtasks=((B_ID, "done"), ("check", "done")),
+             recorded=2, ran=("suite", "check", "check", "suite")),
     )
 
 
 def test_a_refused_check_propagates_before_anything_is_walked_or_verified():
-    refusal = f"check needs an existing absolute worktree directory, got {WT!r}"
+    blank = CheckConfig(commands=[" "])
+    refusal = f"check.run needs at least one checker command, got {(' ',)!r}"
 
-    assert integrated(Given(checked=ValueError(refusal)), when(stories=PAIR, checks=CHECKS)) == (
-        raised(ValueError, refusal), [*BOTH, check()],
+    assert integrated(Given(), when(stories=PAIR, checks=blank)) == (
+        raised(ValueError, refusal), Seen(merges=(TIP_A, TIP_B)),
     )
 
 
 def test_a_failing_verification_after_a_done_repair_re_records_the_story_escalated():
-    given = Given(checked=FINDINGS, repairs=[DONE], verdict=SuiteVerdict("failed", RED))
+    given = Given(checker=[FOUND, CLEAN_CHECK], suite=RED)
 
     assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
         IntegrateEscalation(None, (), FAILED),
-        [*BOTH, check(), story(), recorded_check(), repair(), verify(), story("escalated")],
+        Seen(merges=(TIP_A, TIP_B), phases=("fix",), story="escalated", subtasks=(("check", "done"),), recorded=2,
+             ran=("check", "check", "suite")),
     )
 
 
 def test_the_repair_is_given_the_callers_suite_and_opt_out():
-    given = Given(checked=FINDINGS, repairs=[DONE])
-    arguments = when(stories=PAIR, checks=CHECKS, commands=[], allow_no_verification=True)
+    fresh_sandbox()
+    a_repository(SEPARATE)
+    w = wired(commands=[(["checker"], FOUND)], directories=[str(WT)])
+    with held_run(w, CHECKED) as service:
+        outcome = service.integrate(
+            **when(stories=PAIR, checks=CHECKS, commands=[], allow_no_verification=True), stop=a_stop(True),
+        )
+        checkpoint = w.app.ports.runs.records.latest_checkpoint("check")
 
-    assert integrated(given, arguments) == (
-        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()),
-        [*BOTH, check(), story(), recorded_check(), repair((), True), verify((), True), story("done")],
+    assert checkpoint is not None
+    [item] = checkpoint.agent["context_pool"]["items"]
+    bound = {key: item["content"][key] for key in ("suite_cmds", "allow_no_verification", "caller_provided",
+                                                    "provided_verification")}
+    assert (outcome, bound) == (
+        IntegrateEscalation(None, (), FIX_STOPPED),
+        {"suite_cmds": [], "allow_no_verification": True, "caller_provided": False, "provided_verification": None},
     )
 
 
 def test_a_repair_walk_error_propagates_and_leaves_the_story_started():
-    given = Given(checked=FINDINGS, repairs=[SubtaskWalkError("the workflow refused the walk")])
+    given = Given(checker=FOUND, config=RunConfig())
 
     assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
-        raised(SubtaskWalkError, "the workflow refused the walk"),
-        [*BOTH, check(), story(), recorded_check(), repair()],
+        raised(SubtaskWalkError, "the repair workflow needs a checker, and the walk was given none"),
+        Seen(merges=(TIP_A, TIP_B), story="started", subtasks=(("check", "started"),), recorded=1, ran=("check",)),
     )
 
 
 def test_the_repair_walk_is_given_the_integrations_stop():
-    stop = StopSignal()
+    given = Given(checker=FOUND, stopping="fix")
 
-    _, journal = integrated(Given(checked=FINDINGS, repairs=[DONE]), when(stories=PAIR, checks=CHECKS, stop=stop))
-
-    walks = [entry for entry in journal if entry[0] == "walk_repair"]
-    assert len(walks) == 1 and walks[0][-2] is stop
+    assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
+        IntegrateEscalation(None, (), RECHECK_STOPPED),
+        Seen(merges=(TIP_A, TIP_B), phases=("fix",), story="escalated", subtasks=(("check", "stopped"),), recorded=2,
+             ran=("check",)),
+    )
 
 
 def test_a_broken_checker_after_a_resolved_conflict_re_records_the_story_escalated():
-    given = Given(
-        merges={TIP_A: CLEAN, TIP_B: CONFLICT}, ends=[DONE], checked=CheckVerdict("broken", None, "checker: command not found"),
-    )
+    given = Given(branches=CONFLICTING, checker=NOT_FOUND)
 
     assert integrated(given, when(stories=PAIR, checks=CHECKS)) == (
-        IntegrateEscalation(None, (), f"the check of the integrated branch could not run in {WT}: checker: command not found"),
-        [*RESOLVED_B, check(), story("escalated")],
+        IntegrateEscalation(None, (), BROKEN),
+        Seen(merges=(TIP_A, TIP_B), phases=("resolve",), story="escalated", subtasks=((B_ID, "done"),), recorded=2,
+             ran=("suite", "check")),
     )
 
 
 def test_a_saved_repair_walk_is_resumed_and_no_new_check_is_made():
-    given = Given(checked=FINDINGS, repairs=[DONE])
+    given = Given(checker=[FOUND, CLEAN_CHECK], before=parked)
 
-    assert integrated(given, when(stories=PAIR, checks=CHECKS, repair_from=SAVED_REPAIR)) == (
+    assert integrated(given, when(stories=PAIR, checks=CHECKS, repair_from=RESUME)) == (
         IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()),
-        [*BOTH, story(), recorded_check(), resumed_repair(), verify(), story("done")],
+        Seen(merges=(TIP_A, TIP_B), phases=("fix",), story="done", subtasks=(("check", "done"),), recorded=2,
+             ran=("check", "suite")),
     )
 
 
 def test_a_resumed_repair_that_does_not_finish_escalates_as_a_fresh_one_does():
-    given = Given(checked=FINDINGS, repairs=[WalkEnd("escalated", "recheck", "1 finding(s) from the check")])
+    given = Given(checker=FOUND, before=parked)
 
-    assert integrated(given, when(stories=PAIR, checks=CHECKS, repair_from=SAVED_REPAIR)) == (
+    assert integrated(given, when(stories=PAIR, checks=CHECKS, repair_from=RESUME)) == (
         IntegrateEscalation(None, (), NOT_CLEARED),
-        [*BOTH, story(), recorded_check(), resumed_repair(), story("escalated")],
+        Seen(merges=(TIP_A, TIP_B), phases=("fix", "fix"), story="escalated", subtasks=(("check", "escalated"),),
+             recorded=2, ran=("check", "check")),
     )
 
 
 def test_a_saved_repair_walk_is_ignored_without_a_checker():
-    assert integrated(Given(), when(stories=PAIR, repair_from=SAVED_REPAIR)) == (
-        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), [*BOTH, verify()],
+    assert integrated(Given(checker=FOUND), when(stories=PAIR, repair_from=SAVED_REPAIR)) == (
+        IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), BOTH,
+    )
+
+
+CHECKED_RUN = RunConfig(check=CheckConfig(commands=["true"]))
+
+
+def test_a_repair_resumed_from_a_checkpoint_of_another_digest_is_refused():
+    repository = a_repository(profile=VERIFIED_PROFILE)
+    w = wired(
+        cards=[CardSeed("M"), CardSeed("S", parent="M"), CardSeed("C", parent="S")],
+        repository=repository,
+        directories=[str(repository / ".claude/worktrees/t/task-c-00000000")],
+    )
+    settled = w.runs.settle(
+        SettleRun(w.repository, card=w.ids["C"], branch_prefix="t", base_branch="main", isolation="none"),
+    )
+    assert isinstance(settled, RunSettled), settled
+    result = w.runs.run(StartRun(
+        RunCard(w.ids["C"], "t"), settled.root, settled.base_branch, commands=settled.settings.verify,
+        launcher=settled.launcher,
+    ))
+    assert isinstance(result, RunReported), result
+    records = w.app.ports.runs.records
+    records.locate(w.repository)
+    saved = records.run_checkpoint(result.report["run_id"], w.ids["C"])
+    assert saved is not None and saved.workflow == "task", saved
+    launched = list(w.agent.launches)
+
+    walker = w.app.ports.runs.walker(a_run(config=CHECKED_RUN))
+    with pytest.raises(CheckpointMismatchError, match=r"was saved under digest .*, but workflow 'repair' has digest"):
+        walker.walk_repair(
+            story_id=w.ids["S"], subtask=a_subtask_run(w.ids["C"]), repo_dir=w.repository, commands=("true",),
+            extra_context={}, stop=None, resume_from=saved,
+        )
+
+    assert w.agent.launches == launched
+
+
+UNSAVED = RunCheckpoint(
+    run_id="20261006T120000Z-eee43099", card_id=a_card_uuid("cccc0001"), seq=3, workflow="task", digest="d",
+    reason="turn", agent={},
+)
+
+
+@pytest.mark.parametrize("method", [
+    pytest.param("walk_task", id="task"),
+    pytest.param("walk_repair", id="repair"),
+    pytest.param("walk_integrate", id="integrate"),
+])
+def test_a_walk_resumed_from_a_checkpoint_with_no_saved_time_is_refused(method):
+    w = wired(repository=a_repository())
+    walker = w.app.ports.runs.walker(a_run(config=CHECKED_RUN))
+    arguments: dict[str, object] = {
+        "story_id": a_card_uuid("cccc0000"), "subtask": a_subtask_run(UNSAVED.card_id), "repo_dir": w.repository,
+        "commands": ("true",), "extra_context": {}, "stop": None, "resume_from": UNSAVED,
+    }
+    if method == "walk_task":
+        arguments |= {
+            "card": Card(id=UNSAVED.card_id, title="task", status="todo"),
+            "parent_story": Card(id=a_card_uuid("cccc0000"), title="story", status="todo"),
+            "stop": StopSignal(),
+        }
+
+    with pytest.raises(ValueError, match="carries no saved time") as raised:
+        getattr(walker, method)(**arguments)
+
+    assert (str(raised.value), w.agent.launches) == (
+        f"checkpoint {UNSAVED.card_id}#3 carries no saved time to continue from", [],
     )

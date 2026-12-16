@@ -18,9 +18,11 @@ from tests.fakes.scripted_agent import (
     Garbles,
     Passes,
     ScriptedAgent,
+    Stops,
     TimesOut,
     both_sides,
 )
+from unlit.kernel.stop import StopSignal
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
 from unlit.modules.harness.contract import LaunchHandle, Outcome
 from unlit.modules.harness.domain.errors import UnsupportedLauncherError
@@ -227,6 +229,18 @@ def test_an_acting_launch_whose_then_ends_answers_that_outcome() -> None:
     outcome = ScriptedAgent({"review": [Acts(lambda: seen.append("acted"), Ends(ended))]}).play(argv, CWD, LOG)
 
     assert (seen, outcome, result.exists(), LOG.exists()) == (["acted"], ended, False, False)
+
+
+def test_a_stopping_play_triggers_the_stop_then_passes() -> None:
+    argv, _, result = _brief()
+    stop = StopSignal()
+
+    outcome = ScriptedAgent({"review": [Stops(stop, "s7")]}).play(argv, CWD, LOG)
+
+    assert (stop.triggered, stop.primary) == (True, "s7")
+    assert _read(result) == PASSING
+    assert outcome == Outcome(argv, 0, False, 0.0, LOG)
+    assert LOG.read_text(encoding="utf-8") == "scripted agent: review passes\n"
 
 
 def test_every_launch_is_recorded_with_its_phase_role_folder_and_brief() -> None:

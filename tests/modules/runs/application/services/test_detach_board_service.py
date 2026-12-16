@@ -1,18 +1,24 @@
 import json
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.fakes.fake_graph_runner import FakeGraphRunner
-from tests.modules.runs.application.services.board_seeds import board_prefix, board_tip, seed_board_milestone
-from tests.modules.runs.application.services.story_rig import CLEAN_MERGE, NOW, ROOT, Rig, a_bare_rig
-from tests.modules.runs.builders import a_board_prefix, a_plan_id
+from tests.fakes.edges import DATA, NOW, REPO, fresh_sandbox
+from tests.fakes.fake_command_runner import a_result
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    CardSeed,
+    Wired,
+    added,
+    blocked_into_a_cycle,
+    events,
+    wired,
+)
+from tests.modules.runs.builders import a_board_prefix
 from unlit.modules.runs.application.logic.board_stem import board_stem
+from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.report_text import ok_report
-from unlit.modules.runs.application.ports.graph_runner import GraphNode, GraphRun
-from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardLogExistsError,
     ClaimedError,
@@ -22,20 +28,20 @@ from unlit.modules.runs.domain.errors import (
 )
 from unlit.modules.runs.domain.models import CheckConfig
 
-M1, M2, M3 = a_plan_id(901), a_plan_id(902), a_plan_id(903)
-STORIES = {901: 51, 902: 52, 903: 53}
 PID = 4242
-STEM = board_stem(NOW, ROOT)
-LOG = Path(f"/data/boards/{STEM}.log")
-REPORT = Path(f"/data/boards/{STEM}.report.json")
+"""The pid `FakeDetacher` gives a child."""
+STEM = board_stem(NOW, REPO)
+BOARDS = DATA / "unlit" / "boards"
+LOG = BOARDS / f"{STEM}.log"
+REPORT = BOARDS / f"{STEM}.report.json"
 OTHER_RUN = "20260930T075900Z-0000beef"
-REFUSED = DetachRefusedError("BlockingIOError", "[Errno 11] Resource temporarily unavailable")
+REFUSED = BlockingIOError(11, "Resource temporarily unavailable")
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
 EVERY_ARGUMENT: dict[str, Any] = {
     "commands": ["uv run pytest"],
     "allow_no_verification": True,
-    "launcher": "bwrap",
+    "launcher": "direct",
     "isolation_warning": "bwrap is old",
     "harness_timeout": 600.0,
     "harness_timeouts": {"review": 900.0},
@@ -43,70 +49,84 @@ EVERY_ARGUMENT: dict[str, Any] = {
     "checks": CHECK,
     "task_edits": EDITS,
 }
+PASSED = a_result()
+CHECKED = a_result('{"findings": []}')
+"""What `CHECK`'s command prints: a findings document with no finding."""
+SUITES = [(["uv", "run", "pytest", "-q"], CHECKED), (["uv", "run", "pytest"], PASSED)]
+VERIFIED = {"commands": ["uv run pytest"]}
+WORKTREES = REPO / ".claude/worktrees"
+DIRECTORIES = [
+    str(WORKTREES / "p00000002/task-story-1-subtask-1-00000004"), str(WORKTREES / "p00000002-integrate"),
+    str(WORKTREES / "p00000005/task-story-2-subtask-1-00000007"), str(WORKTREES / "p00000005-integrate"),
+]
+"""The worktrees of the subtasks and integrations of the first two milestones `a_board` seeds."""
 
 
-class RecordingMilestones:
-    """A `MilestoneRun` that notes each call's keyword arguments, then raises `raises[id]` for a milestone that has an
-    entry, and otherwise delegates to `run`."""
-
-    def __init__(self, run: Any) -> None:
-        self.run = run
-        self.calls: dict[str, dict[str, Any]] = {}
-        self.raises: dict[str, BaseException] = {}
-
-    async def __call__(self, milestone: str, **given: Any) -> dict[str, Any]:
-        self.calls[milestone] = given
-        if milestone in self.raises:
-            raise self.raises[milestone]
-        return await self.run(milestone, **given)
+def a_milestone(n: int, blocked_by: Sequence[int] = (), status: str | None = None) -> list[CardSeed]:
+    """`Milestone <n>`, blocked by `Milestone <each>` of `blocked_by`, with `Story <n>` and its one subtask, each set
+    to `status` when one is given."""
+    return [
+        CardSeed(f"Milestone {n}", blocked_by=[f"Milestone {each}" for each in blocked_by], status=status),
+        CardSeed(f"Story {n}", parent=f"Milestone {n}", status=status),
+        CardSeed(f"Story {n} subtask 1", parent=f"Story {n}", status=status),
+    ]
 
 
-class RaisingGraph(FakeGraphRunner):
-    """A `GraphRunner` whose every run appends its nodes to `graphs`, then raises `error`."""
-
-    def __init__(self, error: Exception) -> None:
-        super().__init__()
-        self.error = error
-
-    async def run(self, nodes: Sequence[GraphNode]) -> GraphRun:
-        self.graphs.append(tuple(nodes))
-        raise self.error
-
-
-def a_board(*milestones: tuple[int, tuple[int, ...]]) -> Rig:
-    rig = a_bare_rig()
-    for n, blocked_by in milestones:
-        seed_board_milestone(rig.board.board, n, STORIES[n], blocked_by=blocked_by)
-        rig.steps.merges[board_tip(rig.board.board, n, STORIES[n])] = CLEAN_MERGE
-    return rig
+def a_board(*milestones: tuple[int, tuple[int, ...]], **given: Any) -> Wired:
+    """The program over `REPO` with `milestones` on its board, every card with its own short id, `uv run pytest`
+    passing and the worktrees of `DIRECTORIES` held; `REPO` is located."""
+    seeds = [seed for n, blocked_by in milestones for seed in a_milestone(n, blocked_by)]
+    w = wired(
+        cards=seeds, uuids=SPREAD_UUIDS, directories=DIRECTORIES, commands=SUITES, **given,
+    )
+    w.app.ports.runs.records.locate(REPO)
+    return w
 
 
-def a_milestone_cycle() -> Rig:
-    return a_board((901, (902,)), (902, (901,)))
+def a_milestone_cycle() -> Wired:
+    w = a_board((1, ()), (2, (1,)))
+    blocked_into_a_cycle(w, "Milestone 1", "Milestone 2")
+    return w
 
 
-def two_open_blockers() -> Rig:
-    return a_board((901, ()), (902, ()), (903, (901, 902)))
+def two_open_blockers() -> Wired:
+    return a_board((1, ()), (2, ()), (3, (1, 2)))
 
 
-def a_claimed_board() -> Rig:
-    rig = a_board((901, ()))
-    rig.records.claims = (ClaimHolder(key=f"card:{M1}", run_id=OTHER_RUN, pid=PID, host="box", heartbeat_at=NOW),)
-    return rig
+def held(w: Wired, claims: Sequence[str]) -> Wired:
+    """`w` with `OTHER_RUN` holding `claims` under a live lease of this process."""
+    records = w.app.ports.runs.records
+    with records.hold(OTHER_RUN, claims) as token:
+        records.hand_off(token)
+    return w
 
 
-def a_chain() -> Rig:
-    return a_board((901, ()), (902, (901,)))
+def a_claimed_board() -> Wired:
+    w = a_board((1, ()))
+    return held(w, (card_claim(w.ids["Milestone 1"]),))
 
 
-def detach_board(rig: Rig, milestones: RecordingMilestones | None = None, **overrides: Any) -> dict[str, Any]:
-    given: dict[str, Any] = {"root": ROOT, "base_branch": "main", "branch_prefix_of": a_board_prefix}
+def a_chain() -> Wired:
+    return a_board((1, ()), (2, (1,)))
+
+
+def detach_board(w: Wired, **overrides: Any) -> dict[str, Any]:
+    given: dict[str, Any] = {"root": REPO, "base_branch": "main", "branch_prefix_of": a_board_prefix}
     given.update(overrides)
-    return rig.detach_boards(milestones).run(**given)
+    return w.detach_boards().run(**given)
 
 
-def names(rig: Rig) -> list[str]:
-    return [entry[0] for entry in rig.journal]
+def the_child(w: Wired) -> Any:
+    ((body, _log),) = w.fakes.detacher.spawns
+    return body()
+
+
+def boards() -> list[str]:
+    return sorted(path.name for path in BOARDS.iterdir()) if BOARDS.exists() else []
+
+
+def report() -> dict[str, Any]:
+    return json.loads(REPORT.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("make, overrides, error", [
@@ -116,150 +136,156 @@ def names(rig: Rig) -> list[str]:
     pytest.param(a_chain, {"max_concurrent": 0}, ValueError, id="max-concurrent-0"),
 ])
 def test_a_board_preflight_refusal_detaches_nothing(make, overrides, error):
-    rig, foreground = make(), make()
+    w = make()
+    written = events(w)
     with pytest.raises(error) as expected:
-        foreground.board_preflights().preflight(
-            root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix, **overrides,
-        )
+        w.board_preflights().preflight(root=REPO, base_branch="main", branch_prefix_of=a_board_prefix, **overrides)
 
     with pytest.raises(error) as caught:
-        detach_board(rig, **overrides)
+        detach_board(w, **overrides)
 
     assert (
-        type(caught.value), str(caught.value), {"open_board_log", "detach"} & set(names(rig)), rig.runs(),
-        rig.detacher.bodies,
-    ) == (type(expected.value), str(expected.value), set(), [], [])
+        type(caught.value), str(caught.value), boards(), w.fakes.detacher.spawns, w.fakes.detacher.signals, events(w),
+    ) == (type(expected.value), str(expected.value), [], [], [], written)
 
 
 def test_the_board_is_handed_to_a_child_that_has_not_run():
-    rig = a_chain()
-    pre = a_chain().board_preflights().preflight(root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix)
+    w = a_chain()
+    pre = w.board_preflights().preflight(root=REPO, base_branch="main", branch_prefix_of=a_board_prefix)
 
-    payload = detach_board(rig)
+    payload = detach_board(w)
 
-    assert (list(payload.items()), rig.detacher.journal[-3:], rig.runs(), rig.detacher.reports, rig.graph.graphs) == (
+    assert (
+        list(payload.items()), [log for _body, log in w.fakes.detacher.spawns], w.fakes.detacher.signals, boards(),
+        LOG.read_text(encoding="utf-8"), events(w), w.agent.launches,
+    ) == (
         [
             ("board", True), ("detached", True), ("pid", PID), ("log", str(LOG)), ("report", str(REPORT)),
             ("levels", pre.levels_payload),
         ],
-        [("open_board_log", STEM), ("detach", LOG), ("go", PID)],
-        [],
-        {},
-        [],
+        [LOG], ["go"], [LOG.name], "", [], [],
     )
 
 
 def test_the_board_child_writes_the_envelope_a_foreground_board_run_answers():
-    rig, foreground = a_chain(), a_chain()
-    answer = foreground.board_runs().run(root=ROOT, base_branch="main", branch_prefix_of=a_board_prefix)
-    detach_board(rig)
+    answer = a_chain().board_runs().run(root=REPO, base_branch="main", branch_prefix_of=a_board_prefix, **VERIFIED)
+    fresh_sandbox()
+    w = a_chain()
+    detach_board(w, **VERIFIED)
 
-    rig.detacher.bodies[0]()
+    returned = the_child(w)
 
-    assert (rig.detacher.reports, answer["ok"], rig.journal[-1]) == ({REPORT: ok_report(answer)}, True, (
-        "write_report", REPORT, ok_report(answer),
-    ))
+    assert (returned, REPORT.read_text(encoding="utf-8"), answer["ok"]) == (None, ok_report(answer) + "\n", True)
 
 
 def test_the_board_child_forwards_every_run_argument_to_each_milestone():
-    rig = a_chain()
-    milestones = RecordingMilestones(rig.milestone_runs().run_async)
-    detach_board(rig, milestones, max_concurrent=3, **EVERY_ARGUMENT)
+    w = a_chain()
+    detach_board(w, max_concurrent=3, **EVERY_ARGUMENT)
 
-    rig.detacher.bodies[0]()
+    the_child(w)
 
-    common = {"root": ROOT, **EVERY_ARGUMENT, "max_concurrent": 3}
-    called = {milestone: {key: value for key, value in given.items() if key != "slots"}
-              for milestone, given in milestones.calls.items()}
-    assert (called, json.loads(rig.detacher.reports[REPORT])["data"]["ok"]) == (
+    runs = {entry["milestone_id"]: w.run(entry["run_id"]) for entry in report()["data"]["milestones"]}
+    forwarded = {
+        milestone: (
+            run.base_branch, run.branch_prefix, run.config.verify, run.config.allow_no_verification, run.config.launcher,
+            run.config.isolation_warning, run.config.harness_timeout, run.config.harness_timeouts,
+            run.config.max_limit_wait_hours, run.config.check, run.config.task_edits, run.config.max_concurrent_stories,
+        )
+        for milestone, run in runs.items() if run is not None
+    }
+    common = (
+        ["uv run pytest"], True, "direct", "bwrap is old", 600.0, {"review": 900.0}, 6.0, CHECK, EDITS, 3,
+    )
+    first, second = w.ids["Milestone 1"], w.ids["Milestone 2"]
+    assert (forwarded, report()["data"]["ok"]) == (
         {
-            M1: {**common, "base_branch": "main", "branch_prefix": board_prefix(901)},
-            M2: {**common, "base_branch": f"{board_prefix(901)}-integrate", "branch_prefix": board_prefix(902)},
+            first: ("main", a_prefix(first), *common),
+            second: (f"{a_prefix(first)}-integrate", a_prefix(second), *common),
         },
         True,
     )
 
 
+def a_prefix(card_id: str) -> str:
+    return f"p{card_id[:8]}"
+
+
+def a_late_claim(w: Wired) -> str:
+    held(w, (card_claim(w.ids["Milestone 1"]),))
+    return "ClaimedError: "
+
+
+def a_late_misshapen_story(w: Wired) -> str:
+    added(w, [CardSeed("Story 1 subtask 2", parent="Story 1")])
+    return "CardShapeError: "
+
+
 @pytest.mark.parametrize("raised", [
-    pytest.param(RuntimeError("boom"), id="milestone-raises"),
-    pytest.param(ClaimedError(ClaimHolder(key=f"card:{M1}", run_id=OTHER_RUN, pid=PID, host="box", heartbeat_at=NOW), NOW),
-                 id="late-claim"),
+    pytest.param(a_late_misshapen_story, id="milestone-raises"),
+    pytest.param(a_late_claim, id="late-claim"),
 ])
 def test_the_board_child_reports_an_escalated_milestone_inside_an_ok_envelope(raised):
-    rig = a_chain()
-    milestones = RecordingMilestones(rig.milestone_runs().run_async)
-    milestones.raises[M1] = raised
-    detach_board(rig, milestones)
+    w = a_chain()
+    detach_board(w)
+    error = raised(w)
 
-    rig.detacher.bodies[0]()
+    the_child(w)
 
-    report = json.loads(rig.detacher.reports[REPORT])
-    assert (report["ok"], report["data"]["ok"], report["data"]["milestones"]) == (
-        True,
-        False,
-        [
-            {"milestone_id": M1, "status": "escalated", "error": f"{type(raised).__name__}: {raised}"},
-            {"milestone_id": M2, "status": "blocked", "blocked_by": [M1]},
-        ],
-    )
-
-
-def test_a_reported_board_engine_error_is_an_error_report():
-    rig = a_chain()
-    rig.graph = RaisingGraph(ValueError("x"))
-    detach_board(rig)
-
-    answer = rig.detacher.bodies[0]()
-
-    assert (answer, json.loads(rig.detacher.reports[REPORT])) == (
-        None, {"ok": False, "error": {"type": "ValueError", "message": "x"}},
-    )
+    first, second = w.ids["Milestone 1"], w.ids["Milestone 2"]
+    written = report()
+    entries = written["data"]["milestones"]
+    assert (written["ok"], written["data"]["ok"], [entry["milestone_id"] for entry in entries], entries[0]["status"],
+            entries[0]["error"].startswith(error), entries[1]) == (
+        True, False, [first, second], "escalated", True,
+        {"milestone_id": second, "status": "blocked", "blocked_by": [first]},
+    ), entries
 
 
 def test_an_unreported_board_engine_error_writes_no_report():
-    rig = a_chain()
-    bug = RuntimeError("engine bug")
-    rig.graph = RaisingGraph(bug)
-    detach_board(rig)
+    w = a_chain()
+    bug = SystemExit("engine bug")
+    w.fakes.commands.answers.insert(0, (["uv", "run", "pytest"], bug))
+    detach_board(w, commands=["uv run pytest"])
 
-    with pytest.raises(RuntimeError) as caught:
-        rig.detacher.bodies[0]()
+    with pytest.raises(SystemExit) as caught:
+        the_child(w)
 
-    assert (caught.value, rig.detacher.reports, "write_report" in names(rig)) == (bug, {}, False)
+    assert (caught.value, boards()) == (bug, [LOG.name])
 
 
 def test_a_board_with_nothing_open_still_hands_off():
-    rig = a_bare_rig()
+    w = wired(cards=a_milestone(1, status="done"), uuids=SPREAD_UUIDS)
+    w.app.ports.runs.records.locate(REPO)
 
-    payload = detach_board(rig)
-    rig.detacher.bodies[0]()
+    payload = detach_board(w)
+    the_child(w)
 
-    assert (
-        payload["levels"], names(rig).count("detach"), names(rig).count("go"),
-        json.loads(rig.detacher.reports[REPORT]), rig.runs(), rig.graph.graphs,
-    ) == (
-        [], 1, 1, {"ok": True, "data": {"ok": True, "board": True, "levels": [], "milestones": []}}, [], [],
+    assert (payload["levels"], w.fakes.detacher.signals, report(), events(w), w.agent.launches) == (
+        [], ["go"], {"ok": True, "data": {"ok": True, "board": True, "levels": [], "milestones": []}}, [], [],
     )
 
 
 def test_an_existing_board_log_is_refused_and_nothing_is_detached():
-    rig = a_chain()
-    rig.detacher.taken.add(STEM)
+    w = a_chain()
+    BOARDS.mkdir(parents=True)
+    LOG.write_text("an earlier board\n", encoding="utf-8")
 
     with pytest.raises(BoardLogExistsError) as caught:
-        detach_board(rig)
+        detach_board(w)
 
-    assert (caught.value.log, isinstance(caught.value, ValueError), rig.detacher.journal[-1], rig.detacher.bodies,
-            rig.detacher.reports) == (LOG, True, ("open_board_log", STEM), [], {})
+    assert (caught.value.log, isinstance(caught.value, ValueError), LOG.read_text(encoding="utf-8"),
+            w.fakes.detacher.spawns, boards()) == (LOG, True, "an earlier board\n", [], [LOG.name])
 
 
 def test_a_refused_board_detach_raises_and_lets_nothing_go():
-    rig = a_chain()
-    rig.detacher.refusals["detach"] = REFUSED
+    w = a_chain()
+    w.fakes.detacher.refusal = REFUSED
 
     with pytest.raises(DetachRefusedError) as caught:
-        detach_board(rig)
+        detach_board(w)
 
-    assert (caught.value, rig.detacher.journal[-2:], "go" in names(rig), rig.detacher.reports) == (
-        REFUSED, [("open_board_log", STEM), ("detach", LOG)], False, {},
+    assert ((caught.value.kind, caught.value.message), [log for _body, log in w.fakes.detacher.spawns],
+            w.fakes.detacher.signals, boards()) == (
+        ("BlockingIOError", "[Errno 11] Resource temporarily unavailable"), [LOG], [], [LOG.name],
     )
+
