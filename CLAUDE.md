@@ -36,6 +36,9 @@ uv run xarch check --strict
 - An obvious, fixable issue is fixed even when that deviates from `am` or a recording; each deviation gets a section in
   `docs/project/engine-deviations.md`.
 - Never loosen the profile, a guard, a gate or an existing test.
+- Tests and agents write temporary files only through `tempfile` or pytest's `tmp_path`, so they land under the run's
+  `$TMPDIR`. Never set `TMPDIR` to `/tmp` or `/dev/shm`, and never write scratch files there by name: both are small
+  RAM disks shared by every run on the machine.
 
 ## The audit
 
