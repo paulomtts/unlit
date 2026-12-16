@@ -1,29 +1,55 @@
 """Use case: replace a detached run's report with the envelope and one newline."""
-from pathlib import Path
-from unittest.mock import call
+import re
+from dataclasses import replace
 
 import pytest
 
-from tests.modules.harness.application.helpers import detach_controller
+from tests.fakes.edges import DATA
+from tests.modules.harness.application.wired import controller, on_disk
 from unlit.modules.harness.contract import DetachRefused, ReportWritten, WriteReport
 
-REPORT = Path("/d/runs/R/report.json")
+REPORT = DATA / "unlit" / "runs" / "R" / "report.json"
 ENVELOPE = '{"ok":true}'
-WRITTEN = [call(REPORT, '{"ok":true}\n')]
+TEMP = re.compile(r"\.report-[a-z0-9_]+\.tmp")
+TEMP_SEEN = ".report-*.tmp"
 
 
-@pytest.mark.parametrize("given, when, then, calls", [
-    pytest.param({}, WriteReport(REPORT, ENVELOPE), ReportWritten(REPORT), WRITTEN, id="written"),
+def steady(result: object) -> object:
+    """`result` with the random temp file name in a refusal's message written as `TEMP_SEEN`."""
+    if isinstance(result, DetachRefused):
+        return replace(result, message=TEMP.sub(TEMP_SEEN, result.message))
+    return result
+
+
+def folder_made() -> None:
+    REPORT.parent.mkdir(parents=True)
+
+
+def report_is_a_folder() -> None:
+    REPORT.mkdir(parents=True)
+
+
+def nothing_made() -> None:
+    return None
+
+
+@pytest.mark.parametrize("given, when, then, left", [
     pytest.param(
-        {"replace_whole": IsADirectoryError("is a folder")}, WriteReport(REPORT, ENVELOPE),
-        DetachRefused("IsADirectoryError", "is a folder"), WRITTEN, id="refused",
+        folder_made, WriteReport(REPORT, ENVELOPE), ReportWritten(REPORT),
+        {"report.json": ('{"ok":true}\n', 0o600)}, id="written",
     ),
     pytest.param(
-        {"replace_whole": FileNotFoundError(2, "No such file or directory")}, WriteReport(REPORT, ENVELOPE),
-        DetachRefused("FileNotFoundError", "[Errno 2] No such file or directory"), WRITTEN, id="refused-missing-folder",
+        report_is_a_folder, WriteReport(REPORT, ENVELOPE),
+        DetachRefused("IsADirectoryError", f"[Errno 21] Is a directory: '{REPORT.parent / TEMP_SEEN}' -> '{REPORT}'"),
+        {"report.json": {}}, id="refused",
+    ),
+    pytest.param(
+        nothing_made, WriteReport(REPORT, ENVELOPE),
+        DetachRefused("FileNotFoundError", f"[Errno 2] No such file or directory: '{REPORT.parent / TEMP_SEEN}'"),
+        None, id="refused-missing-folder",
     ),
 ])
-def test_write_report_result(given, when, then, calls):
-    controller, files, _ = detach_controller(**given)
-    result = controller.write_report(when)
-    assert (result, files.replace_whole.call_args_list) == (then, calls)
+def test_write_report_result(given, when, then, left):
+    given()
+    result = controller().write_report(when)
+    assert (steady(result), on_disk(REPORT.parent)) == (then, left)

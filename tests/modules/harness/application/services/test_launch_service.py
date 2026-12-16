@@ -1,13 +1,11 @@
 from datetime import UTC, datetime
-from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_log_tail import FakeLogTail
+from tests.fakes.edges import SANDBOX
 from tests.fakes.fake_probe_runner import FakeProbeRunner
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
+from tests.modules.harness.application.wired import Wired, wired
 from unlit.kernel.limits import LimitHit
 from unlit.modules.harness.application.services.isolation_service import IsolationService
 from unlit.modules.harness.application.services.launch_service import LaunchService
@@ -17,22 +15,22 @@ from unlit.modules.harness.domain.launcher_form import BWRAP_PREFIX, SEAM_REASON
 from unlit.modules.harness.domain.outcome import Outcome
 from unlit.modules.harness.domain.published import LaunchHandle
 
-NOON_ISH = datetime(2026, 10, 7, 13, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
-WORKTREE = Path("/w")
-LOG = Path("/d/unlit/runs/r1/card/plan.1/stdout.log")
+WORKTREE = SANDBOX / "w"
+LOG = SANDBOX / "d" / "unlit" / "runs" / "r1" / "card" / "plan.1" / "stdout.log"
 ARGV = ("claude", "-p", "hi")
 SESSION = "You've hit your session limit · resets 10pm (America/Sao_Paulo)"
 BWRAP_PROBE = [*BWRAP_PREFIX, "true"]
 UNSHARE_PROBE = [*UNSHARE_PREFIX, "true"]
 
 
-def _service(
-    launcher: FakeProcessLauncher, runner: FakeProbeRunner | None = None, log: FakeLogTail | None = None
-) -> LaunchService:
+def _service(launcher: FakeProcessLauncher, runner: FakeProbeRunner | None = None, w: Wired | None = None) -> LaunchService:
+    """A `LaunchService` over `launcher`, `runner` (a new `FakeProbeRunner()` when `None`) and the log tail and clock
+    of `w` (a new `wired()` when `None`)."""
+    w = wired() if w is None else w
     return LaunchService(
         launcher,
         IsolationService(FakeProbeRunner() if runner is None else runner),
-        LimitService(FakeLogTail() if log is None else log, FakeClock(NOON_ISH)),
+        LimitService(w.app.ports.harness.log_tail, w.fakes.clock),
     )
 
 
@@ -91,17 +89,19 @@ def test_two_launches_under_one_mode_probe_it_once():
 
 
 @pytest.mark.parametrize("exit_code, reads, limit", [
-    pytest.param(0, [], None, id="clean-exit-reads-no-log"),
-    pytest.param(None, [], None, id="timeout-reads-no-log"),
-    pytest.param(1, [LOG], LimitHit("session", datetime(2026, 10, 8, 1, 0, tzinfo=UTC), SESSION),
+    pytest.param(0, 0, None, id="clean-exit-reads-no-log"),
+    pytest.param(None, 0, None, id="timeout-reads-no-log"),
+    pytest.param(1, 1, LimitHit("session", datetime(2026, 10, 8, 1, 0, tzinfo=UTC), SESSION),
                  id="non-zero-exit-reads-the-log"),
 ])
 def test_the_log_is_read_only_after_a_non_zero_exit(exit_code, reads, limit):
-    ended, log = _ended(exit_code), FakeLogTail({LOG: "working\n" + SESSION + "\n"})
+    ended, w = _ended(exit_code), wired(logs={LOG: "working\n" + SESSION + "\n"})
+    service = _service(FakeProcessLauncher([ended]), w=w)
+    before = w.fakes.clock.reads
 
-    outcome, hit = _launch(_service(FakeProcessLauncher([ended]), log=log), "direct")
+    outcome, hit = _launch(service, "direct")
 
-    assert (outcome is ended, hit, log.calls) == (True, limit, reads)
+    assert (outcome is ended, hit, w.fakes.clock.reads - before) == (True, limit, reads)
 
 
 def test_the_handle_and_the_argv_as_a_list_reach_the_launcher_unchanged():
