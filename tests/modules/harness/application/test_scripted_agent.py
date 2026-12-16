@@ -10,12 +10,15 @@ from tests.fakes.edges import REPO, SANDBOX
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.scripted_agent import (
     EXPLORE_SUMMARY,
+    Acts,
     AgentLaunch,
     Answers,
     Ends,
+    Exits,
     Garbles,
     Passes,
     ScriptedAgent,
+    TimesOut,
     both_sides,
 )
 from unlit.modules.harness.application.logic.claude import PROMPT_INSTRUCTION
@@ -149,6 +152,81 @@ def test_an_ended_play_writes_nothing_and_answers_its_outcome() -> None:
     assert outcome is ended
     assert not result.exists()
     assert not LOG.exists()
+
+
+def test_an_exiting_launch_prints_its_output_and_writes_no_result() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent({"review": [Exits(1, "You've hit your session limit\n")]}).play(argv, CWD, LOG)
+
+    assert (outcome, result.exists()) == (Outcome(argv, 1, False, 0.0, LOG), False)
+    assert LOG.read_text(encoding="utf-8").splitlines()[-1] == "You've hit your session limit"
+
+
+def test_a_timing_out_launch_prints_its_output_writes_no_result_and_answers_a_timeout() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent({"review": [TimesOut(1.25, "partial output\n")]}).play(argv, CWD, LOG)
+
+    assert (outcome, result.exists(), LOG.read_text(encoding="utf-8")) == (
+        Outcome(argv, None, True, 1.25, LOG), False, "partial output\n")
+
+
+def test_a_play_that_writes_no_result_plays_a_brief_without_a_result_contract() -> None:
+    argv, brief, result = _brief(contract=False)
+    ended = Outcome(argv, 0, False, 2.0, LOG)
+    seen: list[str] = []
+    agent = ScriptedAgent({"review": [Exits(2, ""), TimesOut(), Acts(lambda: seen.append("acted"), Ends(ended))]})
+
+    outcomes = [agent.play(argv, CWD, LOG) for _ in range(3)]
+
+    assert outcomes == [Outcome(argv, 2, False, 0.0, LOG), Outcome(argv, None, True, 0.0, LOG), ended]
+    assert (agent.launches, seen, result.exists(), LOG.read_text(encoding="utf-8")) == (
+        [AgentLaunch("review", "reviewer", CWD, brief)] * 3, ["acted"], False, "")
+    refusing = ScriptedAgent({"review": [Acts(lambda: seen.append("refused"), Garbles("{}"))]})
+    with pytest.raises(LookupError, match="Result contract"):
+        refusing.play(argv, CWD, LOG)
+    assert (refusing.launches, seen) == ([], ["acted"])
+
+
+class Died(BaseException):
+    """A process death an effect raises; nothing may catch it."""
+
+
+def _dies() -> None:
+    raise Died()
+
+
+def test_an_acting_launch_runs_its_effect_then_plays_its_then() -> None:
+    argv, _, result = _brief()
+    seen: list[int] = []
+    agent = ScriptedAgent({"review": [Acts(lambda: seen.append(len(agent.launches)), Answers(RED))]})
+
+    outcome = agent.play(argv, CWD, LOG)
+
+    assert (seen, _read(result), outcome) == ([1], RED, Outcome(argv, 0, False, 0.0, LOG))
+    assert LOG.read_text(encoding="utf-8") == "scripted agent: review answers\n"
+
+
+def test_an_effect_that_raises_propagates_and_writes_nothing() -> None:
+    argv, brief, result = _brief()
+    agent = ScriptedAgent({"review": [Acts(_dies)]})
+
+    with pytest.raises(Died):
+        agent.play(argv, CWD, LOG)
+
+    assert agent.launches == [AgentLaunch("review", "reviewer", CWD, brief)]
+    assert (result.exists(), LOG.exists()) == (False, False)
+
+
+def test_an_acting_launch_whose_then_ends_answers_that_outcome() -> None:
+    argv, _, result = _brief()
+    ended = Outcome(argv, 3, False, 4.0, LOG)
+    seen: list[str] = []
+
+    outcome = ScriptedAgent({"review": [Acts(lambda: seen.append("acted"), Ends(ended))]}).play(argv, CWD, LOG)
+
+    assert (seen, outcome, result.exists(), LOG.exists()) == (["acted"], ended, False, False)
 
 
 def test_every_launch_is_recorded_with_its_phase_role_folder_and_brief() -> None:

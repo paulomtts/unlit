@@ -10,12 +10,10 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_declared.py`, which tests `src/a
    `DEFAULT_TIMEOUT` was not in card `6eaf7a21`'s base; it is now `timedelta(seconds=DEFAULT_TIMEOUT)`, as in `am`, and
    `L::test_the_launcher_timeout_is_dispatchs_default_timeout` proves the two agree (row 34). Closed by card
    `b71967cd`.
-2. **No single test checks the declared workflows against the shipped bundles.** No tier may import both a service and
-   an adapter, so the check is two halves sharing a literal: `S::test_the_declared_roles_are_the_eight_shipped_roles`
-   (the roles of `task()` and `integrate()` are the eight names of `SHIPPED`) and
-   `tests/modules/workflow/adapters/test_packaged_role_files.py::test_every_shipped_bundle_loads` (each of those
-   bundles loads). Milestone 5: the wiring of `bootstrap/` that hands the service `PackagedRoleFiles`, and the `run`
-   command's acceptance tests.
+2. **One test checks the declared workflows against the shipped bundles.** `S` builds the service as `bootstrap/` does,
+   over the `PackagedRoleFiles` of the shipped `bundles/`: `S::test_both_workflows_pass_the_check` loads every role of
+   `task()` and `integrate()`, and `S::test_the_declared_roles_are_the_eight_shipped_roles` names them. Closed by card
+   `facfc1db`.
 3. **The workflows are built by a service, from bound methods.** Every step is a method of a service that holds ports,
    so `TASK` and `INTEGRATE` are `DeclaredWorkflowsService.task()` and `.integrate()`, not module constants. The
    digest names a step `<module>.<Class>.<method>`, so it differs from `am`'s; it does not depend on the service
@@ -48,7 +46,7 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_declared.py`, which tests `src/a
 | `test_each_validation_phase_names_its_own_critic:83` | moved | `S::test_each_validation_phase_names_its_own_critic` | |
 | `test_task_critics_loop_back_once:88` | moved | `S::test_task_critics_loop_back_once` | |
 | `test_integrate_declares_no_loop_and_no_feedback:104` | moved | `S::test_integrate_declares_no_loop_and_no_feedback` | |
-| — | added | `S::test_a_role_that_does_not_load_is_refused[an explorer missing from the role files is refused at explore, a resolver missing from the role files is refused at resolve, an explorer whose bundle does not load is refused at explore, a resolver whose bundle does not load is refused at resolve, of two roles that do not load the one of the earlier phase is named]`, `S::test_a_held_bundle_error_is_the_refusals_cause_itself`, `S::test_a_role_files_failure_that_is_no_bundle_error_propagates_unchanged` and `S::test_each_distinct_role_is_loaded_once_in_declared_order` | the role half of `am`'s `validate`, now `check`'s |
+| — | added | `S::test_a_role_that_does_not_load_is_refused[of two roles that do not load the one of the earlier phase is named]`, `S::test_a_held_bundle_error_is_the_refusals_cause_itself` and `S::test_each_distinct_role_is_loaded_once_in_declared_order` | the role half of `am`'s `validate`, now `check`'s; a missing or broken shipped bundle: `tests/modules/workflow/adapters/test_packaged_role_files.py::test_an_unknown_role_raises_naming_the_role`, `tests/modules/workflow/adapters/test_packaged_role_files.py::test_an_empty_system_file_raises` and `tests/modules/workflow/domain/test_phases.py::test_a_role_that_does_not_load_is_refused_with_its_error_chained` |
 | — | added | `S::test_the_real_resolver_table_is_checked[an input the resolver table does not hold is refused naming the phase, merge_tip which only the real resolver table holds passes]` | `merge_tip` is outside `test_phases.py`'s stand-in set |
 | — | added | `S::test_a_timeout_at_the_launcher_timeout_is_refused[a timeout equal to the launcher timeout is refused, a timeout one second above the launcher timeout passes]` | `check` passes `LAUNCHER_TIMEOUT` |
 | — | added | `S::test_the_declared_roles_are_the_eight_shipped_roles` | one half of Finding 2 |

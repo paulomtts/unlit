@@ -67,6 +67,15 @@ def test_an_id_source_given_ids_answers_them_then_stops():
         ids.new()
 
 
+def test_an_id_source_that_counts_on_answers_its_ids_then_fresh_ones_without_end():
+    ids = FakeIdSource(UUID(int=2), FIRST, then_count=True)
+
+    drawn = [ids.new() for _ in range(200)]
+
+    assert drawn[:5] == [UUID(int=2), FIRST, UUID(int=1), UUID(int=3), UUID(int=4)]
+    assert (len(set(drawn)), drawn.count(FIRST), drawn.count(UUID(int=2))) == (200, 1, 1)
+
+
 def test_this_process_is_alive_by_default():
     processes = fake_edges().processes
 

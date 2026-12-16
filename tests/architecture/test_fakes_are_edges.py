@@ -38,19 +38,7 @@ LEGACY_RUNS = (
     "FakeIsolationProbe",
 )
 
-LEGACY_WORKFLOW = (
-    "FakeAgentLauncher",
-    "FakeRecordedRuns",
-    "FakeRepositoryLock",
-    "FakeSubtaskEngine",
-    "FakeStopCheck",
-    "FakeFiles",
-    "FakeDispatchFiles",
-    "FakeSuiteLogs",
-    "FakeScratch",
-    "FakeRepoDocReader",
-    "FakeRoleFiles",
-)
+LEGACY_WORKFLOW = ()
 
 LEGACY_SHARED = ("FakeBoardPort",)
 
@@ -66,11 +54,7 @@ LEGACY_RUNSTORE: tuple[str, ...] = ()
 
 EDGE_MOCKS = ("Reexec",)
 
-LEGACY_MOCKS = (
-    "CheckpointJournal",
-    "PhaseJournal",
-    "StepJournal",
-)
+LEGACY_MOCKS: tuple[str, ...] = ()
 
 _LEGACY_TUPLES = (
     LEGACY_RUNS,

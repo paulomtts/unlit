@@ -11,21 +11,18 @@ a real `brd` are reshaped into tests of the wired adapter against the real board
 (`tests/modules/workflow/adapters/test_board_module_board.py`).
 
 Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
-`tests/modules/workflow/adapters/test_board_module_board.py`; `P` is
-`tests/modules/workflow/application/ports/test_board.py`; `D` is `tests/modules/workflow/domain/test_board.py`; `E` is
-`tests/modules/workflow/domain/test_errors.py`.
+`tests/modules/workflow/adapters/test_board_module_board.py`; `D` is `tests/modules/workflow/domain/test_board.py`; `E`
+is `tests/modules/workflow/domain/test_errors.py`.
 
 ## Findings
 
-1. The fake and the real board share one contract by case, not by code: the same case ids run in `P` (integration,
-   over the fake) and in `A` (acceptance, over the wired adapter), and the meta-test proves every row of
-   `## One contract, two boards` names tests that exist. One table run on both boards is impossible under the profile:
-   an acceptance test may import test code only from `tests/acceptance/` and no fake, an integration test no bootstrap.
-   A case added to one side and not the other is caught only in review. Milestone 4, the maintainer's call.
+1. The contract's cases run on the real board alone (`A`, acceptance, over the wired adapter): the port test that
+   repeated them over a fake is gone, and the meta-test proves every row of `## The contract on the real board` names
+   tests that exist. Closed by card `f910f5f1`.
 2. The workflow controller has no use case "write a card's status and roll it up" (milestone design §3): no command
-   reaches `workflow` yet, and an acceptance test may build no `workflow` command. Until it lands the rollup runs over
-   the real board in no test: the rollup's use of the lock is proved over the fake ([test_rollup.md](test_rollup.md))
-   and the adapter's lock over the real board (`A`). Milestone 5 (the README's milestone-wide finding of milestone 4
+   reaches `workflow` yet, and an acceptance test may build no `workflow` command. The rollup runs over the real board
+   of a wired program in its integration tests ([test_rollup.md](test_rollup.md)), and the adapter's lock over the real
+   board (`A`). Milestone 5 (the README's milestone-wide finding of milestone 4
    records the check against `runs`' needs).
 3. `show` of an issue's or a document's id is refused by the adapter as `CardNotFoundError`, where `am` answered the
    issue as a card; see [engine-deviations.md](../engine-deviations.md). None, by design.
@@ -36,8 +33,7 @@ Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
 6. The fake follows the board's release rule (`FakeBoardPort.resolved`, mirroring `derived_status.py`, which the profile
    keeps `tests/fakes/` from importing): a blocker releases on `done`, `merged`, `canceled` or `archived`, or when it
    has children and all are released, and a blocker id the board does not hold holds the card back. Every case but the
-   last runs on both boards under one id; `a blocker not on the board holds the card back` runs on the fake only, since
-   the board refuses to seed an unknown blocker. None, by design.
+   last runs on the real board (`A`), which refuses to seed an unknown blocker. None, by design.
 
 ## Where each name went
 
@@ -123,7 +119,7 @@ Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
 | `test_run_pipes_input_to_the_process_stdin:1157` | left | | an in-process board has no process and no stdin |
 | `test_board_comment_is_a_frozen_plain_dataclass:1166` | reshaped | `D::test_a_comment_keeps_only_its_id_body_and_author` | `BoardComment` is a pydantic record; its fields are proved, its frozenness is not carried |
 | `test_every_public_function_runs_brd_through_the_run_brd_seam:1202` | left | | an in-process board has no `run_brd` seam |
-| `test_fake_board_answers_every_argv_like_real_brd_for_the_same_card_tree:1272` | reshaped | `P::test_the_fake`, `A::test_the_real_board`, `P::test_the_fake_refuses`, `A::test_the_real_board_refuses`, `P::test_the_fake_records_writes`, `A::test_the_real_board_records_writes` | each case of the fake's tables is repeated on the real board under the same id: `## One contract, two boards` |
+| `test_fake_board_answers_every_argv_like_real_brd_for_the_same_card_tree:1272` | reshaped | `A::test_the_real_board`, `A::test_the_real_board_refuses`, `A::test_the_real_board_records_writes` | there is no second board to compare: `## The contract on the real board` |
 
 ## Added
 
@@ -147,62 +143,57 @@ Abbreviations: `A` is `tests/acceptance/test_workflow_board.py`; `U` is
 | added | `A::test_writes_are_kept_in_call_order_across_kinds` | |
 | added | `A::test_the_default_comment_author_is_unlit` | the app's own author is `osuser`, so only the adapter's default can give `unlit` |
 
-## One contract, two boards
+## The contract on the real board
 
-Each case of the fake's contract tables in `P`, with the test that runs it on each board. `both` runs under the same
-id in `P` and `A`; `fake only` and `real only` say why the other board cannot run it.
+Each case of `BoardPort`'s contract, with the test that runs it on the real board.
 
 | case | verdict | `unlit` test | note |
 |---|---|---|---|
-| show returns the seeded card | both | `P::test_the_fake[show returns the seeded card]`, `A::test_the_real_board[show returns the seeded card]` | |
-| show keeps the blocked_by ids | both | `P::test_the_fake[show keeps the blocked_by ids]`, `A::test_the_real_board[show keeps the blocked_by ids]` | |
-| tree nests children in creation order | both | `P::test_the_fake[tree nests children in creation order]`, `A::test_the_real_board[tree nests children in creation order]` | |
-| a tree node carries no parent id | both | `P::test_the_fake[a tree node carries no parent id]`, `A::test_the_real_board[a tree node carries no parent id]` | |
-| children are ordered by created_at, not insertion | fake only | `P::test_the_fake[children are ordered by created_at, not insertion]` | the board stamps `created_at` from its clock; a test cannot set it |
-| roots lists every top-level card with its children | both | `P::test_the_fake[roots lists every top-level card with its children]`, `A::test_the_real_board[roots lists every top-level card with its children]` | |
-| roots of an empty board is empty | both | `P::test_the_fake[roots of an empty board is empty]`, `A::test_the_real_board[roots of an empty board is empty]` | |
-| a card behind an unfinished blocker reads blocked | both | `P::test_the_fake[a card behind an unfinished blocker reads blocked]`, `A::test_the_real_board[a card behind an unfinished blocker reads blocked]` | |
-| a card under a blocked parent reads blocked | both | `P::test_the_fake[a card under a blocked parent reads blocked]`, `A::test_the_real_board[a card under a blocked parent reads blocked]` | |
-| a card behind a finished blocker reads todo | both | `P::test_the_fake[a card behind a finished blocker reads todo]`, `A::test_the_real_board[a card behind a finished blocker reads todo]` | |
-| a blocker not on the board holds the card back | fake only | `P::test_the_fake[a blocker not on the board holds the card back]` | the board refuses an unknown blocker, so it cannot be seeded (Finding 6) |
-| a card behind a merged blocker reads todo | both | `P::test_the_fake[a card behind a merged blocker reads todo]`, `A::test_the_real_board[a card behind a merged blocker reads todo]` | |
-| a card behind a canceled blocker reads todo | both | `P::test_the_fake[a card behind a canceled blocker reads todo]`, `A::test_the_real_board[a card behind a canceled blocker reads todo]` | |
-| a card behind an archived blocker reads todo | both | `P::test_the_fake[a card behind an archived blocker reads todo]`, `A::test_the_real_board[a card behind an archived blocker reads todo]` | |
-| a card behind a blocker whose children are all released reads todo | both | `P::test_the_fake[a card behind a blocker whose children are all released reads todo]`, `A::test_the_real_board[a card behind a blocker whose children are all released reads todo]` | |
-| a card behind a blocker with one child left reads blocked | both | `P::test_the_fake[a card behind a blocker with one child left reads blocked]`, `A::test_the_real_board[a card behind a blocker with one child left reads blocked]` | |
-| a stored status other than todo is kept behind an unfinished blocker | both | `P::test_the_fake[a stored status other than todo is kept behind an unfinished blocker]`, `A::test_the_real_board[a stored status other than todo is kept behind an unfinished blocker]` | |
-| the tree shows the derived status | both | `P::test_the_fake[the tree shows the derived status]`, `A::test_the_real_board[the tree shows the derived status]` | |
-| a parent blocked by its own child reads blocked | both | `P::test_the_fake[a parent blocked by its own child reads blocked]`, `A::test_the_real_board[a parent blocked by its own child reads blocked]` | |
-| a child under a parent blocked by it reads blocked | both | `P::test_the_fake[a child under a parent blocked by it reads blocked]`, `A::test_the_real_board[a child under a parent blocked by it reads blocked]` | |
-| comment_list of a card with no comments is empty | both | `P::test_the_fake[comment_list of a card with no comments is empty]`, `A::test_the_real_board[comment_list of a card with no comments is empty]` | |
-| blocked_by lists the ids ascending | both | `P::test_the_fake[blocked_by lists the ids ascending]`, `A::test_the_real_board[blocked_by lists the ids ascending]` | the real side blocks on the higher id first |
-| show of an unknown card | both | `P::test_the_fake_refuses[show of an unknown card]`, `A::test_the_real_board_refuses[show of an unknown card]` | |
-| show of an empty card id | both | `P::test_the_fake_refuses[show of an empty card id]`, `A::test_the_real_board_refuses[show of an empty card id]` | |
-| tree of an unknown card | both | `P::test_the_fake_refuses[tree of an unknown card]`, `A::test_the_real_board_refuses[tree of an unknown card]` | |
-| set_status of an unknown card | both | `P::test_the_fake_refuses[set_status of an unknown card]`, `A::test_the_real_board_refuses[set_status of an unknown card]` | |
-| set_status of an unknown card to blocked is refused for the card first | both | `P::test_the_fake_refuses[set_status of an unknown card to blocked is refused for the card first]`, `A::test_the_real_board_refuses[set_status of an unknown card to blocked is refused for the card first]` | |
-| set_status to blocked | both | `P::test_the_fake_refuses[set_status to blocked]`, `A::test_the_real_board_refuses[set_status to blocked]` | |
-| comment_add on an unknown card | both | `P::test_the_fake_refuses[comment_add on an unknown card]`, `A::test_the_real_board_refuses[comment_add on an unknown card]` | |
-| comment_add of an empty body on an unknown card is refused for the card first | both | `P::test_the_fake_refuses[comment_add of an empty body on an unknown card is refused for the card first]`, `A::test_the_real_board_refuses[comment_add of an empty body on an unknown card is refused for the card first]` | |
-| an empty comment body | both | `P::test_the_fake_refuses[an empty comment body]`, `A::test_the_real_board_refuses[an empty comment body]` | |
-| a whitespace-only comment body | both | `P::test_the_fake_refuses[a whitespace-only comment body]`, `A::test_the_real_board_refuses[a whitespace-only comment body]` | |
-| comment_list of an unknown card | both | `P::test_the_fake_refuses[comment_list of an unknown card]`, `A::test_the_real_board_refuses[comment_list of an unknown card]` | |
-| set_status to a status outside the board's vocabulary | both | `P::test_the_fake_refuses[set_status to a status outside the board's vocabulary]`, `A::test_the_real_board_refuses[set_status to a status outside the board's vocabulary]` | |
-| set_status to a status of the vocabulary in another case | both | `P::test_the_fake_refuses[set_status to a status of the vocabulary in another case]`, `A::test_the_real_board_refuses[set_status to a status of the vocabulary in another case]` | |
-| set_status is recorded and seen by a later show | both | `P::test_the_fake_records_writes[set_status is recorded and seen by a later show]`, `A::test_the_real_board_records_writes[set_status is recorded and seen by a later show]` | the real side reads back where the fake reads `writes` |
-| set_status answers the card as it is after the write | both | `P::test_the_fake_records_writes[set_status answers the card as it is after the write]`, `A::test_the_real_board_records_writes[set_status answers the card as it is after the write]` | |
-| set_status to the same value twice succeeds twice and is recorded twice | both | `P::test_the_fake_records_writes[set_status to the same value twice succeeds twice and is recorded twice]`, `A::test_the_real_board_records_writes[set_status to the same value twice succeeds twice and is recorded twice]` | |
-| set_status stores a status of the board's vocabulary | both | `P::test_the_fake_records_writes[set_status stores a status of the board's vocabulary]`, `A::test_the_real_board_records_writes[set_status stores a status of the board's vocabulary]` | |
-| set_status to todo behind an unfinished blocker answers blocked | both | `P::test_the_fake_records_writes[set_status to todo behind an unfinished blocker answers blocked]`, `A::test_the_real_board_records_writes[set_status to todo behind an unfinished blocker answers blocked]` | |
-| a refused write changes nothing | both | `P::test_a_refused_write_changes_nothing`, `A::test_a_refused_write_changes_nothing` | |
-| comment_add answers a new id and lists after seeded comments | both | `P::test_comment_add_returns_a_new_id_and_lists_after_seeded_comments`, `A::test_comment_add_returns_a_new_id_and_lists_after_seeded_comments` | |
-| writes are kept in call order across kinds | both | `P::test_writes_are_kept_in_call_order_across_kinds`, `A::test_writes_are_kept_in_call_order_across_kinds` | |
-| a comment body reaches the board byte for byte | both | `P::test_a_comment_body_reaches_the_fake_byte_for_byte`, `A::test_a_comment_body_reaches_the_real_board_byte_for_byte` | the real side also runs `am`'s long hostile body |
-| the default comment author is unlit | both | `P::test_the_default_comment_author_is_unlit`, `A::test_the_default_comment_author_is_unlit` | |
-| seeding is not recorded | fake only | `P::test_seeding_is_not_recorded`, `P::test_seeding_refuses` | the fake's own instruments |
-| the write lock as the fake records it | fake only | `P::test_the_write_lock_is_reentrant_and_entered_once`, `P::test_the_write_lock_is_free_after_an_error_inside_it`, `P::test_the_write_lock_records_each_repo_dir`, `P::test_a_lock_error_raises_on_entry_and_holds_nothing`, `P::test_calls_say_whether_the_calling_thread_held_the_lock`, `P::test_call_dirs_hold_the_repo_dir_of_every_operation` | the fake's own instruments; the real lock is `A`'s lock tests |
-| outside a project | real only | `A::test_the_real_board_refuses_outside_a_project` | the fake has no project |
-| show of an issue is refused | real only | `A::test_show_of_an_issue_is_refused` | the fake holds no issue |
-| the working directory is the board when repo_dir is none | real only | `A::test_the_working_directory_is_the_board_when_repo_dir_is_none` | `repo_dir` selects nothing on the fake |
-| a later show sees a write made through the command line | real only | `A::test_a_later_show_sees_a_write_made_through_the_command_line` | the fake has no command line |
-| nothing but status is written | real only | `A::test_nothing_but_status_is_written` | |
+| show returns the seeded card | real board | `A::test_the_real_board[show returns the seeded card]` | |
+| show keeps the blocked_by ids | real board | `A::test_the_real_board[show keeps the blocked_by ids]` | |
+| tree nests children in creation order | real board | `A::test_the_real_board[tree nests children in creation order]` | |
+| a tree node carries no parent id | real board | `A::test_the_real_board[a tree node carries no parent id]` | |
+| roots lists every top-level card with its children | real board | `A::test_the_real_board[roots lists every top-level card with its children]` | |
+| roots of an empty board is empty | real board | `A::test_the_real_board[roots of an empty board is empty]` | |
+| a card behind an unfinished blocker reads blocked | real board | `A::test_the_real_board[a card behind an unfinished blocker reads blocked]` | |
+| a card under a blocked parent reads blocked | real board | `A::test_the_real_board[a card under a blocked parent reads blocked]` | |
+| a card behind a finished blocker reads todo | real board | `A::test_the_real_board[a card behind a finished blocker reads todo]` | |
+| a card behind a merged blocker reads todo | real board | `A::test_the_real_board[a card behind a merged blocker reads todo]` | |
+| a card behind a canceled blocker reads todo | real board | `A::test_the_real_board[a card behind a canceled blocker reads todo]` | |
+| a card behind an archived blocker reads todo | real board | `A::test_the_real_board[a card behind an archived blocker reads todo]` | |
+| a card behind a blocker whose children are all released reads todo | real board | `A::test_the_real_board[a card behind a blocker whose children are all released reads todo]` | |
+| a card behind a blocker with one child left reads blocked | real board | `A::test_the_real_board[a card behind a blocker with one child left reads blocked]` | |
+| a stored status other than todo is kept behind an unfinished blocker | real board | `A::test_the_real_board[a stored status other than todo is kept behind an unfinished blocker]` | |
+| the tree shows the derived status | real board | `A::test_the_real_board[the tree shows the derived status]` | |
+| a parent blocked by its own child reads blocked | real board | `A::test_the_real_board[a parent blocked by its own child reads blocked]` | |
+| a child under a parent blocked by it reads blocked | real board | `A::test_the_real_board[a child under a parent blocked by it reads blocked]` | |
+| comment_list of a card with no comments is empty | real board | `A::test_the_real_board[comment_list of a card with no comments is empty]` | |
+| blocked_by lists the ids ascending | real board | `A::test_the_real_board[blocked_by lists the ids ascending]` | the test blocks on the higher id first |
+| show of an unknown card | real board | `A::test_the_real_board_refuses[show of an unknown card]` | |
+| show of an empty card id | real board | `A::test_the_real_board_refuses[show of an empty card id]` | |
+| tree of an unknown card | real board | `A::test_the_real_board_refuses[tree of an unknown card]` | |
+| set_status of an unknown card | real board | `A::test_the_real_board_refuses[set_status of an unknown card]` | |
+| set_status of an unknown card to blocked is refused for the card first | real board | `A::test_the_real_board_refuses[set_status of an unknown card to blocked is refused for the card first]` | |
+| set_status to blocked | real board | `A::test_the_real_board_refuses[set_status to blocked]` | |
+| comment_add on an unknown card | real board | `A::test_the_real_board_refuses[comment_add on an unknown card]` | |
+| comment_add of an empty body on an unknown card is refused for the card first | real board | `A::test_the_real_board_refuses[comment_add of an empty body on an unknown card is refused for the card first]` | |
+| an empty comment body | real board | `A::test_the_real_board_refuses[an empty comment body]` | |
+| a whitespace-only comment body | real board | `A::test_the_real_board_refuses[a whitespace-only comment body]` | |
+| comment_list of an unknown card | real board | `A::test_the_real_board_refuses[comment_list of an unknown card]` | |
+| set_status to a status outside the board's vocabulary | real board | `A::test_the_real_board_refuses[set_status to a status outside the board's vocabulary]` | |
+| set_status to a status of the vocabulary in another case | real board | `A::test_the_real_board_refuses[set_status to a status of the vocabulary in another case]` | |
+| set_status is recorded and seen by a later show | real board | `A::test_the_real_board_records_writes[set_status is recorded and seen by a later show]` | read back from the board |
+| set_status answers the card as it is after the write | real board | `A::test_the_real_board_records_writes[set_status answers the card as it is after the write]` | |
+| set_status to the same value twice succeeds twice and is recorded twice | real board | `A::test_the_real_board_records_writes[set_status to the same value twice succeeds twice and is recorded twice]` | |
+| set_status stores a status of the board's vocabulary | real board | `A::test_the_real_board_records_writes[set_status stores a status of the board's vocabulary]` | |
+| set_status to todo behind an unfinished blocker answers blocked | real board | `A::test_the_real_board_records_writes[set_status to todo behind an unfinished blocker answers blocked]` | |
+| a refused write changes nothing | real board | `A::test_a_refused_write_changes_nothing` | |
+| comment_add answers a new id and lists after seeded comments | real board | `A::test_comment_add_returns_a_new_id_and_lists_after_seeded_comments` | |
+| writes are kept in call order across kinds | real board | `A::test_writes_are_kept_in_call_order_across_kinds` | |
+| a comment body reaches the board byte for byte | real board | `A::test_a_comment_body_reaches_the_real_board_byte_for_byte` | `am`'s long hostile body included |
+| the default comment author is unlit | real board | `A::test_the_default_comment_author_is_unlit` | |
+| outside a project | real board | `A::test_the_real_board_refuses_outside_a_project` | |
+| show of an issue is refused | real board | `A::test_show_of_an_issue_is_refused` | |
+| the working directory is the board when repo_dir is none | real board | `A::test_the_working_directory_is_the_board_when_repo_dir_is_none` | |
+| a later show sees a write made through the command line | real board | `A::test_a_later_show_sees_a_write_made_through_the_command_line` | |
+| nothing but status is written | real board | `A::test_nothing_but_status_is_written` | |

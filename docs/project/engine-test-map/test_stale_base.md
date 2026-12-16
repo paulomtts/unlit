@@ -32,15 +32,14 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 | `_ok` | `StaleBaseService`'s handling of a `GitError` as `False`, in `unlit/modules/workflow/application/services/stale_base_service.py` |
 | `_checkout_of` | `checkout_of` in `unlit/modules/workflow/application/logic/worktree.py`, plus the service's `worktree list` |
 | `fast_forward_base` | `StaleBaseService(git, lock).fast_forward_base` |
-| `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py` and its fake `FakeRepositoryLock`; the adapter over `harness`'s `HoldProjectLock` (name `git`) is milestone 5's (Finding 2) |
+| `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py`; the adapter over `harness`'s `HoldProjectLock` (name `git`) is milestone 5's (Finding 2) |
 | `_git`, `_init`, `_commit`, `clone` | `git`, `identify`, `init_repo`, `commit`, `behind_origin` in `tests/git/modules/workflow/adapters/repos.py` |
 | `_documents`, `_commit_documents`, `repo` | `write_documents`, `init_repo` in `tests/git/modules/workflow/adapters/repos.py`, and `S`'s table in `test_docs_commit_service.py` |
 
 ## Tests
 
 Abbreviations: as in [test_worktree.md](test_worktree.md); `SB` is
-`tests/modules/workflow/application/services/test_stale_base_service.py`; `PL` is
-`tests/modules/workflow/application/ports/test_repository_lock.py`; `SR` is
+`tests/modules/workflow/application/services/test_stale_base_service.py`; `SR` is
 `tests/modules/workflow/application/services/test_stale_base_replay.py`; `HL` is
 `tests/modules/harness/adapters/test_process_lock.py`; `S` is
 `tests/modules/workflow/application/services/test_worktree_service.py`; `G` is
