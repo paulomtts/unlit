@@ -1,151 +1,194 @@
 """Use case: record a pause or a cancel for the process that holds a run."""
-
-from datetime import timedelta
+import os
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_control_requests import FakeControlRequests
-from tests.fakes.fake_processes import FakeProcesses
-from tests.fakes.fake_repo_folders import FakeRepoFolders
-from tests.modules.runstore.application.helpers import HERE, NOW, controller
-from unlit.modules.runstore.contract import ControlRecord, ControlRecorded, ControlRequestRefused, RequestControl
-from unlit.modules.runstore.domain.errors import (
-    DeadRunError,
-    NotAcceptingError,
-    NotRunningError,
-    StoreSchemaError,
-    UnknownRunError,
+from tests.fakes.edges import HERE, NOW, REPO, SANDBOX
+from tests.modules.runstore.application.wired import NEWER_REFUSAL, RecordedRunSeed, controller, newer_store, wired
+from unlit.kernel.stop import StopSignal
+from unlit.modules.runstore.contract import (
+    Applied,
+    ApplyControls,
+    ControlRecord,
+    ControlRecorded,
+    ControlRequestRefused,
+    HandOffRun,
+    HoldRun,
+    Recorded,
+    RecordRun,
+    ReleaseRun,
+    RequestControl,
+    RunHeld,
+    SetLeaseHolder,
+    ShowEvents,
 )
+from unlit.modules.runstore.domain.errors import DeadRunError, NotAcceptingError, NotRunningError, UnknownRunError
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow
 
-REPO = Path("/work/repo")
-
 RUN = "run-c"
-
-IN_REPO = FakeRepoFolders({REPO: REPO}, {REPO})
-
-NOWHERE = FakeRepoFolders({Path("missing"): Path("/work/missing")}, set())
-
-NEW_PAUSE = ControlRecord(row=ControlRow(RUN, 0, "life-2", "pause", NOW, None), already=False, effective="pause")
-
-COVERED = ControlRecord(
-    row=ControlRow(RUN, 0, "life-2", "cancel", NOW - timedelta(seconds=3), None), already=True, effective="cancel"
-)
+MISSING = SANDBOX / "missing"
+LATER = NOW + timedelta(seconds=5)
+STALE = NOW + timedelta(seconds=31)
+RUN_EVENTS = ShowEvents(RUN, False, None, None, None, None, None)
 
 
-def _lease(*, host: str = HERE, pid: int = 41, age: float = 5.0) -> LeaseRow:
-    return LeaseRow(
-        run_id=RUN, token="life-2", pid=pid, host=host, acquired_at=NOW - timedelta(minutes=5),
-        heartbeat_at=NOW - timedelta(seconds=age), accepting=True,
-    )
+def running(
+    run_id: str = RUN,
+    *,
+    host: str = "elsewhere",
+    pid: int = 41,
+    now: datetime = NOW,
+    alive: dict[int, bool] | None = None,
+    accepting: bool = True,
+    status: str = "started",
+) -> str:
+    """Leave the run `run_id` of `REPO` recorded with `status` and leased, at `now`, to `pid` on `host` by another
+    program, its control window closed unless `accepting`; answer the lease's token."""
+    runstore = wired(host=host, now=now, alive=alive).runstore
+    hold = runstore.hold_run(HoldRun(REPO, run_id))
+    assert isinstance(hold, RunHeld), hold
+    recorded = runstore.record_run(RecordRun(RecordedRunSeed(run_id, status=status).run_row()))
+    assert isinstance(recorded, Recorded), recorded
+    assert runstore.set_lease_holder(SetLeaseHolder(REPO, run_id, hold.token, pid)) == Applied()
+    if not accepting:
+        runstore.apply_controls(ApplyControls(hold.token, lambda: None, StopSignal()))
+    assert runstore.hand_off_run(HandOffRun(hold.token)) == Applied()
+    assert runstore.release_run(ReleaseRun(hold.token)) == Applied()
+    return hold.token
 
 
-UNKNOWN = UnknownRunError(RUN, None, control=True)
+TOKEN = "the token of the lease the given left"
+"""Stands for the token `running` answered, wherever a recorded row is addressed to that one."""
 
-NOT_RUNNING = NotRunningError(RUN, "stopped", "pause")
-
-DEAD = DeadRunError(RUN, _lease(age=31), NOW)
-
-CLOSING = NotAcceptingError(RUN)
-
-SCHEMA = StoreSchemaError(Path("/d/runs.db"), 2, 1)
+LEASE = LeaseRow(RUN, TOKEN, 41, "elsewhere", NOW, NOW, True)
+"""The lease `running()` leaves, as the store reads it back, its token aside."""
 
 
-@pytest.mark.parametrize("given, when, then", [
+def _cancelled() -> str:
+    token = running()
+    first = controller().request_control(RequestControl(RUN, "cancel", REPO))
+    assert first == ControlRecorded(ControlRecord(ControlRow(RUN, 0, token, "cancel", NOW, None), False, "cancel")), first
+    return token
+
+
+def _nothing() -> None:
+    return None
+
+
+def _placed(answer: object, token: str | None) -> object:
+    """`answer` with its row's lease replaced by `TOKEN` when it is `token`; any other answer as it is."""
+    if isinstance(answer, ControlRecorded) and answer.record.row.lease == token:
+        return ControlRecorded(replace(answer.record, row=replace(answer.record.row, lease=TOKEN)))
+    return answer
+
+
+@pytest.mark.parametrize("given, program, when, then", [
     pytest.param(
-        {"control_requests": FakeControlRequests(NEW_PAUSE), "folders": IN_REPO}, RequestControl(RUN, "pause", REPO),
-        ControlRecorded(NEW_PAUSE), id="recorded",
+        running, {}, RequestControl(RUN, "pause", REPO),
+        ControlRecorded(ControlRecord(ControlRow(RUN, 0, TOKEN, "pause", NOW, None), False, "pause")), id="recorded",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(COVERED), "folders": IN_REPO}, RequestControl(RUN, "pause", REPO),
-        ControlRecorded(COVERED), id="already-recorded",
+        _cancelled, {}, RequestControl(RUN, "pause", REPO),
+        ControlRecorded(ControlRecord(ControlRow(RUN, 0, TOKEN, "cancel", NOW, None), True, "cancel")),
+        id="already-recorded",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(raises=UNKNOWN), "folders": IN_REPO}, RequestControl(RUN, "pause", REPO),
-        ControlRequestRefused("UnknownRunError", str(UNKNOWN)), id="unknown-run",
+        _nothing, {}, RequestControl(RUN, "pause", REPO),
+        ControlRequestRefused("UnknownRunError", str(UnknownRunError(RUN, None, control=True))), id="unknown-run",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(raises=NOT_RUNNING), "folders": IN_REPO}, RequestControl(RUN, "pause", REPO),
-        ControlRequestRefused("NotRunningError", str(NOT_RUNNING)), id="not-running",
+        lambda: running(status="stopped"), {}, RequestControl(RUN, "pause", REPO),
+        ControlRequestRefused("NotRunningError", str(NotRunningError(RUN, "stopped", "pause"))), id="not-running",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(raises=DEAD), "folders": IN_REPO}, RequestControl(RUN, "cancel", REPO),
-        ControlRequestRefused("DeadRunError", str(DEAD)), id="dead-run",
+        running, {"now": STALE}, RequestControl(RUN, "cancel", REPO),
+        ControlRequestRefused("DeadRunError", str(DeadRunError(RUN, LEASE, STALE))), id="dead-run",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(raises=CLOSING), "folders": IN_REPO}, RequestControl(RUN, "cancel", REPO),
-        ControlRequestRefused("NotAcceptingError", str(CLOSING)), id="not-accepting",
+        lambda: running(accepting=False), {}, RequestControl(RUN, "cancel", REPO),
+        ControlRequestRefused("NotAcceptingError", str(NotAcceptingError(RUN))), id="not-accepting",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(raises=SCHEMA), "folders": IN_REPO}, RequestControl(RUN, "pause", REPO),
-        ControlRequestRefused("StoreSchemaError", str(SCHEMA)), id="store-schema",
+        newer_store, {}, RequestControl(RUN, "pause", REPO), ControlRequestRefused("StoreSchemaError", NEWER_REFUSAL),
+        id="store-schema",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(NEW_PAUSE), "folders": NOWHERE}, RequestControl(RUN, "pause", Path("missing")),
-        ControlRequestRefused("RepoDirError", "--repo-dir 'missing' is not a directory (resolved to /work/missing)"),
+        _nothing, {}, RequestControl(RUN, "pause", MISSING),
+        ControlRequestRefused("RepoDirError", f"--repo-dir '{MISSING}' is not a directory (resolved to {MISSING})"),
         id="repo-dir-missing",
     ),
     pytest.param(
-        {"control_requests": FakeControlRequests(NEW_PAUSE), "folders": IN_REPO}, RequestControl(RUN, "resume", REPO),
+        running, {}, RequestControl(RUN, "resume", REPO),
         ControlRequestRefused("ValueError", "unknown control command 'resume'; expected one of pause, cancel"),
         id="unknown-command",
     ),
 ])
-def test_request_control(given, when, then):
-    assert controller(**given).request_control(when) == then
+def test_request_control(given, program, when, then):
+    """`given` writes the store and answers the lease's token, if any, which a recorded row shows as `TOKEN`;
+    `program` wires the requesting program."""
+    token = given()
+    assert _placed(controller(**program).request_control(when), token) == then
 
 
 def test_one_now_judges_liveness_and_stamps_the_request():
-    port, clock = FakeControlRequests(NEW_PAUSE), FakeClock(NOW)
-    runstore = controller(control_requests=port, folders=IN_REPO, clock=clock)
+    token = running()
+    w = wired()
+    reads = w.fakes.clock.reads
 
-    runstore.request_control(RequestControl(RUN, "pause", REPO))
-    clock.advance(5)
-    runstore.request_control(RequestControl(RUN, "cancel", REPO))
+    paused = w.runstore.request_control(RequestControl(RUN, "pause", REPO))
+    w.fakes.clock.advance(5)
+    cancelled = w.runstore.request_control(RequestControl(RUN, "cancel", REPO))
 
-    assert (port.calls, clock.reads) == (
-        [(RUN, "pause", REPO, NOW), (RUN, "cancel", REPO, NOW + timedelta(seconds=5))], 2
+    assert (paused, cancelled, w.fakes.clock.reads - reads) == (
+        ControlRecorded(ControlRecord(ControlRow(RUN, 0, token, "pause", NOW, None), False, "pause")),
+        ControlRecorded(ControlRecord(ControlRow(RUN, 1, token, "cancel", LATER, None), False, "cancel")),
+        2,
     )
 
 
-@pytest.mark.parametrize("folders, when", [
-    pytest.param(
-        FakeRepoFolders({}, set(), raises=AssertionError("located before the command was checked")),
-        RequestControl(RUN, "resume", REPO), id="unknown-command",
-    ),
-    pytest.param(NOWHERE, RequestControl(RUN, "pause", Path("missing")), id="repo-dir-missing"),
+@pytest.mark.parametrize("when, kind", [
+    pytest.param(RequestControl(RUN, "resume", MISSING), "ValueError", id="unknown-command"),
+    pytest.param(RequestControl(RUN, "pause", MISSING), "RepoDirError", id="repo-dir-missing"),
 ])
-def test_nothing_is_asked_before_the_command_and_the_folder_are_checked(folders, when):
-    port, clock = FakeControlRequests(NEW_PAUSE), FakeClock(NOW)
+def test_nothing_is_asked_before_the_command_and_the_folder_are_checked(when, kind):
+    running()
+    w = wired()
+    before = w.runstore.events(RUN_EVENTS)
+    reads = w.fakes.clock.reads
 
-    answer = controller(control_requests=port, folders=folders, clock=clock).request_control(when)
+    answer = w.runstore.request_control(when)
+    asked = w.fakes.clock.reads - reads
 
-    assert (type(answer), port.calls, clock.reads) == (ControlRequestRefused, [], 0)
+    assert (type(answer), answer.kind, asked, w.runstore.events(RUN_EVENTS)) == (ControlRequestRefused, kind, 0, before)
 
 
-@pytest.mark.parametrize("lease, alive, verdict", [
-    pytest.param(_lease(), {41: True}, True, id="fresh-here-alive"),
-    pytest.param(_lease(), {41: False}, False, id="fresh-here-dead-pid"),
-    pytest.param(_lease(host="other-host", pid=99), {}, True, id="fresh-other-host-dead-pid"),
-    pytest.param(_lease(age=30), {41: True}, True, id="heartbeat-on-the-boundary"),
-    pytest.param(_lease(age=31), {41: True}, False, id="stale-31s"),
+HERE_41 = {"host": HERE, "pid": 41, "alive": {41: True, os.getpid(): True}}
+
+
+@pytest.mark.parametrize("given, program, verdict", [
+    pytest.param(HERE_41, {"now": LATER, "alive": {41: True}}, True, id="fresh-here-alive"),
+    pytest.param(HERE_41, {"now": LATER, "alive": {41: False}}, False, id="fresh-here-dead-pid"),
+    pytest.param({"host": "other-host", "pid": 99}, {"now": LATER, "alive": {}}, True, id="fresh-other-host-dead-pid"),
+    pytest.param(HERE_41, {"now": NOW + timedelta(seconds=30), "alive": {41: True}}, True, id="heartbeat-on-the-boundary"),
+    pytest.param(HERE_41, {"now": STALE, "alive": {41: True}}, False, id="stale-31s"),
 ])
-def test_liveness_is_judged_on_this_host(lease, alive, verdict):
-    port = FakeControlRequests(NEW_PAUSE, probe=[lease])
+def test_liveness_is_judged_on_this_host(given, program, verdict):
+    """`verdict` `True`: the request is recorded; `False`: it is refused as a dead run."""
+    running(**given)
 
-    controller(control_requests=port, folders=IN_REPO, processes=FakeProcesses(HERE, alive)).request_control(
-        RequestControl(RUN, "pause", REPO)
-    )
+    answer = controller(**program).request_control(RequestControl(RUN, "pause", REPO))
 
-    assert port.verdicts == [(verdict,)]
+    judged = (ControlRecorded, None) if verdict else (ControlRequestRefused, "DeadRunError")
+    assert (type(answer), getattr(answer, "kind", None)) == judged, answer
 
 
-def test_the_store_is_asked_as_the_located_repository_not_as_the_path_typed():
-    port = FakeControlRequests(NEW_PAUSE)
-    folders = FakeRepoFolders({Path("rel/repo"): REPO}, {REPO})
+def test_the_store_is_asked_as_the_located_repository_not_as_the_path_typed(monkeypatch):
+    monkeypatch.setenv("HOME", str(SANDBOX))
+    token = running()
 
-    controller(control_requests=port, folders=folders).request_control(RequestControl(RUN, "pause", Path("rel/repo")))
+    answer = controller().request_control(RequestControl(RUN, "pause", Path("~/repo")))
 
-    assert port.calls == [(RUN, "pause", REPO, NOW)]
+    assert answer == ControlRecorded(ControlRecord(ControlRow(RUN, 0, token, "pause", NOW, None), False, "pause"))

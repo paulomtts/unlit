@@ -1204,7 +1204,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   back, under the class name and text of the error first raised, so every such envelope is as before. A `ValueError`
   raised anywhere else in the module propagates.
 - **Differs from.** No recording: no scenario raises one outside a read. The pin is
-  `tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`.
+  `tests/modules/runstore/application/test_record_phase.py::test_a_value_error_from_the_journal_propagates`, and
+  `tests/modules/runstore/adapters/test_runs_database.py::test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name`
+  for the refusal side.
 
 ## A run that cannot be resumed is told its own relaunch
 

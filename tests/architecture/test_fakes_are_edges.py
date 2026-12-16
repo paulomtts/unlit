@@ -66,19 +66,7 @@ LEGACY_PROJECTS = ()
 
 LEGACY_PROFILE = ()
 
-LEGACY_RUNSTORE = (
-    "FakeStatusReader",
-    "FakeRunsReader",
-    "FakeEventsReader",
-    "FakeLogsReader",
-    "FakeWatchReader",
-    "FakeControlRequests",
-    "FakeRunHolds",
-    "FakeRunReads",
-    "FakeBackups",
-    "FakeAttemptFiles",
-    "FakeRepoFolders",
-)
+LEGACY_RUNSTORE: tuple[str, ...] = ()
 
 EDGE_MOCKS = ("Reexec",)
 
@@ -86,9 +74,7 @@ LEGACY_MOCKS = (
     "CheckpointJournal",
     "DetachFiles",
     "PhaseJournal",
-    "RunJournal",
     "StepJournal",
-    "StoreFolders",
 )
 
 _LEGACY_TUPLES = (
