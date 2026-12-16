@@ -3,7 +3,6 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +13,6 @@ from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
-from unlit.bootstrap import app as bootstrap
 from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
@@ -245,12 +243,6 @@ class Touched:
 def stack() -> Iterator[ExitStack]:
     with ExitStack() as held:
         yield held
-
-
-@pytest.fixture
-def one_try(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The run store of every program built in the test gives up a busy write after one try."""
-    monkeypatch.setattr(bootstrap, "BusyRetry", partial(bootstrap.BusyRetry, attempts=1))
 
 
 @contextmanager
@@ -786,7 +778,7 @@ def test_a_role_that_does_not_load_records_nothing(stack):
     pytest.param([(1, S), (1, OK)], id="from record_phase done"),
     pytest.param([(1, S)], id="from record_attempt"),
 ])
-def test_a_busy_journal_propagates_without_a_failed_record(stack, one_try, recorded):
+def test_a_busy_journal_propagates_without_a_failed_record(stack, recorded):
     held = ExitStack()
     locked = []
 
@@ -1139,7 +1131,7 @@ def test_adopt_declines(stack, phase, source, files, then):
     pytest.param(explore(output_gate), False, EngineError, id="an unbindable gate raises and records nothing"),
     pytest.param(explore(passing), True, JournalBusy, id="a busy journal on the done record propagates and warns nothing"),
 ])
-def test_adopt_propagates(stack, one_try, phase, busy, raised):
+def test_adopt_propagates(stack, phase, busy, raised):
     rig = a_wired_rig(stack, files=on_disk(1), source=Source())
     if busy:
         stack.enter_context(store_held_elsewhere())

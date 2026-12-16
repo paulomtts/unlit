@@ -444,7 +444,7 @@ def _runstore(
         ids=ids,
         processes=processes,
         replay=RunReplay(),
-        retry=BusyRetry(),
+        retry=BusyRetry(sleep=edges.sleeper.sleep),
         lease=Lease,
         control=LiveControl,
         journal=StoreRunJournal,
