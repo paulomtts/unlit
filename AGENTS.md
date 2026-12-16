@@ -39,7 +39,11 @@ The code is in `unlit/` (pass `--app <folder>` to `xarch` when it is not `app/`)
 - A test lives in the folder that mirrors what it tests, and imports only what that part may import. Its tier (unit,
   integration, and so on) follows from where it lives: see the tiers in `docs/project/testing.md`.
 - A use case's test is one Given/When/Then table, one row per `Result` variant, each row with an `id`.
-- A port the use case reads back is faked (`Fake<Port>` in the fakes folder); a fire-only port is a mock with a spec.
+- A test runs real code: the real controller, its services and the real adapter behind every port, other modules
+  included, wired by `bootstrap/` (`wired_app` in `tests/fakes/edges.py`). Only an edge is faked: the `claude` CLI and
+  every other child process, `git`, the clock and sleeping, random ids (`Fake<Port>` in the fakes folder, one per edge
+  port; a fire-only edge port is a mock with a spec). Disk and SQLite are real, in the test's sandbox folder. A fake
+  never stands in for `unlit`'s own code.
 - Test code follows `docs/project/testing.md`; do not copy another shape.
 
 ## A second reading, advisory

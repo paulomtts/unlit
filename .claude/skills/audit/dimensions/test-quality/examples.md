@@ -54,28 +54,25 @@ Positive: the acceptance test proves only the wiring. `tests/acceptance/test_sta
 opened beside `unlit.db` (`docs/project/engine-test-map/test_db.md`, Finding 5). Copy this: an acceptance row proves
 one piece of wiring, not the rule the lower tiers already prove.
 
-## TQ4 fake-unlike-adapter
+## TQ4 fake-not-an-edge
 
-Missing contract, today's state. `FakePolls` (`tests/fakes/fake_polls.py`) and `SleepingPolls`
-(`unlit/modules/runstore/adapters/sleeping_polls.py`) both stand for the port `Polls`
-(`unlit/modules/runstore/application/ports/polls.py`), whose docstring says `wait` pauses and returns `True`, or
-returns `False`, without pausing, once the stream must stop polling. Both agree: `FakePolls` answers `True` while it
-has actions left, `SleepingPolls` while it is under `max_polls`, and each then answers `False` without sleeping. That
-agreement is what a contract test would pin, and none exists: `test_sleeping_polls`
-(`tests/modules/runstore/adapters/test_sleeping_polls.py`) proves the adapter side only. Status: open, the
-maintainer's call, because the profile allows no test that imports both.
+Positive: the board runs for real. A fake of the board's port held its own copy of the board's rules and drifted
+from them: it stored a status the board refuses and answered `blocked_by` out of order
+(`docs/project/engine-test-map/test_fake_board.md`, Finding 2). Its cases now run on the real board through
+`BoardModuleBoard` (`tests/acceptance/test_workflow_board.py`), and the one case only the fake could reach, a blocker
+id the board does not hold, was dropped as `fake-only` (`docs/project/engine-test-map/test_board.md`, Finding 6).
+Copy this: run the real adapter, and drop by name what only a stand-in could show.
 
-Missing contract: `FakeCardRepo` (`tests/fakes/fake_card_repo.py`) and `DbCardRepo`
-(`unlit/modules/board/adapters/db_card_repo.py`) share the port `CardRepo`
-(`unlit/modules/board/application/ports/card_repo.py`) and no contract test;
-`tests/modules/board/adapters/test_db_card_repo.py` proves the adapter side only. Status: open, the maintainer's call.
+Positive: a failure injected as a real condition. `am`'s plan-check tests injected a `read=` callable that raised;
+`unlit`'s give the plan file mode `000`, so the real read in the sandbox refuses it
+(`docs/project/engine-test-map/test_plan_check.md`, Finding 2). Copy this: when no edge fake can fail the call, make
+the sandbox refuse it.
 
-The risk a divergence carries. The store's `SqliteClient` (`unlit/infra/sql/client.py`) enforces the `projects`
-foreign key, so the adapters refuse a comment, a lease or a control request naming no `projects` row, where `am` stored
-it (`docs/project/engine-test-map/test_outbox.md`, Finding 3; `docs/project/engine-test-map/test_leases.md`,
-Finding 3). No fake of these adapters exists yet, because `DbOutbox` and `DbLeases` have no port (`test_outbox.md`,
-Finding 1; `test_leases.md`, Finding 1). When the first such port lands, its fake must refuse the same row, or an
-integration test will pass on a write production refuses. The adapter side is proved by
-`test_enqueue_comment_refuses_a_project_with_no_row` (`tests/modules/runstore/adapters/test_db_outbox.py`),
-`test_take_lease_refuses_a_project_with_no_row` and `test_add_control_refuses_a_project_with_no_row`
-(`tests/modules/runstore/adapters/test_db_leases.py`).
+Positive: an edge fake that is scripted, not modelled. `FakeGitPort` (`tests/fakes/fake_git.py`) answers each argv
+with what the test scripted and records the argv it was asked; it holds no rule of `unlit`'s, so it has nothing to
+drift from. What real `git` does with the same argv is proved on real repositories by the git tier
+(`tests/git/modules/workflow/adapters/test_git_cli.py`).
+
+Not a finding: the rendering tier's injected controller. A `tests/cli/` test proves only what the terminal shows for a
+`Result`, and builds the entry point around the controller it is given (`docs/project/testing.md`, section 1, the
+`rendering` row); that controller is the rendering tier's stand-in, not a fake of a port.

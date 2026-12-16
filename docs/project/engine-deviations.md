@@ -604,9 +604,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `am`'s `runtime/engine.py:339-371`. The `unlit` pins are
   `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_done_checkpoint_triggers_the_stop_and_records_no_status`,
   `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_escalated_checkpoint_triggers_the_stop_and_records_no_escalation`,
-  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_status_record_triggers_the_stop` and the row
-  `a busy status record after a clean run triggers the stop` of
-  `tests/modules/workflow/application/test_walk_task.py::test_walk_task_is_busy`.
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_status_record_triggers_the_stop` and
+  `tests/modules/workflow/adapters/test_pygents_engine.py::test_a_busy_stopped_status_propagates_and_keeps_the_first_primary`.
 - **Commit.** `8e4d09b`.
 - **Milestone 5.** The replay expects the stop's `primary` set to the story in a run whose last write of a subtask
   stayed busy; no recording of milestone 0 holds such a run, so no event line differs.
@@ -861,8 +860,10 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   phase renders `phase: None` in the comment and `--phase None` in its logs command, though the parameter is a `str`.
 - **`unlit`.** `LaneService` passes `failed_phase or ""`, as `card_outcome_comment` does: the comment's line reads
   `phase:` with no value and the logs command `--phase` with none; the lane's outcome keeps `failed_phase` `None`.
-- **Differs from.** No recording is known to reach an escalated drive with no phase. The pin is
-  `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_with_no_phase_still_posts_its_comment`.
+- **Differs from.** No recording is known to reach an escalated drive with no phase, and the real walk names a phase for
+  every escalation (`?` before any), so no test drives `LaneService` there. The pin of the rule is
+  `tests/modules/runs/application/logic/test_card_outcome_comment.py::test_the_outcome_comment_is_chosen_by_the_walk_s_status_first`,
+  row `escalated-with-no-phase`.
 - **Commit.** `8d6391d`.
 - **Milestone 5.** The replay must expect `phase:` with no value in that comment.
 
@@ -1204,7 +1205,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   back, under the class name and text of the error first raised, so every such envelope is as before. A `ValueError`
   raised anywhere else in the module propagates.
 - **Differs from.** No recording: no scenario raises one outside a read. The pin is
-  `tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`.
+  `tests/modules/runstore/application/test_record_phase.py::test_a_value_error_from_the_journal_propagates`, and
+  `tests/modules/runstore/adapters/test_runs_database.py::test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name`
+  for the refusal side.
 
 ## A run that cannot be resumed is told its own relaunch
 

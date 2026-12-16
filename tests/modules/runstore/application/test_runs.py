@@ -1,216 +1,266 @@
 """Use case: list a project's runs, or every project's."""
+import sqlite3
+from collections.abc import Callable
 from datetime import datetime, timedelta
-from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_processes import FakeProcesses
-from tests.fakes.fake_repo_folders import FakeRepoFolders
-from tests.fakes.fake_runs_reader import FakeRunsReader, ListedRun
-from tests.fakes.fake_status_reader import FakeStatusReader, StoredRun
-from tests.modules.runstore.application.helpers import HERE, NOW, controller
-from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsShown, ShowStatus
-from unlit.modules.runstore.domain.errors import RefusedValueError, StoreBusyError, StoreSchemaError
-from unlit.modules.runstore.domain.lease_row import LeaseRow
-from unlit.modules.runstore.domain.run_summary import ProgressCount, RunProgress, RunProject, RunSummary
+from tests.fakes.edges import HERE, NOW, REPO, SANDBOX
+from tests.modules.runstore.application.wired import (
+    NEWER_REFUSAL,
+    RUNS_DB,
+    UNLIT,
+    RecordedRunSeed,
+    controller,
+    newer_store,
+    rewrite_run,
+    wired,
+)
+from unlit.kernel.stop import StopSignal
+from unlit.modules.runstore.application.controller import RunstoreController
+from unlit.modules.runstore.contract import (
+    Applied,
+    ApplyControls,
+    HandOffRun,
+    HoldRun,
+    ListRuns,
+    Recorded,
+    RecordRun,
+    ReleaseRun,
+    RunHeld,
+    RunsRefused,
+    RunsShown,
+    SetLeaseHolder,
+    ShowEvents,
+    ShowStatus,
+)
+from unlit.modules.runstore.domain.run_summary import RunSummary
 
-REPO = Path("/work/repo")
-OTHER = Path("/work/other")
-STORE_ID = "0123456789abcdef0123456789abcdef"
-AS_OF = 7
-
-
-def _summary(run_id: str, started_at: datetime, repo: Path, project_id: int) -> RunSummary:
-    return RunSummary(
-        id=run_id, workflow="milestone", repo_dir=repo, base_branch="main", branch_prefix="m1/", status="started",
-        started_at=started_at, milestone_id="m-1",
-        progress=RunProgress(stories=ProgressCount(done=0, total=1), subtasks=ProgressCount(done=0, total=1), current=None),
-        project=RunProject(id=project_id, repo_dir=repo),
-    )
-
-
-A = _summary("run-a", NOW - timedelta(days=1), REPO, 1)
-B = _summary("run-b", NOW - timedelta(hours=1), OTHER, 2)
-C = _summary("run-c", NOW, REPO, 1)
-
-
-def _lease(*, host: str = HERE, pid: int = 41, age: float = 5.0, accepting: bool = True) -> LeaseRow:
-    return LeaseRow(
-        run_id="run-c", token="t1", pid=pid, host=host, acquired_at=NOW - timedelta(minutes=5),
-        heartbeat_at=NOW - timedelta(seconds=age), accepting=accepting,
-    )
-
-
-FRESH, AT_30, STALE = _lease(), _lease(age=30), _lease(age=31)
-FOREIGN_HOST, NOT_ACCEPTING = _lease(host="other-host", pid=99), _lease(accepting=False)
-
-
-def _lease_view(lease: LeaseRow, live: bool) -> dict[str, object]:
-    return {
-        "live": live, "pid": lease.pid, "host": lease.host, "heartbeat_at": lease.heartbeat_at.isoformat(),
-        "accepting": lease.accepting,
-    }
+OTHER = SANDBOX / "other"
+MISSING = SANDBOX / "missing"
+A_FILE = SANDBOX / "file"
+SEEDS = (RecordedRunSeed("run-a"), RecordedRunSeed("run-b", repository=OTHER), RecordedRunSeed("run-c"))
+LISTING = ListRuns(REPO, False, None, None)
+EVERY_PROJECT = ListRuns(REPO, True, None, None)
+HEAD = ShowEvents(None, True, None, None, None, None, None)
+SECOND = timedelta(seconds=1)
 
 
-def _entry(summary: RunSummary, lease: dict[str, object] | None = None) -> dict[str, object]:
-    return {**summary.model_dump(), "lease": lease}
+def running(
+    run_id: str,
+    *,
+    host: str = "elsewhere",
+    pid: int = 41,
+    now: datetime = NOW,
+    accepting: bool = True,
+) -> None:
+    """Leave the run `run_id` of `REPO` recorded and leased, at `now`, to `pid` on `host` by another program, its
+    control window closed unless `accepting`."""
+    runstore = wired(host=host, now=now).runstore
+    hold = runstore.hold_run(HoldRun(REPO, run_id))
+    assert isinstance(hold, RunHeld), hold
+    recorded = runstore.record_run(RecordRun(RecordedRunSeed(run_id).run_row()))
+    assert isinstance(recorded, Recorded), recorded
+    assert runstore.set_lease_holder(SetLeaseHolder(REPO, run_id, hold.token, pid)) == Applied()
+    if not accepting:
+        runstore.apply_controls(ApplyControls(hold.token, lambda: None, StopSignal()))
+    assert runstore.hand_off_run(HandOffRun(hold.token)) == Applied()
+    assert runstore.release_run(ReleaseRun(hold.token)) == Applied()
+
+
+def _seeds() -> None:
+    wired(runs=SEEDS)
+
+
+def _other_only() -> None:
+    wired(runs=(RecordedRunSeed("run-b", repository=OTHER),))
+
+
+def _nothing() -> None:
+    return None
+
+
+def _a_file() -> None:
+    A_FILE.write_text("not a folder")
+
+
+def _run_c_here() -> None:
+    running("run-c", host=HERE)
+
+
+def _run_c_closed() -> None:
+    running("run-c", host=HERE, accepting=False)
+
+
+def _run_c_other_host() -> None:
+    running("run-c", host="other-host", pid=99)
+
+
+def _two_leases() -> None:
+    running("run-a", host=HERE, now=NOW - SECOND)
+    running("run-c", host=HERE)
+
+
+def _bogus_status() -> None:
+    wired(runs=(RecordedRunSeed("run-a"),))
+    rewrite_run("run-a", status="bogus")
+
+
+def _lease(*, live: bool, host: str = HERE, pid: int = 41, heartbeat_at: datetime = NOW, accepting: bool = True):
+    return {"live": live, "pid": pid, "host": host, "heartbeat_at": heartbeat_at.isoformat(), "accepting": accepting}
+
+
+def _entry(run_id: str, repo=REPO, lease: dict[str, object] | None = None, project_id: int = 1) -> dict[str, object]:
+    return {"id": run_id, "repo_dir": repo, "project": {"id": project_id, "repo_dir": repo}, "lease": lease}
+
+
+FIRST_IN_FULL = {
+    "id": "run-c", "workflow": "task", "repo_dir": REPO, "base_branch": "main", "branch_prefix": "t",
+    "status": "started", "started_at": None, "milestone_id": None, "card_id": None, "story_id": None, "lease": None,
+    "progress": {"stories": {"done": 0, "total": 0}, "subtasks": {"done": 0, "total": 0}, "current": None},
+    "project": {"id": 1, "repo_dir": REPO},
+}
+
+
+def _bogus_refusal() -> str:
+    """Pydantic's message for `run-a`'s summary row with the status `bogus`."""
+    try:
+        RunSummary.model_validate({**FIRST_IN_FULL, "id": "run-a", "status": "bogus"})
+    except ValidationError as error:
+        return str(error)
+    raise AssertionError("RunSummary accepted the status bogus")
+
+
+BOGUS_REFUSAL = _bogus_refusal()
 
 
 def _data(*entries: dict[str, object]) -> dict[str, object]:
-    return {"runs": list(entries), "as_of_seq": AS_OF, "store_id": STORE_ID}
+    return {"runs": list(entries), "as_of_seq": None, "store_id": None}
 
 
-def _reader(*runs: ListedRun) -> FakeRunsReader:
-    return FakeRunsReader(runs, as_of_seq=AS_OF, store_id=STORE_ID)
+def _cut(shown: object, then: object) -> object:
+    """`shown` with each entry cut to the keys of the entry `then` expects at its place; any other answer as it is."""
+    if not isinstance(shown, RunsShown) or not isinstance(then, RunsShown):
+        return shown
+    expected = then.data["runs"]
+    entries = [
+        {key: entry[key] for key in (expected[at] if at < len(expected) else entry)}
+        for at, entry in enumerate(shown.data["runs"])
+    ]
+    return RunsShown({**shown.data, "runs": entries})
 
 
-def _all() -> FakeRunsReader:
-    return _reader(ListedRun(C, REPO), ListedRun(B, OTHER), ListedRun(A, REPO))
+def _filled(program: RunstoreController, then: object) -> object:
+    """`then` with `as_of_seq` the store's head and `store_id` the one a second read by `program` answers; any other
+    answer as it is."""
+    if not isinstance(then, RunsShown):
+        return then
+    head = program.events(HEAD).data["head"]
+    store_id = program.runs(EVERY_PROJECT).data["store_id"]
+    return RunsShown({**then.data, "as_of_seq": head, "store_id": store_id})
 
 
-def _raising(error: BaseException) -> FakeRunsReader:
-    return FakeRunsReader(raises=error)
-
-
-def _refusing() -> FakeRunsReader:
-    return _raising(AssertionError("read before the arguments and the folder were checked"))
-
-
-IN_REPO = FakeRepoFolders({REPO: REPO}, {REPO})
-NOWHERE = FakeRepoFolders({}, set())
-MISSING = FakeRepoFolders({Path("missing"): Path("/work/missing")}, set())
-A_FILE = FakeRepoFolders({}, set())
-
-SCHEMA_ERROR = StoreSchemaError(Path("/d/runs.db"), 1000, 1)
-BUSY_ERROR = StoreBusyError("read", 5, 10.2)
-ALIVE_41 = FakeProcesses(HERE, {41: True})
-
-
-@pytest.mark.parametrize("given, when, then", [
+@pytest.mark.parametrize("given, program, when, then", [
+    pytest.param(_seeds, {}, LISTING, RunsShown(_data(FIRST_IN_FULL, _entry("run-a"))), id="project-listing"),
+    pytest.param(_other_only, {}, LISTING, RunsShown(_data()), id="empty-project"),
     pytest.param(
-        {"runs_reader": _all(), "folders": IN_REPO}, ListRuns(REPO, False, None, None),
-        RunsShown(_data(_entry(C), _entry(A))), id="project-listing",
+        _seeds, {}, ListRuns(MISSING, True, None, None),
+        RunsShown(_data(_entry("run-c"), _entry("run-b", OTHER, project_id=2), _entry("run-a"))), id="all-projects-asks-no-folder",
     ),
     pytest.param(
-        {"runs_reader": _reader(ListedRun(B, OTHER)), "folders": IN_REPO}, ListRuns(REPO, False, None, None),
-        RunsShown(_data()), id="empty-project",
+        _run_c_here, {"now": NOW + 5 * SECOND, "alive": {41: True}}, LISTING,
+        RunsShown(_data(_entry("run-c", lease=_lease(live=True)))), id="live-lease-fresh-here",
     ),
     pytest.param(
-        {"runs_reader": _all(), "folders": NOWHERE}, ListRuns(Path("missing"), True, None, None),
-        RunsShown(_data(_entry(C), _entry(B), _entry(A))), id="all-projects-asks-no-folder",
+        _run_c_here, {"now": NOW + 30 * SECOND, "alive": {41: True}}, LISTING,
+        RunsShown(_data(_entry("run-c", lease=_lease(live=True)))), id="live-lease-boundary-30s",
     ),
     pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, FRESH)), "folders": IN_REPO, "processes": ALIVE_41},
-        ListRuns(REPO, False, None, None), RunsShown(_data(_entry(C, _lease_view(FRESH, True)))), id="live-lease-fresh-here",
-    ),
-    pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, AT_30)), "folders": IN_REPO, "processes": ALIVE_41},
-        ListRuns(REPO, False, None, None), RunsShown(_data(_entry(C, _lease_view(AT_30, True)))), id="live-lease-boundary-30s",
-    ),
-    pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, FOREIGN_HOST)), "folders": IN_REPO, "processes": FakeProcesses(HERE, {})},
-        ListRuns(REPO, False, None, None), RunsShown(_data(_entry(C, _lease_view(FOREIGN_HOST, True)))),
+        _run_c_other_host, {"now": NOW + 5 * SECOND, "alive": {}}, LISTING,
+        RunsShown(_data(_entry("run-c", lease=_lease(live=True, host="other-host", pid=99)))),
         id="live-lease-other-host-unprobed",
     ),
     pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, NOT_ACCEPTING)), "folders": IN_REPO, "processes": ALIVE_41},
-        ListRuns(REPO, False, None, None), RunsShown(_data(_entry(C, _lease_view(NOT_ACCEPTING, True)))),
-        id="live-lease-not-accepting",
+        _run_c_closed, {"now": NOW + 5 * SECOND, "alive": {41: True}}, LISTING,
+        RunsShown(_data(_entry("run-c", lease=_lease(live=True, accepting=False)))), id="live-lease-not-accepting",
     ),
     pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, STALE)), "folders": IN_REPO, "processes": ALIVE_41},
-        ListRuns(REPO, False, None, None), RunsShown(_data(_entry(C, _lease_view(STALE, False)))), id="dead-lease-stale",
+        _run_c_here, {"now": NOW + 31 * SECOND, "alive": {41: True}}, LISTING,
+        RunsShown(_data(_entry("run-c", lease=_lease(live=False)))), id="dead-lease-stale",
     ),
     pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, FRESH)), "folders": IN_REPO, "processes": FakeProcesses(HERE, {41: False})},
-        ListRuns(REPO, False, None, None), RunsShown(_data(_entry(C, _lease_view(FRESH, False)))),
-        id="dead-lease-dead-pid-here",
+        _run_c_here, {"now": NOW + 5 * SECOND, "alive": {41: False}}, LISTING,
+        RunsShown(_data(_entry("run-c", lease=_lease(live=False)))), id="dead-lease-dead-pid-here",
     ),
     pytest.param(
-        {"runs_reader": _reader(ListedRun(C, REPO, AT_30), ListedRun(A, REPO, STALE)), "folders": IN_REPO, "processes": ALIVE_41},
-        ListRuns(REPO, False, None, None),
-        RunsShown(_data(_entry(C, _lease_view(AT_30, True)), _entry(A, _lease_view(STALE, False)))),
+        _two_leases, {"now": NOW + 30 * SECOND, "alive": {41: True}}, LISTING,
+        RunsShown(_data(
+            _entry("run-c", lease=_lease(live=True)), _entry("run-a", lease=_lease(live=False, heartbeat_at=NOW - SECOND)),
+        )),
         id="one-now-for-the-listing",
     ),
     pytest.param(
-        {"runs_reader": _refusing(), "folders": NOWHERE}, ListRuns(REPO, False, 0, None),
-        RunsRefused("CliError", "--limit must be at least 1, got 0"), id="limit-zero",
+        newer_store, {}, ListRuns(REPO, False, 0, None), RunsRefused("CliError", "--limit must be at least 1, got 0"),
+        id="limit-zero",
     ),
     pytest.param(
-        {"runs_reader": _refusing(), "folders": NOWHERE}, ListRuns(REPO, False, -1, None),
-        RunsRefused("CliError", "--limit must be at least 1, got -1"), id="limit-negative",
+        newer_store, {}, ListRuns(REPO, False, -1, None), RunsRefused("CliError", "--limit must be at least 1, got -1"),
+        id="limit-negative",
     ),
     pytest.param(
-        {"runs_reader": _refusing(), "folders": NOWHERE}, ListRuns(REPO, False, None, "run-a"),
-        RunsRefused("CliError", "--before requires --limit"), id="before-without-limit",
+        newer_store, {}, ListRuns(REPO, False, None, "run-a"), RunsRefused("CliError", "--before requires --limit"),
+        id="before-without-limit",
     ),
     pytest.param(
-        {"runs_reader": _refusing(), "folders": MISSING}, ListRuns(Path("missing"), False, None, None),
-        RunsRefused("RepoDirError", "--repo-dir 'missing' is not a directory (resolved to /work/missing)"),
+        _nothing, {}, ListRuns(MISSING, False, None, None),
+        RunsRefused("RepoDirError", f"--repo-dir '{MISSING}' is not a directory (resolved to {MISSING.resolve()})"),
         id="repo-dir-missing",
     ),
     pytest.param(
-        {"runs_reader": _refusing(), "folders": A_FILE}, ListRuns(Path("/work/file"), False, None, None),
-        RunsRefused("RepoDirError", "--repo-dir '/work/file' is not a directory (resolved to /work/file)"),
+        _a_file, {}, ListRuns(A_FILE, False, None, None),
+        RunsRefused("RepoDirError", f"--repo-dir '{A_FILE}' is not a directory (resolved to {A_FILE.resolve()})"),
         id="repo-dir-is-a-file",
     ),
     pytest.param(
-        {"runs_reader": _all(), "folders": IN_REPO}, ListRuns(REPO, False, 1, "yesterday"),
+        _seeds, {}, ListRuns(REPO, False, 1, "yesterday"),
         RunsRefused(
             "UnknownRunError",
             "--before 'yesterday' is neither a run id nor an ISO 8601 timestamp (pass the last run id of the previous page)",
         ),
         id="unknown-cursor",
     ),
-    pytest.param(
-        {"runs_reader": _raising(SCHEMA_ERROR)}, ListRuns(REPO, True, None, None),
-        RunsRefused("StoreSchemaError", str(SCHEMA_ERROR)), id="store-schema",
-    ),
-    pytest.param(
-        {"runs_reader": _raising(BUSY_ERROR)}, ListRuns(REPO, True, None, None),
-        RunsRefused("StoreBusyError", str(BUSY_ERROR)), id="store-busy",
-    ),
-    pytest.param(
-        {"runs_reader": _raising(RefusedValueError("ValueError", "1 validation error for RunSummary"))}, ListRuns(REPO, True, None, None),
-        RunsRefused("ValueError", "1 validation error for RunSummary"), id="validation",
-    ),
+    pytest.param(newer_store, {}, EVERY_PROJECT, RunsRefused("StoreSchemaError", NEWER_REFUSAL), id="store-schema"),
+    pytest.param(_bogus_status, {}, EVERY_PROJECT, RunsRefused("ValidationError", BOGUS_REFUSAL), id="validation"),
 ])
-def test_runs(given, when, then):
-    assert controller(**given).runs(when) == then
+def test_runs(given: Callable[[], None], program, when, then):
+    """`given` writes the store; `program` wires the reading program."""
+    given()
+    runstore = controller(**program)
+    shown = runstore.runs(when)
+    assert _cut(shown, then) == _filled(runstore, then)
 
 
 def test_one_now_judges_the_whole_listing():
-    clock = FakeClock(NOW)
-    reader = _reader(ListedRun(C, REPO, AT_30), ListedRun(A, REPO, STALE))
-    shown = controller(runs_reader=reader, folders=IN_REPO, processes=ALIVE_41, clock=clock).runs(ListRuns(REPO, False, None, None))
-    assert (clock.reads, reader.calls, [entry["lease"]["live"] for entry in shown.data["runs"]]) == (
-        1, [(REPO, None, None)], [True, False]
-    )
+    _two_leases()
+    w = wired(now=NOW + 30 * SECOND, alive={41: True})
+    reads = w.fakes.clock.reads
 
+    shown = w.runstore.runs(LISTING)
 
-def _tree(run_id: str) -> dict[str, object]:
-    return {
-        "id": run_id, "workflow": "milestone", "repo_dir": REPO, "base_branch": "main", "branch_prefix": "m1/",
-        "status": "started", "started_at": NOW, "milestone_id": "m-1",
-        "config": {"story_id": None, "isolation_warning": None}, "stories": [],
-    }
+    assert (w.fakes.clock.reads - reads, [entry["lease"]["live"] for entry in shown.data["runs"]]) == (1, [True, False])
 
 
 def test_the_first_run_listed_is_the_one_status_defaults_to():
-    status_reader = FakeStatusReader(
-        (StoredRun("run-a", REPO, _tree("run-a")), StoredRun("run-c", REPO, _tree("run-c"))), as_of_seq=AS_OF, store_id=STORE_ID
-    )
-    both = controller(reader=status_reader, runs_reader=_reader(ListedRun(C, REPO), ListedRun(A, REPO)), folders=IN_REPO)
-    listed, shown = both.runs(ListRuns(REPO, False, None, None)), both.status(ShowStatus(None, REPO))
+    runstore = controller(runs=(RecordedRunSeed("run-a"), RecordedRunSeed("run-c")))
+
+    listed, shown = runstore.runs(LISTING), runstore.status(ShowStatus(None, REPO))
+
     assert (listed.data["runs"][0]["id"], shown.data["run"]["id"]) == ("run-c", "run-c")
 
 
 def test_an_error_the_controller_does_not_handle_propagates():
-    with pytest.raises(RuntimeError, match="boom"):
-        controller(runs_reader=_raising(RuntimeError("boom"))).runs(ListRuns(REPO, True, None, None))
-
-
-def test_a_value_error_that_is_no_refusal_propagates():
-    with pytest.raises(ValueError, match="a bug"):
-        controller(runs_reader=_raising(ValueError("a bug"))).runs(ListRuns(REPO, True, None, None))
+    UNLIT.mkdir(parents=True)
+    RUNS_DB.write_bytes(b"this is not a database")
+    with pytest.raises(sqlite3.DatabaseError, match="not a database"):
+        controller().runs(EVERY_PROJECT)

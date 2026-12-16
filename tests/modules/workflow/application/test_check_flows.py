@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.modules.workflow.application.helpers import walk_parts
+from tests.modules.workflow.application.wired import controller
 from unlit.modules.workflow.contract import CheckFlows, DeclarationProblem, FlowsChecked, FlowsRefused
 
 TASK = {"name": "task", "remove": ["validate_plan"]}
@@ -26,4 +26,4 @@ NO_STEP = "names no built-in step; they are: explore, spec, validate_spec, plan,
 ])
 def test_check_flows(given, when, then):
     assert when.flows == given
-    assert walk_parts().controller.check_flows(when) == then
+    assert controller().check_flows(when) == then

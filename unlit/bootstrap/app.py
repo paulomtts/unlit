@@ -1,7 +1,4 @@
 import importlib.metadata
-import os
-import sys
-import time
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -9,9 +6,20 @@ from pathlib import Path
 from typer import Typer
 
 from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
+from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.harness_isolation_probe import HarnessIsolationProbe
 from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
 from unlit.bootstrap.migrations import MIGRATIONS
+from unlit.bootstrap.ports import (
+    BoardPorts,
+    HarnessPorts,
+    Ports,
+    ProfilePorts,
+    ProjectsPorts,
+    RunsPorts,
+    RunstorePorts,
+    WorkflowPorts,
+)
 from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
 from unlit.bootstrap.settings import Settings
@@ -41,15 +49,11 @@ from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.cli.commands import workflow as workflow_commands
-from unlit.infra.child_processes import ChildProcesses
-from unlit.infra.clock import SystemClock
-from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
-from unlit.infra.held_folders import HeldFolders
-from unlit.infra.ids import RandomIds
-from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
+from unlit.kernel.identifiers import IdSource
 from unlit.kernel.stop import StopSignal
+from unlit.kernel.time import Clock
 from unlit.modules.board.adapters.db_board_loader import DbBoardLoader
 from unlit.modules.board.adapters.db_card_repo import DbCardRepo
 from unlit.modules.board.adapters.db_comment_repo import DbCommentRepo
@@ -71,18 +75,11 @@ from unlit.modules.board.application.services.link_service import LinkService
 from unlit.modules.board.application.services.ref_service import RefService
 from unlit.modules.board.application.services.snapshot_service import SnapshotService
 from unlit.modules.board.application.services.tag_service import TagService
-from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
-from unlit.modules.harness.adapters.fork_detacher import ForkDetacher
-from unlit.modules.harness.adapters.interpreter_reexec import InterpreterReexec
-from unlit.modules.harness.adapters.isolating_launcher import IsolatingLauncher
-from unlit.modules.harness.adapters.launchers import Launchers
 from unlit.modules.harness.adapters.local_detach_files import LocalDetachFiles
 from unlit.modules.harness.adapters.local_log_tail import LocalLogTail
-from unlit.modules.harness.adapters.local_process_launcher import LocalProcessLauncher
 from unlit.modules.harness.adapters.process_lock import ProcessLocks
 from unlit.modules.harness.adapters.process_project_locks import ProcessProjectLocks
 from unlit.modules.harness.adapters.runstore_run_folders import RunstoreRunFolders
-from unlit.modules.harness.adapters.subprocess_probe_runner import SubprocessProbeRunner
 from unlit.modules.harness.application.controller import HarnessController
 from unlit.modules.harness.application.services.detach_service import DetachService
 from unlit.modules.harness.application.services.isolation_service import IsolationService
@@ -90,7 +87,6 @@ from unlit.modules.harness.application.services.launch_service import LaunchServ
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
-from unlit.modules.harness.domain.launcher_form import LauncherForm
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -161,7 +157,6 @@ from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
-from unlit.modules.runstore.adapters.sleeping_polls import SleepingPolls
 from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.application.controller import RunstoreController
@@ -179,7 +174,6 @@ from unlit.modules.runstore.application.services.watch_service import WatchServi
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 from unlit.modules.workflow.adapters.board_module_board import BoardModuleBoard
 from unlit.modules.workflow.adapters.disk_files import DiskFiles
-from unlit.modules.workflow.adapters.git_cli import GitCli
 from unlit.modules.workflow.adapters.harness_launcher import HarnessLauncher
 from unlit.modules.workflow.adapters.harness_repository_lock import HarnessRepositoryLock
 from unlit.modules.workflow.adapters.local_dispatch_files import LocalDispatchFiles
@@ -189,8 +183,6 @@ from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFile
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
 from unlit.modules.workflow.adapters.runstore_recorded_runs import RunstoreRecordedRuns
-from unlit.modules.workflow.adapters.subprocess_command_runner import SubprocessCommandRunner
-from unlit.modules.workflow.adapters.system_sleeper import SystemSleeper
 from unlit.modules.workflow.adapters.temp_scratch import TempScratch
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
@@ -217,9 +209,6 @@ from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 
-STDOUT = 1
-"""The descriptor a followed stream is printed to."""
-
 
 @dataclass
 class App:
@@ -236,6 +225,7 @@ class App:
     workflow_board: BoardModuleBoard
     workflow: WorkflowController
     runs: RunsController
+    ports: Ports
     argv_warnings: tuple[str, ...] = ()
 
     @property
@@ -244,21 +234,24 @@ class App:
         return self.settings.verify_json
 
 
-def build_app(settings: Settings) -> App:
+def build_app(settings: Settings, edges: Edges | None = None) -> App:
+    """The app over `edges`, or over `real_edges(settings)` when none is given; it builds none of the edges itself."""
+    if edges is None:
+        edges = real_edges(settings)
     version = importlib.metadata.version("unlit")
     files = LocalFiles()
-    clock = SystemClock()
-    ids = RandomIds()
+    clock = edges.clock
+    ids = edges.ids
     store = SqliteClient(settings.data_dir / "unlit.db", MIGRATIONS)
 
-    profile = _profile(files=files)
-    projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
-    board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
-    runstore, run_store = _runstore(settings=settings, files=files, clock=clock, ids=ids, version=version)
-    harness = _harness(files=files, clock=clock, runstore=runstore, data_dir=settings.data_dir)
+    profile_ports, profile = _profile(files=files)
+    projects_ports, projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
+    board_ports, board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
+    harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
-    workflow = _workflow(files=files, clock=clock, harness=harness, runstore=runstore, board=workflow_board)
-    runs = _runs(
+    workflow_ports, workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
+    runs_ports, runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
@@ -278,125 +271,140 @@ def build_app(settings: Settings) -> App:
         workflow_board=workflow_board,
         workflow=workflow,
         runs=runs,
+        ports=Ports(
+            profile=profile_ports,
+            projects=projects_ports,
+            board=board_ports,
+            runstore=runstore_ports,
+            harness=harness_ports,
+            workflow=workflow_ports,
+            runs=runs_ports,
+        ),
     )
 
 
-def _profile(*, files: LocalFiles) -> ProfileController:
-    profile_file = TomlProfileFile(files)
+def _profile(*, files: LocalFiles) -> tuple[ProfilePorts, ProfileController]:
+    ports = ProfilePorts(file=TomlProfileFile(files))
 
-    profile_service = ProfileService(profile_file)
+    profile_service = ProfileService(ports.file)
 
-    return ProfileController(profile_service)
+    return ports, ProfileController(profile_service)
 
 
-def _projects(*, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, store: SqliteClient) -> ProjectsController:
-    project_repo = DbProjectRepo(store)
-    document_backups = LocalDocumentBackups(files, settings.data_dir / "docs")
-    data_folder = LocalDataFolder(store, files, settings.data_dir)
+def _projects(
+    *, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient
+) -> tuple[ProjectsPorts, ProjectsController]:
+    ports = ProjectsPorts(
+        repo=DbProjectRepo(store),
+        backups=LocalDocumentBackups(files, settings.data_dir / "docs"),
+        folder=LocalDataFolder(store, files, settings.data_dir),
+    )
 
     project_service = ProjectService(
-        repo=project_repo,
+        repo=ports.repo,
         clock=clock,
         ids=ids,
-        backups=document_backups,
-        folder=data_folder,
+        backups=ports.backups,
+        folder=ports.folder,
     )
 
-    return ProjectsController(project_service)
+    return ports, ProjectsController(project_service)
 
 
 def _board(
-    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, store: SqliteClient, projects: ProjectsController
-) -> BoardController:
-    card_repo = DbCardRepo(store)
-    comment_repo = DbCommentRepo(store)
-    ref_repo = DbRefRepo(store)
-    issue_repo = DbIssueRepo(store)
-    document_repo = DbDocumentRepo(store)
-    tag_repo = DbTagRepo(store)
-    board_loader = DbBoardLoader(store)
-    current_project = ProjectsCurrentProject(projects)
-    document_backups = BoardDocumentBackups(files, settings.data_dir / "docs")
-    source_files = LocalSourceFiles(files)
-    snapshot_file = LocalSnapshotFile(files)
+    *, settings: Settings, files: LocalFiles, clock: Clock, ids: IdSource, store: SqliteClient, projects: ProjectsController
+) -> tuple[BoardPorts, BoardController]:
+    ports = BoardPorts(
+        cards=DbCardRepo(store),
+        comments=DbCommentRepo(store),
+        refs=DbRefRepo(store),
+        issues=DbIssueRepo(store),
+        documents=DbDocumentRepo(store),
+        tags=DbTagRepo(store),
+        loader=DbBoardLoader(store),
+        current=ProjectsCurrentProject(projects),
+        backups=BoardDocumentBackups(files, settings.data_dir / "docs"),
+        sources=LocalSourceFiles(files),
+        snapshots=LocalSnapshotFile(files),
+    )
 
     link_service = LinkService(
-        cards=card_repo,
-        issues=issue_repo,
-        comments=comment_repo,
-        documents=document_repo,
-        backups=document_backups,
-        refs=ref_repo,
+        cards=ports.cards,
+        issues=ports.issues,
+        comments=ports.comments,
+        documents=ports.documents,
+        backups=ports.backups,
+        refs=ports.refs,
     )
     issue_service = IssueService(
-        issues=issue_repo,
-        cards=card_repo,
-        current=current_project,
+        issues=ports.issues,
+        cards=ports.cards,
+        current=ports.current,
         clock=clock,
         ids=ids,
-        comments=comment_repo,
-        refs=ref_repo,
+        comments=ports.comments,
+        refs=ports.refs,
         links=link_service,
     )
     comment_service = CommentService(
-        comments=comment_repo,
-        cards=card_repo,
-        current=current_project,
+        comments=ports.comments,
+        cards=ports.cards,
+        current=ports.current,
         clock=clock,
         ids=ids,
         author=settings.author,
         links=link_service,
     )
     document_service = DocumentService(
-        documents=document_repo,
-        sources=source_files,
-        backups=document_backups,
-        current=current_project,
+        documents=ports.documents,
+        sources=ports.sources,
+        backups=ports.backups,
+        current=ports.current,
         clock=clock,
         ids=ids,
-        cards=card_repo,
-        tags=tag_repo,
-        refs=ref_repo,
+        cards=ports.cards,
+        tags=ports.tags,
+        refs=ports.refs,
         links=link_service,
     )
     card_service = CardService(
-        repo=card_repo,
-        current=current_project,
+        repo=ports.cards,
+        current=ports.current,
         clock=clock,
         ids=ids,
         issues=issue_service,
-        comments=comment_repo,
+        comments=ports.comments,
         documents=document_service,
-        refs=ref_repo,
+        refs=ports.refs,
         links=link_service,
     )
     snapshot_service = SnapshotService(
-        current=current_project,
-        cards=card_repo,
-        issues=issue_repo,
-        comments=comment_repo,
-        tags=tag_repo,
-        refs=ref_repo,
+        current=ports.current,
+        cards=ports.cards,
+        issues=ports.issues,
+        comments=ports.comments,
+        tags=ports.tags,
+        refs=ports.refs,
         documents=document_service,
     )
     import_service = ImportService(
-        files=snapshot_file,
-        current=current_project,
-        cards=card_repo,
-        issues=issue_repo,
-        documents=document_repo,
-        comments=comment_repo,
-        backups=document_backups,
-        loader=board_loader,
+        files=ports.snapshots,
+        current=ports.current,
+        cards=ports.cards,
+        issues=ports.issues,
+        documents=ports.documents,
+        comments=ports.comments,
+        backups=ports.backups,
+        loader=ports.loader,
         ids=ids,
         clock=clock,
-        sources=source_files,
+        sources=ports.sources,
         links=link_service,
     )
-    tag_service = TagService(tags=tag_repo, cards=card_repo, current=current_project)
-    ref_service = RefService(refs=ref_repo, cards=card_repo, current=current_project)
+    tag_service = TagService(tags=ports.tags, cards=ports.cards, current=ports.current)
+    ref_service = RefService(refs=ports.refs, cards=ports.cards, current=ports.current)
 
-    return BoardController(
+    return ports, BoardController(
         service=card_service,
         issues=issue_service,
         comments=comment_service,
@@ -409,8 +417,10 @@ def _board(
 
 
 def _runstore(
-    *, settings: Settings, files: LocalFiles, clock: SystemClock, ids: RandomIds, version: str
-) -> tuple[RunstoreController, SqliteClient]:
+    *, settings: Settings, files: LocalFiles, edges: Edges, version: str
+) -> tuple[RunstorePorts, RunstoreController, SqliteClient]:
+    clock = edges.clock
+    ids = edges.ids
     layout = StoreLayout(settings.data_dir)
     db_path = layout.db_path
     run_store = SqliteClient(db_path, ())
@@ -419,41 +429,7 @@ def _runstore(
     events = DbEvents(run_store)
     leases = DbLeases(run_store)
     projects = DbProjects(run_store, files)
-    status_reader = DbStatusReader(
-        database=database,
-        queries=queries,
-        events=events,
-        leases=leases,
-        projects=projects,
-        replay=RunReplay(),
-    )
-    runs_reader = DbRunsReader(
-        database=database,
-        queries=queries,
-        events=events,
-        leases=leases,
-        projects=projects,
-    )
-    events_reader = DbEventsReader(
-        database=database,
-        queries=queries,
-        events=events,
-        projects=projects,
-    )
-    logs_reader = DbLogsReader(
-        database=database,
-        queries=queries,
-        projects=projects,
-    )
-    watch_reader = DbWatchReader(
-        database=database,
-        queries=queries,
-        events=events,
-        projects=projects,
-    )
-    attempt_files = LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout)
-    folders = LocalRepoFolders(files)
-    processes = LocalProcesses()
+    processes = edges.processes
     holds = DbRunHolds(
         client=run_store,
         database=database,
@@ -468,67 +444,109 @@ def _runstore(
         ids=ids,
         processes=processes,
         replay=RunReplay(),
-        retry=BusyRetry(),
+        retry=BusyRetry(sleep=edges.sleeper.sleep),
         lease=Lease,
         control=LiveControl,
         journal=StoreRunJournal,
     )
-    reads = DbRunReads(
-        database=database,
-        projects=projects,
-        leases=leases,
-        events=events,
-        checkpoints=DbCheckpoints(run_store),
-        outbox=DbOutbox(run_store),
-        queries=queries,
-        replay=RunReplay(),
+    ports = RunstorePorts(
+        status_reader=DbStatusReader(
+            database=database,
+            queries=queries,
+            events=events,
+            leases=leases,
+            projects=projects,
+            replay=RunReplay(),
+        ),
+        runs_reader=DbRunsReader(
+            database=database,
+            queries=queries,
+            events=events,
+            leases=leases,
+            projects=projects,
+        ),
+        events_reader=DbEventsReader(
+            database=database,
+            queries=queries,
+            events=events,
+            projects=projects,
+        ),
+        logs_reader=DbLogsReader(
+            database=database,
+            queries=queries,
+            projects=projects,
+        ),
+        watch_reader=DbWatchReader(
+            database=database,
+            queries=queries,
+            events=events,
+            projects=projects,
+        ),
+        attempt_files=LocalAttemptFiles(tree=LocalRunTree(layout, files), layout=layout),
+        folders=LocalRepoFolders(files),
+        holds=holds,
+        reads=DbRunReads(
+            database=database,
+            projects=projects,
+            leases=leases,
+            events=events,
+            checkpoints=DbCheckpoints(run_store),
+            outbox=DbOutbox(run_store),
+            queries=queries,
+            replay=RunReplay(),
+        ),
+        backups=SqliteBackups(database=database, layout=layout, tree=LocalRunTree(layout, files), files=files),
+        control_requests=DbControlRequests(
+            client=run_store, database=database, projects=projects, queries=queries, leases=leases, events=events
+        ),
+        store_folders=LocalRunTree(layout, files),
+        journal=holds,
     )
 
     status_service = StatusService(
-        reader=status_reader,
-        folders=folders,
+        reader=ports.status_reader,
+        folders=ports.folders,
         clock=clock,
         processes=processes,
     )
     runs_service = RunsService(
-        reader=runs_reader,
-        folders=folders,
+        reader=ports.runs_reader,
+        folders=ports.folders,
         clock=clock,
         processes=processes,
     )
     events_service = EventsService(
-        reader=events_reader,
-        folders=folders,
+        reader=ports.events_reader,
+        folders=ports.folders,
     )
 
     logs_service = LogsService(
-        reader=logs_reader,
-        files=attempt_files,
-        folders=folders,
-        polls=SleepingPolls(output=STDOUT),
+        reader=ports.logs_reader,
+        files=ports.attempt_files,
+        folders=ports.folders,
+        polls=edges.logs_polls,
     )
     watch_service = WatchService(
-        reader=watch_reader,
-        folders=folders,
-        polls=SleepingPolls(output=STDOUT),
+        reader=ports.watch_reader,
+        folders=ports.folders,
+        polls=edges.watch_polls,
         version=version,
         runs_dir=layout.runs_path,
     )
     backup_service = BackupService(
-        backups=SqliteBackups(database=database, layout=layout, tree=LocalRunTree(layout, files), files=files),
+        backups=ports.backups,
         clock=clock,
     )
-    store_folders_service = StoreFoldersService(layout, LocalRunTree(layout, files))
+    store_folders_service = StoreFoldersService(layout, ports.store_folders)
     control_service = ControlService(
-        reader=DbControlRequests(
-            client=run_store, database=database, projects=projects, queries=queries, leases=leases, events=events
-        ),
-        folders=folders,
+        reader=ports.control_requests,
+        folders=ports.folders,
         clock=clock,
         processes=processes,
     )
 
     return (
+        ports,
         RunstoreController(
             status=status_service,
             runs=runs_service,
@@ -537,40 +555,34 @@ def _runstore(
             watch=watch_service,
             backup=backup_service,
             folders=store_folders_service,
-            journal=JournalService(holds),
+            journal=JournalService(ports.journal),
             control=control_service,
-            holds=HoldService(holds, folders),
-            reads=RecordReadService(reader=reads, folders=folders, clock=clock, processes=processes),
+            holds=HoldService(ports.holds, ports.folders),
+            reads=RecordReadService(reader=ports.reads, folders=ports.folders, clock=clock, processes=processes),
         ),
         run_store,
     )
 
 
-def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreController, data_dir: Path) -> HarnessController:
-    log_tail = LocalLogTail(files)
-    reexec = InterpreterReexec(sys.executable)
-    run_folders = RunstoreRunFolders(runstore)
-    detach_files = LocalDetachFiles()
-    detacher = ForkDetacher()
-    project_locks = ProcessProjectLocks(ProcessLocks(data_dir))
-    child_processes = ChildProcesses()
-    direct_launcher = DirectLauncher(child_processes, time.monotonic)
-    launchers = Launchers(
-        direct_launcher,
-        IsolatingLauncher(direct_launcher, LauncherForm.of("bwrap")),
-        IsolatingLauncher(direct_launcher, LauncherForm.of("unshare")),
+def _harness(
+    *, files: LocalFiles, edges: Edges, runstore: RunstoreController, data_dir: Path
+) -> tuple[HarnessPorts, HarnessController]:
+    clock = edges.clock
+    ports = HarnessPorts(
+        log_tail=LocalLogTail(files),
+        run_folders=RunstoreRunFolders(runstore),
+        detach_files=LocalDetachFiles(),
+        project_locks=ProcessProjectLocks(ProcessLocks(data_dir)),
     )
-    temps = HeldFolders(data_dir / "tmp", FlockFiles())
-    process_launcher = LocalProcessLauncher(launchers, child_processes, temps, os.environ)
 
-    limit_service = LimitService(log_tail, clock)
-    reexec_neutral_service = ReexecNeutralService(reexec)
-    detach_service = DetachService(folders=run_folders, files=detach_files, detacher=detacher)
-    isolation_service = IsolationService(SubprocessProbeRunner(child_processes))
-    lock_service = LockService(project_locks)
-    launch_service = LaunchService(process_launcher, isolation_service, limit_service)
+    limit_service = LimitService(ports.log_tail, clock)
+    reexec_neutral_service = ReexecNeutralService(edges.reexec)
+    detach_service = DetachService(folders=ports.run_folders, files=ports.detach_files, detacher=edges.detacher)
+    isolation_service = IsolationService(edges.probes)
+    lock_service = LockService(ports.project_locks)
+    launch_service = LaunchService(edges.launcher, isolation_service, limit_service)
 
-    return HarnessController(
+    return ports, HarnessController(
         limits=limit_service,
         reexec_neutral=reexec_neutral_service,
         detach=detach_service,
@@ -581,67 +593,77 @@ def _harness(*, files: LocalFiles, clock: SystemClock, runstore: RunstoreControl
 
 
 def _workflow(
-    *, files: LocalFiles, clock: SystemClock, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
-) -> WorkflowController:
-    git = GitCli()
-    disk = DiskFiles(files)
-    lock = HarnessRepositoryLock(harness)
-    journal = RunstoreJournal(runstore)
-    recorded = RunstoreRecordedRuns(runstore)
-    roles = PackagedRoleFiles(files)
-    attempts = AttemptService(LocalDispatchFiles(files))
+    *, files: LocalFiles, edges: Edges, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
+) -> tuple[WorkflowPorts, WorkflowController]:
+    clock = edges.clock
+    git = edges.git
+    ports = WorkflowPorts(
+        files=DiskFiles(files),
+        lock=HarnessRepositoryLock(harness),
+        journal=RunstoreJournal(runstore),
+        recorded=RunstoreRecordedRuns(runstore),
+        roles=PackagedRoleFiles(files),
+        dispatch_files=LocalDispatchFiles(files),
+        launcher=HarnessLauncher(harness),
+        logs=LocalSuiteLogs(files),
+        board=board,
+        repo_docs=LocalRepoDocReader(files),
+        scratch=TempScratch(),
+        engine=PygentsEngine(),
+    )
+
+    attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
-    launcher = HarnessLauncher(harness)
-    sleeper = SystemSleeper()
-    runner = SubprocessCommandRunner(ChildProcesses(), dict(os.environ), files)
-    logs = LocalSuiteLogs(files)
-    verify = VerifyService(runner, logs)
-    checks = CheckService(runner, logs, disk, git)
-    worktree = WorktreeService(git, disk, lock, StaleBaseService(git, lock))
-    merge_gate = MergeGateService(git, disk)
-    rollup = RollupService(board)
+    sleeper = edges.sleeper
+    runner = edges.commands
+    verify = VerifyService(runner, ports.logs)
+    checks = CheckService(runner, ports.logs, ports.files, git)
+    worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
+    merge_gate = MergeGateService(git, ports.files)
+    rollup = RollupService(ports.board)
     declared = DeclaredWorkflowsService(
         worktree,
-        PlanCheckService(disk),
-        DocsCommitService(git, disk, DocsBackfillService(git, TempScratch(), clock)),
+        PlanCheckService(ports.files),
+        DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, clock)),
         rollup,
         verify,
         merge_gate,
         checks,
-        roles,
+        ports.roles,
     )
 
     def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
         return AgentRunnerService(
-            roles=roles, launcher=launcher, journal=journal, attempts=attempts, gates=gates, clock=clock,
-            settings=settings, sleeper=sleeper, stop=stop, recorded=recorded, cancelled=ThreadBridge.cancelled,
+            roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
+            settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
-        return CheckpointService(journal=journal, attempts=attempts, wall_clock=clock, run=run, recorded=recorded)
+        return CheckpointService(journal=ports.journal, attempts=attempts, wall_clock=clock, run=run, recorded=ports.recorded)
 
     def steps(settings: StepSettings) -> StepRunnerService:
         return StepRunnerService(
-            journal=journal, attempts=attempts, gates=gates, clock=clock, settings=settings, cancelled=ThreadBridge.cancelled,
+            journal=ports.journal, attempts=attempts, gates=gates, clock=clock, settings=settings,
+            cancelled=ThreadBridge.cancelled,
         )
 
     walk = WalkService(
-        engine=PygentsEngine(),
+        engine=ports.engine,
         workflows=declared,
         worktree=worktree,
-        files=disk,
-        repo_docs=LocalRepoDocReader(files),
+        files=ports.files,
+        repo_docs=ports.repo_docs,
         agent_runner=agent_runner,
         checkpoints=checkpoints,
         steps=steps,
         clock=clock,
     )
-    return WorkflowController(
+    return ports, WorkflowController(
         walk,
         worktree=worktree,
         integrate=IntegrateService(git, worktree),
         merge_gate=merge_gate,
-        repository=RepositoryGitService(git, lock),
+        repository=RepositoryGitService(git, ports.lock),
         suite=SuiteVerdictService(verify),
         checks=checks,
         rollup=rollup,
@@ -652,84 +674,88 @@ def _workflow(
 def _runs(
     *,
     settings: Settings,
-    clock: SystemClock,
+    clock: Clock,
     runstore: RunstoreController,
     harness: HarnessController,
     workflow: WorkflowController,
     board: BoardModuleBoard,
     profile: ProfileController,
-) -> RunsController:
+) -> tuple[RunsPorts, RunsController]:
     layout = StoreLayout(settings.data_dir)
-    records = RunstoreRunRecords(runstore)
-    outbox = RunstoreOutboxRecords(runstore)
-    board_port = BoardModuleRunsBoard(board)
-    steps = WorkflowControllerSteps(workflow)
-    detacher = HarnessRunDetacher(harness)
-    isolation = HarnessIsolationProbe(harness)
-    graph = GrafoGraphRunner()
+
+    def walker(run: Run) -> WorkflowSubtaskWalker:
+        return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
+
+    ports = RunsPorts(
+        records=RunstoreRunRecords(runstore),
+        outbox=RunstoreOutboxRecords(runstore),
+        board=BoardModuleRunsBoard(board),
+        steps=WorkflowControllerSteps(workflow),
+        detacher=HarnessRunDetacher(harness),
+        isolation=HarnessIsolationProbe(harness),
+        graph=GrafoGraphRunner(),
+        settings=ProfileRunSettings(profile),
+        walker=walker,
+    )
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
     phases = AgentPhases(
         task=described["task"].agent_phases,
         milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
     )
 
-    def walker(run: Run) -> WorkflowSubtaskWalker:
-        return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
-
     def drivers(run: Run) -> SubtaskDriveService:
-        return SubtaskDriveService(walker(run))
+        return SubtaskDriveService(ports.walker(run))
 
-    comments = CommentOutboxService(outbox, board_port, clock)
+    comments = CommentOutboxService(ports.outbox, ports.board, clock)
     posters = partial(RunCommentService, comments, clock)
 
     def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
-        bases = BasesService(steps, walker(run), records)
+        bases = BasesService(ports.steps, ports.walker(run), ports.records)
         lane = LaneService(
-            records, board_port, bases, BaseOnlyLaneService(bases, records, poster), drivers(run), StoryRecorderService,
-            poster,
+            ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), drivers(run),
+            StoryRecorderService, poster,
         )
-        return SuperviseService(graph, lane)
+        return SuperviseService(ports.graph, lane)
 
     def integrations(run: Run) -> IntegrationService:
-        return IntegrationService(steps, walker(run), records)
+        return IntegrationService(ports.steps, ports.walker(run), ports.records)
 
-    upkeep = RepositoryUpkeepService(steps)
-    census = StoryCensusService(steps)
-    milestone_resume = MilestoneResumeService(records)
+    upkeep = RepositoryUpkeepService(ports.steps)
+    census = StoryCensusService(ports.steps)
+    milestone_resume = MilestoneResumeService(ports.records)
     engine = MilestoneEngineService(
-        records, PlanRecordService(records), upkeep, milestone_resume, comments, posters, supervisors, integrations,
-        clock, steps.workflow_digests,
+        ports.records, PlanRecordService(ports.records), upkeep, milestone_resume, comments, posters, supervisors,
+        integrations, clock, ports.steps.workflow_digests,
     )
-    story_preflights = StoryPreflightService(records, board_port, clock, upkeep, census)
-    milestone_preflights = MilestonePreflightService(records, board_port, clock, milestone_resume, upkeep, census)
-    board_preflights = BoardPreflightService(records, board_port, steps, clock)
-    card_preflights = CardPreflightService(records, board_port, clock, CardBranchService(steps))
+    story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
+    milestone_preflights = MilestonePreflightService(ports.records, ports.board, clock, milestone_resume, upkeep, census)
+    board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock)
+    card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
-    cards = CardRunService(card_preflights, records, drivers, comments, clock)
-    board_runs = BoardRunService(board_preflights, milestones.run_async, graph)
-    task_resumes = TaskResumeService(records, board_port, drivers, comments, clock, steps.workflow_digests)
+    cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)
+    board_runs = BoardRunService(board_preflights, milestones.run_async, ports.graph)
+    task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
 
-    return RunsController(
+    return ports, RunsController(
         cards,
         StoryRunService(story_preflights, engine),
         milestones,
         board_runs,
         DetachRunService(
-            cards, card_preflights, story_preflights, milestone_preflights, engine, records, detacher,
-            HandOffService(records, detacher),
+            cards, card_preflights, story_preflights, milestone_preflights, engine, ports.records, ports.detacher,
+            HandOffService(ports.records, ports.detacher),
         ),
-        DetachBoardService(board_preflights, board_runs, detacher, clock),
-        DryRunService(board_port, census, board_preflights),
-        control=RunsControlService(records),
-        reset=ResetService(records, clock),
-        resume=ResumeService(records, clock, isolation, task_resumes, milestones, phases=phases),
+        DetachBoardService(board_preflights, board_runs, ports.detacher, clock),
+        DryRunService(ports.board, census, board_preflights),
+        control=RunsControlService(ports.records),
+        reset=ResetService(ports.records, clock),
+        resume=ResumeService(ports.records, clock, ports.isolation, task_resumes, milestones, phases=phases),
         flags=RunFlagsService(
-            records, RunSettingsService(ProfileRunSettings(profile)), phases, isolation=isolation,
-            base=BaseBranchService(steps), workflows=steps,
+            ports.records, RunSettingsService(ports.settings), phases, isolation=ports.isolation,
+            base=BaseBranchService(ports.steps), workflows=ports.steps,
         ),
-        check=ShapeCheckService(records, board_port),
+        check=ShapeCheckService(ports.records, ports.board),
     )
-
 
 
 def _cli() -> Typer:

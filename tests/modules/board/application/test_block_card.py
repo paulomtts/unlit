@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -40,7 +40,7 @@ from unlit.modules.board.contract import (
     Unknown,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="Mine")
 C2 = a_card(id=C2_ID, title="Theirs")
 K2 = a_card(id=K2_ID, title="Other")
@@ -77,7 +77,7 @@ def _block(card_id: str, blocker_id: str, cwd: Path = HERE) -> BlockCard:
                  Blocked(a_detail(C1, status="blocked", blockers=(BY_C2, BY_K2))), id="a second blocker, ascending by id"),
     pytest.param({"cards": _home(C1, CHILD, C2)}, _block(C1_ID, C2_ID),
                  Blocked(a_detail(C1, (K2_ID,), status="blocked", blockers=(BY_C2,))), id="a card with children keeps them"),
-    pytest.param({"cards": _home(C1), "current": None}, _block(UNKNOWN, UNKNOWN, Path("/elsewhere")), Outside("/elsewhere"),
+    pytest.param({"cards": _home(C1)}, _block(UNKNOWN, UNKNOWN, Path("/elsewhere")), Outside("/elsewhere"),
                  id="outside every project, before any other check"),
     pytest.param({"cards": _home(C2)}, _block(UNKNOWN, C2_ID), Missing(UNKNOWN), id="an unknown card (brd test_core.py:433)"),
     pytest.param({}, _block(UNKNOWN, GHOST), Missing(UNKNOWN), id="an unknown card before an unknown blocker"),

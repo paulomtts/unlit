@@ -1,41 +1,75 @@
 """Use case: adopt a handed-off run."""
-from pathlib import Path
-
 import pytest
 
-from tests.fakes.fake_repo_folders import FakeRepoFolders
-from tests.fakes.fake_run_holds import FakeRunHolds
-from tests.modules.runstore.application.helpers import controller
-from unlit.modules.runstore.contract import AdoptRun, HoldRefused, LeaseNotHeld, RunAdopted
-from unlit.modules.runstore.domain.errors import LeaseLostError
+from tests.fakes.edges import NOW, REPO, SANDBOX
+from tests.modules.runstore.application.wired import RecordedRunSeed, controller
+from unlit.modules.runstore.contract import (
+    AdoptRun,
+    Applied,
+    CheckpointEntry,
+    CheckpointShown,
+    HandOffRun,
+    HoldRefused,
+    HoldRun,
+    LeaseNotHeld,
+    Recorded,
+    ReleaseRun,
+    RunAdopted,
+    RunHeld,
+    SaveCheckpoint,
+    SavedEntry,
+    ShowRunCheckpoint,
+)
 
-GIVEN = Path("~/repo")
-ROOT = Path("/home/me/repo")
-NOT_A_FOLDER = "--repo-dir '/nowhere' is not a directory (resolved to /nowhere)"
+NOWHERE = SANDBOX / "nowhere"
+NOT_A_FOLDER = f"--repo-dir '{NOWHERE}' is not a directory (resolved to {NOWHERE})"
+NOT_HELD = "this process lost the lease of run 'r1': no process holds it now"
+ENTRY = CheckpointEntry("task", "d1", "turn", {}, NOW, None)
 
 
-def folders() -> FakeRepoFolders:
-    return FakeRepoFolders({GIVEN: ROOT}, {ROOT})
+def _handed_off(runstore):
+    hold = runstore.hold_run(HoldRun(REPO, "r1"))
+    assert isinstance(hold, RunHeld), hold
+    assert runstore.hand_off_run(HandOffRun(hold.token)) == Applied()
+    assert runstore.release_run(ReleaseRun(hold.token)) == Applied()
+    return hold.token
+
+
+def _token(runstore, handed_off):
+    if not handed_off:
+        return None
+    return _handed_off(runstore)
+
+
+def _adopt(runstore, when):
+    result = runstore.adopt_run(when)
+    if isinstance(result, RunAdopted):
+        runstore.release_run(ReleaseRun(when.token))
+    return result
 
 
 @pytest.mark.parametrize("given, when, then", [
-    pytest.param(FakeRunHolds(), AdoptRun(GIVEN, "r1", "t1"), RunAdopted(), id="adopted"),
+    pytest.param(True, lambda token: AdoptRun(REPO, "r1", token), RunAdopted(), id="adopted"),
     pytest.param(
-        FakeRunHolds(raises={"adopt": LeaseLostError("r1", None)}),
-        AdoptRun(GIVEN, "r1", "t1"),
-        LeaseNotHeld("LeaseLostError", "this process lost the lease of run 'r1': no process holds it now"),
-        id="lease not held",
+        False, lambda token: AdoptRun(REPO, "r1", "t1"), LeaseNotHeld("LeaseLostError", NOT_HELD), id="lease not held",
     ),
     pytest.param(
-        FakeRunHolds(), AdoptRun(Path("/nowhere"), "r1", "t1"), HoldRefused("RepoDirError", NOT_A_FOLDER),
-        id="refused",
+        False, lambda token: AdoptRun(NOWHERE, "r1", "t1"), HoldRefused("RepoDirError", NOT_A_FOLDER), id="refused",
     ),
 ])
 def test_adopt_run_result(given, when, then):
-    assert controller(folders=folders(), holds=given).adopt_run(when) == then
+    runstore = controller(runs=[RecordedRunSeed("r1")])
+    assert _adopt(runstore, when(_token(runstore, given))) == then
 
 
 def test_the_lease_is_adopted_in_the_located_repository_under_its_token() -> None:
-    holds = FakeRunHolds()
-    controller(folders=folders(), holds=holds).adopt_run(AdoptRun(GIVEN, "r1", "t1"))
-    assert holds.called("adopt") == [(ROOT, "r1", "t1")]
+    runstore = controller(runs=[RecordedRunSeed("r1")])
+    token = _handed_off(runstore)
+    refused = runstore.adopt_run(AdoptRun(REPO, "r1", "t1"))
+    assert isinstance(refused, LeaseNotHeld) and refused.kind == "LeaseLostError", refused
+    assert runstore.adopt_run(AdoptRun(REPO, "r1", token)) == RunAdopted()
+    try:
+        assert runstore.save_checkpoint(SaveCheckpoint("c1", ENTRY)) == Recorded()
+    finally:
+        runstore.release_run(ReleaseRun(token))
+    assert runstore.show_run_checkpoint(ShowRunCheckpoint("r1", "c1")) == CheckpointShown(SavedEntry("r1", "c1", 0, ENTRY))

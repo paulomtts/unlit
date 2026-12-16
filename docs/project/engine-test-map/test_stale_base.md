@@ -10,10 +10,11 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
    (checked out or not) and a dirty checkout alone, through the built app
    (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
    and its four neighbours). None, by design (the git tier still proves each command and the services their order).
-2. **The repository lock is a port with a fake, and no adapter.** Both services hold `RepositoryLock`. The `harness`
-   use case that holds a project lock across a block is `HoldProjectLock` (card `5c5fda84`), over one
-   `ProcessLocks(settings.data_dir)` the bootstrap builds; no adapter implements `RepositoryLock` over it (name
-   `git`), and nothing outside the tests builds the workflow controller. Milestone 5.
+2. **The repository lock is a port.** Both services hold `RepositoryLock`. `HarnessRepositoryLock`
+   (`unlit/modules/workflow/adapters/harness_repository_lock.py`, built in `unlit/bootstrap/app.py`) implements it over
+   the `harness` use case `HoldProjectLock` (card `5c5fda84`), under the name `git`; `HR` proves the adapter, and
+   `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` runs it
+   in a wired program. Closed by card `67fd98f3`.
 3. **A checked-out base is re-checked under the lock for cleanliness, not for its tip.** If another writer moves it
    between the ancestor check and the lock, `merge --ff-only` either refuses (`False`) or finds nothing to do, and the
    step then reports `True` without having moved it. No commit can be lost. Milestone 4, the maintainer's call.
@@ -32,15 +33,14 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 | `_ok` | `StaleBaseService`'s handling of a `GitError` as `False`, in `unlit/modules/workflow/application/services/stale_base_service.py` |
 | `_checkout_of` | `checkout_of` in `unlit/modules/workflow/application/logic/worktree.py`, plus the service's `worktree list` |
 | `fast_forward_base` | `StaleBaseService(git, lock).fast_forward_base` |
-| `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py` and its fake `FakeRepositoryLock`; the adapter over `harness`'s `HoldProjectLock` (name `git`) is milestone 5's (Finding 2) |
+| `_REPO_LOCKS`, `_REPO_LOCKS_GUARD`, `_repo_lock`, `git_lock` | the port `RepositoryLock` in `unlit/modules/workflow/application/ports/repository_lock.py`; the adapter over `harness`'s `HoldProjectLock` (name `git`) is `HarnessRepositoryLock` (Finding 2) |
 | `_git`, `_init`, `_commit`, `clone` | `git`, `identify`, `init_repo`, `commit`, `behind_origin` in `tests/git/modules/workflow/adapters/repos.py` |
 | `_documents`, `_commit_documents`, `repo` | `write_documents`, `init_repo` in `tests/git/modules/workflow/adapters/repos.py`, and `S`'s table in `test_docs_commit_service.py` |
 
 ## Tests
 
 Abbreviations: as in [test_worktree.md](test_worktree.md); `SB` is
-`tests/modules/workflow/application/services/test_stale_base_service.py`; `PL` is
-`tests/modules/workflow/application/ports/test_repository_lock.py`; `SR` is
+`tests/modules/workflow/application/services/test_stale_base_service.py`; `SR` is
 `tests/modules/workflow/application/services/test_stale_base_replay.py`; `HL` is
 `tests/modules/harness/adapters/test_process_lock.py`; `S` is
 `tests/modules/workflow/application/services/test_worktree_service.py`; `G` is

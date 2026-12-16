@@ -4,9 +4,10 @@ Source: card `6f22906b`; the steps' seam recording, `tests/scenario/recordings/s
 `74cc2a0` (format 1); its 57 cases whose `call` is `integrate`. The `am` tests behind them are mapped in
 [test_integrate_step.md](test_integrate_step.md).
 
-Each replay runs on the case folder `/case`: `<case>` is that folder, a `$path` argument is a `Path`, and a called case
-runs only its one recorded call (the index of `git_calls`), with git's answers and the files and folders `FakeFiles`
-holds scripted by hand in `SCRIPTS`. A raised call is asserted by its class name and its whole message.
+Each replay runs on the case folder `case` under the sandbox, over the real files and repository lock of a wired
+program: `<case>` is that folder, a `$path` argument is a `Path`, and a called case runs only its one recorded call (the
+index of `git_calls`), with git's answers and the files and folders written into the sandbox scripted by hand in
+`SCRIPTS`. A raised call is asserted by its class name and its whole message.
 
 ## Findings
 

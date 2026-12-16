@@ -1,30 +1,26 @@
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_runs_board import FakeRunsBoard
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from tests.modules.runs.application.services.board_seeds import (
-    MILESTONE,
-    MILESTONE_TITLE,
-    PREFIX,
-    branch_of,
-    seed_milestone,
-    seed_story,
+from tests.fakes.edges import DATA, REPO
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    CardSeed,
+    Wired,
+    a_repository,
+    events,
+    git,
+    wired,
 )
-from tests.modules.runs.application.services.story_rig import fitting_branches
-from tests.modules.runs.builders import a_plan_id
 from unlit.modules.runs.application.logic.card_branch import lacks_base
+from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.logic.task_branch import task_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.services.card_branch_service import CardBranchService
-from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
-from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
     CardBranchError,
@@ -37,158 +33,150 @@ from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryR
 from unlit.modules.runs.domain.preflight import CardPreflight
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
 
-ROOT = Path("/w/repo")
+PREFIX = "m3"
 NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
 OTHER_RUN = "20260930T075900Z-0000beef"
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
-STORY = a_plan_id(1)
-SUBTASK = a_plan_id(11)
+MILESTONE = "Milestone 3: orchestration"
+STORY = "Story 1"
+SUBTASK = "Story 1 subtask 1"
+UNKNOWN = "00000063-0000-0000-0000-000000000063"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
-DEEP = a_plan_id(111)
-DEEPER = a_plan_id(1111)
+NO_BOARD = f"no registered project at or above {REPO}; run `unlit init` there"
+BOARD = (CardSeed(MILESTONE), CardSeed(STORY, parent=MILESTONE), CardSeed(SUBTASK, parent=STORY))
 
 
-@dataclass
-class Rig:
-    board: FakeRunsBoard
-    records: FakeRunRecords
-    clock: FakeClock
-    branches: CardBranchService = field(default_factory=fitting_branches)
-
-    def service(self) -> CardPreflightService:
-        return CardPreflightService(self.records, self.board, self.clock, self.branches)
-
-    def run(self, card_id: str = SUBTASK, **overrides: object) -> CardPreflight:
-        given: dict[str, object] = {"root": ROOT, "branch_prefix": PREFIX, "base_branch": "main"}
-        given.update(overrides)
-        return self.service().preflight(card_id, **given)
-
-    def behind(self) -> tuple[list[tuple], list[tuple[str, ...]], int]:
-        return self.records.journal, self.board.board.writes, self.clock.reads
-
-    def shown(self) -> list[str]:
-        return [name for name, _held in self.board.board.calls]
+def a_board(*more: CardSeed) -> Wired:
+    """The milestone `MILESTONE` with `STORY` and its one subtask `SUBTASK`, then `more`, on a real board in `REPO`,
+    the clock at `NOW`, each card with its own short id."""
+    return wired(cards=(*BOARD, *more), now=NOW, uuids=SPREAD_UUIDS)
 
 
-def a_rig() -> Rig:
-    rig = Rig(FakeRunsBoard(), FakeRunRecords(settled=True), FakeClock(NOW))
-    seed_story(rig.board.board, seed_milestone(rig.board.board), 1)
-    return rig
+def preflight(w: Wired, card_id: str, **overrides: object) -> CardPreflight:
+    """The card preflight of `card_id` in `REPO`, located first as a run locates it, on base `main` with `PREFIX`."""
+    given: dict[str, object] = {"root": REPO, "branch_prefix": PREFIX, "base_branch": "main"}
+    given.update(overrides)
+    w.app.ports.runs.records.locate(REPO)
+    return w.card_preflights().preflight(card_id, **given)
 
 
-def a_holder(key: str, run_id: str = OTHER_RUN) -> ClaimHolder:
-    return ClaimHolder(key=key, run_id=run_id, pid=4242, host="box", heartbeat_at=NOW - timedelta(seconds=12.9))
+def trail(w: Wired) -> tuple[object, ...]:
+    """What a preflight could have written: the store's events, and each seeded card's status and comments."""
+    return events(w), w.statuses(), w.posts()
 
 
-def a_blank_parent(rig: Rig) -> str:
-    rig.board.board.cards[SUBTASK].parent_id = ""
-    return SUBTASK
+def refused(w: Wired, card_id: str, error: type[BaseException], **overrides: object) -> tuple[BaseException, bool, int]:
+    """The `error` the preflight of `card_id` raises, whether the store and the board are as they were before it, and
+    how many times it read the clock."""
+    before, reads = trail(w), w.fakes.clock.reads
+    with pytest.raises(error) as raised:
+        preflight(w, card_id, **overrides)
+    return raised.value, trail(w) == before, w.fakes.clock.reads - reads
 
 
-def forget_the_parent(rig: Rig) -> None:
-    del rig.board.board.cards[STORY]
+def claimed(w: Wired, card_id: str, run_id: str = OTHER_RUN) -> None:
+    """The run `run_id` holds a live lease that claims `card_id`, handed off so it stays held."""
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    with records.hold(run_id, (card_claim(card_id),)) as token:
+        records.hand_off(token)
 
 
-def forget_the_milestone(rig: Rig) -> None:
-    del rig.board.board.cards[MILESTONE]
+def reparented(w: Wired, title: str, parent_id: str) -> None:
+    """The board's row of the card `title` names `parent_id` as its parent, written straight into the board's table
+    with foreign keys off, so the parent may be a card the board does not have."""
+    with closing(sqlite3.connect(DATA / "unlit" / "unlit.db")) as connection:
+        connection.execute("UPDATE cards SET parent_id = ? WHERE id = ?", (parent_id, w.ids[title]))
+        connection.commit()
 
 
-def a_card_below(rig: Rig) -> str:
-    return rig.board.board.add_card("Deep card", parent_id=SUBTASK, card_id=DEEP)
+def branch_of(w: Wired, title: str) -> str:
+    return task_branch(PREFIX, w.app.ports.runs.board.show(w.ids[title], repo_dir=REPO))
 
 
-def a_card_two_below(rig: Rig) -> str:
-    a_card_below(rig)
-    return rig.board.board.add_card("Deeper card", parent_id=DEEP, card_id=DEEPER)
-
-
-def a_story_with_no_subtask(rig: Rig) -> str:
-    story, _chain = seed_story(rig.board.board, MILESTONE, 2, subtasks=0)
-    return story
-
-
-def a_milestone_with_an_empty_parent(rig: Rig) -> str:
-    rig.board.board.cards[MILESTONE].parent_id = ""
-    return STORY
-
-
-def story_refusal(card_id: str, title: str) -> str:
+def story_refusal(w: Wired, title: str) -> str:
     return (
-        f'card shape: card "{title}" ({card_id}) is a story of milestone "{MILESTONE_TITLE}" ({MILESTONE}), not a subtask'
-        " — `run --card` drives a subtask of a story; run it with `unlit run --story`, or give the card a story for a parent"
+        f'card shape: card "{title}" ({w.ids[title]}) is a story of milestone "{MILESTONE}" ({w.ids[MILESTONE]}), not a'
+        " subtask — `run --card` drives a subtask of a story; run it with `unlit run --story`, or give the card a story"
+        " for a parent"
     )
 
 
-def below_refusal(card_id: str, title: str, parent_id: str, parent_title: str) -> str:
+def below_refusal(w: Wired, title: str, parent: str) -> str:
     return (
-        f'card shape: card "{title}" ({card_id}) sits under subtask "{parent_title}" ({parent_id})'
+        f'card shape: card "{title}" ({w.ids[title]}) sits under subtask "{parent}" ({w.ids[parent]})'
         " — `run --card` drives a subtask of a story; move the card under a story and run again"
     )
 
 
-def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
-    rig = a_rig()
-    branch = branch_of(rig.board.board, SUBTASK)
-    worktree = worktree_for(ROOT, branch)
-    run_id = mint_run_id(SUBTASK, NOW)
+def a_story_with_no_subtask() -> tuple[Wired, str]:
+    return a_board(CardSeed("Story 2", parent=MILESTONE)), "Story 2"
 
-    pre = rig.run()
+
+def a_card_below() -> tuple[Wired, str]:
+    return a_board(CardSeed("Deep card", parent=SUBTASK)), "Deep card"
+
+
+def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
+    w = a_board()
+    branch = branch_of(w, SUBTASK)
+    worktree = worktree_for(REPO, branch)
+    run_id = mint_run_id(w.ids[SUBTASK], NOW)
+    before = trail(w)
+
+    pre = preflight(w, w.ids[SUBTASK])
 
     assert (
         pre.root, pre.card.id, pre.parent.id, pre.branch, pre.worktree, pre.base_branch, pre.claims, pre.run_id,
-        pre.run_record, pre.story, pre.subtask, CARD_WORKFLOW, rig.behind(), rig.shown(), rig.board.board.call_dirs,
+        pre.run_record, pre.story, pre.subtask, CARD_WORKFLOW, trail(w) == before, w.run(run_id),
     ) == (
-        ROOT, SUBTASK, STORY, branch, worktree, "main", [f"card:{SUBTASK}"], run_id,
+        REPO, w.ids[SUBTASK], w.ids[STORY], branch, worktree, "main", [f"card:{w.ids[SUBTASK]}"], run_id,
         Run(
-            id=run_id, workflow="task", repo_dir=ROOT, base_branch="main", branch_prefix=PREFIX, status="started",
+            id=run_id, workflow="task", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX, status="started",
             started_at=NOW, config=RunConfig(),
         ),
-        StoryRun(card_id=STORY, title="Story 1", level=0, status="started", tip_branch=branch),
-        SubtaskRun(card_id=SUBTASK, branch=branch, base_branch="main", status="started", worktree_path=worktree),
-        "task", ([], [], 1), ["show", "show", "show"], [ROOT, ROOT, ROOT],
+        StoryRun(card_id=w.ids[STORY], title=STORY, level=0, status="started", tip_branch=branch),
+        SubtaskRun(card_id=w.ids[SUBTASK], branch=branch, base_branch="main", status="started", worktree_path=worktree),
+        "task", True, None,
     )
 
 
-@pytest.mark.parametrize("arrange", [
-    pytest.param(lambda rig: MILESTONE, id="a root card"),
-    pytest.param(a_blank_parent, id="a card whose parent id is empty"),
+@pytest.mark.parametrize("title", [
+    pytest.param(MILESTONE, id="a root card"),
 ])
-def test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read(arrange):
-    rig = a_rig()
-    card_id = arrange(rig)
-    title = rig.board.board.cards[card_id].title
+def test_a_parentless_card_is_refused_before_its_parent_or_the_clock_is_read(title):
+    w = a_board()
 
-    with pytest.raises(ParentlessCardError) as raised:
-        rig.run(card_id)
+    error, untouched, reads = refused(w, w.ids[title], ParentlessCardError)
 
-    assert (str(raised.value), rig.behind(), rig.shown()) == (
-        f"card {card_id} ({title!r}) has no parent card; `run --card` drives a subtask of a story, and the story is"
+    assert (str(error), untouched, reads) == (
+        f"card {w.ids[title]} ({title!r}) has no parent card; `run --card` drives a subtask of a story, and the story is"
         " what every run record is keyed by",
-        ([], [], 0),
-        ["show"],
+        True,
+        0,
     )
 
 
-@pytest.mark.parametrize("holder_run", [
-    pytest.param(OTHER_RUN, id="another run"),
-    pytest.param(mint_run_id(SUBTASK, NOW), id="a run with the id this run would mint"),
+@pytest.mark.parametrize("holder", [
+    pytest.param(lambda w: OTHER_RUN, id="another run"),
+    pytest.param(lambda w: mint_run_id(w.ids[SUBTASK], NOW), id="a run with the id this run would mint"),
 ])
-def test_a_card_another_live_run_claims_is_refused_leaving_nothing_written(holder_run):
-    rig = a_rig()
-    rig.records.claims = (a_holder(f"card:{SUBTASK}", holder_run),)
+def test_a_card_another_live_run_claims_is_refused_leaving_nothing_written(holder):
+    w = a_board()
+    holder_run = holder(w)
+    claimed(w, w.ids[SUBTASK], holder_run)
 
-    with pytest.raises(ClaimedError) as raised:
-        rig.run()
+    error, untouched, _reads = refused(w, w.ids[SUBTASK], ClaimedError)
 
-    assert (raised.value.key, raised.value.run_id, rig.behind()) == (f"card:{SUBTASK}", holder_run, ([], [], 1))
+    assert (error.key, error.run_id, untouched) == (f"card:{w.ids[SUBTASK]}", holder_run, True)
 
 
 def test_a_card_run_records_the_suite_and_the_opt_out():
-    rig = a_rig()
+    w = a_board()
 
-    pre = rig.run(commands=("a", "b"), allow_no_verification=True)
-    default = rig.run()
+    pre = preflight(w, w.ids[SUBTASK], commands=("a", "b"), allow_no_verification=True)
+    default = preflight(w, w.ids[SUBTASK])
 
     assert (pre.run_record.config, default.run_record.config) == (
         RunConfig(verify=["a", "b"], allow_no_verification=True), RunConfig(),
@@ -196,11 +184,11 @@ def test_a_card_run_records_the_suite_and_the_opt_out():
 
 
 def test_a_card_run_records_the_launcher_and_its_warning():
-    rig = a_rig()
+    w = a_board()
 
-    fallback = rig.run(launcher="direct", isolation_warning=FALLBACK_WARNING)
-    isolated = rig.run(launcher="unshare")
-    default = rig.run()
+    fallback = preflight(w, w.ids[SUBTASK], launcher="direct", isolation_warning=FALLBACK_WARNING)
+    isolated = preflight(w, w.ids[SUBTASK], launcher="unshare")
+    default = preflight(w, w.ids[SUBTASK])
 
     assert (fallback.run_record.config, isolated.run_record.config, default.run_record.config) == (
         RunConfig(launcher="direct", isolation_warning=FALLBACK_WARNING), RunConfig(launcher="unshare"), RunConfig(),
@@ -208,10 +196,10 @@ def test_a_card_run_records_the_launcher_and_its_warning():
 
 
 def test_a_card_run_records_its_harness_timeouts():
-    rig = a_rig()
+    w = a_board()
 
-    pre = rig.run(harness_timeout=900.0, harness_timeouts={"implement": 3600.0})
-    default = rig.run()
+    pre = preflight(w, w.ids[SUBTASK], harness_timeout=900.0, harness_timeouts={"implement": 3600.0})
+    default = preflight(w, w.ids[SUBTASK])
 
     assert (
         (pre.run_record.config.harness_timeout, pre.run_record.config.harness_timeouts),
@@ -220,203 +208,213 @@ def test_a_card_run_records_its_harness_timeouts():
 
 
 def test_a_card_run_records_its_limit_wait():
-    rig = a_rig()
+    w = a_board()
 
-    pre = rig.run(max_limit_wait_hours=6.0)
-    default = rig.run()
+    pre = preflight(w, w.ids[SUBTASK], max_limit_wait_hours=6.0)
+    default = preflight(w, w.ids[SUBTASK])
 
     assert (pre.run_record.config.max_limit_wait_hours, default.run_record.config.max_limit_wait_hours) == (6.0, 0.0)
 
 
 def test_a_card_run_records_its_checker():
-    rig = a_rig()
+    w = a_board()
 
-    pre = rig.run(checks=CHECK)
-    default = rig.run()
+    pre = preflight(w, w.ids[SUBTASK], checks=CHECK)
+    default = preflight(w, w.ids[SUBTASK])
 
     assert (pre.run_record.config.check, default.run_record.config.check) == (CHECK, None)
 
 
 def test_a_card_run_records_its_task_edits():
-    rig = a_rig()
+    w = a_board()
 
-    pre = rig.run(task_edits=EDITS)
-    default = rig.run()
+    pre = preflight(w, w.ids[SUBTASK], task_edits=EDITS)
+    default = preflight(w, w.ids[SUBTASK])
 
     assert (pre.run_record.config.task_edits, default.run_record.config.task_edits) == (EDITS, None)
     assert "task_edits" not in default.run_record.model_dump(mode="json")["config"]
 
 
 def test_a_card_run_records_a_plain_dict_of_a_read_only_mapping():
-    pre = a_rig().run(task_edits=MappingProxyType(EDITS))
+    w = a_board()
+
+    pre = preflight(w, w.ids[SUBTASK], task_edits=MappingProxyType(EDITS))
 
     edits = pre.run_record.config.task_edits
     assert (type(edits), edits) == (dict, EDITS)
 
 
-@pytest.mark.parametrize("arrange, card_id, message, shown", [
-    pytest.param(lambda rig: None, a_plan_id(99), f"no card, issue, or document with id {a_plan_id(99)}", ["show"],
-                 id="an unknown card"),
-    pytest.param(forget_the_parent, SUBTASK, f"no card, issue, or document with id {STORY}", ["show", "show"],
+def an_unknown_card() -> tuple[Wired, str]:
+    return a_board(), UNKNOWN
+
+
+def a_parent_the_board_does_not_know() -> tuple[Wired, str]:
+    w = a_board()
+    reparented(w, SUBTASK, UNKNOWN)
+    return w, w.ids[SUBTASK]
+
+
+def the_board_down() -> tuple[Wired, str]:
+    return wired(now=NOW), UNKNOWN
+
+
+@pytest.mark.parametrize("arrange, message", [
+    pytest.param(an_unknown_card, f"no card, issue, or document with id {UNKNOWN}", id="an unknown card"),
+    pytest.param(a_parent_the_board_does_not_know, f"no card, issue, or document with id {UNKNOWN}",
                  id="a parent the board does not know"),
-    pytest.param(lambda rig: setattr(rig.board, "down", True), SUBTASK, "the board is down", [],
-                 id="the board down"),
+    pytest.param(the_board_down, NO_BOARD, id="the board down"),
 ])
-def test_a_board_refusal_leaves_nothing_behind(arrange, card_id, message, shown):
-    rig = a_rig()
-    arrange(rig)
+def test_a_board_refusal_leaves_nothing_behind(arrange, message):
+    w, card_id = arrange()
 
-    with pytest.raises(BoardError) as raised:
-        rig.run(card_id)
+    error, untouched, reads = refused(w, card_id, BoardError)
 
-    assert (raised.value.message, rig.behind(), rig.shown()) == (message, ([], [], 0), shown)
+    assert (error.message, untouched, reads) == (message, True, 0)
 
 
 def test_a_relative_root_is_refused_before_the_board_is_asked():
-    rig = a_rig()
+    w = wired(now=NOW)
 
     with pytest.raises(ValueError, match="needs an absolute root"):
-        rig.run(root=Path("repo"))
+        w.card_preflights().preflight(UNKNOWN, root=Path("repo"), branch_prefix=PREFIX, base_branch="main")
 
-    assert (rig.behind(), rig.shown()) == (([], [], 0), [])
+    assert (events(w), w.fakes.clock.reads) == ([], 0)
 
 
 def test_an_omitted_base_branch_is_master_on_the_record_the_subtask_and_the_preflight():
-    rig = a_rig()
+    w = a_board()
+    w.app.ports.runs.records.locate(REPO)
 
-    pre = rig.service().preflight(SUBTASK, root=ROOT, branch_prefix=PREFIX)
+    pre = w.card_preflights().preflight(w.ids[SUBTASK], root=REPO, branch_prefix=PREFIX)
 
     assert (pre.base_branch, pre.run_record.base_branch, pre.subtask.base_branch) == ("master", "master", "master")
 
 
-@pytest.mark.parametrize("arrange, title", [
-    pytest.param(lambda rig: STORY, "Story 1", id="a story with a subtask"),
-    pytest.param(a_story_with_no_subtask, "Story 2", id="a story with no subtask"),
-    pytest.param(a_milestone_with_an_empty_parent, "Story 1", id="a story whose milestone's parent id is empty"),
-])
-def test_a_story_is_refused_before_a_third_card_or_the_clock_is_read(arrange, title):
-    rig = a_rig()
-    card_id = arrange(rig)
-
-    with pytest.raises(CardShapeError) as raised:
-        rig.run(card_id)
-
-    assert (str(raised.value), rig.behind(), rig.shown()) == (
-        story_refusal(card_id, title), ([], [], 0), ["show", "show"],
-    )
-
-
-@pytest.mark.parametrize("arrange, title, parent_id, parent_title", [
-    pytest.param(a_card_below, "Deep card", SUBTASK, "Story 1 subtask 1", id="a card one level below a subtask"),
-    pytest.param(a_card_two_below, "Deeper card", DEEP, "Deep card",
-                 id="a card two levels below a subtask names its own parent"),
-])
-def test_a_card_below_a_subtask_is_refused_leaving_nothing_written(arrange, title, parent_id, parent_title):
-    rig = a_rig()
-    card_id = arrange(rig)
-
-    with pytest.raises(CardShapeError) as raised:
-        rig.run(card_id)
-
-    assert (str(raised.value), rig.behind(), rig.shown()) == (
-        below_refusal(card_id, title, parent_id, parent_title), ([], [], 0), ["show", "show", "show"],
-    )
-
-
-def test_a_parents_parent_the_board_does_not_show_is_a_board_error():
-    rig = a_rig()
-    forget_the_milestone(rig)
-
-    with pytest.raises(BoardError) as raised:
-        rig.run()
-
-    assert (raised.value.message, rig.behind(), rig.shown()) == (
-        f"no card, issue, or document with id {MILESTONE}", ([], [], 0), ["show", "show", "show"],
-    )
+def a_story_with_a_subtask() -> tuple[Wired, str]:
+    return a_board(), STORY
 
 
 @pytest.mark.parametrize("arrange", [
-    pytest.param(lambda rig: STORY, id="a story"),
+    pytest.param(a_story_with_a_subtask, id="a story with a subtask"),
+    pytest.param(a_story_with_no_subtask, id="a story with no subtask"),
+])
+def test_a_story_is_refused_before_a_third_card_or_the_clock_is_read(arrange):
+    w, title = arrange()
+
+    error, untouched, reads = refused(w, w.ids[title], CardShapeError)
+
+    assert (str(error), untouched, reads) == (story_refusal(w, title), True, 0)
+
+
+def a_card_two_below() -> tuple[Wired, str]:
+    return a_board(CardSeed("Deep card", parent=SUBTASK), CardSeed("Deeper card", parent="Deep card")), "Deeper card"
+
+
+@pytest.mark.parametrize("arrange, parent", [
+    pytest.param(a_card_below, SUBTASK, id="a card one level below a subtask"),
+    pytest.param(a_card_two_below, "Deep card", id="a card two levels below a subtask names its own parent"),
+])
+def test_a_card_below_a_subtask_is_refused_leaving_nothing_written(arrange, parent):
+    w, title = arrange()
+
+    error, untouched, reads = refused(w, w.ids[title], CardShapeError)
+
+    assert (str(error), untouched, reads) == (below_refusal(w, title, parent), True, 0)
+
+
+def test_a_parents_parent_the_board_does_not_show_is_a_board_error():
+    w = a_board()
+    reparented(w, STORY, UNKNOWN)
+
+    error, untouched, reads = refused(w, w.ids[SUBTASK], BoardError)
+
+    assert (error.message, untouched, reads) == (f"no card, issue, or document with id {UNKNOWN}", True, 0)
+
+
+@pytest.mark.parametrize("arrange", [
+    pytest.param(a_story_with_a_subtask, id="a story"),
     pytest.param(a_card_below, id="a card below a subtask"),
 ])
 def test_a_misplaced_card_is_refused_before_a_claim_is_asked(arrange):
-    rig = a_rig()
-    card_id = arrange(rig)
-    rig.records.claims = (a_holder(f"card:{card_id}"),)
+    w, title = arrange()
+    claimed(w, w.ids[title])
 
-    with pytest.raises(CardShapeError):
-        rig.run(card_id)
+    _error, untouched, reads = refused(w, w.ids[title], CardShapeError)
 
-    assert rig.behind() == ([], [], 0)
+    assert (untouched, reads) == (True, 0)
 
 
 def test_a_closed_story_is_refused_as_closed_before_its_shape_is_judged():
-    rig = a_rig()
-    rig.board.board.cards[STORY].status = "merged"
+    w = wired(
+        cards=(CardSeed(MILESTONE), CardSeed(STORY, parent=MILESTONE, status="merged"), CardSeed(SUBTASK, parent=STORY)),
+        now=NOW, uuids=SPREAD_UUIDS,
+    )
 
-    with pytest.raises(ClosedCardError) as raised:
-        rig.run(STORY)
+    error, untouched, reads = refused(w, w.ids[STORY], ClosedCardError)
 
-    assert (str(raised.value), rig.behind(), rig.shown()) == (
-        f"card {STORY} is merged, so `run --card` does not run it; set its status to todo to run it again",
-        ([], [], 0), ["show"],
+    assert (str(error), untouched, reads) == (
+        f"card {w.ids[STORY]} is merged, so `run --card` does not run it; set its status to todo to run it again",
+        True, 0,
     )
 
 
 def test_a_subtask_runs_whatever_status_its_story_and_milestone_show():
-    rig = a_rig()
-    rig.board.board.cards[STORY].status = "merged"
-    rig.board.board.cards[MILESTONE].status = "archived"
+    w = wired(
+        cards=(
+            CardSeed(MILESTONE, status="archived"), CardSeed(STORY, parent=MILESTONE, status="merged"),
+            CardSeed(SUBTASK, parent=STORY),
+        ),
+        now=NOW, uuids=SPREAD_UUIDS,
+    )
 
-    pre = rig.run()
+    pre = preflight(w, w.ids[SUBTASK])
 
-    assert (pre.card.id, pre.parent.id, rig.shown()) == (SUBTASK, STORY, ["show", "show", "show"])
+    assert (pre.card.id, pre.parent.id, pre.parent.status) == (w.ids[SUBTASK], w.ids[STORY], "merged")
 
 
 def test_a_card_whose_title_gives_no_slug_runs_on_its_short_id_branch():
-    rig = a_rig()
-    bare = rig.board.board.add_card("!!!", parent_id=STORY, card_id=a_plan_id(13))
+    w = a_board(CardSeed("!!!", parent=STORY))
+    short = w.ids["!!!"][:8]
 
-    pre = rig.run(bare)
+    pre = preflight(w, w.ids["!!!"])
 
     assert (pre.branch, pre.worktree, pre.subtask.branch) == (
-        f"{PREFIX}/task-0000000d", ROOT / ".claude" / "worktrees" / PREFIX / "task-0000000d", f"{PREFIX}/task-0000000d",
+        f"{PREFIX}/task-{short}", REPO / ".claude" / "worktrees" / PREFIX / f"task-{short}", f"{PREFIX}/task-{short}",
     )
 
 
 def test_a_card_whose_branch_does_not_fit_the_base_is_refused_before_the_clock_is_read():
-    rig = a_rig()
-    branch = branch_of(rig.board.board, SUBTASK)
-    ref, base = f"refs/heads/{branch}", f"{PREFIX}/task-b"
-    unmerged = ("for-each-ref", "--format=%(refname)", "--merged", ref, "--no-merged", base, "refs/heads/")
-    rig.branches = CardBranchService(FakeWorkflowSteps(
-        {unmerged: "", ("merge-base", "--is-ancestor", base, ref): None},
-        refs={ref: True, base: True, f"origin/{base}": False},
-    ))
+    base = f"{PREFIX}/task-b"
+    a_repository({base: ["b1"]})
+    w = a_board()
+    branch = branch_of(w, SUBTASK)
+    git(REPO, "branch", branch, "main")
 
-    with pytest.raises(CardBranchError) as raised:
-        rig.run(base_branch=base)
+    error, untouched, reads = refused(w, w.ids[SUBTASK], CardBranchError, base_branch=base)
 
-    assert (str(raised.value), rig.behind()) == (
-        lacks_base(branch, base, worktree_for(ROOT, branch)), ([], [], 0),
-    )
+    assert (str(error), untouched, reads) == (lacks_base(branch, base, worktree_for(REPO, branch)), True, 1)
 
-@pytest.mark.parametrize("status", ["merged", "canceled", "archived", "Merged"])
+
+@pytest.mark.parametrize("status", ["merged", "canceled", "archived"])
 def test_a_card_a_person_has_closed_is_refused_before_its_parent_or_the_clock_is_read(status):
-    rig = a_rig()
-    rig.board.board.cards[SUBTASK].status = status
+    w = wired(
+        cards=(CardSeed(MILESTONE), CardSeed(STORY, parent=MILESTONE), CardSeed(SUBTASK, parent=STORY, status=status)),
+        now=NOW, uuids=SPREAD_UUIDS,
+    )
+    reparented(w, SUBTASK, UNKNOWN)
 
-    with pytest.raises(ClosedCardError) as raised:
-        rig.run()
+    error, untouched, reads = refused(w, w.ids[SUBTASK], ClosedCardError)
 
-    assert (str(raised.value), rig.behind(), rig.shown()) == (
-        f"card {SUBTASK} is {status}, so `run --card` does not run it; set its status to todo to run it again",
-        ([], [], 0), ["show"],
+    assert (str(error), untouched, reads) == (
+        f"card {w.ids[SUBTASK]} is {status}, so `run --card` does not run it; set its status to todo to run it again",
+        True, 0,
     )
 
 
 def test_a_done_card_can_be_run_again():
-    rig = a_rig()
-    rig.board.board.cards[SUBTASK].status = "done"
+    w = wired(
+        cards=(CardSeed(MILESTONE), CardSeed(STORY, parent=MILESTONE), CardSeed(SUBTASK, parent=STORY, status="done")),
+        now=NOW, uuids=SPREAD_UUIDS,
+    )
 
-    assert rig.run().card.id == SUBTASK
+    assert preflight(w, w.ids[SUBTASK]).card.id == w.ids[SUBTASK]

@@ -1,10 +1,11 @@
+"""Integration: `DocsBackfillService` over `FakeGitPort`, the real scratch and the clock of a wired program; git sees
+each scratch file at the fixed `SCRATCH` path through `Scratched`."""
+from collections.abc import Sequence
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_scratch import FakeScratch
 from tests.modules.workflow.application.services.docs_commit_answers import (
     A2,
     AUTHORS,
@@ -26,6 +27,7 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     A,
     B,
     C,
+    Scratched,
     backfill_probes,
     backfilled_calls,
     blob_of,
@@ -54,12 +56,12 @@ from tests.modules.workflow.application.services.docs_commit_answers import (
     under_head,
     unresolved,
 )
+from tests.modules.workflow.application.wired import Wired, wired
 from unlit.modules.workflow.application.services.docs_backfill_service import DocsBackfillService
 from unlit.modules.workflow.domain.errors import GitError, SharedStaleBranchError
 
 NOW = datetime(2026, 12, 3, 2, 7, 7, tzinfo=timezone.utc)
 MINE = "9" * 40
-HELD = [["hold", SCRATCH], ["release", SCRATCH]]
 REBUILT = [text.encode("utf-8") for text in rebuilt_raws().values()]
 STAMPED_A = raw(TREES["a"], BASE, AUTHORS["a"], COMMITTERS["a"], STAMPED["a"])
 SIGNATURE = ("gpgsig -----BEGIN PGP SIGNATURE-----", " ", " iQEzBAABCAAdFiEEfake", " -----END PGP SIGNATURE-----")
@@ -132,15 +134,14 @@ BACKFILLS = [
 ]
 
 
-def ran(answers: dict, call) -> tuple[object, FakeGitPort, FakeScratch, FakeClock]:
-    git = FakeGitPort(answers)
-    scratch = FakeScratch()
-    clock = FakeClock(NOW)
+def ran(answers: dict, call) -> tuple[object, Wired, Scratched]:
+    w = wired(git=answers, now=NOW)
+    git = Scratched(w.fakes.git)
     try:
-        outcome: object = call(DocsBackfillService(git, scratch, clock))
+        outcome: object = call(DocsBackfillService(git, w.app.ports.workflow.scratch, w.fakes.clock))
     except (GitError, LookupError) as error:
         outcome = error
-    return outcome, git, scratch, clock
+    return outcome, w, git
 
 
 def judged(outcome: object, then: object) -> None:
@@ -152,25 +153,40 @@ def judged(outcome: object, then: object) -> None:
 
 @pytest.mark.parametrize("given, then, calls, written", BACKFILLS)
 def test_backfill(given, then, calls, written):
-    outcome, git, scratch, clock = ran(given, lambda service: service.backfill(WT, "main", DIGEST))
+    outcome, w, git = ran(given, lambda service: service.backfill(WT, "main", DIGEST))
 
     judged(outcome, then)
-    assert git.calls == [list(argv) for argv in calls]
-    assert scratch.written == written
-    assert scratch.journal == HELD * len(written)
-    assert clock.reads == 0
+    assert w.fakes.git.calls == [list(argv) for argv in calls]
+    assert git.written == written
+    assert [(path.name, path.exists()) for path in git.held] == [("commit", False)] * len(written)
+    assert w.fakes.clock.reads == 0
+
+
+class Overlap:
+    """`GitPort` over `scratched`: before each scratch `hash-object` is passed on, notes whether each file held so far,
+    this call's included, still exists."""
+
+    def __init__(self, scratched: Scratched) -> None:
+        self._scratched = scratched
+        self.alive: list[list[bool]] = []
+
+    def run(self, argv: Sequence[str], *, timeout: float | None = None) -> str:
+        if list(argv[2:6]) == ["hash-object", "-t", "commit", "-w"]:
+            self.alive.append([path.exists() for path in [*self._scratched.held, Path(argv[6])]])
+        return self._scratched.run(argv, timeout=timeout)
 
 
 def test_each_scratch_file_is_released_before_the_next_is_held():
-    git = FakeGitPort(drafted())
-    service = DocsBackfillService(git, FakeScratch(journal=git.calls), FakeClock(NOW))
+    w = wired(git=drafted(), now=NOW)
+    scratched = Scratched(w.fakes.git)
+    overlap = Overlap(scratched)
 
-    service.backfill(WT, "main", DIGEST)
+    DocsBackfillService(overlap, w.app.ports.workflow.scratch, w.fakes.clock).backfill(WT, "main", DIGEST)
 
-    hold, release = HELD
-    assert git.calls == [*[list(argv) for argv in [*backfill_probes(C), cat(A), cat(B), cat(C)]],
-                         hold, list(hashed(SCRATCH)), release, hold, list(hashed(SCRATCH)), release,
-                         hold, list(hashed(SCRATCH)), release, list(moved(TASK, C2, C))]
+    assert overlap.alive == [[True], [False, True], [False, False, True]]
+    assert len({path.parent for path in scratched.held}) == 3
+    assert w.fakes.git.calls == [list(argv) for argv in [*backfill_probes(C), cat(A), cat(B), cat(C), hashed(SCRATCH),
+                                                         hashed(SCRATCH), hashed(SCRATCH), moved(TASK, C2, C)]]
 
 
 def stale(message: str | None = None, origin: bool = False, status: str = "", changes: dict | None = None) -> dict:
@@ -240,22 +256,23 @@ RETIREMENTS = [
     pytest.param("refs/heads/t/task-a\nrefs/heads/t/task-b\n", ("t/task-a", "t/task-b"), id="a whole stack"),
 ])
 def test_a_stale_branch_holding_another_branchs_commits_is_refused_and_left_as_it_is(listed, others):
-    git = FakeGitPort(stale(changes={under_head(): listed}))
-    clock = FakeClock(NOW)
+    w = wired(git=stale(changes={under_head(): listed}), now=NOW)
+    git = Scratched(w.fakes.git)
 
     with pytest.raises(SharedStaleBranchError) as raised:
-        DocsBackfillService(git, FakeScratch(), clock).retire_stale_branch(WT, "main", DIGEST, (SPEC, PLAN))
+        DocsBackfillService(git, w.app.ports.workflow.scratch, w.fakes.clock).retire_stale_branch(WT, "main", DIGEST, (SPEC, PLAN))
 
-    assert (raised.value.branch, raised.value.base_branch, raised.value.others, clock.reads) == ("task", "main", others, 0)
-    assert git.calls == [list(argv) for argv in [*retire_probes(), cat(OLD), dirty(), under_head()]]
+    assert (raised.value.branch, raised.value.base_branch, raised.value.others, w.fakes.clock.reads) == ("task", "main", others, 0)
+    assert (git.held, git.written) == ([], [])
+    assert w.fakes.git.calls == [list(argv) for argv in [*retire_probes(), cat(OLD), dirty(), under_head()]]
     assert f"--base-branch <one of: {', '.join(others)}>" in str(raised.value)
 
 
 @pytest.mark.parametrize("given, then, calls, reads", RETIREMENTS)
 def test_retire_stale_branch(given, then, calls, reads):
-    outcome, git, scratch, clock = ran(given, lambda service: service.retire_stale_branch(WT, "main", DIGEST, (SPEC, PLAN)))
+    outcome, w, git = ran(given, lambda service: service.retire_stale_branch(WT, "main", DIGEST, (SPEC, PLAN)))
 
     judged(outcome, then)
-    assert git.calls == [list(argv) for argv in calls]
-    assert clock.reads == reads
-    assert (scratch.written, scratch.journal) == ([], [])
+    assert w.fakes.git.calls == [list(argv) for argv in calls]
+    assert w.fakes.clock.reads == reads
+    assert (git.held, git.written) == ([], [])

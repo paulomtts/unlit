@@ -1,42 +1,42 @@
-"""Use case: walk one subtask with a checker, through the checked `task` workflow or `repair`, on the real engine over a
-scripted launcher and a scripted checker."""
+"""Use case: walk one subtask with a checker, through the checked `task` workflow or `repair`, on the real controller
+over the edge fakes: a scripted agent, a scripted checker and the fix gates' git answers, in a held run."""
 
-from pathlib import Path
+import json
 
 import pytest
 
-from tests.fakes.fake_board_port import FakeBoardPort
-from tests.fakes.fake_command_runner import FakeCommandRunner
-from tests.fakes.fake_files import FakeFiles
-from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_suite_logs import FakeSuiteLogs
-from tests.modules.workflow.walk_rig import (
+from tests.fakes.scripted_agent import Acts, Garbles, Passes
+from tests.modules.workflow.application.task_walk import (
     CARD_ID,
     CHECKER,
-    CLEAN_END,
     FIX_STATUS,
     GATE_CONTEXT,
+    GREEN,
     PROTECTED_COMMITTED,
     PROTECTED_IGNORED,
     PROTECTED_LISTED,
-    RUN,
-    WT,
     Crash,
-    Rig,
-    declared_over,
-    found,
+    briefs,
+    crash,
+    events_after,
+    head_seq,
+    roles,
+    saved,
+    steps_after,
+    summary,
+    task_git,
+    tasking,
+    walk,
 )
+from tests.modules.workflow.application.wired import WT, Wired, declared_workflows
 from unlit.modules.workflow.application.logic.resume import mismatch_message
-from unlit.modules.workflow.contract import CheckpointMismatched
+from unlit.modules.workflow.contract import CheckpointMismatched, RunPlace
 from unlit.modules.workflow.domain.checkpoint import NextTurn
 from unlit.modules.workflow.domain.command_result import CommandResult
 
 MESSAGE = "the shim is untested"
-FINDINGS = CommandResult(1, found(MESSAGE), "")
+FINDINGS = CommandResult(1, json.dumps({"findings": [{"message": MESSAGE}]}) + "\n", "")
 CLEAN_CHECK = CommandResult(0, '{"findings": []}\n', "")
-ATTEMPTS = f"{RUN.folder}/{CARD_ID}"
-CAPPED = (f"phase 'recheck' gate 'no_findings_gate' failed: blocked=check, detail=1 finding(s) from the check:\n"
-          f"- {MESSAGE}\nAll of them: {ATTEMPTS}/recheck.2/findings.json")
 PROTECTED_CHANGED = ("phase 'fix' gate 'protected_untouched_gate' failed: blocked=protected, detail=the fixer changed "
                      "protected path(s): unlit.toml. Nothing it did is accepted; put those paths back as they were, then "
                      "resume.")
@@ -56,164 +56,193 @@ REPORT = {
 }
 
 
-def fixer_prompts(rig: Rig) -> list[str]:
-    """Every prompt the fix phase dispatched, in order."""
-    return [text for _, text in rig.dispatch_files.writes if "# phase: fix\n" in text]
+def attempts(run: RunPlace) -> str:
+    """The folder of the card's attempts in `run`."""
+    return f"{run.folder}/{CARD_ID}"
+
+
+def capped(run: RunPlace) -> str:
+    """The escalation of a recheck that still finds `MESSAGE` at the cap of 2 fixes."""
+    return (f"phase 'recheck' gate 'no_findings_gate' failed: blocked=check, detail=1 finding(s) from the check:\n"
+            f"- {MESSAGE}\nAll of them: {attempts(run)}/recheck.2/findings.json")
+
+
+def checked(first: CommandResult, **given: object) -> Wired:
+    """`tasking` whose checker answers `first` and whose suite is green, each keyword replaced by `given`'s."""
+    return tasking(commands=[(["chk"], first), (["uv"], GREEN)], **given)
+
+
+def cleans(w: Wired) -> Acts:
+    """A launch after which every run of the checker prints `CLEAN_CHECK`."""
+    return Acts(lambda: w.fakes.commands.answers.insert(0, (["chk"], CLEAN_CHECK)))
 
 
 def test_a_clean_check_skips_the_fixer():
-    rig = Rig()
+    w = checked(CLEAN_CHECK)
+    mark = head_seq(w)
 
-    walked = rig.walk(check_commands=CHECKER)
+    result, _ = walk(w, check_commands=CHECKER)
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, summary.skipped) == ("done", None, ["fix", "recheck"])
-    assert (rig.launcher.count("fixer"), walked.step_names()[-3:]) == (0, ["check", "verify", "mark_done"])
+    found = summary(result)
+    assert (found.status, found.failed_phase, found.skipped) == ("done", None, ["fix", "recheck"])
+    assert (roles(w).count("fixer"), steps_after(w, mark)[-3:]) == (0, ["check", "verify", "mark_done"])
 
 
 def test_one_fix_then_the_subtask_is_done():
-    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
+    w = checked(FINDINGS)
+    w.agent.plays["fix"] = [cleans(w)]
+    mark = head_seq(w)
 
-    walked = rig.walk(check_commands=CHECKER)
+    result, _ = walk(w, check_commands=CHECKER)
 
-    assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
-    assert (rig.launcher.count("fixer"), walked.step_names()[-4:]) == (1, ["check", "recheck", "verify", "mark_done"])
+    assert (summary(result).status, summary(result).failed_phase) == ("done", None)
+    assert (roles(w).count("fixer"), steps_after(w, mark)[-4:]) == (1, ["check", "recheck", "verify", "mark_done"])
 
 
 def test_the_fixer_reads_the_findings_and_then_the_feedback():
-    rig = Rig(checker=[FINDINGS, FINDINGS, CLEAN_CHECK])
+    w = checked(FINDINGS)
+    w.agent.plays["fix"] = [Passes(), cleans(w)]
 
-    walked = rig.walk(check_commands=CHECKER)
+    result, run = walk(w, check_commands=CHECKER)
 
-    first, second = fixer_prompts(rig)
-    assert (walked.summary.status, rig.launcher.count("fixer")) == ("done", 2)
+    first, second = briefs(w, "fix")
+    assert (summary(result).status, roles(w).count("fixer")) == ("done", 2)
     assert (MESSAGE in first, "## feedback" in first, "recheck.1" in first) == (True, False, False)
-    assert ("## feedback" in second, f"{ATTEMPTS}/recheck.1/findings.json" in second) == (True, True)
+    assert ("## feedback" in second, f"{attempts(run)}/recheck.1/findings.json" in second) == (True, True)
 
 
 def test_the_cap_escalates_at_recheck_with_the_findings():
-    rig = Rig(checker=[FINDINGS])
+    w = checked(FINDINGS)
+    mark = head_seq(w)
 
-    walked = rig.walk(check_commands=CHECKER, max_fixes=2)
+    result, run = walk(w, check_commands=CHECKER, max_fixes=2)
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "recheck", CAPPED)
-    assert (rig.launcher.count("fixer"), "verify" in walked.step_names()) == (2, False)
+    found = summary(result)
+    assert (found.status, found.failed_phase, found.detail) == ("escalated", "recheck", capped(run))
+    assert (roles(w).count("fixer"), "verify" in steps_after(w, mark)) == (2, False)
 
 
 def test_a_changed_protected_path_escalates_at_fix():
-    rig = Rig(checker=[FINDINGS], worktree_files={"unlit.toml": "max_fixes = 2\n"})
-    rig.launcher.on_launch["fixer"] = lambda: rig.files.write(Path(WT) / "unlit.toml", "max_fixes = 5\n")
+    toml = WT / "unlit.toml"
+    w = checked(FINDINGS, files={toml: "max_fixes = 2\n"},
+                plays={"fix": [Acts(lambda: toml.write_text("max_fixes = 5\n", encoding="utf-8"))]})
+    mark = head_seq(w)
 
-    walked = rig.walk(check_commands=CHECKER)
+    result, _ = walk(w, check_commands=CHECKER)
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "fix", PROTECTED_CHANGED)
-    assert ("recheck" in walked.step_names(), "verify" in walked.step_names()) == (False, False)
+    found = summary(result)
+    assert (found.status, found.failed_phase, found.detail) == ("escalated", "fix", PROTECTED_CHANGED)
+    assert ("recheck" in steps_after(w, mark), "verify" in steps_after(w, mark)) == (False, False)
 
 
 def test_a_fix_left_uncommitted_escalates_at_fix():
-    rig = Rig(checker=[FINDINGS])
-    rig.launcher.on_launch["fixer"] = lambda: rig.git.answers.__setitem__(FIX_STATUS, " M a.py\n")
+    w = checked(FINDINGS)
+    w.agent.plays["fix"] = [Acts(lambda: w.fakes.git.answers.__setitem__(FIX_STATUS, " M a.py\n"))]
+    mark = head_seq(w)
 
-    walked = rig.walk(check_commands=CHECKER)
+    result, _ = walk(w, check_commands=CHECKER)
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "fix", UNCOMMITTED)
-    assert "recheck" not in walked.step_names()
+    found = summary(result)
+    assert (found.status, found.failed_phase, found.detail) == ("escalated", "fix", UNCOMMITTED)
+    assert "recheck" not in steps_after(w, mark)
 
 
 def test_a_broken_checker_escalates_at_check():
-    rig = Rig(checker=[CommandResult(1, "not json\n", "")])
+    w = checked(CommandResult(1, "not json\n", ""))
 
-    walked = rig.walk(check_commands=CHECKER)
+    result, _ = walk(w, check_commands=CHECKER)
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, summary.detail.startswith("CheckError: ")) == ("escalated", "check", True)
-    assert "printed no findings document" in summary.detail
-    assert rig.launcher.count("fixer") == 0
+    found = summary(result)
+    assert (found.status, found.failed_phase, found.detail.startswith("CheckError: ")) == ("escalated", "check", True)
+    assert "printed no findings document" in found.detail
+    assert roles(w).count("fixer") == 0
 
 
 def test_a_resume_keeps_the_loop_count():
-    rig = Rig(checker=[FINDINGS], ends={"fixer": [CLEAN_END, Crash(), CLEAN_END]})
+    w = checked(FINDINGS, plays={"fix": [Passes(), Acts(crash), Passes()]})
     with pytest.raises(Crash):
-        rig.walk(check_commands=CHECKER)
-    killed = rig.last
+        walk(w, check_commands=CHECKER)
+    killed = saved(w)
 
-    resumed = rig.walk(check_commands=CHECKER, resume_from=killed.latest())
+    result, _ = walk(w, check_commands=CHECKER, resume_from=killed)
 
-    assert NextTurn.of(killed.latest().checkpoint.agent) == NextTurn("fix", 1)
-    assert (resumed.summary.status, resumed.summary.failed_phase, resumed.summary.resumed_at) == (
+    assert NextTurn.of(killed.checkpoint.agent) == NextTurn("fix", 1)
+    assert (summary(result).status, summary(result).failed_phase, summary(result).resumed_at) == (
         "escalated", "recheck", "fix")
-    assert rig.launcher.count("fixer") == 3
+    assert roles(w).count("fixer") == 3
 
 
 def test_a_resume_under_another_cap_is_mismatched():
-    rig = Rig(checker=[FINDINGS], ends={"fixer": [Crash()]})
+    w = checked(FINDINGS, plays={"fix": [Acts(crash)]})
     with pytest.raises(Crash):
-        rig.walk(check_commands=CHECKER, max_fixes=2)
-    saved = rig.last.latest()
-    other_cap = declared_over(FakeGitPort(), FakeFiles(), FakeBoardPort(), FakeCommandRunner(), FakeSuiteLogs()).task(3)
+        walk(w, check_commands=CHECKER, max_fixes=2)
+    kept = saved(w)
+    mark = head_seq(w)
 
-    resumed = rig.walk(check_commands=CHECKER, max_fixes=3, resume_from=saved)
+    result, _ = walk(w, check_commands=CHECKER, max_fixes=3, resume_from=kept)
 
-    assert resumed.result == CheckpointMismatched(mismatch_message(saved, "task", other_cap.digest()))
-    assert (rig.launcher.count("fixer"), resumed.steps, resumed.checkpoints) == (1, [], [])
+    assert result == CheckpointMismatched(mismatch_message(kept, "task", declared_workflows(w).task(3).digest()))
+    assert (roles(w).count("fixer"), events_after(w, mark), saved(w).seq) == (1, [], kept.seq)
 
 
 def test_repair_walks_from_a_seeded_report():
-    rig = Rig(checker=[CLEAN_CHECK])
+    w = checked(CLEAN_CHECK)
+    mark = head_seq(w)
 
-    walked = rig.walk(workflow="repair", check_commands=CHECKER, extra_context={**GATE_CONTEXT, "check": REPORT})
+    result, _ = walk(w, workflow="repair", check_commands=CHECKER, extra_context={**GATE_CONTEXT, "check": REPORT})
 
-    assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
-    assert (rig.launcher.launched(), walked.step_names()) == (["fixer"], ["recheck"])
-    assert MESSAGE in fixer_prompts(rig)[0]
+    assert (summary(result).status, summary(result).failed_phase) == ("done", None)
+    assert (roles(w), steps_after(w, mark)) == (["fixer"], ["recheck"])
+    assert MESSAGE in briefs(w, "fix")[0]
 
 
 def test_a_repair_fix_with_its_own_prompt_runs_to_the_launcher_with_no_card():
     own_fix = {"step": {"fix": {"prompt": {"path": ".unlit/prompts/fix.md", "text": "Fix what the check found."}}}}
-    rig = Rig(checker=[CLEAN_CHECK])
-    for listing, answer in ((PROTECTED_LISTED, "unlit.toml\0"), (PROTECTED_IGNORED, ""), (PROTECTED_COMMITTED, "")):
-        rig.git.answers[(*listing[:-2], *OWN_FIX_PROTECTED)] = answer
+    listings = {(*listing[:-2], *OWN_FIX_PROTECTED): answer
+                for listing, answer in ((PROTECTED_LISTED, "unlit.toml\0"), (PROTECTED_IGNORED, ""),
+                                        (PROTECTED_COMMITTED, ""))}
+    w = checked(CLEAN_CHECK, git={**task_git(), **listings})
+    mark = head_seq(w)
 
-    walked = rig.walk(workflow="repair", check_commands=CHECKER, task_edits=own_fix, card=None,
-                      extra_context={**GATE_CONTEXT, "check": REPORT})
+    result, _ = walk(w, workflow="repair", check_commands=CHECKER, task_edits=own_fix, card=None,
+                     extra_context={**GATE_CONTEXT, "check": REPORT})
 
-    assert (walked.summary.status, walked.summary.failed_phase) == ("done", None)
-    assert (rig.launcher.launched(), walked.step_names()) == (["fixer"], ["recheck"])
-    assert "Fix what the check found." in fixer_prompts(rig)[0]
-    assert "## plan_hash" not in fixer_prompts(rig)[0]
+    assert (summary(result).status, summary(result).failed_phase) == ("done", None)
+    assert (roles(w), steps_after(w, mark)) == (["fixer"], ["recheck"])
+    assert "Fix what the check found." in briefs(w, "fix")[0]
+    assert "## plan_hash" not in briefs(w, "fix")[0]
 
 
 def test_a_repair_fix_whose_on_fail_names_a_task_step_escalates_at_fix():
-    rig = Rig(checker=[CLEAN_CHECK], results={"fixer": ["not json", "not json"]})
+    w = checked(CLEAN_CHECK, plays={"fix": [Garbles("not json")]})
 
-    walked = rig.walk(workflow="repair", check_commands=CHECKER, task_edits={"step": {"fix": {"on_fail": "review"}}},
-                      extra_context={**GATE_CONTEXT, "check": REPORT})
+    result, run = walk(w, workflow="repair", check_commands=CHECKER,
+                       task_edits={"step": {"fix": {"on_fail": "review"}}},
+                       extra_context={**GATE_CONTEXT, "check": REPORT})
 
-    assert (walked.summary.status, walked.summary.failed_phase, rig.launcher.launched()) == (
-        "escalated", "fix", ["fixer", "fixer"])
-    assert walked.summary.detail == f"{ATTEMPTS}/fix.2/result.json is not valid JSON: Expecting value: line 1 column 1 (char 0)"
-    assert walked.reasons()[-1] == "escalated"
+    assert (summary(result).status, summary(result).failed_phase, roles(w)) == ("escalated", "fix", ["fixer", "fixer"])
+    assert summary(result).detail == (
+        f"{attempts(run)}/fix.2/result.json is not valid JSON: Expecting value: line 1 column 1 (char 0)")
+    assert saved(w).checkpoint.reason == "escalated"
 
 
 def test_a_recheck_over_work_no_commit_holds_escalates_at_recheck_at_the_cap():
-    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
-    rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n"]
+    w = checked(FINDINGS, git={**task_git(), FIX_STATUS: ["", "?? checked-ok\n"]})
+    w.agent.plays["fix"] = [cleans(w)]
+    mark = head_seq(w)
 
-    walked = rig.walk(check_commands=CHECKER, max_fixes=1)
+    result, _ = walk(w, check_commands=CHECKER, max_fixes=1)
 
-    summary = walked.summary
-    assert (summary.status, summary.failed_phase, summary.detail) == ("escalated", "recheck", RECHECK_UNCOMMITTED)
-    assert "verify" not in walked.step_names()
+    found = summary(result)
+    assert (found.status, found.failed_phase, found.detail) == ("escalated", "recheck", RECHECK_UNCOMMITTED)
+    assert "verify" not in steps_after(w, mark)
 
 
 def test_a_recheck_over_work_no_commit_holds_sends_the_fixer_back_below_the_cap():
-    rig = Rig(checker=[FINDINGS, CLEAN_CHECK])
-    rig.git.answers[FIX_STATUS] = ["", "?? checked-ok\n", "", ""]
+    w = checked(FINDINGS, git={**task_git(), FIX_STATUS: ["", "?? checked-ok\n", "", ""]})
+    w.agent.plays["fix"] = [cleans(w)]
 
-    walked = rig.walk(check_commands=CHECKER, max_fixes=2)
+    result, _ = walk(w, check_commands=CHECKER, max_fixes=2)
 
-    assert (walked.summary.status, rig.launcher.count("fixer")) == ("done", 2)
-    assert "the fix is not committed" in fixer_prompts(rig)[1]
+    assert (summary(result).status, roles(w).count("fixer")) == ("done", 2)
+    assert "the fix is not committed" in briefs(w, "fix")[1]

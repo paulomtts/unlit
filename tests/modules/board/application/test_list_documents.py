@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.fakes.edges import DATA, REPO
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -17,7 +18,6 @@ from tests.modules.board.builders import (
     LATER,
     NOTES,
     NOW,
-    ROOT,
     a_card,
     a_doc,
     a_doc_detail,
@@ -41,9 +41,24 @@ TWO = a_doc(D2_ID, "docs/two.md")
 THREE = a_doc(D3_ID, "docs/three.md")
 TRIO = ((HOME.id, a_doc()), (HOME.id, TWO), (HOME.id, THREE))
 REVISED = a_doc(content_hash=CHANGED_HASH, updated_at=STAMP)
+OUT = REPO / "outside.md"
+HOME_AT = str(ROOT.resolve())
 ESCAPING = ((HOME.id, a_doc(source_path="../outside.md")),)
 AB = {"documents": ((HOME.id, A), (HOME.id, B)), "sources": BOTH_AT, "backups": BOTH_KEPT,
       "tags": ((D1_ID, "x"), (D1_ID, "y"), (D2_ID, "x"))}
+
+
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+
+
+def _stored_rows(wiring: Wired) -> set[tuple[str, str, str]]:
+    refs = wiring.app.ports.board.refs
+    both = {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
+    return {(src, ref.id, ref.origin) for src, made in both.items() for ref in made}
 
 
 @pytest.mark.parametrize("given, when, then", [
@@ -72,11 +87,11 @@ AB = {"documents": ((HOME.id, A), (HOME.id, B)), "sources": BOTH_AT, "backups": 
     pytest.param({"documents": ((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))), "sources": {NOTES_PATH: CHANGED},
                   "backups": {D1_ID: NOTES, DA_ID: NOTES}}, ListDocuments(ROOT, False),
                  Catalogued((a_doc_detail(REVISED, "updated", "# New\n"),)), id="only this project's (brd test_project_scope.py:660)"),
-    pytest.param({"current": None}, ListDocuments(Path("/elsewhere"), False), Outside("/elsewhere"), id="outside every project"),
-    pytest.param({"documents": ESCAPING, "sources": {Path("/r/outside.md"): CHANGED}, "backups": KEPT}, ListDocuments(ROOT, False),
-                 Escaped("../outside.md", "/r/home"), id="a stored path escaping the root (brd test_documents.py:236)"),
+    pytest.param({}, ListDocuments(Path("/elsewhere"), False), Outside("/elsewhere"), id="outside every project"),
+    pytest.param({"documents": ESCAPING, "sources": {OUT: CHANGED}, "backups": KEPT}, ListDocuments(ROOT, False),
+                 Escaped("../outside.md", HOME_AT), id="a stored path escaping the root (brd test_documents.py:236)"),
     pytest.param({"documents": ((HOME.id, a_doc(source_path="docs/../../outside.md")),)}, ListDocuments(ROOT, False),
-                 Escaped("docs/../../outside.md", "/r/home"), id="a stored path climbing out through docs"),
+                 Escaped("docs/../../outside.md", HOME_AT), id="a stored path climbing out through docs"),
     pytest.param(AB, ListDocuments(ROOT, False, ("x", "y")), Catalogued((a_doc_detail(A, tags=("x", "y")),)),
                  id="every wanted tag must be held (brd test_cli_docs.py:36)"),
     pytest.param(AB, ListDocuments(ROOT, False, ("X",)), Catalogued((a_doc_detail(A, tags=("x", "y")), a_doc_detail(B, tags=("x",)))),
@@ -93,9 +108,9 @@ AB = {"documents": ((HOME.id, A), (HOME.id, B)), "sources": BOTH_AT, "backups": 
                  id="another project's tagged document is never listed (brd test_cli_leak_guard.py:182)"),
     pytest.param({"documents": D1_HOME, "sources": NOTES_AT, "backups": KEPT}, ListDocuments(ROOT, False, ("bad tag",)),
                  Malformed("bad tag"), id="an invalid tag (brd test_cli_docs.py:44)"),
-    pytest.param({"documents": ESCAPING, "sources": {Path("/r/outside.md"): CHANGED}, "backups": KEPT},
+    pytest.param({"documents": ESCAPING, "sources": {OUT: CHANGED}, "backups": KEPT},
                  ListDocuments(ROOT, False, ("bad tag",)), Malformed("bad tag"), id="the tags before the sync"),
-    pytest.param({"current": None}, ListDocuments(Path("/elsewhere"), False, ("bad tag",)), Outside("/elsewhere"),
+    pytest.param({}, ListDocuments(Path("/elsewhere"), False, ("bad tag",)), Outside("/elsewhere"),
                  id="the current project before the tags"),
 ])
 def test_list_documents(given, when, then):
@@ -108,26 +123,26 @@ def test_list_documents(given, when, then):
     pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, (a_doc(),), KEPT, id="a backup gone is written again, the row kept"),
     pytest.param({"documents": D1_HOME, "backups": {D1_ID: OLD_BYTES}}, (a_doc(),), {D1_ID: OLD_BYTES}, id="missing writes nothing"),
     pytest.param({"documents": D1_HOME}, (a_doc(),), {}, id="lost writes nothing"),
-    pytest.param({"documents": ESCAPING, "sources": {Path("/r/outside.md"): CHANGED}, "backups": KEPT},
+    pytest.param({"documents": ESCAPING, "sources": {OUT: CHANGED}, "backups": KEPT},
                  (a_doc(source_path="../outside.md"),), KEPT, id="an escaping path leaves its backup (brd test_documents.py:236)"),
 ])
 def test_a_sync_writes_only_what_its_state_calls_for(given, documents, backups):
     wiring = wired(**given)
     wiring.board.list_documents(ListDocuments(ROOT, False))
-    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == (documents, backups)
+    assert (wiring.app.ports.board.documents.in_project(HOME.id), _backups()) == (documents, backups)
 
 
 def test_another_projects_document_and_backup_are_untouched():
     wiring = wired(documents=((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))), sources={NOTES_PATH: CHANGED}, backups={DA_ID: NOTES})
     wiring.board.list_documents(ListDocuments(ROOT, False))
-    assert (wiring.documents.in_project(AWAY.id), wiring.backups.stored) == ((a_doc(DA_ID),), {D1_ID: CHANGED, DA_ID: NOTES})
+    assert (wiring.app.ports.board.documents.in_project(AWAY.id), _backups()) == ((a_doc(DA_ID),), {D1_ID: CHANGED, DA_ID: NOTES})
 
 
 def test_a_refusal_stops_the_sync_and_what_was_synced_before_it_stays():
     wiring = wired(documents=((HOME.id, a_doc()), (HOME.id, a_doc(D2_ID, "../outside.md", created_at=LATER))),
                    sources={NOTES_PATH: CHANGED}, backups=KEPT)
-    assert (wiring.board.list_documents(ListDocuments(ROOT, False)), wiring.backups.stored) == (
-        Escaped("../outside.md", "/r/home"), {D1_ID: CHANGED})
+    assert (wiring.board.list_documents(ListDocuments(ROOT, False)), _backups()) == (
+        Escaped("../outside.md", HOME_AT), {D1_ID: CHANGED})
 
 
 def test_a_second_list_after_an_update_reads_ok():
@@ -139,7 +154,7 @@ def test_a_second_list_after_an_update_reads_ok():
 def test_an_invalid_tag_filter_syncs_nothing():
     wiring = wired(documents=D1_HOME, sources={NOTES_PATH: CHANGED}, backups=KEPT)
     wiring.board.list_documents(ListDocuments(ROOT, False, ("bad tag",)))
-    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored) == ((a_doc(),), KEPT)
+    assert (wiring.app.ports.board.documents.in_project(HOME.id), _backups()) == ((a_doc(),), KEPT)
 
 
 LINKING = f"see [[{C1_ID}]]".encode()
@@ -159,4 +174,4 @@ STALE = ((D1_ID, GHOST, "link"),)
 def test_listing_documents_reindexes_each_whose_source_changed(given, rows):
     wiring = wired(cards=((HOME.id, a_card(C1_ID)),), documents=D1_HOME, **given)
     wiring.board.list_documents(ListDocuments(ROOT, False))
-    assert wiring.refs.stored == rows
+    assert _stored_rows(wiring) == rows

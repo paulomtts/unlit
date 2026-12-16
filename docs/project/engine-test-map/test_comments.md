@@ -5,9 +5,8 @@ the composers (l. 1-367); card `bf93cdf1` maps the outbox (`enqueue`, `flush`, l
 
 Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `D` is
 `tests/modules/runs/domain/test_comment.py`, `F` is `tests/modules/runs/application/services/test_comment_outbox_service.py`,
-`W` is `tests/modules/runs/application/logic/test_outbox_warning.py`, `B` is
-`tests/modules/runs/application/ports/test_runs_board.py`, `K` is
-`tests/modules/runs/application/ports/test_outbox_records.py`, `O` is `tests/modules/runs/domain/test_outbox.py`, `G` is
+`W` is `tests/modules/runs/application/logic/test_outbox_warning.py`, `O` is
+`tests/modules/runs/domain/test_outbox.py`, `G` is
 `tests/modules/runs/domain/test_board.py`, `E` is `tests/modules/runs/domain/test_errors.py`.
 
 ## Findings
@@ -19,7 +18,7 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
    drive's results, and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]`
    compares the done comment's spec, plan and `Plan-Hash` lines, which come from them.
 2. Queuing and posting (`enqueue`, `flush`), the post's author `unlit`, and recognising an already-posted comment by its
-   last `unlit-key:` line are proved over `FakeOutboxRecords` and `FakeRunsBoard` (`F`). Closed by card `bf93cdf1`.
+   last `unlit-key:` line are proved over the real store and the real board (`F`). Closed by card `bf93cdf1`.
 3. The rename to `unlit` (`unlit · …`, `unlit-key:`, `unlit resume|logs|status|run`) is the design's (P3 §5), and
    `as_unlit` (`tests/scenario/masking.py`) rewrites `am-key:` and the word `am` in the recordings, so the replay needs
    no deviation for it. None, by design.
@@ -51,10 +50,9 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 - `_warning` → `outbox_warning` in `unlit/modules/runs/application/logic/outbox_warning.py`.
 - `store_outbox.COMMENT_ATTEMPTS` → the store's; `runs` reads it as `FailureCount.limit`
   (`unlit/modules/runs/domain/outbox.py`).
-- The in-file `FakeBoard` (`down`, `fail_cards`, `lock_timeout`) → `FakeRunsBoard` (`down`, `failing`, `lock_error`) in
-  `tests/fakes/fake_runs_board.py`.
-- `_Crash`, `CrashOnFirstMark` → `FakeOutboxRecords`' scripted `mark_comment_posted` error
-  (`tests/fakes/fake_outbox_records.py`).
+- The in-file `FakeBoard` (`down`, `fail_cards`, `lock_timeout`) → the real board in the state that refuses (`F`: a folder
+  the board refuses, a card gone from it, a lock file that is a folder).
+- `_Crash`, `CrashOnFirstMark` → the state the crash leaves (`F`: the comment on the board, its row still pending).
 - `board.BoardError`, `locks.LockTimeoutError` → `BoardError`, `BoardLockError` in `unlit/modules/runs/domain/errors.py`.
 
 ## Tests
@@ -106,22 +104,22 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 | `test_done_lists_only_the_verify_commands_that_passed:716` | reshaped | `C::test_done_lists_only_the_verify_commands_that_passed` | a new `results` dict, nothing mutated |
 | `test_canceled_without_a_phase_omits_the_stopped_before_line:731` | moved | `C::test_canceled_without_a_phase_omits_the_stopped_before_line` | |
 | `test_base_failed_detail_brackets_are_broken_and_an_over_cap_detail_is_cut:749` | moved | `C::test_base_failed_detail_brackets_are_broken_and_an_over_cap_detail_is_cut` | |
-| `test_enqueue_queues_one_pending_row_per_key:821` | carried | `F::test_enqueue_queues_one_pending_row_per_key` | over `FakeOutboxRecords` |
+| `test_enqueue_queues_one_pending_row_per_key:821` | carried | `F::test_enqueue_queues_one_pending_row_per_key` | over the real store |
 | `test_a_legacy_queued_cancel_comment_is_not_queued_again:852` | carried | `F::test_a_legacy_queued_cancel_comment_is_not_queued_again` | the legacy body speaks as `unlit` |
-| `test_enqueue_on_a_taken_over_store_raises_and_writes_no_row:870` | reshaped | `F::test_enqueue_on_a_refusing_store_raises_and_writes_no_row` | the lost lease is scripted (a test-local `BaseException`), and a `RecordsRefusedError` is a second row; taking a lease over is `runstore`'s |
+| `test_enqueue_on_a_taken_over_store_raises_and_writes_no_row:870` | reshaped | `F::test_enqueue_on_a_refusing_store_raises_and_writes_no_row` | the lease is taken over by another holder's row in the store; a second row enqueues with no run held |
 | `test_flush_posts_pending_rows_oldest_first_as_am:964` | reshaped | `F::test_flush`, `F::test_each_posted_comment_is_marked_with_its_id_and_the_clock_s_now` | row `pending comments are posted oldest first as unlit`; author `unlit`; the mark's time is the injected clock's |
-| `test_flush_calls_the_board_only_under_its_write_lock_once_per_row:989` | carried | `F::test_flush_calls_the_board_only_under_its_write_lock_once_per_row` | also `call_dirs` and the lock free after |
+| `test_flush_calls_the_board_only_under_its_write_lock_once_per_row:989` | reshaped | `F::test_flush_calls_the_board_only_under_its_write_lock_once_per_row` | each row posted once, a second flush posts nothing; the lock itself is not observable over the real board |
 | `test_flush_filters_by_run_and_cards:1007` | reshaped | `F::test_flush` | rows `the card filter keeps only the cards named`, `the run filter keeps only that run's comments`, `an empty card filter posts nothing` |
 | `test_flush_with_nothing_pending_never_touches_the_board:1028` | carried | `F::test_flush_with_nothing_pending_never_touches_the_board` | also no clock read |
-| `test_a_crash_between_post_and_mark_never_double_posts:1037` | carried | `F::test_a_crash_between_post_and_mark_never_double_posts` | the crash is `FakeOutboxRecords`' scripted mark error |
+| `test_a_crash_between_post_and_mark_never_double_posts:1037` | reshaped | `F::test_a_crash_between_post_and_mark_never_double_posts` | the state the crash leaves: the comment on the board, its row pending |
 | `test_flush_recognises_a_posted_body_with_trailing_whitespace:1060` | reshaped | `F::test_flush` | row `a comment already posted with trailing whitespace is reused` |
 | `test_flush_recognises_a_legacy_cancel_comment_already_on_the_board:1075` | reshaped | `F::test_flush` | row `a legacy cancel comment already on the board is reused` |
 | `test_flush_ignores_comments_whose_last_line_is_another_key:1097` | reshaped | `F::test_flush` | row `a comment ending in another key or quoting the marker is not a match` |
 | `test_board_down_leaves_rows_pending_with_warnings_then_posts_them_later:1117` | reshaped | `F::test_flush`, `F::test_board_down_leaves_rows_pending_then_posts_them_later` | row `a board that is down leaves every comment pending with one warning each`; the later post is the standalone test |
-| `test_a_board_lock_timeout_is_a_counted_board_failure:1141` | reshaped | `F::test_flush`, `F::test_a_board_lock_timeout_reaches_no_board_operation` | row `a board lock timeout is a counted board failure` |
+| `test_a_board_lock_timeout_is_a_counted_board_failure:1141` | reshaped | `F::test_flush` | row `a refused board lock is a counted board failure`; a timeout needs the lock's real 600 s wait, so its own row is dropped |
 | `test_three_failures_abandon_a_row_with_one_warning:1156` | carried | `F::test_three_failures_abandon_a_row_with_one_warning_each_flush` | |
-| `test_one_failing_card_does_not_block_the_others:1182` | reshaped | `F::test_flush` | row `one failing card does not block the others` |
-| `test_a_lost_lease_while_marking_propagates_and_counts_no_failure:1198` | carried | `F::test_a_lost_lease_while_marking_propagates_and_counts_no_failure` | the lost lease is a test-local `BaseException` |
+| `test_one_failing_card_does_not_block_the_others:1182` | reshaped | `F::test_flush` | row `a card gone from the board is a counted failure` |
+| `test_a_lost_lease_while_marking_propagates_and_counts_no_failure:1198` | carried | `F::test_a_lost_lease_while_marking_propagates_and_counts_no_failure` | the lease is taken over by another holder's row in the store |
 
 ## Added
 
@@ -133,26 +131,18 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 - `C::test_an_escalation_row_without_a_subtask_is_skipped`: the first `escalations` row with a subtask is the one named.
 - `C::test_a_payload_with_garbage_rows_still_composes`: `stopped` rows and `integrated` given as strings compose with no
   `parked:` or `integrated:` line.
-- `F::test_flush`, row `a refused board lock is a counted board failure`: a `BoardLockError` of kind `OSError` is
-  counted with one warning (the deviation).
+- `F::test_flush`, row `a refused board lock is a counted board failure`: a `BoardLockError` of the harness's refusal
+  (the lock file is a folder, `IsADirectoryError`) is counted with one warning (the deviation).
 - `F::test_flush`, row `a card gone from the board is a counted failure`: the board's `EntityNotFoundError` is counted,
   the other card posted.
 - `F::test_flush`, row `the first matching comment wins`: two comments ending with the key; the older one's id is
   marked.
 - `F::test_flush`, row `the third failure abandons the comment with one warning`: the abandon wording at the limit.
 - `F::test_flush`, row `an abandoned comment is never posted`: the flush reads only pending comments.
-- `F::test_a_failure_is_counted_after_the_lock_is_left`: the failure is counted with the lock free, the mark with it
-  held.
-- `F::test_a_store_refusal_while_reading_propagates_before_the_board_is_touched`: a `RecordsRefusedError` from
-  `pending_comments`, the board never called.
-- `F::test_a_store_refusal_while_marking_propagates_and_counts_no_failure`: a `RecordsRefusedError` from
-  `mark_comment_posted`, nothing counted, the lock left.
+- `F::test_a_store_refusal_while_marking_propagates_and_counts_no_failure`: the store refuses `mark_comment_posted`
+  (`NoRunOpenError`, no run held), nothing counted, the comment left on the board.
 - `W::test_the_warning_says_retry_or_abandoned`, `W::test_the_warning_ends_with_the_error_s_text_as_given`: the two
   wordings, the boundary, the error's text as given.
-- `B::test_a_scripted_failure_reaches_nothing`, `B::test_a_scripted_lock_error_raises_on_entry_and_holds_nothing`, and
-  the rest of `B`: `FakeRunsBoard` against `RunsBoard`'s contract.
-- `K::test_a_key_already_queued_in_any_state_is_left_as_it_was`, `K::test_the_filters`, and the rest of `K`:
-  `FakeOutboxRecords` against `OutboxRecords`' contract.
 - `O::test_a_failure_count_is_abandoned_from_its_limit`: `FailureCount.abandoned` at the boundary; `O` also pins both
   values frozen.
 - `G::test_a_board_comment_ignores_an_unknown_key`.

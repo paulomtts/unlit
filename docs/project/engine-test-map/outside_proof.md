@@ -3,15 +3,16 @@
 Source: card `f2717cab`; the recordings of milestone 0, `tests/scenario/recordings/*.json` (not `seams/`); design §7
 l. 172. The card names no `am` test file, so this page has no `am` test rows.
 
-The proof is two tests chained through the recorded view that `tests/modules/runstore/recordings.py` builds from what
-`am` printed:
+The proof was two tests chained through the recorded view that `tests/modules/runstore/recordings.py` builds from what
+`am` printed. `P1` was deleted on 2026-12-10, when the owner retired the replay of `am` (milestone M09 removes the
+fakes it read through); `L1` stays until the scenario tier and its recordings are deleted:
 
 - `L1` is `tests/modules/runstore/adapters/test_recording_loads.py::test_a_recordings_events_load_into_the_recorded_view`.
   The recording's events are inserted into a fresh `runs.db` through `DbEvents.insert`, every run's projection is
   rebuilt through `DbRunStore.rebuild_from_events`, and the reader the wiring uses answers with the recorded view.
-- `P1` is `tests/modules/runstore/application/test_recording_reads.py::test_a_driven_read_prints_what_am_printed`. The
-  real `RunstoreController`, given the recorded view by `tests/fakes/` readers, returns the `…Shown` variant whose
-  `data`, printed as the CLI prints it, is `as_unlit` of what `am` printed.
+- `P1` was `test_recording_reads.py::test_a_driven_read_prints_what_am_printed`: the real `RunstoreController`, given
+  the recorded view by `tests/fakes/` readers, returned the `…Shown` variant whose printed `data` was `as_unlit` of what
+  `am` printed. Deleted with the fakes it read through.
 
 Of the 436 reads the recordings hold, 46 are refusals (`exit_code` 3, all of
 them `logs`), 309 are driven, and 81 are not proved (69
@@ -26,11 +27,12 @@ gate for a read that is neither.
    projection rebuilt from them, `am`'s or `unlit`'s, keeps that order: `am`'s order came from rows its live run wrote
    across the resume, which no event records. The read is not proved (`STORY_ORDER`). Milestone 5: its replay of the
    run itself is where `unlit`'s live order can be held to `am`'s.
-2. **The split proof.** No tier both loads through the store and runs the controller, so the proof is `L1` and `P1`
+2. **The split proof.** No tier both loads through the store and runs the controller, so the proof was `L1` and `P1`
    chained through the recorded view, not one test (spec, Calls flagged 1). The last link, `{"ok": true, "data"}`
-   and exit 0, is `engine_show`'s, proved by `tests/acceptance/test_{status,runs,events,logs}.py`; here it is checked
-   against the recordings only (`test_every_driven_read_was_printed_ok_with_exit_code_0`). Milestone 2, the
-   maintainer's call.
+   and exit 0, is `engine_show`'s, proved by `tests/acceptance/test_{status,runs,events,logs}.py`; it was checked
+   against the recordings by `test_every_driven_read_was_printed_ok_with_exit_code_0`, deleted with `P1`. Since
+   2026-12-10 only `L1` remains: `P1` and its neighbours were deleted with the replay of `am`, which the owner retired.
+   None, by design.
 3. **Rows that are not events.** A lease row (8 reads) and a control-request row (10 reads) are written beside the
    events, never rebuilt from them, so a read that shows one is not proved. A later card could write them through
    `DbLeases` and give the controller a clock and processes that reproduce the recorded liveness. Milestone 2, the
@@ -52,6 +54,9 @@ gate for a read that is neither.
    them, and no further rename was needed. None, by design.
 
 ## Proved
+
+The `P1` column names print rows deleted on 2026-12-10; it stays as the record of what they proved until this
+page goes with the scenario tier.
 
 | recording | run | read | load row (`L1` id) | print row (`P1` id) |
 |---|---|---|---|---|

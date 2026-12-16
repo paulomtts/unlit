@@ -50,7 +50,7 @@ they are not an open call.
    that fails every `brd comment`, and `unlit` reaches its board in process, so the shim is never called and no
    comment fails (`run 1 warnings: 0 comment warnings, expected 5`); neither its form nor its checks run. What it
    records, a comment the board refuses is a warning, stays pending and is posted on a later run, is proved against
-   `FakeBoardPort` by `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`,
+   the real board by `tests/modules/runs/application/services/test_comment_outbox_service.py::test_flush`,
    `::test_board_down_leaves_rows_pending_then_posts_them_later` and
    `::test_three_failures_abandon_a_row_with_one_warning_each_flush`. A fault switch in `unlit` for the board's comment
    writes would let the replay drive it. None, by design (accepted by the maintainer on 2026-12-07).

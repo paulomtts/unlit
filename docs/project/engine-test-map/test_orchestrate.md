@@ -18,9 +18,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_find_run_milestone.py`, `OC` is
 `tests/modules/runs/application/logic/test_open_cards.py`, `CD` is
 `tests/modules/runs/application/logic/test_checkpoint_digest.py`, `SA` is
-`tests/modules/runs/application/logic/test_stale_story_anchors.py`, `RP` is
-`tests/modules/runs/application/ports/test_run_records.py`, `WS` is
-`tests/modules/runs/application/ports/test_workflow_steps.py`, `MR` is
+`tests/modules/runs/application/logic/test_stale_story_anchors.py`, `MR` is
 `tests/modules/runs/application/services/test_milestone_resume_service.py`, `PR` is
 `tests/modules/runs/application/services/test_plan_record_service.py`, `US` is
 `tests/modules/runs/application/services/test_repository_upkeep_service.py`, `RR` is
@@ -30,8 +28,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/logic/test_milestone_card_ids.py`, `SB` is
 `tests/modules/runs/application/logic/test_story_blockers.py`, `PF` is
 `tests/modules/runs/application/services/test_milestone_preflight_service.py`, `SN` is
-`tests/modules/runs/application/services/test_story_census_service.py`, `RB` is
-`tests/modules/runs/application/ports/test_runs_board.py`, `SY` is
+`tests/modules/runs/application/services/test_story_census_service.py`, `SY` is
 `tests/modules/runs/application/services/test_story_preflight_service.py`, `BX` is
 `tests/modules/runs/application/logic/test_board_prefixes.py`, `MB` is
 `tests/modules/runs/application/logic/test_milestone_bases.py`, `BC` is
@@ -42,9 +39,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/services/test_story_recorder_service.py`, `BA` is
 `tests/modules/runs/application/logic/test_builds_a_base_alone.py`, `BO` is
 `tests/modules/runs/application/services/test_base_only_lane_service.py`, `LS` is
-`tests/modules/runs/application/services/test_lane_service.py`, `SD` is
-`tests/modules/runs/application/ports/test_subtask_driver.py`, `GR` is
-`tests/modules/runs/application/ports/test_graph_runner.py`, `GG` is
+`tests/modules/runs/application/services/test_lane_service.py`, `GG` is
 `tests/modules/runs/adapters/test_grafo_graph_runner.py`, `SU` is
 `tests/modules/runs/application/services/test_supervise_service.py`, `TS` is
 `tests/modules/runs/application/logic/test_lane_slot.py`, `KD` is
@@ -62,8 +57,7 @@ Abbreviations: `LN` is `tests/modules/runs/domain/test_lane.py`, `SP` is `tests/
 `tests/modules/runs/application/services/test_card_run_service.py`, `HO` is
 `tests/modules/runs/application/services/test_hand_off_service.py`, `DX` is
 `tests/modules/runs/application/services/test_detach_run_service.py`, `DB` is
-`tests/modules/runs/application/services/test_detach_board_service.py`, `RD` is
-`tests/modules/runs/application/ports/test_run_detacher.py`, `BS` is
+`tests/modules/runs/application/services/test_detach_board_service.py`, `BS` is
 `tests/modules/runs/application/logic/test_board_stem.py`, `TX` is
 `tests/modules/runs/application/logic/test_report_text.py`, `RE` is
 `tests/modules/runs/application/logic/test_reported_errors.py`, `AF` is
@@ -261,8 +255,7 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     (`tests/modules/runs/application/services/test_milestone_engine_service.py::test_a_story_run_ends`). Closed by the
     deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
 41. The `RunRecords.controlled_async` adapter (over `runstore`'s `LiveControl.controlled`, the poll interval `am`'s
-    `control_interval`) is not built, for `test_runs.md` Finding 4's import cycle; its fake is proved by
-    `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work`. Closed by card `67fd98f3`:
+    `control_interval`) is not built, for `test_runs.md` Finding 4's import cycle. Closed by card `67fd98f3`:
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_controlled_applies_a_pending_request_and_answers_the_work`
     and `::test_controlled_async_applies_a_pending_request_and_answers_the_work` prove it, over `LiveControl`
     (`tests/modules/runstore/adapters/test_live_control.py`).
@@ -273,8 +266,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `RN::test_run`'s. None, by design.
 43. The adapter of `RunRecords.took_over` (over `runstore`'s `Lease.displaced`) and the production wiring of
     `PosterFactory` (`RunCommentService` over the run's outbox and clock) and `IntegrationFactory` (the run's walker
-    over `workflow`, with the run's launcher and timeouts) are not built; the engine is proved over `FakeRunRecords`
-    and `IntegrationService` on `FakeSubtaskWalker`. Closed by card `67fd98f3`:
+    over `workflow`, with the run's launcher and timeouts) are not built; the engine and
+    `IntegrationService` are now proved over the real store and the real walker. Closed by card `67fd98f3`:
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_free_lease_was_taken_over_from_nobody` proves the
     takeover; `_runs` builds the poster and the integration factories, in `unlit/bootstrap/` (its tests lie in no
     tier), and a milestone run posts its comments and resolves an Integrate conflict through them in
@@ -292,7 +285,7 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     (`tests/cli/commands/test_run.py::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning`) and the exit
     code by `tests/cli/commands/test_run.py::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target`. Closed
     by card `76c49443`.
-46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have a fake and no adapter (`RP`);
+46. `RunRecords.hand_off`, `adopt`, `set_holder` and `release_handed_off` have no adapter;
     `runstore`'s contract has no use case for them, and its `Lease` already adopts and sets a holder. Closed by card
     `67fd98f3`: `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_adopted_lease_writes_under_its_token`,
     `::test_set_holder_records_the_pid_on_the_handed_off_lease` and
@@ -313,11 +306,18 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused`
     as `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract`
     closes the import cycle `runs → harness → runstore → runs` of [test_runs.md, Finding 4](test_runs.md#findings),
-    which `xarch check --strict` refuses. `RunDetacher` is proved over `FakeRunDetacher` (`RD`), and every service
-    over it. Closed by card `67fd98f3`:
+    which `xarch check --strict` refuses. `RunDetacher` is now proved over the real adapter, by every service that
+    detaches (`HO`, `DX`, `DB`). Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_detached_runs_log_lands_in_runstores_run_folder` proves the log
     lands in runstore's run folder; `HarnessRunDetacher` is built in `unlit/bootstrap/`, and the replay of story S9
     drives its detached runs (Finding 48).
+
+50. The detached board child's error report for a `REPORTED_ERRORS` error of the engine is not driven over real code:
+    `BoardRunService.engine` catches every `Exception` of a milestone as that milestone's `escalated` entry, so only
+    `GrafoGraphRunner` raising could reach the report, and no edge makes it raise. The child's other two endings are
+    driven (`DB::test_the_board_child_writes_the_envelope_a_foreground_board_run_answers`,
+    `DB::test_an_unreported_board_engine_error_writes_no_report`), and the report's text is `error_report`'s
+    (`tests/modules/runs/application/logic/test_report_text.py`). None, by design.
 
 ## Where each name went
 
@@ -439,21 +439,21 @@ Not built here:
 | `test_only_an_open_subtask_less_story_on_a_merged_root_builds_a_base_alone:932` | reshaped | `BA::test_builds_a_base_alone` | rows `an open subtask-less story on a merged root`, `a done one`, `one with a subtask`, `one on a tip root` |
 | `test_a_base_only_lanes_outcome_follows_the_waves_in_census_order:942` | reshaped | `CO::test_a_base_only_lanes_outcome_follows_the_waves_in_census_order` | node ids in place of the `grafo` nodes (Finding 5) |
 | `test_subtasks_run_in_order_each_stacked_on_the_one_before:1517` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | each drive's base is the subtask before it; Integrate before the `done` row |
-| `test_the_whole_plan_is_recorded_pending_before_the_first_subtask_is_driven:1599` | reshaped | `PR::test_the_plan_is_recorded_pending_story_then_its_remaining_subtasks`, `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the rows recorded; the snapshot before the first drive is the rows the journal holds before it (Finding 11) |
+| `test_the_whole_plan_is_recorded_pending_before_the_first_subtask_is_driven:1599` | reshaped | `PR::test_the_plan_is_recorded_pending_story_then_its_remaining_subtasks`, `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the rows recorded; the snapshot is the rows the store holds when the first agent starts (Finding 11) |
 | `test_a_done_subtask_is_skipped_but_still_anchors_the_next_base:1626` | reshaped | `MN::test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent` | with `t:1644` in one test |
 | `test_a_story_blocked_by_a_done_story_roots_on_that_storys_tip:1644` | reshaped | `MN::test_a_done_subtask_is_skipped_but_anchors_the_next_and_a_done_story_roots_its_dependent` | with `t:1626` in one test |
-| `test_every_drivers_warnings_reach_the_result_in_order:1665` | reshaped | `MN::test_every_drives_warnings_reach_the_report_in_census_order` | the second story finishes first, gated on a `threading.Event` |
+| `test_every_drivers_warnings_reach_the_result_in_order:1665` | reshaped | `MN::test_every_drives_warnings_reach_the_report_in_census_order` | the second story finishes first: the first agent of the first story waits until `b1` is done |
 | `test_no_driver_resolves_to_cli_drive_subtask_async_at_call_time:1676` | reshaped | `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring` | the drivers are `_runs`' `SuperviseFactory`, built from the run's walker, never read at call time; its lanes drive every subtask (Finding 43) |
-| `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | reshaped | `SD::test_a_drive_is_journalled_and_answers_the_scripted_drive`, `KD::test_the_drive_walks_task_with_the_gate_parameters` | the port is `runs`' own; `SubtaskDriveService` is the drive that fits it (Finding 35) |
+| `test_the_driver_protocol_mirrors_drive_subtask_async:1693` | reshaped | `KD::test_the_drive_walks_task_with_the_gate_parameters` | the port is `runs`' own; `SubtaskDriveService` is the drive that fits it (Finding 35) |
 | `test_no_runner_factory_gives_integrate_cli_default_runner_factory_at_call_time:1703` | reshaped | `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]` | Integrate's walker is `_runs`' `IntegrationFactory`, built from the run's walker (Finding 43) |
 | `test_the_engine_selecting_modules_never_import_pygents:1735` | left | — | held by `xarch check --strict`: `pygents-only-in-workflow` (`architecture/unlit/unlit.yaml:393`), run by `tests/architecture/test_rules.py`; no `runs` file imports pygents |
 | `test_an_integrate_escalation_is_recorded_and_reported_with_its_story_and_files:1747` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented`, `ME::test_an_integrate_escalation_records_escalated_and_reports_its_payload` | row `conflict` |
 | `test_an_integrate_that_raises_propagates_and_the_run_is_never_recorded_done:1782` | moved | `MN::test_an_integrate_that_raises_propagates_and_the_run_is_never_done` |  |
-| `test_a_clean_milestone_is_integrated_before_the_run_is_recorded_done:1799` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | the journal: `merge_tip`, `verify_suite`, then `record_run(done)` |
-| `test_an_integrate_escalation_records_the_run_escalated_and_leaves_the_branch:1837` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented` | the branch left in git is the replay's; here the run row ends `escalated` |
+| `test_a_clean_milestone_is_integrated_before_the_run_is_recorded_done:1799` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | the store's events: the story `integrate` ends `done`, then the run row does; the last suite ran in the integration worktree |
+| `test_an_integrate_escalation_records_the_run_escalated_and_leaves_the_branch:1837` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented` | the run row ends `escalated`; the integration branch keeps the merges made before the escalation |
 | `test_an_all_done_milestone_runs_no_lane_and_still_integrates:1887` | moved | `MN::test_a_milestone_with_nothing_left_records_done_and_still_integrates` |  |
 | `test_a_relaunch_after_an_integrate_escalation_retries_integrate:1925` | moved | `MN::test_a_relaunch_after_an_integrate_escalation_retries_integrate` |  |
-| `test_relaunching_a_finished_integrated_milestone_leaves_the_integration_tip:1973` | reshaped | `MN::test_relaunching_an_integrated_milestone_integrates_again_from_its_tip` | the integration tip in git is the replay's; here both runs merge every tip into one integration branch |
+| `test_relaunching_a_finished_integrated_milestone_leaves_the_integration_tip:1973` | reshaped | `MN::test_relaunching_an_integrated_milestone_integrates_again_from_its_tip` | the integration branch ends on the same commit after both runs; the second only verifies it |
 | `test_a_milestone_with_nothing_pending_still_records_a_done_run:2007` | moved | `MN::test_a_milestone_with_nothing_left_records_done_and_still_integrates` |  |
 | `test_an_escalation_stops_the_run_before_the_next_story:2035` | reshaped | `MN::test_an_escalation_stops_the_run_and_reports_its_level` | row `first-level` |
 | `test_an_escalation_in_a_later_level_reports_that_level:2073` | reshaped | `MN::test_an_escalation_stops_the_run_and_reports_its_level` | row `later-level` |
@@ -464,7 +464,7 @@ Not built here:
 | `test_a_remote_that_is_not_literally_origin_is_not_fetched:2164` | reshaped | `RR::test_refresh_repository` | row `remotes that are not exactly origin are never fetched` |
 | `test_a_failed_fetch_propagates_and_leaves_no_run_behind:2180` | reshaped | `RR::test_refresh_repository`, `US::test_a_failed_or_busy_refresh_propagates` | row `a failing fetch is reported with no prune and the lock released`; no run left: Finding 10 |
 | `test_refresh_git_prunes_under_the_git_lock:2214` | reshaped | `RR::test_refresh_repository` | row `a repository with origin is fetched and pruned under one lock hold` (lock, three commands, unlock) |
-| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | reshaped | `RR::test_refresh_repository`, `US::test_a_failed_or_busy_refresh_propagates` | row `a busy lock is reported and no git runs` |
+| `test_a_git_lock_timeout_in_refresh_git_propagates_before_any_git_call:2236` | reshaped | `RR::test_refresh_repository` | row `a busy lock is reported and no git runs` |
 | `test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask:2253` | moved | `SA::test_only_a_stale_story_is_anchored_and_on_its_last_done_subtask` |  |
 | `test_a_stale_story_is_rolled_up_to_done_and_so_is_the_milestone:2270` | reshaped | `US::test_a_stale_story_is_rerolled_done_through_its_anchor`, `SC::test_set_card_status` | row `a status is written and rolled up to the milestone`; the run's result: Finding 11 |
 | `test_a_failed_stale_rollup_is_a_warning_and_the_run_goes_on:2290` | reshaped | `US::test_a_failed_reroll_is_a_warning_naming_the_story_and_its_anchor_and_the_next_story_is_rerolled` | the run going on: Finding 11 |
@@ -473,16 +473,16 @@ Not built here:
 | `test_the_bound_is_recorded_in_the_run_config:2374` | reshaped | `MN::test_every_run_input_reaches_the_recorded_run`, `MN::test_the_lanes_share_the_callers_slots` | row `bound`; the bound is recorded when `slots` is given too |
 | `test_a_fresh_run_records_its_milestones_full_id:2384` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | both run rows carry the milestone's full id |
 | `test_every_story_of_a_level_runs_at_once_and_each_keeps_its_subtask_order:2394` | reshaped | `SU::test_every_ready_story_runs_at_once_and_each_keeps_its_subtask_order` |  |
-| `test_at_most_max_concurrent_lanes_run:2434` | reshaped | `SU::test_no_more_than_max_concurrent_lanes_run` | the window is a barrier |
+| `test_at_most_max_concurrent_lanes_run:2434` | reshaped | `SU::test_no_more_than_max_concurrent_lanes_run` | the window is a barrier at each subtask's first agent launch; a subtask counts until its review ends |
 | `test_two_supervise_calls_sharing_one_semaphore_never_exceed_it_combined:2534` | reshaped | `SU::test_two_calls_sharing_one_semaphore_never_exceed_it_combined` |  |
 | `test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots:2598` | reshaped | `SU::test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots` |  |
 | `test_the_async_core_takes_run_milestones_parameters_plus_slots:2658` | reshaped | `MN::test_the_lanes_share_the_callers_slots` | `run_async` takes `run`'s parameters plus `slots` |
 | `test_run_milestone_refuses_bad_arguments_before_starting_an_event_loop:2675` | moved | `MN::test_bad_arguments_are_refused_inside_a_running_loop_without_starting_one` |  |
-| `test_the_async_core_awaited_in_a_running_loop_is_bounded_by_the_callers_semaphore:2701` | reshaped | `MN::test_the_lanes_share_the_callers_slots` | each drive sees the caller's semaphore held |
+| `test_the_async_core_awaited_in_a_running_loop_is_bounded_by_the_callers_semaphore:2701` | reshaped | `MN::test_the_lanes_share_the_callers_slots` | the first agent of each subtask sees the caller's semaphore held |
 | `test_cancelling_the_async_core_mid_integrate_waits_for_integrate_before_closing_the_store:2779` | reshaped | `ME::test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released` | the store closing is the hold's release; the wait is the engine's (Finding 42) |
 | `test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending` |  |
-| `test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next:2882` | reshaped | `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the other lane's escalation is the fake driver's trigger |
-| `test_two_escalations_in_one_tick_give_one_primary:2913` | moved | `MN::test_two_escalations_in_one_tick_give_one_primary` | the two drives meet on a `threading.Barrier(2)` |
+| `test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next:2882` | reshaped | `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the other lane's escalation is a stop triggered while the done comment of the first subtask is queued |
+| `test_two_escalations_in_one_tick_give_one_primary:2913` | moved | `MN::test_two_escalations_in_one_tick_give_one_primary` | the two reviews, each leaving a blocker, meet on a `threading.Barrier(2)` |
 | `test_a_lane_that_raises_escalates_and_parks_its_sibling:2967` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message`, `LS::test_a_lane_between_subtasks_sees_the_stop_and_never_drives_the_next` | the stop triggered, and a lane seeing it; two lanes side by side is the graph's (Finding 34) |
 | `test_stop_while_waiting_for_a_slot_ends_stopped:3002` | reshaped | `SU::test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped` | row `an escalation` |
 | `test_a_keyboard_interrupt_in_one_lane_cancels_the_other_and_propagates:3037` | reshaped | `GG::test_a_base_exception_ends_the_run_at_once_and_cancels_the_other_nodes`, `SU::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread` | the other lane's agents are killed and its thread waited for (Finding 38) |
@@ -491,20 +491,20 @@ Not built here:
 | `test_warnings_and_completed_follow_census_order_not_finish_order:3195` | reshaped | `MN::test_every_drives_warnings_reach_the_report_in_census_order` | `completed` too |
 | `test_a_story_starts_when_its_blocker_finishes_not_its_level:3223` | reshaped | `GG::test_a_dependent_starts_when_its_blocker_answers_while_another_root_still_runs`, `SU::test_a_story_starts_when_its_blocker_finishes_not_after_its_wave` |  |
 | `test_a_chain_finishes_with_one_slot:3255` | moved | `SU::test_a_chain_finishes_with_one_slot` |  |
-| `test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath:3279` | reshaped | `SU::test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath` |  |
+| `test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath:3279` | reshaped | `SU::test_a_story_behind_a_subtask_less_story_waits_for_the_blocker_beneath` | the subtask-less story is a closed one: the preflight refuses an open one |
 | `test_a_milestone_with_no_stories_finishes_without_a_tree:3301` | reshaped | `SU::test_a_milestone_with_no_stories_has_nothing_to_run`, `GG::test_an_empty_graph_builds_no_executor` | the clean `done` that integrates is the engine's: `MN::test_a_milestone_with_nothing_left_records_done_and_still_integrates` |
 | `test_a_lane_bug_becomes_escalated_with_type_and_message:3317` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message` | row `the second subtasks driver raises` |
 | `test_every_node_has_no_timeout:3344` | reshaped | `GG::test_every_node_is_built_with_no_time_limit_and_its_id` |  |
-| `test_each_blocker_forwards_its_tip_to_its_dependent:3371` | reshaped | `SU::test_each_story_is_a_node_forwarding_its_tip_to_its_dependents` |  |
+| `test_each_blocker_forwards_its_tip_to_its_dependent:3371` | reshaped | `SU::test_each_story_is_a_node_forwarding_its_tip_to_its_dependents` | read from the repository: each branch holds the work of the tips it is stacked on |
 | `test_a_lane_outlives_the_default_node_timeout:3420` | reshaped | `GG::test_every_node_is_built_with_no_time_limit_and_its_id` | no wall clock: a node built with `timeout=None` is never timed out by `grafo` |
 | `test_report_keeps_levels_as_waves:3442` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | `levels` in the whole report |
 | `test_only_orchestrate_imports_grafo:3460` | left | — | held by `xarch check --strict`: `grafo-only-in-runs` (`architecture/unlit/unlit.yaml:405`) and `adapters/`' libraries (l. 112); the service and the port are `libraries: none` |
 | `test_a_lane_bug_keeps_stdout_one_json_line:3479` | reshaped | `GG::test_the_run_logs_nothing_and_restores_the_grafo_logger_level` | stdout through the command line is the replay's |
-| `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending`, `GG::test_after_an_error_no_node_that_has_not_started_starts` | the parked agent is a registered stand-in; real pygents agents are the replay's |
+| `test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` | reshaped | `SU::test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending`, `GG::test_after_an_error_no_node_that_has_not_started_starts` | the parked lane's agent is held at its first launch until the stop pauses a registered stand-in; real pygents agents are the replay's |
 | `test_a_pygents_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh:3710` | reshaped | `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | the closed-card rule (`done` newest) is `latest_open_checkpoint`'s adapter's (Finding 36) |
 | `test_a_checkpoint_lookup_that_fails_escalates_that_subtask:3740` | reshaped | `LS::test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message` | row `the checkpoint read fails` |
-| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `own-row`; row `none`; both worktree rows and both reasons: after the reset `latest_open_checkpoint` answers `None` (Finding 36), so the lane starts the card fresh |
-| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | row `own-row`; the newest-row rule is `runstore`'s |
+| `test_a_relaunch_after_am_reset_starts_the_card_fresh_at_worktree:3799` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `none-open`; both worktree rows and both reasons: after the reset `latest_open_checkpoint` answers `None` (Finding 36), so the lane starts the card fresh |
+| `test_a_relaunch_after_am_reset_does_not_fall_back_to_an_older_runs_open_row:3839` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `ZK::test_latest_open_checkpoint_is_none_when_the_newest_row_is_in_a_canceled_run` | row `none-open`; the newest-row rule is `runstore`'s |
 | `test_a_relaunch_after_am_reset_continues_the_run_open_in_names:3861` | reshaped | `ZS::test_each_checkpointed_pair_is_reported_with_the_run_a_relaunch_would_continue`, `LS::test_a_relaunch_continues_a_matching_open_checkpoint_and_starts_the_rest_fresh` | row `another-run`; row `a turn under the task digest` |
 | `test_a_merged_root_story_builds_its_base_after_both_blockers_and_runs_on_it:3964` | reshaped | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask`, `BO::test_a_built_base_answers_the_storys_tip_and_finishes_done_with_its_base` | the base before the first subtask; after both blockers is the graph's (Finding 34). The base-only half is the `BO` test |
 | `test_a_merged_root_story_with_one_escalated_blocker_is_never_driven:4014` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story` |
@@ -523,7 +523,7 @@ Not built here:
 | `test_a_subtask_less_storys_failed_base_escalates_the_run_and_its_dependent_stays_pending:4393` | reshaped | `BO::test_a_failed_base_escalates_at_base_and_triggers_the_stop` | the escalation (`level` None, subtask None, `base`) and the stop; the run's payload and the dependent left `pending` are the graph's and the engine's (Finding 34) |
 | `test_a_closed_subtask_less_story_builds_no_base:4437` | reshaped | `BA::test_builds_a_base_alone`, `LS::test_a_story_with_nothing_left_answers_its_tip_and_does_nothing` | rows `a done one`, `a Done one, any case`, `a merged one`; and the `LS` row `a closed subtask-less story on a merged root` |
 | `test_a_merged_storys_dependent_stays_pending_when_a_blocker_failed:4455` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a merged story`: `E` |
-| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a subtask-less merged story` |
+| `test_a_subtask_less_merged_storys_dependent_stays_pending_when_a_blocker_failed:4480` | reshaped | `SU::test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_base` | row `a subtask-less merged story`; the story is opened in the plan, since the preflight refuses an open one |
 | `test_a_done_merged_storys_dependent_waits_for_its_blockers:4506` | reshaped | `SU::test_a_done_merged_storys_dependent_waits_for_its_blockers` |  |
 | `test_a_resumable_milestone_run_is_the_recorded_run:4600` | reshaped | `MR::test_a_resumable_milestone_run_is_the_recorded_run`, `RU::test_a_resumable_milestone_run_is_the_run_given` |  |
 | `test_a_finished_milestone_run_is_refused_with_the_relaunch_remedy:4611` | reshaped | `RU::test_resumable_run` | row `a finished run is refused with the relaunch remedy`; `unlit run --milestone` |
@@ -538,19 +538,19 @@ Not built here:
 | `test_a_subtask_saved_under_another_task_refuses_naming_the_card_and_both_digests:4795` | reshaped | `MR::test_a_subtask_saved_under_another_task_digest_refuses_naming_the_card_and_both_digests`, `CD::test_a_checkpoint_under_another_digest_is_refused_naming_seq_card_run_and_both_digests` |  |
 | `test_a_resolver_is_judged_against_integrate_not_task:4816` | reshaped | `MR::test_a_resolver_is_judged_against_the_integrate_digest_not_the_task_digest` |  |
 | `test_an_escalation_with_no_turn_row_left_starts_the_card_fresh:4833` | moved | `MR::test_an_escalation_with_no_turn_row_left_starts_the_card_fresh` |  |
-| `test_reopening_marks_orphans_harness_error_and_open_rows_started:4860` | reshaped | `MR::test_reopening_marks_orphans_harness_error_and_open_rows_started` | the journal of writes, not a reloaded run |
+| `test_reopening_marks_orphans_harness_error_and_open_rows_started:4860` | reshaped | `MR::test_reopening_marks_orphans_harness_error_and_open_rows_started` | the reloaded run's subtask statuses and the store's `attempts` row; the order of the writes is no longer read |
 | `test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on:4982` | moved | `MN::test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on` |  |
 | `test_a_resume_hands_a_subtask_less_storys_resolver_checkpoint_to_its_base:5031` | reshaped | `BO::test_the_plans_resolver_checkpoint_of_the_story_resumes_its_base` | the checkpoint comes from `plan.checkpoints`; the resume that fills them is card 03.5.8.3 |
-| `test_a_stale_resolver_checkpoint_refuses_the_whole_resume_and_writes_nothing:5061` | reshaped | `ME::test_a_stale_checkpoint_refuses_the_resume_before_the_hold` | row `integrate-resolver`; nothing written is an empty journal |
-| `test_a_merged_base_from_the_interrupted_run_is_reused_and_not_merged_again:5101` | reshaped | `MN::test_a_resume_reuses_the_interrupted_runs_merged_base` | the commits left unmoved are the replay's; here only `c1` is driven, on the base, and the base is cut again from the same tip |
-| `test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven:5134` | reshaped | `MN::test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven` | the card is finished on the fake board |
-| `test_a_resume_after_an_integrate_escalation_retries_integrate:5154` | moved | `MN::test_a_resume_after_an_integrate_escalation_retries_integrate` | the finished cards are marked on the fake board, as the lanes' rollup would |
+| `test_a_stale_resolver_checkpoint_refuses_the_whole_resume_and_writes_nothing:5061` | reshaped | `ME::test_a_stale_checkpoint_refuses_the_resume_before_the_hold` | row `integrate-resolver`; nothing written is no new event in the store, the run's lease held by another all the while |
+| `test_a_merged_base_from_the_interrupted_run_is_reused_and_not_merged_again:5101` | reshaped | `MN::test_a_resume_reuses_the_interrupted_runs_merged_base` | the merged base ends on the same commit after both runs; the resume drives only `c1`, on it |
+| `test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven:5134` | reshaped | `MN::test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven` | the card is set `done` with `unlit update`; its checkpoint, saved under another digest, refuses the resume until then |
+| `test_a_resume_after_an_integrate_escalation_retries_integrate:5154` | moved | `MN::test_a_resume_after_an_integrate_escalation_retries_integrate` | the first run's walk marked the cards `done`; the resume only integrates |
 | `test_an_escalated_resume_still_says_it_resumed:5177` | reshaped | `MN::test_every_resumed_report_says_resumed` | row `escalated` |
 | `test_a_fresh_run_without_a_prefix_is_refused_before_anything:5190` | reshaped | `MN::test_a_fresh_run_with_bad_arguments_is_refused_before_anything` | row `no-prefix` |
 | `test_a_run_with_no_control_integrates_as_before:5256` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | a run with no control request is the clean run |
-| `test_the_lease_is_released_and_its_window_closed_when_run_milestone_returns:5272` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the window is `controlled` … `closed`; `release` is the journal's last entry, after Integrate |
+| `test_the_lease_is_released_and_its_window_closed_when_run_milestone_returns:5272` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the lease row takes control requests while the lanes drive and none from the first merge on; no lease row is left after the run-end comment |
 | `test_a_crash_after_a_pause_propagates_releases_the_lease_and_records_neither:5299` | moved | `MN::test_a_lane_crash_after_a_pause_propagates_releases_and_records_neither` |  |
-| `test_a_refused_resume_never_takes_a_lease:5324` | reshaped | `ME::test_a_stale_checkpoint_refuses_the_resume_before_the_hold` | no lease is no `hold` in the journal |
+| `test_a_refused_resume_never_takes_a_lease:5324` | reshaped | `ME::test_a_stale_checkpoint_refuses_the_resume_before_the_hold` | no lease is no new event in the store; the run's lease is another's, and the refusal is still the checkpoint's |
 | `test_resuming_a_run_recorded_before_milestone_id_stamps_it:5345` | moved | `MN::test_resuming_a_run_recorded_before_milestone_id_stamps_it` |  |
 | `test_a_request_left_under_an_earlier_lease_never_reaches_the_resumed_run:5368` | reshaped | `tests/modules/runstore/adapters/test_live_control.py::test_a_request_under_an_old_lease_token_is_never_applied` | the token filter is `LiveControl`'s (Finding 41) |
 | `test_an_integrate_that_raises_still_releases_the_lease:5386` | reshaped | `ME::test_an_integrate_that_raises_propagates_with_no_final_row_or_comment_and_releases` | rows `factory`, `integrate` |
@@ -564,22 +564,22 @@ Not built here:
 | `test_a_cancel_with_an_escalated_lane_records_cancelled_and_lists_escalations:5648` | reshaped | `MN::test_a_pause_or_cancel_ends_the_run_before_integrate`, `MN::test_a_cancel_with_an_escalated_lane_lists_its_escalation` | row `cancel-with-an-escalated-lane` |
 | `test_a_resumed_paused_run_reports_resumed_and_bases_through_report:5698` | reshaped | `MN::test_every_resumed_report_says_resumed` | row `paused`, with `bases` last |
 | `test_a_pause_lets_the_running_phase_finish_and_parks_before_the_next:5724` | left | — | the replay: a real agent parking on a pause (`signals_*`, `live_*`); the lane's half is `LS::test_a_stopped_drive_parks_the_lane_without_triggering_the_stop` (Finding 37) |
-| `test_a_milestone_run_is_refused_while_a_live_run_claims_one_of_its_cards:5912` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | rows `a live claim on the milestone card`, `a live claim on a remaining subtask`: the fake's held claim stands for the planted live lease; "nothing made" is `steps.journal == []`, `records.journal == []` |
+| `test_a_milestone_run_is_refused_while_a_live_run_claims_one_of_its_cards:5912` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | rows `a live claim on the milestone card`, `a live claim on a remaining subtask`: a live lease in the real store stands for the planted one; "nothing made" is no `git` in git's own trace, and the store's events, the cards and the refs the same before and after |
 | `test_a_milestone_run_is_refused_while_a_live_run_claims_its_integration_branch:5947` | reshaped | `PF::test_a_live_claim_refuses_before_git_naming_its_holder` | row `a live claim on the integration branch` |
 | `test_a_dead_claim_does_not_refuse_a_milestone_run:5979` | moved | `tests/modules/runstore/adapters/test_db_leases.py::test_a_dead_claim_is_taken_over_within_its_project_only`, `ME::test_a_resume_reports_resumed_and_took_over_on_every_shape` | the take-over is `runstore`'s lease; its report is `RunRecords.took_over`, whose adapter is Finding 43's |
-| `test_a_milestone_run_holds_its_claims_while_driving:6002` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`, `PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record` | the keys are held from `hold` to `release`, around the lanes and Integrate (`RunRecords.hold`'s contract) |
+| `test_a_milestone_run_holds_its_claims_while_driving:6002` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last`, `PF::test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_record` | the lease row is there from the first drive to the run-end comment, around the lanes and Integrate; the keys it takes are `ME::test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pending`'s |
 | `test_a_milestone_run_releases_its_claims_on_every_exit:6032` | reshaped | `ME::test_the_hold_is_released_on_every_exit` | the claims are released with the lease (`RunRecords.hold`'s contract) |
-| `test_a_milestone_resume_is_refused_before_the_store_opens_while_a_live_run_claims_its_card:6071` | reshaped | `PF::test_a_resume_is_refused_by_another_live_runs_claim` | "before the store opens" is `records.journal == []` |
-| `test_refresh_git_and_first_write_run_inside_the_lease_on_resume:6103` | reshaped | `ME::test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens` | the journal's order |
+| `test_a_milestone_resume_is_refused_before_the_store_opens_while_a_live_run_claims_its_card:6071` | reshaped | `PF::test_a_resume_is_refused_by_another_live_runs_claim` | "before the store opens" is the store's events and its run, the same before and after |
+| `test_refresh_git_and_first_write_run_inside_the_lease_on_resume:6103` | reshaped | `ME::test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens` | each `git` call starts with the lease held and no row written yet; then the order of the store's events |
 | `test_a_milestone_resume_excludes_its_own_claims_and_reports_took_over:6151` | reshaped | `ME::test_a_resume_reports_resumed_and_took_over_on_every_shape`, `PF::test_a_resume_is_not_refused_by_its_own_claims` | the dead lease's take-over is the adapter's (Findings 19, 43) |
-| `test_a_still_live_milestone_run_refuses_its_resume_before_touching_git:6185` | reshaped | `ME::test_a_resume_of_a_live_run_is_refused_before_git` | no `refresh_repository` in the journal |
+| `test_a_still_live_milestone_run_refuses_its_resume_before_touching_git:6185` | reshaped | `ME::test_a_resume_of_a_live_run_is_refused_before_git` | the run starts no `git`, and the store takes one `claim_conflict` event |
 | `test_a_clean_run_leaves_one_done_comment_on_each_subtask_and_none_on_a_story:6245` | reshaped | `LS::test_a_clean_lane_posts_one_done_comment_per_subtask_and_none_on_its_story`, `ME::test_a_clean_run_leaves_a_done_comment_per_subtask_and_a_run_end_comment` | Finding 32 |
 | `test_a_clean_run_leaves_one_done_run_end_comment_on_the_milestone:6274` | reshaped | `MN::test_a_clean_milestone_run_drives_in_order_integrates_and_reports` | one run-end comment on the milestone |
 | `test_an_integrate_escalation_leaves_an_integrate_failed_run_end_comment:6296` | reshaped | `MN::test_an_integrate_escalation_is_recorded_reported_and_commented`, `ME::test_an_integrate_escalation_records_escalated_and_reports_its_payload` | the `integrate failed at` line is `ME`'s |
 | `test_a_lane_escalation_leaves_an_escalated_run_end_comment_naming_the_parked:6323` | moved | `MN::test_a_lane_escalation_comments_its_subtask_and_the_run_end_names_the_parked` |  |
 | `test_an_escalation_comments_only_the_escalated_subtask_and_the_milestone:6367` | reshaped | `LS::test_an_escalated_drive_posts_one_escalation_comment_on_that_subtask_only`, `ME::test_an_escalated_lane_comments_only_its_subtask_and_the_milestone` | row `posted`; Finding 32 |
-| `test_a_second_life_escalating_at_the_same_phase_adds_a_second_escalation_comment:6407` | reshaped | `LS::test_a_second_lease_escalating_at_the_same_phase_posts_a_second_comment` | two posters with different tokens over one outbox |
-| `test_a_resume_after_the_fix_keeps_the_escalation_and_adds_done_resumed_at_review:6431` | reshaped | `LS::test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not` | row `resumed-at-review`; the drive's `resumed_at` |
+| `test_a_second_life_escalating_at_the_same_phase_adds_a_second_escalation_comment:6407` | reshaped | `LS::test_a_second_lease_escalating_at_the_same_phase_posts_a_second_comment` | one run held twice, so under two tokens: one comment per token, none more for a second escalation under the first |
+| `test_a_resume_after_the_fix_keeps_the_escalation_and_adds_done_resumed_at_review:6431` | reshaped | `LS::test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not` | row `resumed-at-review`; a run killed at its review and resumed |
 | `test_a_lane_whose_walk_declined_its_checkpoint_posts_done_without_resumed_at:6462` | reshaped | `LS::test_a_done_drive_resumed_at_a_phase_names_it_and_one_that_declined_its_checkpoint_does_not` | row `declined` |
 | `test_a_failed_merged_base_comments_on_its_story:6486` | reshaped | `LS::test_a_failed_merged_base_posts_a_base_failed_comment_on_its_story` | Finding 32 |
 | `test_a_subtask_less_storys_failed_base_comments_on_that_story:6510` | reshaped | `BO::test_a_failed_base_posts_a_base_failed_comment_on_the_story` | Finding 32 |
@@ -595,7 +595,7 @@ Not built here:
 | `test_a_cancel_while_a_base_builds_comments_no_story_and_still_ends_the_run:6831` | reshaped | `LS::test_a_base_whose_resolver_a_stop_parked_posts_no_comment`, `BO::test_a_stopped_resolver_posts_no_comment`, `MN::test_a_cancel_comments_each_parked_subtask_and_the_milestone` | a cancel reaching a base parks its resolver with no story comment; the run then ends as any cancel does (row `parked`) |
 | `test_a_cancel_whose_comments_the_board_refuses_is_still_cancelled_with_warnings:6862` | moved | `MN::test_a_cancel_whose_comments_the_board_refuses_is_still_canceled_with_warnings` |  |
 | `test_a_pause_leaves_exactly_one_paused_run_end_on_the_milestone:6890` | reshaped | `MN::test_a_pause_or_cancel_ends_the_run_before_integrate` | row `pause`: exactly one run-end comment |
-| `test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end:6920` | reshaped | `MN::test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end` | the resume holds a new lease token, as a new lease would |
+| `test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end:6920` | reshaped | `MN::test_a_paused_then_resumed_run_leaves_a_paused_then_a_done_run_end` | each run-end is keyed by the token of its own lease |
 | `test_board_prefixes_maps_each_milestone_to_its_callers_prefix_in_order:6980` | reshaped | `BX::test_each_milestone_maps_to_its_callers_prefix_in_order` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
 | `test_board_prefixes_refuses_a_blank_prefix:6989` | reshaped | `BX::test_a_blank_prefix_is_refused` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
 | `test_board_prefixes_refuses_two_milestones_on_one_prefix:6994` | reshaped | `BX::test_two_milestones_on_one_prefix_are_refused` | `board_prefixes(milestones, prefix_of, roots=...)` is `prefix_cards`, the derivation, then `board_prefixes` (Finding 27) |
@@ -637,15 +637,15 @@ Not built here:
 | `test_milestone_bases_does_not_depend_on_input_order_for_classification:7539` | reshaped | `MB::test_classification_does_not_depend_on_input_order` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
 | `test_milestone_bases_refuses_the_first_offending_milestone_naming_blockers_in_blocked_by_order:7555` | reshaped | `MB::test_the_first_offending_milestone_is_refused_naming_its_blockers_in_blocked_by_order` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
 | `test_milestone_bases_leaves_its_inputs_alone:7573` | reshaped | `MB::test_the_inputs_are_left_alone` | `branch_exists` is `bases_lookups` and the local set given to `milestone_bases` (Finding 27) |
-| `test_run_board_refuses_bad_arguments_before_it_reads_the_board:7669` | reshaped | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a zero max_concurrent`, `no base branch`, `an empty base branch`; `board_seams` → the fakes, the board unread is `board.board.calls == []`; nothing dispatched is the board run's (Finding 26) |
+| `test_run_board_refuses_bad_arguments_before_it_reads_the_board:7669` | reshaped | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a zero max_concurrent`, `no base branch`, `an empty base branch`; the board unread is a board never made, whose read would be `BoardError`; nothing dispatched is the board run's (Finding 26) |
 | `test_run_board_refuses_a_blank_or_shared_branch_prefix_before_any_claim_check:7687` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | rows `an empty prefix`, `a blank prefix`, `no prefix`, `a shared prefix`; `board_seams.claims == []` → a holder on every card and the earlier refusal still raised; nothing dispatched is Finding 26 |
 | `test_run_board_lets_a_milestone_cycle_propagate_before_any_claim_check:7699` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `a cycle`; `board_seams.claims == []` → a holder on every card and the cycle still raised; nothing dispatched is Finding 26 |
 | `test_run_board_on_a_board_with_nothing_open_is_ok_and_runs_nothing:7712` | moved | `BR::test_a_board_with_nothing_open_is_ok_and_runs_nothing` |  |
-| `test_run_board_checks_every_open_milestones_claims_once_in_level_order:7722` | reshaped | `BF::test_the_claim_keys_are_asked_in_level_order` | `cli.refuse_claimed` recording its keys → `FakeRunRecords` holders on both milestone cards, the level-order one named; the dispatch is Finding 26 |
-| `test_run_board_starts_no_milestone_when_the_upfront_claim_check_refuses:7745` | reshaped | `BF::test_a_live_claim_is_refused_with_one_clock_read` | `cli.refuse_claimed` raising → a `FakeRunRecords` holder; no milestone started is Finding 26 |
+| `test_run_board_checks_every_open_milestones_claims_once_in_level_order:7722` | reshaped | `BF::test_the_claim_keys_are_asked_in_level_order` | `cli.refuse_claimed` recording its keys → a live lease in the real store on both milestone cards, the level-order one named; the dispatch is Finding 26 |
+| `test_run_board_starts_no_milestone_when_the_upfront_claim_check_refuses:7745` | reshaped | `BF::test_a_live_claim_is_refused_with_one_clock_read` | `cli.refuse_claimed` raising → a live lease in the real store; no milestone started is Finding 26 |
 | `test_run_board_runs_every_milestone_on_one_shared_semaphore:7761` | reshaped | `BR::test_every_milestone_runs_on_one_shared_semaphore` | a recording `MilestoneRun` notes each call's `slots` |
 | `test_run_board_forwards_every_run_shaping_argument_to_each_milestone:7788` | reshaped | `BR::test_every_run_argument_reaches_each_milestone` | a recording `MilestoneRun` |
-| `test_run_board_isolates_a_milestone_that_raises_and_blocks_only_its_dependents:7817` | reshaped | `BR::test_a_milestone_that_raises_is_escalated_and_blocks_only_its_dependents` | the fake board's `failing` fails the milestone's own `tree` read |
+| `test_run_board_isolates_a_milestone_that_raises_and_blocks_only_its_dependents:7817` | reshaped | `BR::test_a_milestone_that_raises_is_escalated_and_blocks_only_its_dependents` | the milestone gains an unordered subtask after the board's preflight, so its own preflight refuses it |
 | `test_run_board_blocks_the_dependent_of_a_milestone_that_did_not_finish_done:7850` | moved | `BR::test_a_milestone_that_does_not_finish_done_blocks_its_dependent` |  |
 | `test_run_board_async_runs_a_two_blocker_milestone_only_after_both_finish_done:7889` | reshaped | `BR::test_a_two_blocker_milestone` | row `both-done`; the preflight refuses two open blockers, so `engine` gets a hand-built `BoardPreflight`, as `am` called `_run_board_async` |
 | `test_run_board_async_blocks_a_two_blocker_milestone_on_only_its_unclean_blocker:7901` | reshaped | `BR::test_a_two_blocker_milestone` | row `one-unclean` |
@@ -655,21 +655,21 @@ Not built here:
 | `test_run_board_stacks_a_blocked_milestone_on_its_open_blockers_integrate_branch:7993` | reshaped | `BF::test_an_open_blockers_branch_is_stacked_on_without_a_lookup` | each milestone's `base_branch` is read from `bases`; what is dispatched with it is Finding 26 |
 | `test_run_board_stacks_a_three_milestone_chain_each_on_the_one_before:8012` | reshaped | `BF::test_a_chain_listed_backwards_stacks_each_on_the_one_before` | the order is `milestones`' level order; the dispatch order is Finding 26 |
 | `test_run_board_refuses_a_two_open_blocker_milestone_before_any_claim_check:8029` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `two open blockers`; a holder on every card and the refusal still raised; nothing dispatched is Finding 26 |
-| `test_run_board_stacks_on_an_unlanded_done_blockers_integrate_branch_only_when_it_exists:8048` | reshaped | `BF::test_an_unlanded_done_blockers_branch_is_used_only_when_present` | `runs.resolve_repo_dir(root)` → the absolute `ROOT` (Finding 24); the lookup is `refs/heads/<branch>`; the dispatch is Finding 26 |
-| `test_run_board_never_asks_git_about_a_landed_blocker:8070` | reshaped | `BF::test_a_landed_blocker_is_never_looked_up` | `board_seams.branches` → the ref scripted present; the dispatch is Finding 26 |
+| `test_run_board_stacks_on_an_unlanded_done_blockers_integrate_branch_only_when_it_exists:8048` | reshaped | `BF::test_an_unlanded_done_blockers_branch_is_used_only_when_present` | `runs.resolve_repo_dir(root)` → the absolute `REPO` (Finding 24); the lookup is `refs/heads/<branch>`; the dispatch is Finding 26 |
+| `test_run_board_never_asks_git_about_a_landed_blocker:8070` | reshaped | `BF::test_a_landed_blocker_is_never_looked_up` | `board_seams.branches` → the branch made in the repository, and git's own trace names no lookup; the dispatch is Finding 26 |
 | `test_run_board_refuses_an_open_and_an_unlanded_blocker_with_its_branch:8083` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `an open and an unlanded blocker with its branch`; nothing dispatched is Finding 26 |
 | `test_run_board_refuses_a_cycle_before_two_blockers:8101` | reshaped | `BF::test_a_cycle_is_refused_before_two_blockers` | `board_seams.claims == []` → a holder on every card; nothing dispatched is Finding 26 |
 | `test_run_board_refuses_a_shared_prefix_before_two_blockers:8116` | reshaped | `BF::test_a_shared_prefix_is_refused_before_two_blockers` | `board_seams.claims == []` → a holder on every card; nothing dispatched is Finding 26 |
 | `test_run_board_refuses_two_blockers_before_the_claims_check:8130` | reshaped | `BF::test_two_blockers_are_refused_before_the_claim_check` | `cli.refuse_claimed` raising → a holder on every card; nothing dispatched is Finding 26 |
 | `test_run_board_checks_a_non_open_blocker_roots_prefix_before_any_claim_check:8147` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | row `an empty prefix for a done blocker root`; nothing dispatched is Finding 26 |
-| `test_preflight_board_returns_the_state_the_engine_runs_on:8186` | reshaped | `BF::test_the_preflight_returns_the_state_the_engine_runs_on` | `runs.resolve_repo_dir(root)` → the absolute `ROOT` (Finding 24); `board_seams.claims` → no holder and the preflight answered |
-| `test_preflight_board_refuses_bad_arguments_before_it_reads_the_board:8217` | reshaped | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a zero max_concurrent`, `no base branch`, `an empty base branch`; `board.roots` failing the test → `board.board.calls == []` |
+| `test_preflight_board_returns_the_state_the_engine_runs_on:8186` | reshaped | `BF::test_the_preflight_returns_the_state_the_engine_runs_on` | `runs.resolve_repo_dir(root)` → the absolute `REPO` (Finding 24); `board_seams.claims` → no holder and the preflight answered |
+| `test_preflight_board_refuses_bad_arguments_before_it_reads_the_board:8217` | reshaped | `BF::test_bad_arguments_are_refused_before_the_board_is_read` | rows `a zero max_concurrent`, `no base branch`, `an empty base branch`; `board.roots` failing the test → a board never made, whose read would be `BoardError` |
 | `test_preflight_board_refuses_each_board_problem_before_the_claim_check:8262` | reshaped | `BF::test_each_board_problem_is_refused_before_the_claim_check` | rows `a cycle`, `a shared prefix`, `two open blockers`; `board_seams.claims == []` → a holder on every card and the earlier refusal still raised |
-| `test_preflight_board_lets_a_claim_conflict_propagate_with_nothing_started:8274` | reshaped | `BF::test_a_live_claim_is_refused_with_one_clock_read` | `cli.refuse_claimed` raising → a `FakeRunRecords` holder; nothing started is nothing written, no refresh and one clock read |
-| `test_preflight_board_lets_a_git_failure_from_the_branch_check_propagate:8291` | reshaped | `BF::test_a_lookup_failure_propagates_unchanged` | `GitError(exit_code=128)` → a scripted `WorkflowStepError`, the same object |
+| `test_preflight_board_lets_a_claim_conflict_propagate_with_nothing_started:8274` | reshaped | `BF::test_a_live_claim_is_refused_with_one_clock_read` | `cli.refuse_claimed` raising → a live lease in the real store; nothing started is nothing written, no refresh and one clock read beside the store's own |
+| `test_preflight_board_lets_a_git_failure_from_the_branch_check_propagate:8291` | reshaped | `BF::test_a_lookup_failure_propagates_unchanged` | `GitError(exit_code=128)` → a repository whose `.git` is gone, the `WorkflowStepError` text the lookup itself gives |
 | `test_preflight_board_on_a_board_with_nothing_open_skips_the_claim_check:8318` | reshaped | `BF::test_a_board_with_nothing_open_skips_the_claim_check` | the skip is a holder on every card and no `ClaimedError` |
-| `test_preflight_board_never_starts_an_event_loop:8332` | reshaped | `BF::test_a_preflight_writes_nothing_and_starts_nothing` | no event loop to patch: nothing written, no refresh, the clock unread, only lookups in `steps.journal` |
-| `test_run_board_engine_runs_a_preflight_without_reading_the_board_again:8347` | reshaped | `BR::test_engine_reads_nothing_from_the_board_again` | the fake board's `calls` are unchanged by `engine` |
+| `test_preflight_board_never_starts_an_event_loop:8332` | reshaped | `BF::test_a_preflight_writes_nothing_and_starts_nothing` | no event loop to patch: nothing written, no refresh, the clock read by the store's claim check alone, only the lookup in git's own trace |
+| `test_run_board_engine_runs_a_preflight_without_reading_the_board_again:8347` | reshaped | `BR::test_engine_reads_nothing_from_the_board_again` | a milestone added after the preflight is never run |
 | `test_run_board_engine_gives_the_same_payload_run_board_gives:8377` | moved | `BR::test_engine_gives_the_payload_run_gives` |  |
 | `test_run_board_engine_uses_the_preflights_lane_bound_and_forwards_run_arguments:8398` | reshaped | `BR::test_every_run_argument_reaches_each_milestone`, `BR::test_every_milestone_runs_on_one_shared_semaphore` | the bound is the preflight's |
 | `test_run_board_engine_on_an_empty_preflight_starts_no_event_loop:8437` | moved | `BR::test_an_empty_preflight_answers_inside_a_running_loop_without_starting_one` |  |
@@ -689,40 +689,40 @@ Not built here:
 | `test_every_fresh_entry_hands_the_launcher_and_its_warning_to_its_preflight:8895` | reshaped | `MN::test_every_run_input_reaches_the_recorded_run`, `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row`, `BR::test_every_run_argument_reaches_each_milestone` | one test per entry; row `launcher` |
 | `test_a_resumed_run_milestone_hands_the_launcher_to_its_preflight:8941` | moved | `MN::test_a_resume_hands_its_launcher_and_warning_to_the_preflight` |  |
 | `test_preflight_story_selects_a_story_by_title_piece_with_the_default_driver:8967` | reshaped | `SY::test_a_story_selected_by_its_title_is_the_same_story` | row `a piece of the title`; no default driver (Finding 21) |
-| `test_preflight_story_refuses_a_needle_that_is_not_one_story_before_refreshing_git:8991` | reshaped | `SY::test_a_needle_that_is_not_one_story_is_refused_leaving_nothing_behind` | rows `an ambiguous needle`, `a milestone id`, `a subtask id`; "before refreshing git" is `steps.journal == []` |
+| `test_preflight_story_refuses_a_needle_that_is_not_one_story_before_refreshing_git:8991` | reshaped | `SY::test_a_needle_that_is_not_one_story_is_refused_leaving_nothing_behind` | rows `an ambiguous needle`, `a milestone id`, `a subtask id`; "before refreshing git" is no `git` in git's own trace |
 | `test_preflight_story_refuses_a_blocker_cycle_elsewhere_in_the_milestone_before_refreshing_git:9007` | reshaped | `SY::test_a_blocker_cycle_elsewhere_in_the_milestone_is_refused_leaving_nothing_behind` | through the board a sibling cycle is `CensusOrderError` from the census, as for `PF` |
 | `test_preflight_story_restricts_the_plan_levels_and_tips_to_the_selected_story:9034` | moved | `SY::test_the_plan_levels_and_tips_are_cut_to_the_selected_story` |  |
 | `test_preflight_story_roots_a_story_with_no_blockers_on_the_base_branch:9053` | moved | `SY::test_a_story_with_no_blockers_roots_its_first_subtask_on_the_base_branch` | the root read with `story_root` and the `bases` of `levels` |
 | `test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072` | moved | `SY::test_a_finished_story_has_nothing_to_run_and_claims_only_its_cards` | rows `done/done`, `merged/merged`, `todo/done` |
 | `test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093` | moved | `SY::test_an_out_of_play_story_plans_nothing_and_still_records_its_story` |  |
 | `test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113` | moved | `SY::test_the_keys_are_the_story_claims_and_never_the_integration_branch` |  |
-| `test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` | reshaped | `SY::test_a_live_claim_on_one_of_its_keys_refuses_before_git_naming_its_holder` | `_plant_lease` is `FakeRunRecords(claims=...)`; `_claim_rows` unchanged is the fake keeping its holders; liveness is the adapter's (Finding 15) |
-| `test_a_story_preflight_refreshes_git_once_after_every_refusal:9169` | reshaped | `SY::test_a_story_run_refreshes_git_once_after_every_refusal_then_builds_its_record`, `SY::test_a_live_claim_on_one_of_its_keys_refuses_before_git_naming_its_holder` | the spied `refuse_claimed` and `refresh_git` are the fakes' journals and `clock.reads` |
-| `test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` | reshaped | `SY::test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_is_asked` | `_branches` monkeypatching is `refs` on `FakeWorkflowSteps`; the lookups are `steps.journal`'s `ref_exists` entries |
-| `test_preflight_story_roots_on_a_merged_base_for_two_done_blockers_with_tips:9224` | reshaped | `SY::test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base` | `_branches` is `refs` on `FakeWorkflowSteps` |
-| `test_preflight_story_drops_a_done_blocker_whose_tip_branch_is_absent:9245` | reshaped | `SY::test_a_done_blocker_whose_tip_is_absent_is_dropped` | `_branches` is `refs` on `FakeWorkflowSteps` |
-| `test_preflight_story_drops_a_merged_blocker_without_a_branch_lookup:9263` | reshaped | `SY::test_a_merged_blocker_is_dropped_without_a_lookup` | no lookup is no `ref_exists` in `steps.journal` |
-| `test_preflight_story_counts_only_kept_blockers_toward_a_merged_base:9280` | reshaped | `SY::test_only_kept_blockers_count_toward_a_merged_base` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` | reshaped | `SY::test_a_live_claim_on_one_of_its_keys_refuses_before_git_naming_its_holder` | `_plant_lease` is a live lease in the real store; `_claim_rows` unchanged is the store's events, the same before and after; liveness is the adapter's (Finding 15) |
+| `test_a_story_preflight_refreshes_git_once_after_every_refusal:9169` | reshaped | `SY::test_a_story_run_refreshes_git_once_after_every_refusal_then_builds_its_record`, `SY::test_a_live_claim_on_one_of_its_keys_refuses_before_git_naming_its_holder` | the spied `refuse_claimed` and `refresh_git` are git's own trace and `clock.reads` |
+| `test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` | reshaped | `SY::test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_is_asked` | `_branches` monkeypatching is a branch made in the repository; the lookups are read from git's own trace |
+| `test_preflight_story_roots_on_a_merged_base_for_two_done_blockers_with_tips:9224` | reshaped | `SY::test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base` | `_branches` is two branches made in the repository |
+| `test_preflight_story_drops_a_done_blocker_whose_tip_branch_is_absent:9245` | reshaped | `SY::test_a_done_blocker_whose_tip_is_absent_is_dropped` | `_branches` is a repository without the branch |
+| `test_preflight_story_drops_a_merged_blocker_without_a_branch_lookup:9263` | reshaped | `SY::test_a_merged_blocker_is_dropped_without_a_lookup` | no lookup is none in git's own trace |
+| `test_preflight_story_counts_only_kept_blockers_toward_a_merged_base:9280` | reshaped | `SY::test_only_kept_blockers_count_toward_a_merged_base` | `_branches` is one branch made in the repository and one not |
 | `test_preflight_story_ignores_an_out_of_play_blocker:9300` | reshaped | `SY::test_an_out_of_play_blocker_is_ignored_without_a_lookup` | rows `canceled`, `archived` |
-| `test_preflight_story_refuses_a_story_with_an_open_blocker_before_anything_is_written:9316` | reshaped | `SY::test_an_open_blocker_refuses_before_any_lookup_or_claim_leaving_nothing_behind` | rows `todo`, `started`; `_run_dirs() == []` is `records.journal == []`; no claim read is a holder on every key still giving `StoryBlockedError` |
-| `test_preflight_story_refuses_a_blocker_brd_reports_as_blocked:9343` | reshaped | `SY::test_a_blocker_the_board_derives_as_blocked_is_open_and_only_the_direct_one_is_named` | the board is `FakeBoardPort` behind `FakeRunsBoard` |
-| `test_preflight_story_names_every_open_blocker_and_looks_up_no_branch:9363` | reshaped | `SY::test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_is_not_asked` | an unscripted lookup would raise: none is made |
-| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | reshaped | `SY::test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_refuses_a_story_with_an_open_blocker_before_anything_is_written:9316` | reshaped | `SY::test_an_open_blocker_refuses_before_any_lookup_or_claim_leaving_nothing_behind` | rows `todo`, `started`; `_run_dirs() == []` is the store's events, the same before and after; no claim read is a holder on every key still giving `StoryBlockedError` |
+| `test_preflight_story_refuses_a_blocker_brd_reports_as_blocked:9343` | reshaped | `SY::test_a_blocker_the_board_derives_as_blocked_is_open_and_only_the_direct_one_is_named` | `unlit`'s own board derives the status |
+| `test_preflight_story_names_every_open_blocker_and_looks_up_no_branch:9363` | reshaped | `SY::test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_is_not_asked` | git's own trace names no lookup |
+| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | reshaped | `SY::test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` | no lookup is none in git's own trace |
 | `test_preflight_story_with_nothing_to_run_is_not_refused_for_an_open_blocker:9409` | reshaped | `SY::test_a_story_with_nothing_to_run_is_not_refused_for_an_open_blocker` | rows `done/done`, `todo/done` |
-| `test_preflight_story_counts_a_blocker_listed_twice_once:9432` | reshaped | `SY::test_a_blocker_listed_twice_counts_once` | the lookup asked once |
-| `test_preflight_story_reads_blocker_statuses_case_insensitively:9450` | reshaped | `SY::test_blocker_statuses_are_read_case_insensitively` | `_branches` is `refs` on `FakeWorkflowSteps` |
-| `test_preflight_story_drops_a_done_blocker_with_no_subtasks_without_a_lookup:9473` | reshaped | `SY::test_a_done_blocker_with_no_subtasks_is_dropped_without_a_lookup` | no lookup is no `ref_exists` in `steps.journal` |
-| `test_preflight_story_propagates_a_git_error_from_the_done_rule_lookup:9490` | reshaped | `SY::test_a_failed_tip_lookup_propagates_leaving_nothing_behind` | `_local_branch_exists` raising `GitError` is a `WorkflowStepError` scripted in `refs` |
-| `test_preflight_story_judges_only_direct_blockers:9516` | reshaped | `SY::test_only_direct_blockers_are_judged` | `_branches` is `refs` on `FakeWorkflowSteps` |
+| `test_preflight_story_counts_a_blocker_listed_twice_once:9432` | reshaped | `SB::test_a_blocker_named_twice_gives_its_tip_once` | `unlit`'s board keeps one edge per pair, so the stories are given to `blocker_tips` |
+| `test_preflight_story_reads_blocker_statuses_case_insensitively:9450` | reshaped | `SB::test_only_a_done_blocker_with_subtasks_gives_a_tip` | row `a done blocker in any case gives its last subtask's branch`; `unlit`'s board stores a status in lower case only, so the stories are given to `blocker_tips` |
+| `test_preflight_story_drops_a_done_blocker_with_no_subtasks_without_a_lookup:9473` | reshaped | `SY::test_a_done_blocker_with_no_subtasks_is_dropped_without_a_lookup` | no lookup is none in git's own trace |
+| `test_preflight_story_propagates_a_git_error_from_the_done_rule_lookup:9490` | reshaped | `SY::test_a_failed_tip_lookup_propagates_leaving_nothing_behind` | `_local_branch_exists` raising `GitError` is a repository whose `.git` is gone, the `WorkflowStepError` text the lookup itself gives |
+| `test_preflight_story_judges_only_direct_blockers:9516` | reshaped | `SY::test_only_direct_blockers_are_judged` | `_branches` is a branch made in the repository |
 | `test_inside_recorded_milestone_run_the_plan_is_recorded_and_leased_but_nothing_driven:9571` | reshaped | `ME::test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pending` | proved for a story preflight; a milestone preflight takes the same path through `recorded` |
 | `test_leaving_recorded_milestone_run_on_an_error_releases_claims_and_lease_before_closing:9599` | reshaped | `ME::test_an_exception_inside_recorded_propagates_and_releases_the_hold` | rows `runtime-error`, `keyboard-interrupt`; closing is the hold's release |
 | `test_a_resumed_milestone_preflight_leaves_refresh_git_to_the_recorded_stage:9618` | reshaped | `PF::test_a_resume_refreshes_no_git_and_takes_its_base_prefix_and_bound_from_the_record`, `ME::test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens` | the preflight runs no git; the recorded stage refreshes under the lease (Finding 10) |
 | `test_a_resumed_milestone_keeps_its_recorded_stacked_base:9648` | moved | `PF::test_a_resume_keeps_its_recorded_stacked_base_and_ignores_the_passed_inputs` |  |
 | `test_a_resumed_milestone_preflight_writes_the_passed_suite_into_the_record:9668` | moved | `PF::test_a_resume_writes_the_passed_suite_into_the_record` |  |
 | `test_a_resume_checkpoint_under_another_digest_is_refused_before_the_lease:9690` | reshaped | `ME::test_a_stale_checkpoint_refuses_the_resume_before_the_hold` | row `task` |
-| `test_the_milestone_engine_drives_a_recorded_run_under_its_lease:9717` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the window and the lease in the journal |
+| `test_the_milestone_engine_drives_a_recorded_run_under_its_lease:9717` | reshaped | `ME::test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last` | the window and the lease on the lease row of the store |
 | `test_a_crashing_milestone_engine_still_releases_its_lease_before_closing:9765` | reshaped | `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment`, `ME::test_the_hold_is_released_on_every_exit` | row `lanes-raise`; proved for a story preflight too |
-| `test_run_milestone_hands_the_engine_the_lease_of_the_recorded_stage:9784` | reshaped | `MN::test_the_engine_runs_under_the_recorded_stages_token` | the store is the records' binding |
+| `test_run_milestone_hands_the_engine_the_lease_of_the_recorded_stage:9784` | reshaped | `MN::test_the_engine_runs_under_the_recorded_stages_token` | the poster's token is the one the store's lease row holds while each subtask walks; its control window is open then and closed by Integrate |
 | `test_an_ambiguous_milestone_is_refused_the_same_with_or_without_detach:9875` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_refused_detached_milestone_run_forks_nothing` | `RN` row `an unknown milestone`, `DX` row `unknown`: the same variant and text with `detach`, nothing opened or detached |
 | `test_a_blocker_cycle_is_refused_the_same_with_or_without_detach:9897` | reshaped | `RN::test_a_refusal_is_the_same_with_or_without_detach`, `DX::test_a_refused_detached_milestone_run_forks_nothing` | `RN` row `stories that block each other`, `DX` row `sibling-cycle` |
 | `test_a_detached_milestone_run_records_and_leases_the_plan_and_drives_nothing_here:9923` | reshaped | `DX::test_a_detached_milestone_run_records_and_leases_the_plan_and_drives_nothing_here` | the lease's pid is `set_holder`'s journal entry; the log's mode is `harness`'s (`test_detach.md`), the real lease row the replay's (Finding 48) |
@@ -732,25 +732,25 @@ Not built here:
 | `test_the_detached_board_child_writes_the_envelope_a_foreground_board_run_prints:10144` | reshaped | `DB::test_the_board_child_writes_the_envelope_a_foreground_board_run_answers` | the report's text is `TX`'s; the file on disk is `harness`'s |
 | `test_the_detached_board_child_forwards_the_run_arguments:10169` | reshaped | `DB::test_the_board_child_forwards_every_run_argument_to_each_milestone` | the bound too |
 | `test_the_detached_board_child_reports_an_escalated_milestone_inside_an_ok_envelope:10210` | reshaped | `DB::test_the_board_child_reports_an_escalated_milestone_inside_an_ok_envelope` | rows `milestone-raises`, `late-claim` |
-| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | reshaped | `DB::test_a_reported_board_engine_error_is_an_error_report` | `am`'s `HANDLED` is `REPORTED_ERRORS` (`RE`) |
+| `test_the_detached_board_child_reports_a_handled_engine_error_as_an_error_envelope:10232` | left | | the board engine catches every `Exception` of a milestone, so only its graph runner can raise a `REPORTED_ERRORS` error, and no edge makes it raise (Finding 50) |
 | `test_the_detached_board_child_writes_no_report_for_an_unhandled_engine_error:10254` | reshaped | `DB::test_an_unreported_board_engine_error_writes_no_report` | the traceback in the log is the replay's (Finding 48) |
 | `test_detach_board_on_a_board_with_nothing_open_still_hands_off:10273` | reshaped | `DB::test_a_board_with_nothing_open_still_hands_off` | |
 | `test_detach_board_refuses_a_log_that_already_exists_and_forks_nothing:10292` | reshaped | `DB::test_an_existing_board_log_is_refused_and_nothing_is_detached` | the exclusive create is `harness`'s |
-| `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | reshaped | `YR::test_a_preflight_refusal_propagates_with_nothing_held_or_driven` | no run folder or row is nothing held, recorded, built or driven, through the fakes |
-| `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | reshaped | `YR::test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before` | the sibling story's rows never written, in place of its board status |
+| `test_run_story_propagates_a_preflight_refusal_with_nothing_written:10327` | reshaped | `YR::test_a_preflight_refusal_propagates_with_nothing_held_or_driven` | no run row in the store, no lease, no comment and no agent launch is nothing held, recorded, built or driven |
+| `test_run_story_drives_only_the_selected_storys_subtasks_in_order:10349` | reshaped | `YR::test_only_the_selected_storys_subtasks_are_driven_in_order_each_on_the_one_before` | the stored run holds only the selected story's rows, and every agent launch ran in its subtasks' worktrees, the first's before the second's |
 | `test_a_story_run_never_calls_integrate:10367` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate`, `ME::test_a_story_run_never_builds_integrate` | no `integrated` key; the integrations factory never called; no integration branch is row `10379`'s |
-| `test_a_story_run_with_the_real_integrate_leaves_no_integration_branch:10379` | left | — | no integration branch exists without Integrate, which this engine refuses to reach for a story run; that real git shows no `<prefix>-integrate` branch after a story run is the replay's (`story_two_in_sequence`) |
-| `test_a_story_runs_report_and_record_are_a_milestone_runs_without_integrate:10401` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate` | the lease released is the journal's last `release`, in place of the lease and claim rows |
+| `test_a_story_run_with_the_real_integrate_leaves_no_integration_branch:10379` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate` | after a clean story run real `git` lists no `<prefix>-integrate` branch in the repository |
+| `test_a_story_runs_report_and_record_are_a_milestone_runs_without_integrate:10401` | reshaped | `YR::test_a_clean_story_run_reports_and_records_a_milestone_run_without_integrate` | the lease released is `live_lease` answering `None` after the run, read from the store |
 | `test_a_finished_story_runs_nothing_and_is_recorded_done:10427` | reshaped | `YR::test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done` | row `finished` |
 | `test_an_out_of_play_story_runs_nothing_and_is_recorded_done:10445` | reshaped | `YR::test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done` | row `out-of-play` |
-| `test_a_story_run_on_a_done_blocker_names_only_its_own_story_in_levels_and_tips:10464` | reshaped | `YR::test_behind_a_done_blocker_the_report_names_only_its_own_story_and_roots_on_the_blockers_tip` | the blocker's tip is a local branch through `FakeWorkflowSteps.refs` |
-| `test_a_cancelled_story_run_records_cancelled_skips_integrate_and_is_not_resumable:10490` | reshaped | `YR::test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask`, `RU::test_resumable_run` | the cancel is the drive's own `stop.request`; not resumable is `RU`'s row `a canceled run is refused` |
-| `test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` | reshaped | `PF::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
-| `test_a_resumed_story_preflight_writes_the_passed_suite_and_keeps_its_story:10596` | reshaped | `PF::test_a_resumed_story_run_writes_the_passed_suite_and_keeps_its_story` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
-| `test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone:10619` | reshaped | `PF::test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone` | the branch lookup is `refs` on `FakeWorkflowSteps` in place of `_branches` |
-| `test_a_resumed_milestone_run_without_a_story_keeps_the_whole_milestone_plan:10638` | reshaped | `PF::test_a_resumed_run_without_a_story_keeps_the_whole_milestone_plan` | "the story path is not taken" is that no `ref_exists` is asked and `keys` are `milestone_claims` |
+| `test_a_story_run_on_a_done_blocker_names_only_its_own_story_in_levels_and_tips:10464` | reshaped | `YR::test_behind_a_done_blocker_the_report_names_only_its_own_story_and_roots_on_the_blockers_tip` | the blocker's tip is a local branch made with real `git` |
+| `test_a_cancelled_story_run_records_cancelled_skips_integrate_and_is_not_resumable:10490` | reshaped | `YR::test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask`, `RU::test_resumable_run` | the cancel is a real `unlit cancel` request sent once the recorded stage holds the lease and before the engine runs, applied on the live control's first tick, so the first subtask parks before `worktree`; not resumable is `RU`'s row `a canceled run is refused` |
+| `test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` | reshaped | `PF::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story` | `_branches` is a branch made in the repository; the one lookup is read from git's own trace |
+| `test_a_resumed_story_preflight_writes_the_passed_suite_and_keeps_its_story:10596` | reshaped | `PF::test_a_resumed_story_run_writes_the_passed_suite_and_keeps_its_story` | the story has no blocker, so no branch stands for `_branches` |
+| `test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone:10619` | reshaped | `PF::test_a_resumed_story_run_roots_on_the_base_when_its_blockers_tip_is_gone` | `_branches` is a repository without the branch; the one lookup is read from git's own trace |
+| `test_a_resumed_milestone_run_without_a_story_keeps_the_whole_milestone_plan:10638` | reshaped | `PF::test_a_resumed_run_without_a_story_keeps_the_whole_milestone_plan` | "the story path is not taken" is that git's own trace names no lookup and `keys` are `milestone_claims` |
 | `test_a_resumed_story_run_whose_story_left_the_milestone_is_not_resumable:10660` | moved | `PF::test_a_resumed_story_run_whose_story_left_the_milestone_is_not_resumable` | rows `deleted`, `reparented` |
-| `test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git:10682` | moved | `PF::test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git` | "before git": no `ref_exists`, no refresh |
+| `test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git:10682` | moved | `PF::test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git` | "before git" is no `git` in git's own trace |
 | `test_am_resume_of_an_escalated_story_run_finishes_only_that_story:10702` | reshaped | `MN::test_resuming_a_story_run_finishes_only_that_story` | row `escalated` |
 | `test_a_paused_story_run_parks_and_its_resume_finishes_only_that_story:10728` | reshaped | `MN::test_resuming_a_story_run_finishes_only_that_story` | row `paused` |
 | `test_resuming_a_story_run_whose_escalated_subtask_was_finished_by_hand_is_a_no_op:10762` | reshaped | `MN::test_resuming_a_story_run_finishes_only_that_story` | row `finished-by-hand` |
@@ -806,19 +806,11 @@ Not built here:
 | `CD::test_a_checkpoint_under_the_current_digest_passes` | a matching digest is not refused |
 | `SA::test_a_stale_story_whose_subtasks_are_all_out_of_play_has_no_anchor` | only canceled and archived subtasks: no anchor |
 | `SA::test_an_out_of_play_last_subtask_leaves_the_anchor_on_the_last_done_one` | a canceled last subtask is never the anchor |
-| `RP::test_both_writes_are_journalled_in_order_into_a_shared_journal` | the fake's story and subtask writes into a shared journal |
-| `RP::test_an_attempt_write_is_journalled_with_its_story_subtask_and_phase` | the fake's attempt write |
-| `RP::test_a_run_is_loaded_by_id_and_an_unknown_id_is_none` | the fake's `load_run` |
-| `RP::test_the_latest_checkpoint_is_the_highest_seq_and_the_latest_turn_the_highest_turn` | the fake's checkpoint reads, by `seq` and not by order given |
-| `WS::test_a_refresh_is_journalled_and_answers_whether_origin_was_fetched` | the fake's `refresh_repository` |
-| `WS::test_a_scripted_refresh_failure_is_raised` | a scripted refresh failure is the very exception |
-| `WS::test_a_status_write_is_journalled_and_a_scripted_card_failure_is_raised` | the fake's `set_card_status` |
 | `MR::test_a_rewound_turn_under_another_digest_is_refused` | the rewound `turn` row is judged against the digest too |
 | `MR::test_a_workflow_with_no_digest_is_refused_before_any_read` | a missing digest is refused before any checkpoint is read |
 | `PR::test_a_done_subtask_is_not_recorded_but_still_anchors_the_next` | a done subtask gets no row but is the next one's base |
 | `PR::test_a_relative_root_records_nothing` | a relative root records nothing |
 | `US::test_a_relative_root_asks_nothing` | a relative root asks the workflow nothing |
-| `US::test_a_failure_that_is_not_the_boards_propagates` | only a board failure becomes a warning |
 | `SC::test_set_card_status` | rows `an unknown card is a board failure`, `a relative repo is refused before the board` |
 | `SC::test_a_lock_not_taken_propagates` | the board's write lock not taken propagates, nothing written |
 | `DE::test_a_claimed_key_names_its_holder_its_heartbeat_age_and_unlit_pause` | the claim refusal's message: `unlit pause`, the age in whole seconds, a key with no `:`; `key` and `run_id` kept |
@@ -832,14 +824,6 @@ Not built here:
 | `SB::test_a_blocker_named_twice_gives_its_tip_once` | a blocker named twice is looked up once |
 | `SB::test_restricted_stories_keeps_a_done_blocker_only_when_its_tip_is_local` | only a local tip keeps its blocker; the inputs are unchanged |
 | `SB::test_kept_blockers_follow_census_order_not_the_blocked_by_order` | kept blockers in census order |
-| `RB::test_roots_and_tree_answer_runs_card_nodes_with_their_children` | the fake's reads answer `runs`' nested `CardNode`s |
-| `RB::test_a_missing_card_is_runs_board_error` | the board's error re-raised as `runs`' with its kind |
-| `RB::test_a_down_or_failing_board_reaches_nothing` | a scripted failure is raised before the board is called |
-| `RP::test_live_claim_answers_the_first_held_key_in_the_order_asked` | the fake's `live_claim`, in the order asked |
-| `RP::test_live_claim_skips_the_excluded_runs_holders_and_is_none_with_no_claims` | the fake's `live_claim` skips the excluded run |
-| `WS::test_a_ref_lookup_is_journalled_and_answers_its_script` | the fake's `ref_exists` |
-| `WS::test_a_scripted_ref_failure_is_raised_after_its_lookup_is_journalled` | a scripted ref failure is raised |
-| `WS::test_an_unscripted_ref_lookup_is_a_bug_of_the_test` | an unscripted ref is a `LookupError` |
 | `SN::test_a_done_blocker_whose_tip_is_gone_is_dropped_and_the_story_has_no_blocker` | a gone tip drops its blocker |
 | `SN::test_an_open_blocker_refuses_before_any_ref_lookup` | an open blocker refuses before any git |
 | `SN::test_a_cycle_elsewhere_in_the_milestone_refuses_before_any_git` | a cycle the story is not part of refuses, before any git |
@@ -887,43 +871,31 @@ Not built here:
 | `SR::test_a_recorder_without_rows_refuses_every_subtask_write` | every subtask write of a row-less recorder is a `KeyError`, nothing written |
 | `SR::test_a_subtask_it_cannot_find_raises_and_writes_nothing` | a missing subtask is a `KeyError` with nothing written and nothing counted (Finding 28) |
 | `BO::test_a_lane_that_finds_the_stop_fired_builds_nothing` | a stop already triggered builds nothing, writes nothing and leaves `primary` the first escalation's |
-| `BO::test_any_other_error_escalates_with_its_type_and_message_and_no_phase` | rows `a workflow step failure`, `no tips`, `a walk the workflow refused`: an escalation with no phase, `<type>: <message>`, chained, the stop triggered |
+| `BO::test_any_other_error_escalates_with_its_type_and_message_and_no_phase` | rows `a workflow step failure`, `no tips`: an escalation with no phase, `<type>: <message>`, chained, the stop triggered |
 | `BO::test_a_keyboard_interrupt_is_not_swallowed` | a `KeyboardInterrupt` propagates as it is, the stop untouched, `finished` unchanged |
-| `LS::test_a_clean_lane_drives_each_subtask_in_order_and_answers_its_tip` | each subtask shown, started, driven with its started row and the commands as a tuple, then done, in order; the story `started` once and `done`; `finished` written under the story alone |
+| `LS::test_a_clean_lane_drives_each_subtask_in_order_and_answers_its_tip` | each subtask's row `started`, its agents launched, the suite run in its worktree, then `done`, in order; the second branch stacked on the first; the story `started` once and `done`; `finished` written under the story alone |
 | `LS::test_the_warnings_of_every_drive_ride_on_the_outcome_in_order` | every drive's warnings, in arrival order, on the `done` outcome and on a later escalation's |
-| `LS::test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase` | an escalated drive writes the started rows `escalated`, triggers the stop for the story and reaches no later subtask |
-| `LS::test_a_lane_that_finds_the_stop_fired_drives_nothing` | a stop already fired: only the story `stopped`, no board read, `primary` kept |
-| `LS::test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one` | on a resume the plan's checkpoint is handed on and the lenient read never made |
+| `LS::test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase` | a review that leaves a blocker: the subtask's and the story's rows `escalated`, the stop triggered for the story, no agent of a later subtask launched |
+| `LS::test_a_lane_that_finds_the_stop_fired_drives_nothing` | a stop already fired: only the story `stopped`, no agent launched, `primary` kept; no board read, since the first subtask's card is gone and nothing fails |
+| `LS::test_a_resume_hands_on_the_plans_checkpoint_and_never_reads_the_open_one` | on a resume the plan's checkpoint is handed on; a newer open one of the same subtask and an open one of the next are not continued |
 | `LS::test_a_merged_story_builds_its_base_from_the_blockers_tips_before_its_first_subtask` | rows `the storys resolver checkpoint`, `only another cards resolver checkpoint`: the resolver continues from the story's own checkpoint only |
 | `LS::test_an_escalation_after_the_base_keeps_the_base_on_its_outcome` | an escalation after the base was built carries the base |
 | `LS::test_an_open_subtask_less_merged_story_runs_the_base_only_lane` | an open subtask-less story on a merged root runs the base-only lane: its answer and its escalation |
 | `LS::test_a_plan_missing_the_storys_entry_raises_key_error_before_anything_is_written` | a story missing from the plan's roots or rows, or a blocker from its tips, is the caller's bug: `KeyError`, nothing written, the stop untouched |
-| `SD::test_a_scripted_exception_is_raised` | the fake driver raises a scripted `Exception` or `KeyboardInterrupt` as it is, journalled first |
-| `SD::test_a_trigger_fires_the_stop_during_the_drive` | the fake driver's trigger fires the stop for the named story before it answers |
-| `RP::test_the_open_checkpoint_is_answered_per_card_and_workflow` | the fake's `latest_open_checkpoint`, by card and workflow, a scripted failure raised |
-| `RB::test_each_show_is_journalled_into_a_shared_journal_before_it_is_answered_or_refused` | the fake board's `show` journalled into a shared journal, a refused one too |
 | `TS::test_takes_a_slot` | which story's lane takes a slot: a planned story and a base-only story do, a story with nothing left does not |
 | `TS::test_a_story_missing_from_the_roots_raises_key_error` | a story with no pending entry and no root is the caller's bug |
 | `GG::test_a_node_answering_none_is_not_succeeded` | a node answering `None` still unblocks its dependent but is not in `succeeded` (Finding 5) |
 | `GG::test_a_blocker_that_names_no_node_raises_key_error_before_any_work` | a bad graph raises before any work |
+| `GG::test_errors_keep_the_order_they_were_raised_in` | errors in the order raised, not the order of the nodes |
 | `GG::test_a_killed_run_has_cancelled_every_other_running_node_when_it_raises` | a kill cancels the other running nodes before `run` raises, not only when the loop closes |
-| `GR::test_the_graph_forwards_answers_and_joins` | the fake: forwarding, a join, a blocker forwarding nothing, the graph journalled |
-| `GR::test_an_error_stops_new_starts_and_gates_dependents` | the fake: an error gates its dependents and stops new starts |
-| `GR::test_a_base_exception_ends_the_run_at_once` | the fake: a kill propagates as the very object, the other node cancelled |
-| `GR::test_a_killed_run_has_cancelled_every_other_running_node_when_it_raises` | the fake: the other nodes are cancelled before `run` raises |
-| `GR::test_an_empty_graph_and_a_bad_blocker` | the fake: an empty graph answers empty; a bad blocker raises `KeyError` with no work, the graph still journalled |
-| `GR::test_errors_keep_the_order_they_were_raised_in` | errors in the order raised, not the order of the nodes |
 | `SU::test_a_story_with_nothing_left_takes_no_slot` | only lanes that drive subtasks or build a base alone take a slot (Finding 33) |
-| `SU::test_a_story_missing_from_the_plans_roots_raises_before_any_lane` | a story missing from the plan's roots: `KeyError` before the graph runs, nothing journalled |
-| `SU::test_a_blocker_that_is_no_story_raises_before_any_lane` | a blocker naming no census story: `KeyError` from the graph before any lane, nothing journalled |
-| `SD::test_a_callable_answer_is_called_with_the_stop_after_the_journal_entry` | the fake driver's callable answer: called with the drive's stop after the journal entry and the trigger, a `KeyboardInterrupt` it raises propagated |
+| `SU::test_a_story_missing_from_the_plans_roots_raises_before_any_lane` | a story missing from the plan's roots: `KeyError` before the graph runs, nothing launched and every row still `pending` |
+| `SU::test_a_blocker_that_is_no_story_raises_before_any_lane` | a blocker naming no census story: `KeyError` from the graph before any lane, nothing launched and every row still `pending` |
 | `DN::test_the_keys_come_in_order_and_each_wave_is_numbered_from_zero` | the clean report's keys and order; each wave numbered by its place, not its planned level |
 | `DN::test_no_wave_gives_no_levels` | no wave, `levels` `[]` |
 | `DN::test_the_three_lists_are_the_very_objects_given` | `completed`, `tips`, `warnings` kept as the objects given |
 | `DN::test_there_is_no_integrated_key` | a clean report has no `integrated` key |
 | `DP::test_a_recorded_milestone_run_is_frozen_and_equal_by_value` | `RecordedMilestoneRun` is frozen and equal by value |
-| `RP::test_controlled_async_applies_its_controls_in_order_then_awaits_the_work` | the fake's `controlled_async`: controls in order, then the work, journalled `controlled` then `closed` |
-| `RP::test_controlled_async_lets_an_exception_of_the_work_through` | the fake's `controlled_async`: an exception of the work through, no `closed` |
 | `ME::test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pending` | the recorded stage's order and its yielded value |
 | `ME::test_recorded_refuses_on_entry_with_nothing_written` | a held lease, a taken claim: refused on entry, nothing written |
 | `ME::test_an_exception_inside_recorded_propagates_and_releases_the_hold` | an exception or a `KeyboardInterrupt` in the block: the hold released, the run row `started` |
@@ -936,19 +908,15 @@ Not built here:
 | `ME::test_the_warnings_are_one_list_start_flush_lanes_then_comments` | the report's warnings in order: start flush, lanes, comments |
 | `ME::test_the_lanes_raising_leaves_no_final_row_and_no_comment` | the factory's exception or a lane's `BaseException`: propagated, no final row, no comment, the hold released |
 | `ME::test_slots_given_are_the_supervisors_slots` | the slots given are the lanes' slots |
-| `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row` | the supervisor built once from the `started` row, after the plan rows (Findings 14, 21) |
+| `YR::test_the_supervisor_is_built_once_from_the_recorded_started_run_row` | the stored `started` row's config, the one every lane's supervisor is built from, is the run's given knobs (Findings 14, 21) |
 | `YR::test_commands_given_as_a_list_reach_the_lanes_as_a_tuple_and_the_run_row_as_a_list` | `commands` a tuple for the lanes, a list in `RunConfig.verify` |
 | `IP::test_merged_and_resolved_are_new_lists_in_the_order_given` | each call answers new lists, merge order kept |
 | `RC::test_the_poster_keeps_its_run_and_token_and_construction_touches_nothing` | the poster's run and token; construction touches nothing |
 | `RC::test_post_queues_under_the_run_at_the_clocks_now_then_flushes_only_its_card` | queued under the run at the clock's now; only its card flushed |
 | `RC::test_a_board_refusal_is_one_warning_and_the_comment_stays_pending` | a board refusal is one warning, the row pending |
-| `RC::test_a_flush_failing_other_than_on_the_board_propagates` | any other flush failure propagates, the row pending |
 | `RC::test_a_leftover_row_of_an_earlier_run_on_the_same_card_is_posted_by_the_same_call` | an earlier run's row on the card goes out with it |
-| `LS::test_an_escalated_drive_with_no_phase_still_posts_its_comment` | the escalation comment of a drive with no phase (engine-deviations.md) |
-| `LS::test_the_outcome_is_recorded_before_its_comment_is_posted` | the outcome rows precede the comment's outbox calls |
+| `LS::test_the_outcome_is_recorded_before_its_comment_is_posted` | the outcome rows are in the store when the comment is queued |
 | `LS::test_a_comment_flush_failing_other_than_on_the_board_escalates_the_lane_with_no_phase` | a non-board flush failure is the lane's no-phase escalation, the comment queued |
-| `BO::test_a_base_failed_comment_whose_flush_fails_escalates_with_no_phase` | the same for the base-only lane |
-| `RP::test_took_over_answers_the_displaced_holder_and_journals_nothing` | the fake's `took_over` |
 | `DP::test_a_recorded_milestone_run_took_over_nothing_by_default` | `RecordedMilestoneRun.took_over` defaults to `None` |
 | `RT::test_a_fresh_run_leaves_the_payload_as_it_is` | a fresh run's report gets neither key |
 | `RT::test_a_resume_adds_resumed_and_the_lease_it_took_over_after_the_payloads_keys` | `resumed`, then `took_over` with `heartbeat_at` as `isoformat()` |
@@ -981,17 +949,6 @@ Not built here:
 | `DT::test_detach_values_differ_by_any_field` | `RunFiles` and `Child` differ by any field |
 | `DE::test_an_existing_board_log_is_a_value_error_naming_the_log` | `BoardLogExistsError` |
 | `DE::test_a_refused_detach_keeps_its_kind_and_message` | `DetachRefusedError` |
-| `RP::test_a_handed_off_hold_closes_on_exit_and_releases_nothing` | the fake's `hand_off` |
-| `RP::test_an_adopted_lease_is_released_on_every_exit` | the fake's `adopt`, rows `clean`, `exception` |
-| `RP::test_a_refused_adopt_raises_and_releases_nothing` | the fake's refused `adopt` |
-| `RP::test_set_holder_is_journalled_and_raises_its_refusal` | the fake's `set_holder` |
-| `RP::test_release_handed_off_is_journalled` | the fake's `release_handed_off` |
-| `RD::test_a_run_log_is_named_in_the_runs_folder` | the fake's `open_run_log` |
-| `RD::test_a_board_log_is_named_in_the_boards_folder` | the fake's `open_board_log` |
-| `RD::test_a_taken_stem_raises_board_log_exists_naming_the_existing_log` | the fake's taken stem |
-| `RD::test_a_report_is_kept_by_its_path` | the fake's `write_report` |
-| `RD::test_a_detached_child_keeps_its_body_and_journals_go_and_abort_with_its_pid` | the fake's `detach`, `go` and `abort` |
-| `RD::test_a_refusal_is_raised_after_its_entry_is_appended` | the fake's refusals, one row per method |
 | `KR::test_recorded_holds_then_records_started_and_yields_the_token` | `CardRunService.recorded` |
 | `KR::test_engine_inside_recorded_answers_what_run_answers` | `recorded` then `engine` is `run` |
 | `HO::test_the_detached_body_is_the_child_of_this_run` | the body handed to `detach` runs `child` for this run |

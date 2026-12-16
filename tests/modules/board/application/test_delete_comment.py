@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -33,7 +33,7 @@ from unlit.modules.board.contract import (
     Unheard,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="Work")
 F1 = a_card(id=F1_ID, title="Far")
 I1 = an_issue_value(id=I1_ID, title="Mine")
@@ -48,7 +48,7 @@ THEIRS = {"cards": ((AWAY.id, F1),), "comments": (MA,)}
     pytest.param(MINE, DeleteComment(HERE, M1_ID), Erased(M1), id="an own card's comment (brd test_project_scope.py:929)"),
     pytest.param({"issues": ((HOME.id, I1),), "comments": (ASKED,)}, DeleteComment(HERE, M2_ID), Erased(ASKED),
                  id="an own issue's comment"),
-    pytest.param({**MINE, "current": None}, DeleteComment(Path("/elsewhere"), M1_ID), Outside("/elsewhere"),
+    pytest.param(MINE, DeleteComment(Path("/elsewhere"), M1_ID), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param({}, DeleteComment(HERE, "nope"), Unheard("nope"),
                  id="an unknown id (brd test_comments.py:53, test_project_scope.py:926)"),

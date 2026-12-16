@@ -417,13 +417,13 @@ dev = [
     { name = "pytest" },
     { name = "pytest-xdist" },
     { name = "ruff" },
-    { name = "xarch", git = "https://github.com/paulomtts/xarch?rev=v0.4.0" },
+    { name = "xarch", git = "https://github.com/paulomtts/xarch?rev=v0.4.1" },
 ]
 
 [[package]]
 name = "xarch"
-version = "0.4.0"
-source = { git = "https://github.com/paulomtts/xarch?rev=v0.4.0#178950231e719ddc4dc4cc1826e71d69c2b2a7f3" }
+version = "0.4.1"
+source = { git = "https://github.com/paulomtts/xarch?rev=v0.4.1#6754bdf0240f6207d7866e2d4991188a1c266abb" }
 dependencies = [
     { name = "pyyaml" },
     { name = "typer" },

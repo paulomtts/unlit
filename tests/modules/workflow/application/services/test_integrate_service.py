@@ -2,42 +2,83 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
 from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_repository_lock import FakeRepositoryLock
+from tests.modules.workflow.application.services import integrate_answers as integrate
 from tests.modules.workflow.application.services.integrate_answers import (
     BASE,
     CONFLICT_MESSAGE,
     INTEGRATION,
     MERGE_HEAD_SHA,
     MERGED,
-    REPO,
     TIP,
     TIP_B,
     TIP_SHA,
-    WT,
     absent,
     add,
-    ancestry,
-    counted,
-    fresh_calls,
-    listing,
-    live_calls,
-    lock,
-    merge,
-    merge_head,
-    origin_probe,
-    refs_argv,
-    registered,
-    unlock,
-    unmerged,
-    unregistered,
 )
-from tests.modules.workflow.application.services.worktree_answers import porcelain, refs
+from tests.modules.workflow.application.services.worktree_answers import REPO, WT, Watched, journal, porcelain, refs
+from tests.modules.workflow.application.wired import no_wait_lock, wired
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.domain.errors import GitError, MergeInProgressError
+
+
+def listing() -> tuple[str, ...]:
+    return integrate.listing(REPO)
+
+
+def refs_argv() -> tuple[str, ...]:
+    return integrate.refs_argv(REPO)
+
+
+def origin_probe() -> tuple[str, ...]:
+    return integrate.origin_probe(REPO)
+
+
+def counted(base: str = BASE) -> tuple[str, ...]:
+    return integrate.counted(WT, base)
+
+
+def merge_head(worktree: str = WT) -> tuple[str, ...]:
+    return integrate.merge_head(worktree)
+
+
+def ancestry(tip: str = TIP) -> tuple[str, ...]:
+    return integrate.ancestry(tip, WT)
+
+
+def merge(tip: str = TIP) -> tuple[str, ...]:
+    return integrate.merge(tip, WT)
+
+
+def unmerged() -> tuple[str, ...]:
+    return integrate.unmerged(WT)
+
+
+def lock() -> tuple[str, ...]:
+    return integrate.lock(REPO)
+
+
+def unlock() -> tuple[str, ...]:
+    return integrate.unlock(REPO)
+
+
+def unregistered(branch_existed: bool = False) -> dict[tuple[str, ...], object]:
+    return integrate.unregistered(REPO, WT, branch_existed)
+
+
+def registered() -> dict[tuple[str, ...], object]:
+    return integrate.registered(REPO, WT)
+
+
+def fresh_calls(branch_existed: bool = False) -> list[tuple[str, ...]]:
+    return integrate.fresh_calls(REPO, WT, branch_existed)
+
+
+def live_calls() -> list[tuple[str, ...]]:
+    return integrate.live_calls(REPO, WT)
+
 
 ARGS = {"repo_dir": REPO, "worktree": WT, "integration_branch": INTEGRATION, "base_branch": BASE, "tip": TIP}
 FORBIDDEN = ("reset", "clean", "commit", "push", "prune", "--abort", "update-ref", "branch")
@@ -138,15 +179,19 @@ ROWS = [
 ]
 
 
-def merged_tip(answers: dict[tuple[str, ...], object], folders: list[Path], when: dict[str, object]) -> tuple[object, FakeGitPort]:
-    git = FakeGitPort(answers)
-    lock_ = FakeRepositoryLock(journal=git.calls)
-    service = IntegrateService(git, WorktreeService(git, FakeFiles(folders=folders), lock_, StaleBaseService(git, lock_)))
+def merged_tip(answers: dict[tuple[str, ...], object], folders: list[Path], when: dict[str, object],
+               ) -> tuple[object, FakeGitPort, list[list[str]]]:
+    """What `merge_tip` gives for `when` over a program wired with git's `answers` and the `folders` made, the
+    program's git fake, and its calls with the real git lock's taking and letting go journaled among them."""
+    w = wired(git=answers, folders=folders)
+    git, lock_ = w.fakes.git, no_wait_lock(w)
+    watched = Watched(git, REPO)
+    service = IntegrateService(watched, WorktreeService(watched, w.app.ports.workflow.files, lock_, StaleBaseService(watched, lock_)))
     try:
         outcome: object = service.merge_tip(**{**ARGS, **when})
     except (ValueError, GitError, MergeInProgressError) as error:
         outcome = error
-    return outcome, git
+    return outcome, git, journal(git, watched)
 
 
 def forbidden(argv: list[str]) -> bool:
@@ -172,7 +217,7 @@ def writes_the_base(argv: list[str]) -> bool:
                  id="relative repo dir"),
 ])
 def test_bad_arguments_raise_before_any_git_runs(when, message):
-    outcome, git = merged_tip({}, [], when)
+    outcome, git, _ = merged_tip({}, [], when)
 
     assert (type(outcome), str(outcome)) == (ValueError, message)
     assert git.calls == []
@@ -180,9 +225,9 @@ def test_bad_arguments_raise_before_any_git_runs(when, message):
 
 @pytest.mark.parametrize("answers, folders, when, then, calls", ROWS)
 def test_merge_tip(answers, folders, when, then, calls):
-    outcome, git = merged_tip(answers, folders, when)
+    outcome, git, journaled = merged_tip(answers, folders, when)
 
-    assert git.calls == [list(argv) for argv in calls]
+    assert journaled == [list(argv) for argv in calls]
     if isinstance(then, GitError):
         assert outcome is then
     elif isinstance(then, MergeInProgressError):
@@ -196,7 +241,7 @@ def test_merge_tip(answers, folders, when, then, calls):
 def test_a_merge_a_no_op_a_conflict_and_a_refusal_run_no_forbidden_verb():
     only_repo = porcelain((REPO, BASE))
     live_here = porcelain((REPO, BASE), (WT, INTEGRATION))
-    git = FakeGitPort({
+    w = wired(git={
         listing(): [only_repo, only_repo, only_repo, live_here, live_here, live_here, live_here, live_here],
         merge_head(): [absent(merge_head()), absent(merge_head()), f"{MERGE_HEAD_SHA}\n"],
         refs_argv(): [refs(BASE, TIP, TIP_B), refs(BASE, INTEGRATION, TIP, TIP_B), refs(BASE, INTEGRATION, TIP, TIP_B)],
@@ -208,9 +253,10 @@ def test_a_merge_a_no_op_a_conflict_and_a_refusal_run_no_forbidden_verb():
         merge(): MERGED,
         merge(TIP_B): CONFLICT,
         unmerged(): "a.js\n",
-    })
-    lock_ = FakeRepositoryLock(journal=git.calls)
-    service = IntegrateService(git, WorktreeService(git, FakeFiles(folders=LIVE), lock_, StaleBaseService(git, lock_)))
+    }, folders=LIVE)
+    git, lock_ = w.fakes.git, no_wait_lock(w)
+    watched = Watched(git, REPO)
+    service = IntegrateService(watched, WorktreeService(watched, w.app.ports.workflow.files, lock_, StaleBaseService(watched, lock_)))
 
     fresh = service.merge_tip(**ARGS)
     again = service.merge_tip(**ARGS)
@@ -220,7 +266,7 @@ def test_a_merge_a_no_op_a_conflict_and_a_refusal_run_no_forbidden_verb():
 
     assert (fresh, again, conflict) == (result(), result(created=False, already_merged=True), conflicted(["a.js"]))
     assert refused.value.worktree == WT
-    assert git.calls == [list(argv) for argv in [
+    assert journal(git, watched) == [list(argv) for argv in [
         *fresh_calls(), ancestry(), merge(),
         *live_calls(), ancestry(),
         *live_calls(), ancestry(TIP_B), merge(TIP_B), unmerged(),

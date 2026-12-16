@@ -4,10 +4,7 @@ Source: `am` at `74cc2a0`, `tests/test_bases.py` (38 tests), which tests `src/ag
 
 Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_service.py`, `MB` is
 `tests/modules/runs/application/logic/test_merged_base.py`, `DB` is `tests/modules/runs/domain/test_bases.py`, `DS` is
-`tests/modules/runs/domain/test_steps.py`, `DE` is `tests/modules/runs/domain/test_errors.py`, `WS` is
-`tests/modules/runs/application/ports/test_workflow_steps.py`, `SW` is
-`tests/modules/runs/application/ports/test_subtask_walker.py`, `RR` is
-`tests/modules/runs/application/ports/test_run_records.py`, `VS` is
+`tests/modules/runs/domain/test_steps.py`, `DE` is `tests/modules/runs/domain/test_errors.py`, `VS` is
 `tests/modules/workflow/application/test_verify_suite.py`.
 
 ## Findings
@@ -76,7 +73,7 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 | `test_a_tip_already_inside_the_other_is_already_merged:256` | reshaped | `BS::test_build` | row `a later tip inside the first is already merged` |
 | `test_a_removed_base_worktree_is_re_added_and_nothing_is_re_merged:273` | reshaped | `BS::test_build` | row `a tip the base already holds is already merged` (ensure asked every build); the re-add is `workflow`'s ensure rows (Finding 2) |
 | `test_an_rm_rf_base_worktree_is_re_added_and_nothing_is_re_merged:291` | reshaped | `BS::test_build` | same (Finding 2) |
-| `test_a_tip_given_as_a_sha_is_merged_and_reported_as_given:317` | reshaped | `BS::test_build` | row `a tip given as a sha is reported as given` |
+| `test_a_tip_given_as_a_sha_is_merged_and_reported_as_given:317` | reshaped | `BS::test_a_tip_given_as_a_sha_is_reported_as_given` | the sha is read from the sandbox repository |
 | `test_a_missing_tip_fails_naming_the_ref:512` | reshaped | `BS::test_build` | rows `a missing later tip fails before anything is cut`, `a missing first tip fails before anything is cut`, `two missing tips are both named` |
 | `test_no_tips_is_refused_before_any_git:531` | reshaped | `BS::test_build` | row `no tips is refused before any port` |
 | `test_a_conflict_is_resolved_by_the_integrate_resolver:543` | reshaped | `BS::test_build` | row `a conflict is resolved by the integrate resolver` (Finding 2) |
@@ -114,7 +111,6 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 |---|---|
 | `BS::test_build` | row `a relative repository is refused before any port` |
 | `BS::test_build` | row `a workflow step error propagates` |
-| `BS::test_build` | row `a subtask walk error propagates` |
 | `BS::test_build` | row `a checkpoint mismatch propagates` |
 | `BS::test_build` | row `a resume naming no tip walks under the generic label` |
 | `BS::test_build` | row `a resumed tip that names no commit is a workflow step error` |
@@ -132,12 +128,4 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 | `DB::test_the_bases_story_is_named_bases_and_titled_merged_bases` | the story's id and title |
 | `DE::test_an_unfinished_merge_keeps_its_worktree_and_message` | `UnfinishedMergeError` |
 | `DE::test_a_workflow_failure_carries_the_workflow_s_message` | `WorkflowStepError`, `SubtaskWalkError` |
-| `WS::test_each_step_answers_its_script_and_journals_its_call` | the fake honours the five new steps |
-| `WS::test_an_unscripted_verdict_is_verified` | the fake's default verdict |
-| `WS::test_a_scripted_exception_is_raised_after_the_call_is_journalled` | the fake raises what is scripted |
-| `WS::test_an_unscripted_ref_or_tip_is_a_bug_of_the_test` | an unscripted step is a `LookupError` |
-| `SW::test_ends_are_answered_in_order_and_each_walk_is_journalled` | the fake honours the port |
-| `SW::test_a_scripted_exception_is_raised` | the fake raises what is scripted |
-| `SW::test_a_walk_past_the_last_end_is_a_bug_of_the_test` | an unscripted walk is a `LookupError` |
-| `RR::test_both_writes_are_journalled_in_order_into_a_shared_journal` | the fake honours the port |
 | `VS::test_verify_suite` | rows `a green suite is verified`, `a red command fails with the suite's detail`, `an opt-out does not skip a given suite`, `an empty suite not allowed is missing and runs nothing`, `an empty suite allowed is verified and runs nothing`, `a command that cannot start is unrunnable naming it`, `a worktree that does not exist is refused`, `a relative worktree is refused` |

@@ -3,12 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.harness.application.helpers import controller
+from tests.fakes.edges import DATA, SANDBOX
+from tests.modules.harness.application.wired import controller
 from unlit.modules.harness.contract import BuildCommand, CommandBuilt, CommandRefused
 
-PROMPT = Path("/data/unlit/runs/r1/bf8e415b/explore.1/prompt.txt")
-RESULT = Path("/data/unlit/runs/r1/bf8e415b/explore.1/result.json")
-CWD = Path("/work/tree")
+PROMPT = DATA / "unlit" / "runs" / "r1" / "bf8e415b" / "explore.1" / "prompt.txt"
+RESULT = DATA / "unlit" / "runs" / "r1" / "bf8e415b" / "explore.1" / "result.json"
+CWD = SANDBOX / "work" / "tree"
 CLAUDE_ARGV = (
     "claude",
     "--model",

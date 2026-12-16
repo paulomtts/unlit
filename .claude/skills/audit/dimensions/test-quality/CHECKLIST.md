@@ -1,31 +1,31 @@
 ---
 name: test-quality
-description: Audit that every test in `tests/` can fail for a reason — the failure class where no production change would break a test, a test leans on the wall clock, repeats another test's proof or proves its subject at the wrong tier, or runs on a fake that behaves unlike the adapter it stands in for.
-principle: Every test names the production change that would make it fail, proves it once at the cheapest tier that can, never waits on or measures time, and runs on stand-ins that answer as the real thing does.
+description: Audit that every test in `tests/` can fail for a reason — the failure class where no production change would break a test, a test leans on the wall clock, repeats another test's proof or proves its subject at the wrong tier, or fakes anything but an edge.
+principle: Every test names the production change that would make it fail, proves it once at the cheapest tier that can, never waits on or measures time, and runs real code, faking only the edges.
 standards: [docs/project/testing.md, docs/project/architecture.md, docs/project/engine-test-map/README.md]
 checks:
   - {id: TQ1, name: no-failure-story, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**'}
   - {id: TQ2, name: wall-clock-budget, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**', guard: 'card AUD.1.3 (e3a5abae): no wall-clock assertion in tests/, tests/architecture/'}
   - {id: TQ3, name: duplicate-or-wrong-tier, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**'}
-  - {id: TQ4, name: fake-unlike-adapter, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**'}
+  - {id: TQ4, name: fake-not-an-edge, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**', guard: 'tests/architecture/test_fakes_are_edges.py: every Fake class in tests/fakes/ is an edge, and an integration test mocks by spec only Reexec'}
 ---
 
 # test-quality
 
 **Principle:** every test names the production change that would make it fail, proves it once at the cheapest tier
-that can, never waits on or measures time, and runs on stand-ins that answer as the real thing does.
+that can, never waits on or measures time, and runs real code, faking only the edges.
 
 Why it matters: the engine is ported from `am` with its tests first and changed afterwards, and the roadmap names the
 risk: "Porting and redesigning at once hides which of the two broke a test". A test that cannot fail gives that port no
 protection, and a test that fails on a slow machine teaches people to rerun it until it passes. This axis is not the
 others: `xarch` holds where a test lives and what it imports; domain-correctness (card AUD.2.1) asks whether the
 engine's state stays true; parity asks whether `unlit` does what `am` did. This axis asks whether each test proves
-something, once, at the right tier, on stand-ins that tell the truth.
+something, once, at the right tier, over real code.
 
 `tests/scenario/` is frozen: it is never edited, so a finding there is reported, not fixed.
 
 How to read a finding here: a suspected finding is confirmed by a stated procedure (a test read or run, a production
-change made and undone, a fake compared with its adapter), never by impression. A suspicion that a test or a map row
+change made and undone, a stand-in traced to the port it fills), never by impression. A suspicion that a test or a map row
 already disproves is rejected, and that proof is cited. A fixed finding becomes a test, or a corrected map or doc line,
 so it stays closed.
 
@@ -116,42 +116,46 @@ behaviour a unit test proves in full (`docs/project/engine-test-map/test_db.md`,
 
 **Example:** `examples.md`, section TQ3 duplicate-or-wrong-tier.
 
-### TQ4 fake-unlike-adapter
+### TQ4 fake-not-an-edge
 
-A fake in `tests/fakes/` answers differently from the real adapter of its port, so an integration test passes on a
-path production cannot take, or never reaches one it can. The standard is that a fake and its real adapter share one
-contract test that both must pass.
+A test that fakes anything but an edge. Tests run real code: the real controller, its services and the real adapter
+behind every port, other modules included, as `bootstrap/` wires them. Only an edge is faked: the `claude` CLI and every
+other child process, `git`, the clock and sleeping, random ids (`docs/project/testing.md`, section 6). Disk and SQLite
+are real, in the test's sandbox folder. A stand-in for `unlit`'s own code, for disk or for SQLite proves the stand-in,
+not the code, and drifts from the real adapter unnoticed.
 
 **Detection:** judgment
 
-**Guarded:** `stand-ins` (in `uv run xarch check --strict`) holds that each read port has a `Fake<Port>` in
-`tests/fakes/`, and the type checker holds the fake's shape (`docs/project/testing.md`, section 8.4). Left to you:
-behaviour, which that section accepts as a risk "caught in review".
+**Guarded:** `tests/architecture/test_fakes_are_edges.py` (in `uv run pytest -q`) holds that every `Fake` class in
+`tests/fakes/` is one of the ten edge fakes or the bundle `FakeEdges`, and that an integration test in
+`tests/modules/*/application/` mocks by `spec=` only `Reexec` (`docs/project/artifacts/guards/fakes-are-edges.md`).
+`stand-ins` (in `uv run xarch check --strict`) holds that each edge port that is read has its fake, and that no read
+port is mocked. Left to you: every stand-in those two do not see.
 
-Today no fake and adapter share a contract test, and the profile allows none to be written: such a test imports a fake
-and an adapter in one file, but an adapter's test (unit tier) may not import fakes, and a test of the port tier
-(integration) may not import `adapters/`. Allowing it is a profile change, which is the maintainer's to approve. Until
-the maintainer decides, report two classes:
+**Look for:** a class written in a test file or a helper outside `tests/fakes/` that fills a port of `unlit`'s own code,
+of disk or of SQLite, or subclasses a service or a controller to change what it answers; a `monkeypatch.setattr` on
+`unlit`'s own code; a `Mock()` or `MagicMock()` without a spec, or a `Mock(spec=...)` outside
+`tests/modules/*/application/`, standing for own code; a service built by hand over stand-ins where the module's
+`wired(...)` builds the real one; an edge fake that grew a rule of `unlit`'s own (a rule copied from the code, not an
+answer the test scripts).
 
-- a **divergence**: on an input an integration test feeds it, the fake returns, raises or refuses differently from the
-  adapter or from the port's docstring (a fake that accepts a row the adapter's foreign key refuses; a fake that never
-  gives the "stop" answer the port documents). Fix the fake, and add the adapter-side test if the adapter's behaviour
-  was unproved.
-- a **missing contract**: a fake and its adapter exist with no shared contract test. Report one finding per module,
-  listing the pairs, addressed to the maintainer. Never "fix" it with a test that breaks a tier rule.
+**Confirm by:** naming the stand-in, the port or the code it replaces, and that port's production adapter; then
+showing, by reading the adapter, that it does more than reach the outside world (it runs `unlit`'s own code, or reads
+or writes disk or SQLite). The litmus is `docs/project/testing.md`, section 6.
 
-**Look for:** the port's docstring (`unlit/modules/<module>/application/ports/`), the fake (`tests/fakes/fake_<port>.py`)
-and the adapter (`unlit/modules/<module>/adapters/`), side by side, on error paths and edge values first.
+**Fix:** run the real code: build the test's state with the module's `wired(...)` helper over the edge fakes
+(`tests/fakes/edges.py`), and assert the `Result` or what a real read gives back. A failure of the outside world is
+injected at the edge: a fake edge scripted to fail; else a real condition in the sandbox; else, in the adapter's unit
+test, a stub of its `infra/` client. A case that only the stand-in could produce is dropped by name (`Dropped:` in the
+commit body, `fake-only`), never kept alive by a new fake.
 
-**Confirm by:** naming the input, the fake's answer and the adapter's answer, the latter from the adapter's test or by
-running the adapter.
+**Severity:** high when the stand-in answers differently from the real code on a path a test takes; medium otherwise.
 
-**Severity:** high for a divergence; low for a missing contract.
+**Not a finding:** the edge fakes and `Mock(spec=Reexec)`; the `claude` stand-ins of `tests/acceptance/`; the
+controller a `tests/cli/` test injects (the rendering tier's stand-in); a unit test of an adapter that stubs another
+module's controller or its own `infra/` client; `tests/scenario/` and `tests/soak/`.
 
-**Not a finding:** a fake that is simpler on a path no integration test reaches; a fake that records calls for
-assertions where the adapter writes rows, as long as its answers agree.
-
-**Example:** `examples.md`, section TQ4 fake-unlike-adapter.
+**Example:** `examples.md`, section TQ4 fake-not-an-edge.
 
 ## What this axis leaves to others
 
@@ -159,8 +163,11 @@ Do not report these here; something else already holds them:
 
 - placement, imports, which tiers may import fakes, the stand-ins rule, `#` comments, skipped or expected-to-fail tests,
   and the pure parts' `uses.never` list: `uv run xarch check --strict`;
+- a `Fake` class in `tests/fakes/` that is not an edge, and a `Mock(spec=...)` in `tests/modules/*/application/` of any
+  port but `Reexec`: `tests/architecture/test_fakes_are_edges.py`;
 - a `Result` variant with no table row: `scenario-coverage`, in the same check;
 - a map row naming a test that does not exist: card AUD.1.1's meta-test;
 - an `assert` on elapsed time: card AUD.1.3's meta-test.
 
-TQ2 has a guard (card AUD.1.3); TQ1, TQ3 and TQ4 have none.
+TQ2 (card AUD.1.3) and TQ4 (`tests/architecture/test_fakes_are_edges.py`) each have a guard for part of the check; TQ1
+and TQ3 have none.

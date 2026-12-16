@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.fakes.edges import DATA, REPO
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
 from tests.modules.board.builders import (
     AN_ID,
     AWAY,
@@ -18,7 +19,6 @@ from tests.modules.board.builders import (
     NOTES,
     NOTES_HASH,
     NOW,
-    ROOT,
     a_card,
     a_comment,
     a_doc,
@@ -42,12 +42,31 @@ from unlit.modules.board.contract import (
 
 NEW = str(AN_ID)
 STAMP = NOW.isoformat()
-ELSEWHERE = Path("/elsewhere/outside.md")
+ELSEWHERE = REPO / "outside.md"
+HOME_AT = str(ROOT.resolve())
 BINARY = b"ok \xff\xfe"
 BINARY_HASH = hashlib.sha256(BINARY).hexdigest()
 A_AT = {ROOT / "docs" / "a.md": NOTES}
 NOTES_AT = {ROOT / "docs" / "notes.md": NOTES}
 D1_HOME = ((HOME.id, a_doc()),)
+
+
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+
+
+def _stored_tags(wiring: Wired) -> set[tuple[str, str]]:
+    tags = wiring.app.ports.board.tags
+    return {(row.entity_id, row.tag) for project in (HOME.id, AWAY.id) for row in tags.in_project(project)}
+
+
+def _stored_rows(wiring: Wired) -> set[tuple[str, str, str]]:
+    refs = wiring.app.ports.board.refs
+    both = {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
+    return {(src, ref.id, ref.origin) for src, made in both.items() for ref in made}
 
 
 def _new(source_path: str, title: str | None = None, content_hash: str = NOTES_HASH) -> Document:
@@ -79,16 +98,16 @@ def _new(source_path: str, title: str | None = None, content_hash: str = NOTES_H
     pytest.param({"documents": ((AWAY.id, a_doc(DA_ID)),), "sources": NOTES_AT}, AddDocument(ROOT, Path("docs/notes.md"), None),
                  Tracked(a_doc_detail(_new("docs/notes.md"))),
                  id="another project's path and stem do not count (brd test_project_scope.py:672)"),
-    pytest.param({"current": None}, AddDocument(Path("/elsewhere"), Path("a.md"), None), Outside("/elsewhere"),
+    pytest.param({}, AddDocument(Path("/elsewhere"), Path("a.md"), None), Outside("/elsewhere"),
                  id="outside every project"),
-    pytest.param({"sources": {ELSEWHERE: NOTES}}, AddDocument(ROOT, ELSEWHERE, None), Escaped("/elsewhere/outside.md", "/r/home"),
+    pytest.param({"sources": {ELSEWHERE: NOTES}}, AddDocument(ROOT, ELSEWHERE, None), Escaped(str(ELSEWHERE), HOME_AT),
                  id="outside the root (brd test_documents.py:46)"),
-    pytest.param({"sources": {Path("/r/outside.md"): NOTES}}, AddDocument(ROOT, Path("docs/../../outside.md"), None),
-                 Escaped("docs/../../outside.md", "/r/home"), id="dot-dot out of the root, named as typed"),
-    pytest.param({"sources": {Path("/r/x.md"): NOTES}}, AddDocument(ROOT / "src", Path("../../x.md"), None),
-                 Escaped("../../x.md", "/r/home"), id="dot-dot out from a subdirectory"),
+    pytest.param({"sources": {REPO / "outside.md": NOTES}}, AddDocument(ROOT, Path("docs/../../outside.md"), None),
+                 Escaped("docs/../../outside.md", HOME_AT), id="dot-dot out of the root, named as typed"),
+    pytest.param({"sources": {REPO / "x.md": NOTES}}, AddDocument(ROOT / "src", Path("../../x.md"), None),
+                 Escaped("../../x.md", HOME_AT), id="dot-dot out from a subdirectory"),
     pytest.param({"sources": {ELSEWHERE: NOTES}, "links": {ROOT / "docs" / "link.md": ELSEWHERE}},
-                 AddDocument(ROOT, Path("docs/link.md"), None), Escaped("docs/link.md", "/r/home"),
+                 AddDocument(ROOT, Path("docs/link.md"), None), Escaped("docs/link.md", HOME_AT),
                  id="a symlink inside to a file outside (brd test_documents.py:55)"),
     pytest.param({"sources": {ROOT / "notes.txt": NOTES}}, AddDocument(ROOT, Path("notes.txt"), None), Plain("notes.txt"),
                  id="not markdown (brd test_cli_docs.py:27)"),
@@ -115,7 +134,7 @@ def _new(source_path: str, title: str | None = None, content_hash: str = NOTES_H
                  Plain("notes.txt"), id="the path rules before the tags"),
     pytest.param({"documents": D1_HOME, "sources": NOTES_AT}, AddDocument(ROOT, Path("docs/notes.md"), None, ("bad tag",)),
                  Taken("docs/notes.md", D1_ID), id="uniqueness before the tags"),
-    pytest.param({"current": None}, AddDocument(Path("/elsewhere"), Path("a.md"), None, ("bad tag",)), Outside("/elsewhere"),
+    pytest.param({}, AddDocument(Path("/elsewhere"), Path("a.md"), None, ("bad tag",)), Outside("/elsewhere"),
                  id="the current project before the tags"),
 ])
 def test_add_document(given, when, then):
@@ -125,7 +144,7 @@ def test_add_document(given, when, then):
 def test_an_added_document_is_backed_up_and_listed():
     wiring = wired(sources=A_AT)
     wiring.board.add_document(AddDocument(ROOT, Path("docs/a.md"), None))
-    assert (wiring.backups.stored, wiring.board.list_documents(ListDocuments(ROOT, False))) == (
+    assert (_backups(), wiring.board.list_documents(ListDocuments(ROOT, False))) == (
         {NEW: NOTES}, Catalogued((a_doc_detail(_new("docs/a.md")),)))
 
 
@@ -143,13 +162,13 @@ def test_an_added_document_is_backed_up_and_listed():
 def test_a_refused_add_stores_no_document_and_no_backup(given, when, kept):
     wiring = wired(**given)
     wiring.board.add_document(when)
-    assert (wiring.documents.in_project(HOME.id), wiring.backups.stored, wiring.tags.stored) == (kept, {}, set())
+    assert (wiring.app.ports.board.documents.in_project(HOME.id), _backups(), _stored_tags(wiring)) == (kept, {}, set())
 
 
 def test_an_added_documents_tags_are_stored_for_it():
     wiring = wired(sources=A_AT)
     wiring.board.add_document(AddDocument(ROOT, Path("docs/a.md"), None, ("design", "#WIP")))
-    assert wiring.tags.stored == {(NEW, "design"), (NEW, "wip")}
+    assert _stored_tags(wiring) == {(NEW, "design"), (NEW, "wip")}
 
 
 LATER_AT = {ROOT / "docs" / "later.md": NOTES}
@@ -178,4 +197,4 @@ NAMED_ELSEWHERE = {"cards": ((HOME.id, a_card(C1_ID)),), "issues": ((HOME.id, an
 def test_adding_a_document_reindexes_it_and_the_texts_mentioning_its_stem(given, path, rows):
     wiring = wired(**given)
     wiring.board.add_document(AddDocument(ROOT, Path(path), None))
-    assert wiring.refs.stored == rows
+    assert _stored_rows(wiring) == rows

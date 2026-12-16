@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -22,7 +22,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import Absent, Elsewhere, Outside, Reference, Revised, ShowCard, UpdateIssue, Viewed
 
-HERE = Path("/r/home")
+HERE = ROOT
 THEN = datetime.fromisoformat(LATER)
 I1 = an_issue_value(id=I1_ID, title="Before", body="the body", created_at=OLD)
 SHUT = an_issue_value(id=I1_ID, title="Before", status="closed", close_reason="duplicate", created_at=OLD)
@@ -46,7 +46,7 @@ def _home(issue=I1) -> dict:
     pytest.param(_home(), UpdateIssue(HERE, I1_ID, None, None), Revised(an_issue_detail(I1)), id="no field: nothing written"),
     pytest.param(_home(SHUT), UpdateIssue(HERE, I1_ID, "x", None), Revised(an_issue_detail(replace(SHUT, title="x",
                  updated_at=LATER))), id="a closed issue keeps its status and reason"),
-    pytest.param({**_home(), "current": None}, UpdateIssue(Path("/elsewhere"), I1_ID, "x", None), Outside("/elsewhere"),
+    pytest.param(_home(), UpdateIssue(Path("/elsewhere"), I1_ID, "x", None), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param({}, UpdateIssue(HERE, UNKNOWN, "x", None), Absent(UNKNOWN),
                  id="an unknown id (brd test_issues.py:21, test_project_scope.py:544)"),

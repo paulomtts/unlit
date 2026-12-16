@@ -16,9 +16,11 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
    integrates a milestone, resolver included, through them.
 2. Integrate over real git (the merge commits' order, the base and story branches untouched, `MERGE_HEAD` left in
-   place, a person's commit kept on relaunch, the suite run in the integration worktree) is proved here as the calls
-   integrate makes and the answers it reads. That git answers as scripted is proved by `workflow`'s `test_merge_tip`
-   table and the `git`-tier `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to
+   place, a person's commit kept on relaunch, the suite run in the integration worktree) is proved here over real `git`
+   in a sandbox repository: `IS::test_integrate` reads the merge commits and the `MERGE_HEAD` git holds, and
+   `IS::test_the_integrate_story_and_its_subtasks_are_stored_whole_and_the_merged_branches_are_untouched` the base and
+   the story branches. That git answers as scripted is proved by `workflow`'s `test_merge_tip` table and the `git`-tier
+   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to
    end, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` compares the
    integration branch's merges and the untouched base,
    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` the suite run in
@@ -57,7 +59,7 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 | `_resolver_detail` (173) | `milestone_integration.integrate_resolver_detail` | every sentence is a rule |
 | the story and subtask rows of `integrate_milestone` and `_resolve_conflict` | `milestone_integration.integrate_story`, `milestone_integration.integrate_subtask` | pure rows |
 | `_resolve_conflict` (123), `integrate_milestone` (184) | `IntegrationService.integrate` (`unlit/modules/runs/application/services/integration_service.py`) over `WorkflowSteps.merge_tip`/`verify_suite`, `SubtaskWalker.walk_integrate`, `RunRecords` | the walk is `workflow`'s, the records `runstore`'s, each behind a port (Finding 1); no `run_id` (Finding 5) |
-| the test file's `Repo`, `FakeResolver`, `FakeFactory`, `_FakeAdapter`, `_RecordingStore`, `_stub_walk`, `_cli_imports` | not brought over | the fakes of `tests/fakes/` stand for them |
+| the test file's `Repo`, `FakeResolver`, `FakeFactory`, `_FakeAdapter`, `_RecordingStore`, `_stub_walk`, `_cli_imports` | not brought over | the real code of a wired program (`tests/modules/runs/application/wired.py`) over the edge fakes of `tests/fakes/` stands for them |
 
 ## Tests
 
@@ -71,7 +73,7 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 | `test_a_missing_story_tip_propagates_the_git_error:483` | reshaped | `IS::test_integrate` | rows `a missing story tip escalates before anything is merged` and `a failing merge propagates the workflow's error` (Finding 4) |
 | `test_a_merge_already_in_progress_escalates_without_dispatching:511` | reshaped | `IS::test_integrate` | row `a merge already in progress escalates without walking` (Finding 2) |
 | `test_a_conflict_resolves_the_same_way_on_the_pygents_engine:551` | reshaped | `IS::test_integrate` | row `a conflict is resolved under the integrate story`; the engine angle is `workflow`'s (Finding 3) |
-| `test_resolve_conflict_walks_integrate_with_the_same_arguments:633` | reshaped | `IS::test_integrate`, `MI::test_the_integrate_subtask_is_the_conflicting_story_on_the_integration_branch`, `MI::test_the_integrate_story_is_level_0_on_the_integration_branch` | row `a conflict is resolved under the integrate story`'s journal |
+| `test_resolve_conflict_walks_integrate_with_the_same_arguments:633` | reshaped | `IS::test_integrate`, `IS::test_the_resolver_is_given_the_tip_its_conflict_files_the_callers_suite_and_opt_out`, `IS::test_the_integrate_story_and_its_subtasks_are_stored_whole_and_the_merged_branches_are_untouched`, `MI::test_the_integrate_subtask_is_the_conflicting_story_on_the_integration_branch`, `MI::test_the_integrate_story_is_level_0_on_the_integration_branch` | row `a conflict is resolved under the integrate story`; the binding keys are read from the stopped resolver's checkpoint, the story and the subtask from the store |
 | `test_a_refusing_resolver_escalates_and_leaves_merge_head_in_place:683` | reshaped | `IS::test_integrate`, `MI::test_the_integrate_resolver_detail_is_whole` | rows `a resolver that does not finish escalates and leaves the merge for a person`, `a stopped resolver walk escalates the same way` (Finding 2) |
 | `test_two_conflicting_tips_dispatch_once_each_under_one_integrate_story:714` | reshaped | `IS::test_integrate` | row `two conflicting tips walk once each under one integrate story` |
 | `test_a_relaunch_after_a_human_finished_the_merge_succeeds_without_dispatch:747` | reshaped | `IS::test_integrate` | row `a relaunch after a person finished the merge succeeds without walking` (Finding 2) |
@@ -82,8 +84,6 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 | `unlit` test | what it adds |
 |---|---|
 | `IS::test_integrate` | row `a failing final verification after a resolved conflict re-records the integrate story escalated` |
-| `IS::test_integrate` | row `a merge in progress after a resolved conflict re-records the integrate story escalated` |
-| `IS::test_integrate` | row `a subtask walk error propagates and leaves the story started` |
 | `IS::test_integrate` | row `a relative repository is refused before any port` |
 | `IS::test_integrate` | row `no story with a tip still verifies once and succeeds` |
 | `IS::test_integrate` | row `a checkpoint mismatch propagates` |

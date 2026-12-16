@@ -60,14 +60,13 @@ fixed table of thirteen input resolvers, `compose_brief`, `expand_writes` and `R
 | `expand_writes`, `_PLACEHOLDER` | `unlit/modules/workflow/application/logic/writes_path.py` |
 | `RenderedPrompt.write` | `AttemptService.write_prompt` in `unlit/modules/workflow/application/services/attempt_service.py` (Finding 3) |
 | new: `ResultSchema`, `RepoDocument`, `RepoDocuments` | `unlit/modules/workflow/domain/prompt.py` |
-| new: `FakeRepoDocReader` | `tests/fakes/fake_repo_doc_reader.py` |
 
 ## Tests
 
 `D` is `tests/modules/workflow/domain/test_prompt.py`, `L` `tests/modules/workflow/application/logic/test_prompt.py`,
 `B` `tests/modules/workflow/application/logic/test_brief.py`, `W` `tests/modules/workflow/application/logic/test_writes_path.py`,
 `A` `tests/modules/workflow/adapters/test_local_repo_doc_reader.py`, `S` `tests/modules/workflow/adapters/test_shipped_brief_parts.py`,
-`P` `tests/modules/workflow/application/ports/test_repo_doc_reader.py`, `AS` `tests/modules/workflow/application/services/test_attempt_service.py`,
+`AS` `tests/modules/workflow/application/services/test_attempt_service.py`,
 `AD` `tests/modules/workflow/adapters/test_local_dispatch_files.py`, `LD` `tests/modules/workflow/application/logic/test_dispatch.py`.
 One row is `left` (72).
 
@@ -159,7 +158,7 @@ One row is `left` (72).
 | `test_an_omitted_feedback_section_leaves_its_neighbours_untouched:1185` | carried | `L::test_an_omitted_feedback_section_leaves_its_neighbours_untouched` | |
 | `test_a_feedback_item_without_from_or_detail_is_refused[3]:1202` | carried | `L::test_a_feedback_item_without_from_or_detail_is_refused` (3 rows) | the whole reason |
 | `test_feedback_is_not_a_producer_input_and_prompt_imports_no_pygents:1212` | reshaped | `L::test_feedback_is_an_input_name_but_not_a_producer_input` | the import half is held by `xarch check --strict` (Finding 8) |
-| `test_the_real_review_brief_carries_the_hash_docs_commit_recorded:1223` | moved | `tests/modules/workflow/application/services/test_task_declared.py::test_the_real_review_brief_carries_the_hash_docs_commit_recorded` | `TASK` is `DeclaredWorkflowsService.task()` over fakes (Finding 6) |
+| `test_the_real_review_brief_carries_the_hash_docs_commit_recorded:1223` | moved | `tests/modules/workflow/application/services/test_task_declared.py::test_the_real_review_brief_carries_the_hash_docs_commit_recorded` | `TASK` is `DeclaredWorkflowsService.task()` of the wired program (Finding 6) |
 
 ## New tests that carry no `am` row
 
@@ -172,5 +171,4 @@ One row is `left` (72).
 - `W::test_expand_writes[every stem placeholder is filled, a template without a placeholder is kept as it is]`,
   `W::test_expand_writes_refuses[unknown placeholders are named once each sorted]`.
 - `A::test_a_folder_named_like_a_document_is_absent`, `A::test_a_document_is_read_whole_with_its_line_endings`.
-- `P::test_the_fake` (6 rows): no use case calls `RepoDocReader` yet, so this is the port's whole integration proof.
 - `S::test_the_roles_a_card_dispatches_are_shipped` (`am`'s module-level assert at `:731`).

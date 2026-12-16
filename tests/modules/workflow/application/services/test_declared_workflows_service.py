@@ -1,17 +1,13 @@
+"""Integration: `DeclaredWorkflowsService` as `bootstrap/` builds it over a wired program, its role files the real
+bundles that ship with `unlit`, seen through `Loads` where a test reads which roles were asked for."""
+
 import copy
 from dataclasses import replace
 from datetime import timedelta
-from operator import methodcaller
-from pathlib import Path
 
 import pytest
 
-from tests.modules.workflow.application.services.declared_workflows import (
-    CountingRoleFiles,
-    UnreadableRoleFiles,
-    declared,
-    role_files,
-)
+from tests.modules.workflow.application.wired import Declared, declared_parts, wired
 from unlit.modules.workflow.application.logic.agent_phase_names import agent_phase_names
 from unlit.modules.workflow.application.logic.agent_timeout import LAUNCHER_TIMEOUT, agent_timeout
 from unlit.modules.workflow.application.logic.check_gates import check_is_clean, no_findings_gate
@@ -22,16 +18,15 @@ from unlit.modules.workflow.application.logic.gates import (
     step_ok_gate,
 )
 from unlit.modules.workflow.application.logic.registry_names import GATES, PREDICATES, RESULTS
+from unlit.modules.workflow.application.ports.role_files import RoleFiles
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.domain.declaration import DeclarationProblem, LeftOut, StepEntry
 from unlit.modules.workflow.domain.errors import RoleBundleError, WorkflowDeclarationError, WorkflowError
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
 from unlit.modules.workflow.domain.results import CriticResult, FixResult, StepResult
+from unlit.modules.workflow.domain.roles import RoleBundle
 
 SHIPPED = ["coder", "explorer", "plan_critic", "planner", "resolver", "reviewer", "spec_author", "spec_critic"]
-BROKEN_EXPLORER = RoleBundleError("system.md is empty", role="explorer", path=Path("explorer/system.md"))
-BROKEN_RESOLVER = RoleBundleError("system.md is empty", role="resolver", path=Path("resolver/system.md"))
-BROKEN_CODER = RoleBundleError("policy.toml is missing", role="coder", path=Path("coder/policy.toml"))
 CHECK_NAMES = {"run_check", "no_findings", "protected_untouched", "fix_committed", "check_is_clean", "fix"}
 AGENT_RESULTS = {
     "explore": "explore",
@@ -44,6 +39,48 @@ AGENT_RESULTS = {
 }
 
 
+class Loads:
+    """The real role files of a wired program as the service sees them: `loaded` holds each role name `load` was asked
+    for, in order, `listed` how many times `names` was asked, and `raised` each `RoleBundleError` a load raised, the
+    very instance, before it reaches the caller. It answers what the real role files answer."""
+
+    def __init__(self, roles: RoleFiles) -> None:
+        self.roles = roles
+        self.loaded: list[str] = []
+        self.listed = 0
+        self.raised: list[RoleBundleError] = []
+
+    def names(self) -> list[str]:
+        self.listed += 1
+        return self.roles.names()
+
+    def load(self, name: str) -> RoleBundle:
+        self.loaded.append(name)
+        try:
+            return self.roles.load(name)
+        except RoleBundleError as error:
+            self.raised.append(error)
+            raise
+
+
+def declared() -> Declared:
+    """The declared workflows of a new wired program, with the services their steps and gates are bound to."""
+    return declared_parts(wired())
+
+
+def watched() -> tuple[DeclaredWorkflowsService, Loads]:
+    """The declared workflows service of a new wired program over its real role files seen through `Loads`, and the
+    `Loads`."""
+    w = wired()
+    parts = declared_parts(w)
+    roles = Loads(w.app.ports.workflow.roles)
+    service = DeclaredWorkflowsService(
+        parts.worktree, parts.plan_check, parts.docs_commit, parts.rollup, parts.verify, parts.merge_gate, parts.checks,
+        roles,
+    )
+    return service, roles
+
+
 def agent_timeouts(workflow: Workflow) -> dict[str, timedelta]:
     return {phase.name: phase.timeout for phase in workflow.phases if isinstance(phase, AgentPhase)}
 
@@ -51,6 +88,13 @@ def agent_timeouts(workflow: Workflow) -> dict[str, timedelta]:
 def probe(*inputs: str, timeout: timedelta = agent_timeout(20)) -> Workflow:
     """A one-phase workflow: an agent phase `probe` of the role `coder`, reading `inputs`, with `timeout`."""
     return Workflow("probe", (AgentPhase("probe", role="coder", inputs=inputs, result=None, timeout=timeout),))
+
+
+def on_roles(*named: tuple[str, str]) -> Workflow:
+    """A workflow of one agent phase per `(phase, role)` of `named`, in order, each reading nothing and with no prompt."""
+    return Workflow("roles", tuple(
+        AgentPhase(phase, role=role, inputs=(), result=None, timeout=agent_timeout(20)) for phase, role in named
+    ))
 
 
 def refusal(service: DeclaredWorkflowsService, workflow: Workflow) -> str | None:
@@ -108,43 +152,29 @@ def test_integrate_declares_no_loop_and_no_feedback():
     assert ["feedback" in phase.inputs for phase in agents] == [False]
 
 
-@pytest.mark.parametrize("held, build, phase, role, reason", [
-    pytest.param(dict(explorer=None), methodcaller("task"), "explore", "explorer", "no such role bundle",
-                 id="an explorer missing from the role files is refused at explore"),
-    pytest.param(dict(resolver=None), methodcaller("integrate"), "resolve", "resolver", "no such role bundle",
-                 id="a resolver missing from the role files is refused at resolve"),
-    pytest.param(dict(explorer=BROKEN_EXPLORER), methodcaller("task"), "explore", "explorer", "system.md is empty",
-                 id="an explorer whose bundle does not load is refused at explore"),
-    pytest.param(dict(resolver=BROKEN_RESOLVER), methodcaller("integrate"), "resolve", "resolver", "system.md is empty",
-                 id="a resolver whose bundle does not load is refused at resolve"),
-    pytest.param(dict(coder=BROKEN_CODER, explorer=None), methodcaller("task"), "explore", "explorer", "no such role bundle",
+@pytest.mark.parametrize("named, phase, role, reason", [
+    pytest.param((("first", "zeta"), ("second", "alpha")), "first", "zeta", "no such role bundle",
                  id="of two roles that do not load the one of the earlier phase is named"),
 ])
-def test_a_role_that_does_not_load_is_refused(held, build, phase, role, reason):
-    service = declared(role_files(**held)).service
+def test_a_role_that_does_not_load_is_refused(named, phase, role, reason):
+    service, roles = watched()
     with pytest.raises(WorkflowError) as caught:
-        service.check(build(service))
+        service.check(on_roles(*named))
     cause = caught.value.__cause__
     assert (caught.value.phase, type(cause), cause.role, cause.reason) == (phase, RoleBundleError, role, reason)
+    assert roles.loaded == [each for _, each in named]
 
 
 def test_a_held_bundle_error_is_the_refusals_cause_itself():
-    service = declared(role_files(explorer=BROKEN_EXPLORER)).service
+    service, roles = watched()
     with pytest.raises(WorkflowError) as caught:
-        service.check(service.task())
-    assert caught.value.__cause__ is BROKEN_EXPLORER
-
-
-def test_a_role_files_failure_that_is_no_bundle_error_propagates_unchanged():
-    service = declared(UnreadableRoleFiles()).service
-    with pytest.raises(PermissionError) as caught:
-        service.check(service.task())
-    assert caught.value.filename == "explorer"
+        service.check(on_roles(("explore", "ghost")))
+    assert len(roles.raised) == 1
+    assert caught.value.__cause__ is roles.raised[0]
 
 
 def test_each_distinct_role_is_loaded_once_in_declared_order():
-    roles = CountingRoleFiles()
-    service = declared(roles).service
+    service, roles = watched()
     service.check(service.task())
     service.check(Workflow("shared", (AgentPhase("a", role="coder", inputs=(), result=None, timeout=agent_timeout(20)),
                                       AgentPhase("b", role="coder", inputs=(), result=None, timeout=agent_timeout(20)))))
@@ -333,8 +363,7 @@ def own_step(name: str = "security", role: str = "security", prompt: str | None 
 
 
 def test_check_does_not_load_an_own_step_with_a_prompt():
-    roles = CountingRoleFiles()
-    service = declared(roles).service
+    service, roles = watched()
 
     assert service.check(Workflow("own", (own_step(), own_step("security_again")))) is None
     assert (roles.loaded, roles.listed) == ([], 1)
@@ -345,8 +374,7 @@ def test_check_does_not_load_an_own_step_with_a_prompt():
     pytest.param((own_step(), own_step("security_again", prompt=None)), id="one of the role's phases has no prompt"),
 ])
 def test_check_still_refuses_a_role_that_is_no_bundle_without_a_prompt(phases):
-    roles = CountingRoleFiles()
-    service = declared(roles).service
+    service, roles = watched()
 
     with pytest.raises(WorkflowError) as caught:
         service.check(Workflow("own", phases))
@@ -357,8 +385,7 @@ def test_check_still_refuses_a_role_that_is_no_bundle_without_a_prompt(phases):
 
 
 def test_check_loads_a_bundled_role_with_a_prompt():
-    roles = CountingRoleFiles()
-    service = declared(roles).service
+    service, roles = watched()
 
     assert service.check(Workflow("own", (own_step("implement", role="coder"),))) is None
     assert (roles.loaded, roles.listed) == (["coder"], 1)
@@ -413,27 +440,20 @@ def test_a_command_step_runs_its_own_commands():
     assert (lint.run, lint.args) == (built.verify.run_commands, {"step_commands": ("ruff check", "ty check")})
 
 
-@pytest.mark.parametrize("edits, roles, problems", [
+@pytest.mark.parametrize("edits, problems", [
     pytest.param(
-        {"steps": ["validate_plan"], "remove": ["spec"]}, None,
+        {"steps": ["validate_plan"], "remove": ["spec"]},
         (DeclarationProblem("steps", "cannot be combined with remove: list the steps, or remove from the built-in ones"),),
         id="a form problem beside a composition one comes alone",
     ),
     pytest.param(
-        {"steps": ["validate_plan"]}, None,
+        {"steps": ["validate_plan"]},
         (DeclarationProblem("steps[0]", "'validate_plan' needs the step 'plan' before it"),),
         id="a composition problem comes alone",
     ),
-    pytest.param(
-        {}, {"coder": BROKEN_CODER},
-        (DeclarationProblem(
-            "", "phase 'implement': role 'coder' does not load: role 'coder': policy.toml is missing (coder/policy.toml)"
-        ),),
-        id="the whole workflow's refusal is one problem with no key",
-    ),
 ])
-def test_form_problems_come_alone_then_composition_then_the_whole_workflow(edits, roles, problems):
-    service = declared(None if roles is None else role_files(**roles)).service
+def test_form_problems_come_alone_then_composition_then_the_whole_workflow(edits, problems):
+    service = declared().service
 
     with pytest.raises(WorkflowDeclarationError) as caught:
         service.task(None, edits)
@@ -444,27 +464,12 @@ def test_form_problems_come_alone_then_composition_then_the_whole_workflow(edits
     )
 
 
-def test_the_check_refusal_keeps_the_workflow_error_as_its_cause():
-    service = declared(role_files(coder=BROKEN_CODER)).service
-
-    with pytest.raises(WorkflowDeclarationError) as caught:
-        service.task(None, {})
-
-    assert isinstance(caught.value.__cause__, WorkflowError)
-    assert str(caught.value) == str(caught.value.__cause__)
-
-
 @pytest.mark.parametrize("edits", [["steps"], "steps = []", 3])
 def test_a_document_that_is_not_a_table_is_refused(edits):
     with pytest.raises(WorkflowDeclarationError) as caught:
         declared().service.task(None, edits)
 
     assert caught.value.problems == (DeclarationProblem("", "must be a table"),)
-
-
-def test_a_role_file_that_cannot_be_read_propagates_with_a_flow():
-    with pytest.raises(PermissionError):
-        declared(UnreadableRoleFiles()).service.task(None, {})
 
 
 @pytest.mark.parametrize("name", ["quick", "task", "repair"])
@@ -546,10 +551,11 @@ def test_a_cap_of_one_gives_a_flows_recheck_no_loop():
 
 @pytest.mark.parametrize("max_fixes", [None, 2])
 def test_explain_with_no_edits_is_the_plan_of_the_empty_flow(max_fixes):
-    service = declared(UnreadableRoleFiles()).service
+    service, roles = watched()
 
     workflow, plan = service.explain(max_fixes, None)
 
+    assert (roles.loaded, roles.listed) == ([], 0)
     assert workflow == service.task(max_fixes)
     assert tuple(table["name"] for table in plan.tables) == workflow.phase_names
     assert (plan.left_out, plan.warnings) == ((), ())

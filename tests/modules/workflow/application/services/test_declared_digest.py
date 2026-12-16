@@ -5,7 +5,7 @@ import copy
 
 import pytest
 
-from tests.modules.workflow.application.services.declared_workflows import declared
+from tests.modules.workflow.application.wired import declared_workflows, wired
 
 BASE = {
     "step": {
@@ -20,7 +20,6 @@ BASE = {
         "lint": {"run": ["ruff check"], "after": "security_review"},
     },
 }
-SERVICE = declared().service
 
 
 def changed(step: str, key: str, value: object) -> dict[str, object]:
@@ -35,8 +34,8 @@ def changed(step: str, key: str, value: object) -> dict[str, object]:
 
 
 def digest(edits: object) -> str:
-    """The digest of the unchecked `task` that `edits` builds."""
-    return SERVICE.task(None, edits).digest()
+    """The digest of the unchecked `task` that `edits` builds, by the declared workflows of a new wired program."""
+    return declared_workflows(wired()).task(None, edits).digest()
 
 
 KEY_CHANGES = {

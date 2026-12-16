@@ -8,17 +8,17 @@ Source: `am` at `74cc2a0`, `tests/steps/test_worktree.py`, which tests `src/agen
 1. **`ensure` is proved in two halves, never on real git end to end.** The git tier may import only adapters and
    domain, and `WorktreeService` is a service, so no tier runs it over the real `GitCli`. `G` proves that each command
    `ensure` issues does to a real repository what the service assumes; `S` proves that the service issues the right
-   commands in the right order for every state, over `FakeGitPort` and `FakeFiles`. Milestone 5.
+   commands in the right order for every state, over `FakeGitPort` and the real files of a wired program. Milestone 5.
 2. **The port replaces the runner.** `am`'s `git_runner=` parameter is the `GitPort` port; its tests' recorders are
    `FakeGitPort.calls`, and the missing-git test points `GitCli`'s `executable` at a missing file instead of patching
    `GIT`. None, by design.
-3. **The repository lock is a port with a fake, and no adapter.** `ensure` holds `RepositoryLock` around its
-   re-check and its `worktree add`, and the `fast_forward` parameter and the `base_fast_forwarded` key are here. The
-   `harness` use case that holds a project lock across a block is `HoldProjectLock` (card `5c5fda84`), but no adapter
-   implements `RepositoryLock` over it (only `FakeRepositoryLock` does), and nothing outside the tests builds the
-   workflow controller: `unlit/bootstrap/app.py` builds only `BoardModuleBoard`. Milestone 5.
+3. **The repository lock is a port.** `ensure` holds `RepositoryLock` around its re-check and its `worktree add`, and
+   the `fast_forward` parameter and the `base_fast_forwarded` key are here. `HarnessRepositoryLock`
+   (`unlit/modules/workflow/adapters/harness_repository_lock.py`, built in `unlit/bootstrap/app.py`) implements it over
+   the `harness` use case `HoldProjectLock` (card `5c5fda84`); `HR` proves the adapter, and `S` runs it in a wired
+   program. Milestone 5.
 4. **The disk questions are on `Files`.** `os.path.realpath` and `Path.is_dir` are `Files.same_place` and
-   `Files.is_folder`; `FakeFiles` has no symlinks, so a symlinked spelling is proved on real disk only (`D`). None, by
+   `Files.is_folder`; a symlinked spelling is proved on real disk by `D`, whose cases make the symlinks. None, by
    design.
 5. **Threads on real git are proved in halves.** `S` shows the re-check and the add held under the lock, and the
    re-check finding a worktree another thread or process added; `HL` shows two threads serialise on one lock. No tier
@@ -45,12 +45,11 @@ Source: `am` at `74cc2a0`, `tests/steps/test_worktree.py`, which tests `src/agen
 
 Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py`; `E` is
 `tests/modules/workflow/domain/test_errors.py`; `S` is
-`tests/modules/workflow/application/services/test_worktree_service.py`; `P` is
-`tests/modules/workflow/application/ports/test_git.py`; `F` is `tests/modules/workflow/application/ports/test_files.py`;
+`tests/modules/workflow/application/services/test_worktree_service.py`;
 `D` is `tests/modules/workflow/adapters/test_disk_files.py`; `A` is `tests/modules/workflow/adapters/test_git_cli.py`;
-`G` is `tests/git/modules/workflow/adapters/test_git_cli.py`; `PL` is
-`tests/modules/workflow/application/ports/test_repository_lock.py`; `HL` is
-`tests/modules/harness/adapters/test_process_lock.py`.
+`G` is `tests/git/modules/workflow/adapters/test_git_cli.py`; `HR` is
+`tests/modules/workflow/adapters/test_harness_repository_lock.py`; `W` is
+`tests/modules/workflow/application/test_wired.py`; `HL` is `tests/modules/harness/adapters/test_process_lock.py`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
@@ -61,7 +60,7 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py
 | `test_run_git_returns_stdout:133` | reshaped | `G::test_run_returns_stdout` | `GitCli().run` on a repository built in `tmp_path`; the whole stdout `main\n` asserted, not its stripped text |
 | `test_run_git_raises_git_error_carrying_argv_and_exit_code:138` | reshaped | `G::test_a_failing_command_raises_a_git_error`, `A::test_a_non_zero_exit_becomes_a_git_error` | a table: the exit code and a fragment of git's text on real git; the message choice (stderr, stdout, `no output`) over a stub `CommandRuns` |
 | `test_a_missing_git_executable_becomes_a_git_error:146` | reshaped | `G::test_a_missing_git_executable_becomes_a_git_error`, `A::test_a_missing_program_becomes_a_git_error_with_no_exit_code` | `GitCli(executable=...)` points at a missing file instead of patching `GIT` (Finding 2); the whole message and the `FileNotFoundError` cause asserted |
-| `test_bad_arguments_raise_before_any_git_invocation:190` | reshaped | `U::test_a_bad_argument_is_refused_with_its_message`, `S::test_ensure` | the 12 ids kept, as rows of both tables; the whole message asserted, `FakeGitPort.calls` and `FakeFiles.asked` empty |
+| `test_bad_arguments_raise_before_any_git_invocation:190` | reshaped | `U::test_a_bad_argument_is_refused_with_its_message`, `S::test_ensure` | the 12 ids kept, as rows of both tables; the whole message asserted, `FakeGitPort.calls` empty |
 | `test_a_fresh_branch_and_missing_worktree_is_created:204` | reshaped | `S::test_ensure[a fresh branch and no worktree are created from the local base]`, `G::test_what_each_ensure_command_does_to_a_repository[add -b creates the branch at main and the worktree with main's files]` | proved in two halves (Finding 1) |
 | `test_a_directory_that_is_not_a_registered_worktree_propagates_gits_failure:226` | reshaped | `S::test_ensure[a folder that is not a registered worktree surfaces gits failure]`, `G::test_what_each_ensure_command_does_to_a_repository[add -b onto an existing unregistered folder is refused and registers nothing`, `though git has cut the branch]` | git's own `GitError` propagates as that object; on real git the refused add has still created the branch |
 | `test_an_exact_branch_match_is_required_before_checking_out:248` | reshaped | `S::test_ensure[a branch sharing only a prefix with an existing one is cut new]` |  |
@@ -108,8 +107,6 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py
 | | added | `U::test_a_good_argument_is_returned` | a `Path`, a padded absolute path, an unstripped name |
 | | added | `U::test_paths_holding_a_branch` | `am`'s `_branch_live_elsewhere` without its disk checks |
 | | added | `U::test_the_worktree_add_argv` | the four `worktree add` argvs, whole |
-| | added | `P::test_a_list_answers_one_item_per_call_then_runs_out` | `FakeGitPort` pinned to the port; the file's other tests likewise |
-| | added | `F::test_the_fake_says_whether_two_paths_are_one_place` | `FakeFiles.is_folder` and `.same_place`, beside `F::test_the_fake_says_whether_a_path_is_a_folder` |
 | | added | `D::test_whether_a_path_is_a_folder` | `DiskFiles.is_folder` on real disk, a symlink to a folder included |
 | | added | `D::test_a_missing_tail_is_one_place_with_itself_only` | `DiskFiles.same_place` with a path that does not exist |
 | | added | `A::test_stdout_is_returned_untouched_on_exit_zero` | the adapter over a stub `CommandRuns`; the file's other tests likewise |
@@ -122,10 +119,8 @@ Abbreviations: `U` is `tests/modules/workflow/application/logic/test_worktree.py
 | | added | `S::test_ensure[padded paths are stripped]` | with the row for `Path` arguments |
 | | added | `U::test_the_checkout_of_a_branch` | `am`'s `_checkout_of` without its git call |
 | | added | `E::test_a_repository_lock_timeout_carries_its_repository` | `RepositoryLockTimeoutError`'s attributes and its `str()` |
-| | added | `PL::test_holding_journals_the_lock_and_its_release` | `FakeRepositoryLock` pinned to the port; the journal given is kept as that object |
-| | added | `PL::test_a_block_that_raises_releases_the_lock_and_the_error_propagates` |  |
-| | added | `PL::test_a_busy_repository_times_out_holding_nothing` |  |
-| | added | `PL::test_another_repository_is_not_busy` |  |
-| | added | `PL::test_busy_may_change_between_holds` |  |
+| | added | `HR::test_a_held_lock_is_held_for_the_block_and_released_after_it_raised` | the real adapter |
+| | added | `W::test_a_busy_repositorys_real_lock_is_refused_until_released` | the real lock, held by a second holder |
+| | added | `W::test_a_busy_repository_never_blocks_another` |  |
 | | added | `S::test_ensure[an existing worktree still fast-forwards its base]` | the stale base's lock is taken; the add's is not |
 | | added | `S::test_ensure[a busy lock stops the stale base]` | the timeout leaves `ensure` before the origin probe |
