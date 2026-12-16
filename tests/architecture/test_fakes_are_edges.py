@@ -60,19 +60,7 @@ LEGACY_HARNESS = (
     "FakeProjectLocks",
 )
 
-LEGACY_BOARD = (
-    "FakeCurrentProject",
-    "FakeCardRepo",
-    "FakeCommentRepo",
-    "FakeDocumentRepo",
-    "FakeIssueRepo",
-    "FakeRefRepo",
-    "FakeTagRepo",
-    "FakeBoardLoader",
-    "FakeDocumentBackups",
-    "FakeSourceFiles",
-    "FakeSnapshotFile",
-)
+LEGACY_BOARD = ()
 
 LEGACY_PROJECTS = ()
 

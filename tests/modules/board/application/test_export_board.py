@@ -5,11 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.fakes.edges import DATA, REPO
+from tests.modules.board.application.wired import AWAY_RECORD, AWAY_ROOT, HOME_RECORD, ROOT, controller, wired
 from tests.modules.board.builders import (
     AWAY,
-    AWAY_RECORD,
-    AWAY_ROOT,
     C1_ID,
     C2_ID,
     C3_ID,
@@ -17,7 +16,6 @@ from tests.modules.board.builders import (
     DA_ID,
     GHOST,
     HOME,
-    HOME_RECORD,
     I1_ID,
     IA_ID,
     LATER,
@@ -26,7 +24,6 @@ from tests.modules.board.builders import (
     MA_ID,
     NOTES,
     NOW,
-    ROOT,
     a_card,
     a_comment,
     a_doc,
@@ -53,6 +50,9 @@ OLD_BYTES = b"# Old\n"
 M3_ID = "e9e9e9e9-e9e9-4e9e-8e9e-e9e9e9e9e9e9"
 NOTES_PATH = ROOT / "docs" / "notes.md"
 FAR_PATH = AWAY_ROOT / "docs" / "notes.md"
+OUT = REPO / "outside.md"
+HOME_AT = str(ROOT.resolve())
+AWAY_AT = str(AWAY_ROOT.resolve())
 PARENT = a_card(C1_ID)
 CHILD = a_card(C2_ID, parent_id=C1_ID)
 FAR = a_card(C3_ID)
@@ -61,6 +61,13 @@ NOTE = a_comment()
 FULL = {"cards": ((HOME.id, PARENT), (HOME.id, CHILD)), "issues": ((HOME.id, ISSUE),), "documents": ((HOME.id, a_doc()),),
         "sources": {NOTES_PATH: NOTES}, "backups": {D1_ID: NOTES}, "tags": ((D1_ID, "design"),), "comments": (NOTE,),
         "refs": ((C1_ID, I1_ID, "explicit"),)}
+
+
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
 
 
 def _tree(card, children=()) -> CardTree:
@@ -81,17 +88,17 @@ def _snapshot(record: ProjectRecord, cards=(), issues=(), documents=(), comments
     pytest.param({"cards": ((HOME.id, PARENT), (AWAY.id, FAR))}, ExportBoard(ROOT, True),
                  Exported((_snapshot(HOME_RECORD, (_tree(PARENT),)), _snapshot(AWAY_RECORD, (_tree(FAR),)))),
                  id="every project in the registry's order, each with its own (brd test_snapshot.py:324)"),
-    pytest.param({"current": None}, ExportBoard(Path("/elsewhere"), True), Exported((_snapshot(HOME_RECORD), _snapshot(AWAY_RECORD))),
+    pytest.param({}, ExportBoard(Path("/elsewhere"), True), Exported((_snapshot(HOME_RECORD), _snapshot(AWAY_RECORD))),
                  id="every project from outside every project (brd test_snapshot.py:354)"),
-    pytest.param({"current": None, "registered": ()}, ExportBoard(Path("/elsewhere"), True), Exported(()),
+    pytest.param({"registered": ()}, ExportBoard(Path("/elsewhere"), True), Exported(()),
                  id="no registered project (brd test_snapshot.py:366)"),
-    pytest.param({"current": None}, ExportBoard(ROOT, False), Outside("/r/home"),
+    pytest.param({"registered": (AWAY_RECORD,)}, ExportBoard(ROOT, False), Outside(str(ROOT)),
                  id="outside every project (brd test_snapshot.py:363)"),
-    pytest.param({"documents": ((HOME.id, a_doc(source_path="../outside.md")),), "sources": {Path("/r/outside.md"): CHANGED}},
-                 ExportBoard(ROOT, False), Escaped("../outside.md", "/r/home"),
+    pytest.param({"documents": ((HOME.id, a_doc(source_path="../outside.md")),), "sources": {OUT: CHANGED}},
+                 ExportBoard(ROOT, False), Escaped("../outside.md", HOME_AT),
                  id="a stored path escaping the root (brd documents.py:175)"),
-    pytest.param({"current": None, "documents": ((AWAY.id, a_doc(DA_ID, source_path="../outside.md")),)},
-                 ExportBoard(Path("/elsewhere"), True), Escaped("../outside.md", "/r/away"),
+    pytest.param({"documents": ((AWAY.id, a_doc(DA_ID, source_path="../outside.md")),)},
+                 ExportBoard(Path("/elsewhere"), True), Escaped("../outside.md", AWAY_AT),
                  id="with everything, one escaping path refuses the whole export"),
 ])
 def test_export_board(given, when, then):
@@ -140,7 +147,7 @@ def test_each_exported_projects_documents_are_synced_before_its_entry_is_read(ev
     wiring = wired(documents=((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))), sources={NOTES_PATH: CHANGED, FAR_PATH: CHANGED},
                    backups={D1_ID: NOTES, DA_ID: NOTES})
     mine = wiring.board.export(ExportBoard(ROOT, everything)).snapshots[0].documents[0]
-    assert ((mine.document, mine.state, mine.content), wiring.backups.stored[D1_ID], wiring.documents.get(DA_ID)) == (
+    assert ((mine.document, mine.state, mine.content), _backups()[D1_ID], wiring.app.ports.board.documents.get(DA_ID)) == (
         (a_doc(content_hash=CHANGED_HASH, updated_at=STAMP), "updated", "# New\n"), CHANGED, far)
 
 
@@ -151,4 +158,4 @@ def test_each_exported_projects_documents_are_synced_before_its_entry_is_read(ev
 def test_a_document_whose_source_is_gone_exports_its_backup_and_keeps_its_hash(backups, state, content):
     wiring = wired(documents=((HOME.id, a_doc()),), backups=backups)
     mine = wiring.board.export(ExportBoard(ROOT, False)).snapshots[0].documents[0]
-    assert ((mine.document, mine.state, mine.content), wiring.documents.get(D1_ID)) == ((a_doc(), state, content), a_doc())
+    assert ((mine.document, mine.state, mine.content), wiring.app.ports.board.documents.get(D1_ID)) == ((a_doc(), state, content), a_doc())

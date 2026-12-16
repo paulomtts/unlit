@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -19,7 +19,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import Blocker, Card, Foreign, Missing, Outside, Reference, ShowCard, Shown, UnblockCard, Unblocked
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="Mine")
 C2 = a_card(id=C2_ID, title="Theirs")
 K2 = a_card(id=K2_ID, title="Other")
@@ -47,7 +47,7 @@ def _unblock(card_id: str, blocker_id: str, cwd: Path = HERE) -> UnblockCard:
     pytest.param({"cards": _home(C1)}, _unblock(C1_ID, "nope"), Unblocked(a_detail(C1)), id="the blocker is not looked up"),
     pytest.param({"cards": (*_home(C1), (AWAY.id, F1)), "edges": ((C1_ID, F1_ID),)}, _unblock(C1_ID, F1_ID), Unblocked(a_detail(C1)),
                  id="an edge to a card of another project (brd test_cli.py:1020)"),
-    pytest.param({"cards": _home(C1), "current": None}, _unblock(C1_ID, C2_ID, Path("/elsewhere")), Outside("/elsewhere"),
+    pytest.param({"cards": _home(C1)}, _unblock(C1_ID, C2_ID, Path("/elsewhere")), Outside("/elsewhere"),
                  id="outside every project, before any other check"),
     pytest.param({}, _unblock(UNKNOWN, C2_ID), Missing(UNKNOWN), id="an unknown card (brd test_core.py:445)"),
     pytest.param({"cards": (*_home(C1), (AWAY.id, F1)), "edges": ((F1_ID, C1_ID),)}, _unblock(F1_ID, C1_ID), Foreign(F1_ID, AWAY),

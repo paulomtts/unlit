@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.fakes.edges import DATA, REPO
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -20,7 +21,6 @@ from tests.modules.board.builders import (
     K2_ID,
     NOTES,
     P1_ID,
-    ROOT,
     UNKNOWN,
     a_card,
     a_doc,
@@ -48,7 +48,7 @@ from unlit.modules.board.contract import (
     Viewed,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="Lone")
 P1 = a_card(id=P1_ID, title="Parent")
 K1 = a_card(id=K1_ID, title="Child", parent_id=P1_ID, created_at="2026-01-03T00:00:00+00:00")
@@ -69,6 +69,23 @@ def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
 FAMILY = _home(P1, K2, C2, K1)
 
 
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+
+
+def _files() -> tuple[tuple[Path, bytes], ...]:
+    return tuple(sorted((p, p.read_bytes()) for p in REPO.rglob("*") if p.is_file()))
+
+
+def _stored_rows(wiring: Wired) -> set[tuple[str, str, str]]:
+    refs = wiring.app.ports.board.refs
+    both = {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
+    return {(src, ref.id, ref.origin) for src, made in both.items() for ref in made}
+
+
 def _delete(card_id: str, cascade: bool = False, cwd: Path = HERE) -> DeleteCard:
     return DeleteCard(cwd, card_id, cascade)
 
@@ -80,7 +97,7 @@ def _delete(card_id: str, cascade: bool = False, cwd: Path = HERE) -> DeleteCard
     pytest.param({"cards": FAMILY}, _delete(P1_ID, True), Deleted(FAMILY_ORDER),
                  id="a subtree, in brd's order (brd test_core.py:357, test_cli.py:564)"),
     pytest.param({"cards": FAMILY}, _delete(K1_ID, True), Deleted((K2_ID, K1_ID)), id="a child's subtree only"),
-    pytest.param({"cards": FAMILY, "current": None}, _delete(P1_ID, cwd=Path("/elsewhere")), Outside("/elsewhere"),
+    pytest.param({"cards": FAMILY}, _delete(P1_ID, cwd=Path("/elsewhere")), Outside("/elsewhere"),
                  id="outside every project, before any other check"),
     pytest.param({}, _delete(UNKNOWN), Missing(UNKNOWN),
                  id="an unknown card (brd test_core.py:344, test_cli.py:545, test_cli_social.py:68)"),
@@ -139,7 +156,7 @@ def test_deleted_cards_are_gone_and_the_others_are_kept():
 
 
 def test_deleting_a_blocker_frees_the_card_it_blocked():
-    board = controller(cards=_home(C1, C2), edges=((C1_ID, C2_ID),))
+    board = controller(cards=_home(C1, P1, C2), edges=((C1_ID, C2_ID),))
     board.delete(_delete(C2_ID))
     assert board.show(ShowCard(HERE, C1_ID)) == Shown(a_shown_detail(C1))
 
@@ -168,14 +185,13 @@ def test_a_deleted_document_loses_its_row_and_its_backup_and_keeps_its_source():
     source = ROOT / "docs" / "notes.md"
     wiring = wired(documents=((HOME.id, a_doc()),), sources={source: NOTES}, backups={D1_ID: NOTES, DA_ID: NOTES})
     wiring.board.delete(_delete(D1_ID))
-    assert (wiring.board.show(ShowCard(HERE, D1_ID)), wiring.backups.stored, wiring.sources.files) == (
-        Missing(D1_ID), {DA_ID: NOTES}, {source: NOTES})
+    assert (wiring.board.show(ShowCard(HERE, D1_ID)), _backups(), _files()) == (Missing(D1_ID), {DA_ID: NOTES}, ((source, NOTES),))
 
 
 def test_a_refused_delete_of_another_projects_document_removes_nothing():
     wiring = wired(documents=((AWAY.id, a_doc(DA_ID)),), backups={DA_ID: NOTES})
     wiring.board.delete(_delete(DA_ID, True))
-    assert (wiring.documents.in_project(AWAY.id), wiring.backups.stored) == ((a_doc(DA_ID),), {DA_ID: NOTES})
+    assert (wiring.app.ports.board.documents.in_project(AWAY.id), _backups()) == ((a_doc(DA_ID),), {DA_ID: NOTES})
 
 
 def test_a_deleted_document_no_longer_shows_among_a_cards_blockers():
@@ -190,19 +206,19 @@ TWO_WAYS = ((C1_ID, P1_ID, "explicit"), (P1_ID, C1_ID, "link"))
 def test_a_deleted_card_leaves_no_reference_to_it_and_none_of_its_own():
     wiring = wired(cards=_home(C1, P1), refs=TWO_WAYS)
     wiring.board.delete(_delete(P1_ID))
-    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_shown_detail(C1)), set())
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), _stored_rows(wiring)) == (Shown(a_shown_detail(C1)), set())
 
 
 def test_a_deleted_issue_leaves_no_reference_to_it_and_none_of_its_own():
     wiring = wired(cards=_home(C1), issues=((HOME.id, I1),), refs=((C1_ID, I1_ID, "explicit"), (I1_ID, C1_ID, "explicit")))
     wiring.board.delete(_delete(I1_ID))
-    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_shown_detail(C1)), set())
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), _stored_rows(wiring)) == (Shown(a_shown_detail(C1)), set())
 
 
 def test_a_deleted_document_leaves_no_reference_to_it_and_none_of_its_own():
     wiring = wired(cards=_home(C1), documents=((HOME.id, a_doc()),), refs=((C1_ID, D1_ID, "explicit"), (D1_ID, C1_ID, "link")))
     wiring.board.delete(_delete(D1_ID))
-    assert (wiring.board.show(ShowCard(HERE, C1_ID)), wiring.refs.stored) == (Shown(a_shown_detail(C1)), set())
+    assert (wiring.board.show(ShowCard(HERE, C1_ID)), _stored_rows(wiring)) == (Shown(a_shown_detail(C1)), set())
 
 
 def test_a_deleted_target_vanishes_from_a_refs_list_while_another_is_kept():

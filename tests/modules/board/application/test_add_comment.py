@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AN_ID,
     AWAY,
@@ -50,7 +50,7 @@ from unlit.modules.board.contract import (
     UpdateIssue,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 STAMP = NOW.isoformat()
 NEW = str(AN_ID)
 C1 = a_card(id=C1_ID, title="Work")
@@ -79,7 +79,7 @@ def _made(entity_id: str, body: str, author: str) -> Comment:
                  id="an empty author falls through to the default"),
     pytest.param(MINE, AddComment(HERE, C1_ID, "long\ntext\n", "bob"), Commented(_made(C1_ID, "long\ntext\n", "bob")),
                  id="the body is kept verbatim (brd test_cli_social.py:30)"),
-    pytest.param({**MINE, "current": None}, AddComment(Path("/elsewhere"), C1_ID, "x", "bob"), Outside("/elsewhere"),
+    pytest.param(MINE, AddComment(Path("/elsewhere"), C1_ID, "x", "bob"), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param({**MINE, "author": None}, AddComment(HERE, C1_ID, "x", None), Anonymous(), id="no author anywhere"),
     pytest.param({"author": None}, AddComment(HERE, UNKNOWN, "x", None), Anonymous(), id="no author wins over an unknown id"),

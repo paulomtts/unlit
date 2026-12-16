@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
-from tests.modules.board.builders import AWAY, C1_ID, D1_ID, D2_ID, D3_ID, DA_ID, F1_ID, HOME, ROOT, a_card
+from tests.modules.board.application.wired import ROOT, controller
+from tests.modules.board.builders import AWAY, C1_ID, D1_ID, D2_ID, D3_ID, DA_ID, F1_ID, HOME, a_card
 from unlit.modules.board.contract import Alien, Labels, ListTags, Nowhere, Outside, TagCount, Tally
 
 D1 = (HOME.id, D1_ID, "document", "Notes", None)
@@ -26,8 +26,8 @@ SCOPED = {"others": (D1, DA, D3_AWAY), "tags": ((D1_ID, "x"), (DA_ID, "x"), (D3_
     pytest.param({"others": (D1,)}, ListTags(ROOT, None), Tally(()), id="no tags (brd test_cli_social.py:46)"),
     pytest.param(SCOPED, ListTags(ROOT, None), Tally((TagCount("x", 1),)),
                  id="only this project's entities count (brd test_project_scope.py:904)"),
-    pytest.param({"current": None}, ListTags(Path("/elsewhere"), None), Outside("/elsewhere"), id="outside every project, no id"),
-    pytest.param({"others": (D1,), "current": None}, ListTags(Path("/elsewhere"), D1_ID), Outside("/elsewhere"),
+    pytest.param({}, ListTags(Path("/elsewhere"), None), Outside("/elsewhere"), id="outside every project, no id"),
+    pytest.param({"others": (D1,)}, ListTags(Path("/elsewhere"), D1_ID), Outside("/elsewhere"),
                  id="outside every project, an id"),
     pytest.param({}, ListTags(ROOT, "nope"), Nowhere("nope"), id="an unknown id"),
     pytest.param(SCOPED, ListTags(ROOT, DA_ID), Alien(DA_ID, "document", AWAY), id="foreign document (brd test_project_scope.py:596)"),
