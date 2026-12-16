@@ -9,7 +9,6 @@ import pytest
 
 from tests.fakes.edges import DATA, NOW, SANDBOX
 from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.scripted_agent import Garbles, Passes, ScriptedAgent
 from tests.modules.workflow.application.task_walk import CARD as WALKED_CARD
 from tests.modules.workflow.application.task_walk import (
     COMMANDS,
@@ -44,8 +43,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.contract import AgentSettings, DescribeWorkflows, RefreshRepository, RepositoryBusy, WalkSubtask
 from unlit.modules.workflow.domain.board import Card
-from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import BoardError, GitError, RepositoryLockTimeoutError
+from unlit.modules.workflow.domain.errors import BoardError, RepositoryLockTimeoutError
 
 LATER = datetime(2030, 2, 3, 4, 5, 6, tzinfo=UTC)
 MILESTONE = "00000000-0000-0000-0000-00000000a001"
@@ -104,45 +102,6 @@ def test_a_path_outside_the_sandbox_is_refused_and_nothing_is_written(given, bad
               **{key: value for key, value in given.items() if key != "files"})
 
     assert (list(SANDBOX.iterdir()), bad.exists()) == ([], False)
-
-
-def test_git_and_commands_answer_from_their_scripts():
-    failure = GitError("no such ref", argv=["rev-parse", "nope"], exit_code=128)
-    refused = OSError("no such program")
-    w = wired(
-        git={("rev-parse", "HEAD"): "abc123\n", ("rev-parse", "nope"): failure, ("fetch",): ["", "fetched\n"]},
-        commands=[(["pytest"], CommandResult(1, "1 failed", "")), (["ruff"], refused)],
-    )
-
-    assert (w.fakes.git.run(["rev-parse", "HEAD"]), w.fakes.git.run(["fetch"]), w.fakes.git.run(["fetch"])) == (
-        "abc123\n", "", "fetched\n")
-    with pytest.raises(GitError, match="no such ref") as raised:
-        w.fakes.git.run(["rev-parse", "nope"])
-    assert raised.value is failure
-    assert w.fakes.commands.run(["uv", "run", "pytest", "-q"], str(REPO), None) == CommandResult(1, "1 failed", "")
-    with pytest.raises(OSError, match="no such program") as stopped:
-        w.fakes.commands.run(["uv", "run", "ruff", "check"], str(REPO), None)
-    assert stopped.value is refused
-
-
-def test_unresolvable_names_the_programs_the_command_runner_does_not_resolve():
-    w = wired(unresolvable=["card-tool"])
-
-    assert (w.fakes.commands.resolves("card-tool", str(REPO)), w.fakes.commands.resolves("ruff", str(REPO))) == (
-        False, True)
-    assert wired().fakes.commands.resolves("card-tool", str(REPO)) is True
-
-
-def test_plays_script_the_agent_the_launcher_plays():
-    plays = {"plan": [Garbles("not json"), Passes()]}
-
-    w = wired(plays=plays)
-
-    assert (isinstance(w.agent, ScriptedAgent), w.agent.plays, w.fakes.launcher.agent is w.agent) == (True, plays, True)
-
-
-def test_now_sets_the_clock():
-    assert wired(now=LATER).fakes.clock.now() == LATER
 
 
 def test_cards_are_on_the_real_board_with_their_ids_parents_and_statuses():

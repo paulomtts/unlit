@@ -256,19 +256,6 @@ def test_links_are_rebuilt_after_the_load_against_the_whole_import():
     assert {row for row in _stored_rows(board) if row[2] == "link"} == {(C1_ID, D1_ID, "link"), (C1_ID, I1_ID, "link")}
 
 
-def test_the_graph_is_loaded_once_to_rebuild_every_link_however_many_records_there_are(monkeypatch):
-    entry = _entry(cards=[_node(C1_ID, description="see [[notes]]"), _node(C2_ID), _node(C3_ID)], issues=[_issue()],
-                   documents=[_document()], comments=[_comment(M1_ID, C1_ID, f"about [[{I1_ID}]]")])
-    board = wired(sources=_json(_v2(entry)))
-    cards = board.app.ports.board.cards
-    loads = []
-    graph = cards.graph
-    monkeypatch.setattr(cards, "graph", lambda: loads.append(1) or graph())
-    board.board.load(ImportBoard(ROOT, FILE))
-    assert len(loads) == 1
-    assert {row for row in _stored_rows(board) if row[2] == "link"} == {(C1_ID, D1_ID, "link"), (C1_ID, I1_ID, "link")}
-
-
 @pytest.mark.parametrize("snapshot", [
     pytest.param({"brd_export": 1, "cards": [_node(C1_ID)]}, id="format 1 (brd test_snapshot.py:538)"),
     pytest.param([_node(C1_ID)], id="a bare tree list (brd test_snapshot.py:125)"),

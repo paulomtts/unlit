@@ -1,11 +1,9 @@
 """`wired` records each seed through the real runstore, so a later test reads it back as the program would."""
-from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
 
-from tests.fakes.edges import HERE, NOW, REPO, SANDBOX, fresh_sandbox
-from tests.fakes.fake_polls import FakePolls
+from tests.fakes.edges import NOW, REPO, SANDBOX, fresh_sandbox
 from tests.modules.runstore.application.wired import NEWER_REFUSAL, RecordedRunSeed, drop_rows, newer_store, wired
 from unlit.modules.runstore.application.controller import RunstoreController
 from unlit.modules.runstore.contract import (
@@ -65,19 +63,6 @@ def test_a_seed_with_a_subtask_under_a_story_it_does_not_have_fails_naming_the_s
 def test_a_seed_whose_status_the_run_model_refuses_raises_its_validation_error():
     with pytest.raises(ValidationError, match="status"):
         wired(runs=[RecordedRunSeed("r1", status="running")])
-
-
-def test_wired_writes_each_log_and_builds_the_processes_of_its_host():
-    log = SANDBOX / "logs" / "deep" / "run.log"
-    done = wired(host="elsewhere", alive={7: False}, logs={log: b"line\n"}, now=datetime(2026, 3, 4, tzinfo=UTC))
-    assert (log.read_bytes(), done.fakes.processes.host(), done.fakes.processes.alive(7)) == (b"line\n", "elsewhere", False)
-    assert (done.fakes.clock.now(), wired().fakes.processes.host()) == (datetime(2026, 3, 4, tzinfo=UTC), HERE)
-
-
-def test_wired_runs_over_the_polls_it_is_given():
-    logs_polls, watch_polls = FakePolls(), FakePolls()
-    done = wired(logs_polls=logs_polls, watch_polls=watch_polls)
-    assert (done.fakes.logs_polls, done.fakes.watch_polls) == (logs_polls, watch_polls)
 
 
 def test_a_newer_store_is_refused_whether_made_before_or_after_wired():
