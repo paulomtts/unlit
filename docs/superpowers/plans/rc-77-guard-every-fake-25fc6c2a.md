@@ -43,7 +43,7 @@ Out of scope: the other documents (Task 78), timing (Task 79).
 The whole change except the write-up and the commit was made in this worktree before the plan was written, then undone. The
 outputs of Steps 3, 5 and 6 are the ones seen; `ruff check` and `xarch check --strict` were clean, and the whole suite
 collected without an error. The whole suite was not run to its end: on a busy machine it was stopped at 47 % after 20
-minutes, with no failure until then. Step 8 is its first full run.
+minutes, with no failure until then. The verify step is its first full run.
 
 ## Global Constraints
 
@@ -66,7 +66,7 @@ minutes, with no failure until then. Step 8 is its first full run.
 3. An edge of `EDGES` whose class is renamed or deleted: the guard must fail, so the list cannot go stale. Pinned by the
    equality in `test_every_fake_is_an_edge` (`==`, never `<=`); Step 6 shows it.
 4. A fake of own code carried in by the bundle: pinned by the existing `test_the_edge_bundle_holds_only_edges`, not edited.
-5. A test that still imports the deleted module: its file fails at collection. Pinned by the whole suite, Step 8.
+5. A test that still imports the deleted module: its file fails at collection. Pinned by the whole suite, which the verify step runs.
 
 ## File Structure
 
@@ -291,11 +291,11 @@ Expected: no output.
 Run: `grep -rlwE "FakeBoardPort|fake_board_port" tests --include='*.py'`
 Expected: no output.
 
-Run the gates. The suite takes nine minutes or more on a busy machine: run it in the background and wait for it. Exit code
-124 is the `timeout`, not a failed test: run it again.
+Run the architecture tests and the two other gates. Do not run the whole suite here: it takes twenty minutes or more on a
+busy machine, longer than this step's limit, and the verify step runs it after review.
 
 ```bash
-timeout 1700 uv run pytest -q
+uv run pytest -q tests/architecture
 uv run ruff check
 uv run xarch check --strict
 ```
