@@ -204,7 +204,7 @@ The body has no `if`, `match`, `try`, `for` or `while`: it arranges from `given`
 
 A case that is not state in, command, `Result` out gets its own standalone test beside the table, named for its outcome (section 8.2). Two cases are typical:
 
-- A fire-only port (section 6) has nothing to put in `given` and nothing to read back: the test asserts the call on a `Mock(spec=<Port>)`.
+- A fire-only edge port (section 6, `Reexec`) has nothing to put in `given` and nothing to read back: the test asserts the call on a `Mock(spec=<Port>)`. A fire-only port of `unlit`'s own code runs for real, and the test asserts what a real read gives back.
 - A `Result` that carries a generated value, such as a fresh id, cannot be written as a value in `then`: the test asserts what it can, such as the title.
 
 When a use case needs the state of more than one port, `given` holds the keyword arguments of the module's `controller(...)` helper (section 8.1), and the body is `controller(**given)`:
@@ -295,11 +295,23 @@ A_ID = DocumentId(UUID(int=1))
 def a_document(id: DocumentId = A_ID, title: str = "Hello", published_at: datetime | None = None) -> Document:
     return Document(id, title, published_at)
 
-# tests/modules/documents/application/helpers.py
+# tests/modules/documents/application/wired.py
+@dataclass(frozen=True)
+class Wired:
+    documents: DocumentController
+    app: App
+
+def wired(repo: Iterable[Document] = (), review: Allowed | Denied = Allowed(), now: datetime = NOW) -> Wired:
+    # the real app as bootstrap/ wires it; the clock is the one edge this module reads
+    app = wired_app(fake_edges(clock=FakeClock(now)))
+    # each argument is a start state, written through the real stores and controllers in the sandbox
+    for document in repo:
+        app.ports.documents.repo.add(document)
+    app.moderation.set_review(review)
+    return Wired(app.documents, app)
+
 def controller(repo: Iterable[Document] = (), review: Allowed | Denied = Allowed(), now: datetime = NOW) -> DocumentController:
-    # each argument is a fake's start state
-    service = DocumentService(FakeDocumentRepo(repo), FakeContentReview(review), FakeClock(now))
-    return DocumentController(service)
+    return wired(repo, review, now).documents
 
 # tests/cli/conftest.py
 @pytest.fixture
@@ -313,7 +325,7 @@ def client():
 ```
 
 > [!NOTE]
-> `controller` is a plain function, not a fixture, so the test calls it directly. A test of one port passes its `given` as the first argument, `controller(given)`, and a test of several passes `controller(**given)`, so both forms of section 5.2 read the same. It follows the service of architecture.md, section 8.4: `DocumentService(repo, review, clock)`.
+> `controller` is a plain function, not a fixture, so the test calls it directly. A test of one store passes its `given` as the first argument, `controller(given)`, and a test of several passes `controller(**given)`, so both forms of section 5.2 read the same. `bootstrap/` builds the service of architecture.md, section 8.4, `DocumentService(repo, review, clock)`, over the real `DbDocumentRepo` and `ModerationContentReview` and the fake clock; `wired(...)` returns the app too, so a test can read the real stores after the call.
 
 ### 8.2 How tests are named
 

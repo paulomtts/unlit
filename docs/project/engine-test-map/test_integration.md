@@ -59,7 +59,7 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 | `_resolver_detail` (173) | `milestone_integration.integrate_resolver_detail` | every sentence is a rule |
 | the story and subtask rows of `integrate_milestone` and `_resolve_conflict` | `milestone_integration.integrate_story`, `milestone_integration.integrate_subtask` | pure rows |
 | `_resolve_conflict` (123), `integrate_milestone` (184) | `IntegrationService.integrate` (`unlit/modules/runs/application/services/integration_service.py`) over `WorkflowSteps.merge_tip`/`verify_suite`, `SubtaskWalker.walk_integrate`, `RunRecords` | the walk is `workflow`'s, the records `runstore`'s, each behind a port (Finding 1); no `run_id` (Finding 5) |
-| the test file's `Repo`, `FakeResolver`, `FakeFactory`, `_FakeAdapter`, `_RecordingStore`, `_stub_walk`, `_cli_imports` | not brought over | the fakes of `tests/fakes/` stand for them |
+| the test file's `Repo`, `FakeResolver`, `FakeFactory`, `_FakeAdapter`, `_RecordingStore`, `_stub_walk`, `_cli_imports` | not brought over | the real code of a wired program (`tests/modules/runs/application/wired.py`) over the edge fakes of `tests/fakes/` stands for them |
 
 ## Tests
 

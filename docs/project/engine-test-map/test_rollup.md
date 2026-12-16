@@ -6,7 +6,7 @@ Source: `am` at `74cc2a0`, `tests/steps/test_rollup.py` (35 test functions). Car
 
 1. The cross-process exclusion of the board's write lock (another engine process holding it, one `flock` per
    resolved repository, the working directory when `repo_dir` is `None`) was proved by no test of card `6cd37fc7`: the
-   rollup runs over `FakeBoardPort`, whose lock is one in-process `RLock`. The wired board's `write_lock` is the
+   rollup ran over a fake board, whose lock was one in-process `RLock`. The wired board's `write_lock` is the
    harness's cross-process project lock, proved over the real board module by the lock tests of `A`. The rollup itself
    runs over the real board of a wired program in `S` since card `f2bbad6f`, the lock read as the real project lock
    `board` of the repository. Closed by card `3f7d3404`.

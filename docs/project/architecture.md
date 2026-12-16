@@ -57,7 +57,7 @@ app/
 └── kernel/                     pure primitives: id helpers, base errors, lifecycle fields, tracing, Clock
     └── logic/                  pure functions that modules share, including a rule two modules need
 
-tests/                          each module's tests mirror its folder; architecture/ holds the guard test, which runs `xarch check`; fakes/ holds in-memory implementations of ports
+tests/                          each module's tests mirror its folder; architecture/ holds the guard test, which runs `xarch check`; fakes/ holds the fakes of the edge ports (testing.md, section 6)
 
 docs/
 └── project/
@@ -105,7 +105,7 @@ flowchart TB
 Each ring depends on rings inside it. Inside a module the parts are layered as well (section 3), and a part imports only from layers inward of it. The exact imports are in the dependency rules below.
 
 > [!NOTE]
-> Terms. An **adapter** is a module's driven implementation of one of its own ports, and lives in `adapters/`. An adapter can also wrap another module's controller behind one of the module's own ports (section 6). `cli/` and `infra/` sit in the edge ring with the adapters, but they are not adapters: `cli/` drives the modules, and `infra/` supplies technology clients that adapters use. Test fakes in `tests/fakes/` implement ports in memory and are not adapters either.
+> Terms. An **adapter** is a module's driven implementation of one of its own ports, and lives in `adapters/`. An adapter can also wrap another module's controller behind one of the module's own ports (section 6). `cli/` and `infra/` sit in the edge ring with the adapters, but they are not adapters: `cli/` drives the modules, and `infra/` supplies technology clients that adapters use. Test fakes in `tests/fakes/` stand in for the edge ports only, scripted by the test, and are not adapters either.
 
 > [!NOTE]
 > Inside the edge ring, `cli/` depends on neither `adapters/` nor `infra/`, and `infra/` depends on no module. A module's `adapters/` may use `infra/`. The command reaches a module through its controller, and `bootstrap/` connects everything else.
@@ -558,7 +558,7 @@ Each kind of part has one naming pattern, so a name says what the thing is witho
 | port | `application/ports/` | what the application needs, in its own words | `DocumentRepo`, `ContentReview` |
 | adapter | `adapters/` | `<System><PortName>` | `DbDocumentRepo`, `ModerationContentReview` |
 | table model | `infra/sql/tables/` | thing and `Row` | `DocumentRow` |
-| test fake | `tests/fakes/` | `Fake` and the port's name | `FakeDocumentRepo` |
+| test fake | `tests/fakes/` | `Fake` and the edge port's name (testing.md, section 6) | `FakeClock` |
 
 An adapter's name starts with the system it talks to (a technology such as `Db` or `Smtp`, or the provider module, as in `Moderation`) and always ends with the name of the port it fills. `DbDocumentRepo` fills `DocumentRepo`, and `ModerationContentReview` fills `ContentReview`. The `adapters/` folder says it is an adapter, and the end of the name says which port it fills.
 

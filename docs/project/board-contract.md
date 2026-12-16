@@ -3,8 +3,8 @@
 ## 1. What this is for
 
 The contract is six operations plus one write lock that the engine takes on the board itself (section 5). Today it asks by running the `brd` command-line program. In `unlit` it will call the board in-process through an interface.
-This page says exactly what the engine asks of the board today: those six operations and that lock. Phase 02 ports the board. Phase 03 builds the engine against an in-memory fake of the interface.
-The interface and the fake are roadmap item 3.7; this page is their source.
+This page says exactly what the engine asks of the board today: those six operations and that lock. Phase 02 ports the board. Phase 03 builds the engine against the interface, and its tests run the real board behind it (section 6).
+The interface is roadmap item 3.7; this page is its source.
 
 The engine never writes run state to the board. The board only receives status changes and comments.
 
@@ -62,7 +62,7 @@ Further facts:
 - For failures the board reports, its own message is passed on unchanged. The engine adds no wording and no "not found" rule of its own.
 - Ordering and depth of `tree` and `roots` come from the board; the engine does not sort or re-parent.
 - `set_status` is safe to repeat: the board stores the value it is given, so the same transition twice succeeds twice. The engine relies on this because a resumed run repeats whole phases.
-- `set_status` stores only one of the six stored statuses, matched exactly: the board refuses any other value (`InvalidStatusError`) and refuses `blocked`, which it derives. The fake refuses the same values (section 6).
+- `set_status` stores only one of the six stored statuses, matched exactly: the board refuses any other value (`InvalidStatusError`) and refuses `blocked`, which it derives.
 - `comment_add` is not safe to repeat: nothing is deduplicated, so a second call adds a second comment. The caller that drives it (the outbox flush) owns that.
 - `show` does not cache. The engine caches the card at run start.
 - An empty body and a body that is only whitespace are both refused by the board (`EmptyCommentError`), and by the fake.
@@ -104,19 +104,7 @@ A rollup (walking up a card's ancestors and changing statuses on the way) holds 
 Reads (`show`, `tree`, `roots`) take no lock. `comment_add` and `comment_list` take none inside the board either; the outbox flush that posts comments takes the same project lock around each comment it posts.
 If the lock cannot be taken (the wait ran out, or the lock was refused), a `BoardLockError` is raised on entry, holding nothing: its `kind` is `LockTimeoutError` for a timeout, its message the lock's own, and it is never a `BoardError`.
 
-## 6. What the fake must do
+## 6. The board in the engine's tests
 
-The fake stands in for the board in the engine's tests.
-Today's `FakeBoard` replaces the `brd` command underneath the real `board.py` (it is installed as `board.run_brd`), ignores `repo_dir` (one fake is one board), and the real lock still runs over it.
-The interface-level fake of roadmap item 3.7 is new work, modelled on it.
-
-- It holds cards and comments in memory, and answers the six operations in the shapes of section 2.
-- It records each successful write, in call order, in `writes`, as plain tuples: `("set_status", card_id, status)` or `("comment_add", card_id, body, author)`.
-- It does not record a refused write. A refused write changes nothing.
-- It refuses an unknown card, setting `blocked`, a status outside the six stored statuses (matched exactly), and a blank comment body (empty or whitespace-only), as the board does.
-- A `set_status` with the value the card already has is still a success and is still recorded in `writes`.
-- It orders `tree`, `roots` and `comment_list` by creation time, oldest first.
-- It answers `blocked_by` ascending by id, as the board does.
-- It derives `blocked` only for a card whose stored status is `todo`, when a blocker is not `done` or its parent is blocked. A blocker id that is not on the board is ignored. The board's release rule is wider (a blocker card reading `merged`, `canceled` or `archived`, or whose children are all released, also releases; an unknown blocker id holds back); see [engine-test-map/test_board.md](engine-test-map/test_board.md), Finding 6.
-- Cards and comments added to set up a test are not recorded as writes.
-- It must offer the write lock of section 5: a lock the engine can take, which may do nothing in a single-threaded test.
+No fake stands in for the board: the engine's tests run the real board, through `BoardModuleBoard` over the board module's controller and `harness`'s project lock, on a database in the test's sandbox folder, wired by `bootstrap/` ([testing.md](testing.md), section 6).
+`tests/acceptance/test_workflow_board.py` proves sections 2 to 5 on it ([engine-test-map/test_board.md](engine-test-map/test_board.md), [engine-test-map/test_fake_board.md](engine-test-map/test_fake_board.md)).
