@@ -1,5 +1,7 @@
-"""Guard: every `Fake*` class in `tests/fakes/` is an edge, a bundle of edges only, or is listed as still to remove, and an integration test
-mocks by `spec=` only the edge `Reexec` or a port listed as still to move."""
+"""Guard: every `Fake*` class in `tests/fakes/` is an edge or a bundle of edges only.
+
+An integration test mocks by `spec=` only the edge `Reexec`.
+"""
 
 import ast
 from pathlib import Path
@@ -25,36 +27,7 @@ EDGES = (
 
 BUNDLES = ("FakeEdges",)
 
-LEGACY_RUNS = ()
-
-LEGACY_WORKFLOW = ()
-
-LEGACY_SHARED = ("FakeBoardPort",)
-
-LEGACY_HARNESS = ()
-
-LEGACY_BOARD = ()
-
-LEGACY_PROJECTS = ()
-
-LEGACY_PROFILE = ()
-
-LEGACY_RUNSTORE: tuple[str, ...] = ()
-
 EDGE_MOCKS = ("Reexec",)
-
-LEGACY_MOCKS: tuple[str, ...] = ()
-
-_LEGACY_TUPLES = (
-    LEGACY_RUNS,
-    LEGACY_WORKFLOW,
-    LEGACY_SHARED,
-    LEGACY_HARNESS,
-    LEGACY_BOARD,
-    LEGACY_PROJECTS,
-    LEGACY_PROFILE,
-    LEGACY_RUNSTORE,
-)
 
 
 def _top_level_fakes(tree: ast.Module) -> set[str]:
@@ -99,11 +72,6 @@ def _mock_specs(tree: ast.AST) -> set[str]:
     }
 
 
-def legacy() -> set[str]:
-    """Every fake listed as still to remove, across the `LEGACY_*` tuples."""
-    return {name for names in _LEGACY_TUPLES for name in names}
-
-
 def fake_classes() -> set[str]:
     """Every top-level `Fake*` class of the files directly in `tests/fakes/`."""
     return {name for path in FAKES.glob("*.py") for name in _top_level_fakes(ast.parse(path.read_text(encoding="utf-8")))}
@@ -114,21 +82,12 @@ def mocked_specs() -> set[str]:
     return {spec for path in PROJECT.glob(APPLICATION_TESTS) for spec in _mock_specs(ast.parse(path.read_text(encoding="utf-8")))}
 
 
-def test_every_fake_is_an_edge_or_is_listed_as_still_to_remove():
-    assert fake_classes() == set(EDGES) | legacy() | set(BUNDLES)
+def test_every_fake_is_an_edge():
+    assert fake_classes() == set(EDGES) | set(BUNDLES)
 
 
-def test_no_fake_is_listed_twice():
-    listed = [name for names in (EDGES, BUNDLES, *_LEGACY_TUPLES) for name in names]
-    assert [name for name in listed if listed.count(name) > 1] == []
-
-
-def test_an_integration_test_mocks_only_an_edge_or_a_port_listed_as_still_to_move():
-    assert mocked_specs() - set(EDGE_MOCKS) - set(LEGACY_MOCKS) == set()
-
-
-def test_every_mock_listed_as_still_to_move_is_still_mocked():
-    assert set(LEGACY_MOCKS) - mocked_specs() == set()
+def test_an_integration_test_mocks_only_a_fire_only_edge():
+    assert mocked_specs() <= set(EDGE_MOCKS)
 
 
 @pytest.mark.parametrize("source, found", [
