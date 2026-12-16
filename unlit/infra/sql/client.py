@@ -1,3 +1,4 @@
+import logging
 import os
 import sqlite3
 import threading
@@ -10,6 +11,9 @@ from pathlib import Path
 
 _BUSY_TIMEOUT = 10.0
 _WAL_RETRY = 0.01
+_SIDE_FILES = ("-wal", "-shm")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -25,7 +29,16 @@ class SqliteClient:
 
     A thread's connection is reused by every later `connect()` on that thread until `close()` or the end of the process.
     A process forked from one that used the client never uses or closes the connections it inherited: its first
-    `connect()` on each thread opens a fresh one.
+    `connect()` on each thread opens a fresh one. A process that is about to fork calls `close_every_connection()`
+    first: SQLite takes no lock for a connection a forked child opens beside an inherited one, so the child's
+    connections would hold no lock another process could see, and the last other process to close the database
+    would delete the `-wal` and `-shm` files under them.
+
+    When the `-wal` or `-shm` file a thread's connection opened with is gone or replaced by another file, the
+    thread's next outermost `connect()` logs a warning, closes the connections of every thread of the client without
+    the checkpoint and the file removal SQLite makes when the last connection closes (they would overwrite or delete
+    the files the other connections now use), and opens a fresh one, so a write never goes to a file that no other
+    connection can see.
     """
 
     def __init__(self, path: Path, migrations: Sequence[Migration]) -> None:
@@ -33,6 +46,7 @@ class SqliteClient:
         self._migrations = tuple(migrations)
         self._local = threading.local()
         self._inherited: list[sqlite3.Connection] = []
+        self._opened: dict[int, sqlite3.Connection] = {}
         _CLIENTS.add(self)
 
     def leave_inherited_connections(self) -> None:
@@ -53,9 +67,13 @@ class SqliteClient:
         thread that obtained it.
         """
         connection = getattr(self._local, "connection", None)
+        depth = getattr(self._local, "depth", 0)
+        if connection is not None and depth == 0 and self._side_files_replaced():
+            logger.warning("%s: its -wal or -shm file was removed or replaced; reopening the connection", self._path)
+            self.close_all(checkpoint=False)
+            connection = None
         if connection is None:
             connection = self._local.connection = self._open()
-        depth = getattr(self._local, "depth", 0)
         self._local.depth = depth + 1
         try:
             yield connection
@@ -68,8 +86,48 @@ class SqliteClient:
         """Close the calling thread's connection, if it has one. The next `connect()` on the thread opens a fresh one."""
         connection = getattr(self._local, "connection", None)
         self._local.connection = None
+        self._opened.pop(threading.get_ident(), None)
         if connection is not None:
             connection.close()
+
+    def close_all(self, *, checkpoint: bool = True) -> None:
+        """Close the connection of every thread, so each thread's next `connect()` opens a fresh one.
+
+        With `checkpoint=False` a connection closes without writing its WAL into the database and without removing
+        the `-wal` and `-shm` files. A thread that is running a statement on its connection at that moment fails with
+        `sqlite3.ProgrammingError`.
+        """
+        opened = list(self._opened.values())
+        self._opened.clear()
+        self._local = threading.local()
+        for connection in opened:
+            try:
+                if not checkpoint:
+                    connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+                connection.close()
+            except sqlite3.Error:
+                logger.exception("%s: closing a connection failed", self._path)
+
+    def _side_file_ids(self) -> tuple[tuple[int, int] | None, ...]:
+        found: list[tuple[int, int] | None] = []
+        for suffix in _SIDE_FILES:
+            try:
+                stat = os.stat(f"{self._path}{suffix}")
+            except OSError:
+                found.append(None)
+            else:
+                found.append((stat.st_dev, stat.st_ino))
+        return tuple(found)
+
+    def _side_files_replaced(self) -> bool:
+        stamped = getattr(self._local, "side_files", None)
+        if stamped is None:
+            return False
+        now = self._side_file_ids()
+        if all(before is None for before in stamped):
+            self._local.side_files = now
+            return False
+        return any(before is not None and before != after for before, after in zip(stamped, now, strict=True))
 
     @contextmanager
     def peek(self) -> Iterator[sqlite3.Connection | None]:
@@ -94,7 +152,7 @@ class SqliteClient:
 
     def _open(self) -> sqlite3.Connection:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self._path, timeout=_BUSY_TIMEOUT)
+        connection = sqlite3.connect(self._path, timeout=_BUSY_TIMEOUT, check_same_thread=False)
         try:
             connection.row_factory = sqlite3.Row
             _use_wal(connection)
@@ -103,7 +161,15 @@ class SqliteClient:
         except BaseException:
             connection.close()
             raise
+        self._forget_dead_threads()
+        self._opened[threading.get_ident()] = connection
+        self._local.side_files = self._side_file_ids()
         return connection
+
+    def _forget_dead_threads(self) -> None:
+        alive = {thread.ident for thread in threading.enumerate()}
+        for ident in [ident for ident in self._opened if ident not in alive]:
+            self._opened.pop(ident).close()
 
     def _migrate(self, connection: sqlite3.Connection) -> None:
         newest = self._newest()
@@ -151,6 +217,12 @@ def _use_wal(connection: sqlite3.Connection) -> None:
 
 
 _CLIENTS: "weakref.WeakSet[SqliteClient]" = weakref.WeakSet()
+
+
+def close_every_connection() -> None:
+    """Close the connections every `SqliteClient` of this process holds, on every thread."""
+    for client in list(_CLIENTS):
+        client.close_all()
 
 
 def _after_fork_in_child() -> None:
