@@ -843,12 +843,12 @@ this plan's new text shows it.
 - [ ] **Step 7: Run the gates**
 
 ```bash
-timeout 900 uv run pytest -q
+timeout 600 uv run pytest -q tests/architecture
 uv run ruff check
 uv run xarch check --strict
 ```
 
-Expected: all three green. No file under `unlit/` or `tests/` changed (`git status --short` lists only files under
+Do not run the whole suite here: the verify step after the review runs it. Expected: all three green. No file under `unlit/` or `tests/` changed (`git status --short` lists only files under
 `docs/project/` and `.claude/skills/audit/dimensions/test-quality/`).
 
 - [ ] **Step 8: Commit**
