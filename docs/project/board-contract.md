@@ -65,7 +65,7 @@ Further facts:
 - `set_status` stores only one of the six stored statuses, matched exactly: the board refuses any other value (`InvalidStatusError`) and refuses `blocked`, which it derives.
 - `comment_add` is not safe to repeat: nothing is deduplicated, so a second call adds a second comment. The caller that drives it (the outbox flush) owns that.
 - `show` does not cache. The engine caches the card at run start.
-- An empty body and a body that is only whitespace are both refused by the board (`EmptyCommentError`), and by the fake.
+- An empty body and a body that is only whitespace are both refused by the board (`EmptyCommentError`).
 - The board is called in-process, so the failures of a command-line board (no program, no output, text that is not JSON, a malformed envelope) do not arise.
 
 ## 4. The one error
@@ -79,7 +79,7 @@ Every failure surfaces as `BoardError`. It carries two fields, `message` and `er
 | `exit_code` | the program's exit code; absent when the program could not be started | yes; dropped |
 | `error_type` | the board's error kind; absent for failures the engine detected itself. Only a board that reports typed errors fills it | no |
 
-The values the board gives, and the fake with it:
+The values the board gives:
 
 | Failure | `error_type` |
 |---|---|
