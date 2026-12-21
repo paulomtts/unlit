@@ -1,4 +1,5 @@
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -11,10 +12,12 @@ from tests.fakes.edges import DATA, REPO, SANDBOX
 from tests.modules.runs.application.wired import CardSeed, RunSeed, Wired, a_lease_row, wired
 from tests.modules.runs.builders import a_run
 from unlit.modules.runs.application.logic.comments import compose_canceled, key
+from unlit.modules.runs.application.ports.outbox_records import OutboxRecords
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import RecordsRefusedError
+from unlit.modules.runs.domain.outbox import PendingComment
 
 RUN = "20261203T120000Z-0000000a"
 OTHER_RUN = "20261203T115900Z-0000beef"
@@ -346,6 +349,43 @@ def test_a_crash_between_post_and_mark_never_double_posts():
         assert each.service.flush(REPO) == []
         assert (rows(each), board_posts(each), each.w.posts()) == (
             [(A.key, "posted", 0, "c-crashed")], [], {"card-a": [each.real(A.body)]},
+        )
+
+
+class BothRead:
+    """The real outbox records `records`, whose `pending_comments` returns only once `parties` callers have read."""
+
+    def __init__(self, records: OutboxRecords, parties: int) -> None:
+        self._records = records
+        self._barrier = threading.Barrier(parties, timeout=30)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._records, name)
+
+    def pending_comments(self, run_id: str | None, card_ids: Sequence[str] | None) -> list[PendingComment]:
+        found = self._records.pending_comments(run_id, card_ids)
+        self._barrier.wait()
+        return found
+
+
+def test_two_story_runs_flushing_one_milestone_comment_at_once_post_it_once():
+    milestone = comment("milestone", "done", run_id=OTHER_RUN)
+    with a_rig(cards("milestone", "story-a", "story-b"), queued(milestone, 0, run_id=OTHER_RUN)) as each:
+        ports = each.w.app.ports.runs
+        records = BothRead(ports.outbox, 2)
+        flushes = {story: CommentOutboxService(records, ports.board, each.w.fakes.clock) for story in ("story-a", "story-b")}
+        warnings: dict[str, list[str]] = {}
+
+        def flush(story: str) -> None:
+            warnings[story] = flushes[story].flush(REPO, card_ids=[each.card("milestone"), each.card(story)])
+
+        workers = [threading.Thread(target=flush, args=(story,)) for story in flushes]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        assert (warnings, board_posts(each), rows(each)) == (
+            {"story-a": [], "story-b": []}, [posted(milestone)], [(milestone.key, "posted", 0, NEW)],
         )
 
 
