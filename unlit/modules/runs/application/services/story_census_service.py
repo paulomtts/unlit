@@ -29,9 +29,11 @@ class StoryCensusService:
         the census dropped (out of play) gives no stories and asks no git. An open blocker is `StoryBlockedError` before
         any git. Then each done blocker's tip is looked up once, in order, as `refs/heads/<tip>` in the repository at
         `root`, so only a local branch counts; a blocker whose tip is not local is dropped, and a `WorkflowStepError` of
-        the lookup propagates. Then each local tip is asked once, in the same order, whether it is an ancestor of
-        `base_branch` (`merge-base --is-ancestor`); one that is is dropped too, since the base already holds its work,
-        and a check git cannot answer keeps the blocker. The stories are the kept blockers, each with no `blocked_by`,
+        the lookup propagates. When any tip is local, the ref a story is cut from is looked up once:
+        `refs/remotes/origin/<base_branch>` when it resolves, else `base_branch`, a `WorkflowStepError` of that lookup
+        propagating. Then each local tip is asked once, in the same order, whether it is an ancestor of that ref
+        (`merge-base --is-ancestor`); one that is is dropped too, since the cut already holds its work, and a check git
+        cannot answer keeps the blocker. The stories are the kept blockers, each with no `blocked_by`,
         then `story` blocked by them.
         """
         full = flatten_milestone(tree)
@@ -42,14 +44,19 @@ class StoryCensusService:
             return Census(full.milestone_title, [])
         tips = blocker_tips(full.stories, selected, branch_prefix=branch_prefix)
         local = [tip for tip in dict.fromkeys(tips) if self._steps.ref_exists(root, f"refs/heads/{tip}")]
+        cut = self._cut_ref(root, base_branch) if local else base_branch
         unmerged = {
             tip for tip in local
-            if self._steps.run_git(root, ("merge-base", "--is-ancestor", f"refs/heads/{tip}", base_branch)) is None
+            if self._steps.run_git(root, ("merge-base", "--is-ancestor", f"refs/heads/{tip}", cut)) is None
         }
         return Census(
             full.milestone_title,
             restricted_stories(full.stories, selected, branch_prefix=branch_prefix, local_tips=unmerged),
         )
+
+    def _cut_ref(self, root: Path, base_branch: str) -> str:
+        remote = f"refs/remotes/origin/{base_branch}"
+        return remote if self._steps.ref_exists(root, remote) else base_branch
 
     def story_plan(
         self, tree: CardNode, story: CardNode, *, root: Path, base_branch: str, branch_prefix: str,

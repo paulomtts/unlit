@@ -1642,12 +1642,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`am`.** A story run keeps a `done` blocker whenever its tip is a local branch (`stack_bases` in
   `src/agent_manager/orchestrate.py`): the story is cut from that tip even when the blocker was merged into
   `--base-branch` by hand and the base has moved on, so the story's merge conflicts with the base's later fixes.
-- **`unlit`.** `StoryCensusService.story_census` also asks `git merge-base --is-ancestor refs/heads/<tip> <base>` for
-  each local tip; a tip the base already holds drops the blocker, and the story is cut from the base branch. A tip the
-  base does not hold, or a check git cannot answer, keeps the blocker and the story still stacks on its tip.
+- **`unlit`.** `StoryCensusService.story_census` also asks `git merge-base --is-ancestor refs/heads/<tip> <cut>` for
+  each local tip, where `<cut>` is the ref a story's worktree is cut from: `refs/remotes/origin/<base>` when it
+  resolves, else `<base>`. A tip the cut already holds drops the blocker, and the story is cut from the base branch. A
+  tip the cut does not hold (a blocker merged into the local base but not pushed included), or a check git cannot
+  answer, keeps the blocker and the story still stacks on its tip.
 - **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193`
   only for a tip inside the base; no recording has one. The pins are
-  `tests/modules/runs/application/services/test_story_census_service.py::test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base`
-  and
+  `tests/modules/runs/application/services/test_story_census_service.py::test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base`,
+  `test_a_merged_blocker_is_judged_against_origins_base_when_origin_has_it`,
+  `test_of_two_done_blockers_only_the_one_the_base_lacks_is_kept_and_the_story_roots_on_its_tip` (same file) and
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`.
 - **Milestone 5.** The replay need expect nothing.

@@ -20,6 +20,7 @@ from tests.modules.runs.application.wired import (
     blocked_into_a_cycle,
     events,
     git,
+    origin_probe,
     wired,
 )
 from unlit.modules.runs.application.logic.card_status import is_finished
@@ -655,7 +656,7 @@ def test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story():
     tip = a_tip(branch_of(w, "Story 1 subtask 2"))
     loaded = an_escalated_run(w, story_id=selected)
 
-    pre = accepted(w, ran=[lookup(tip), ancestry(tip)])
+    pre = accepted(w, ran=[lookup(tip), origin_probe(), ancestry(tip)])
 
     assert (
         edges(pre.plan), wave_ids(pre.levels), pre.levels[0][0].bases, pre.tips, pre.keys, pre.run_id, pre.resumed,

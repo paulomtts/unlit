@@ -132,6 +132,11 @@ def a_tip(name: str) -> str:
     return name
 
 
+def origin_probe(base: str = "main") -> list[str]:
+    """The arguments of the `git` that asks whether `refs/remotes/origin/<base>` resolves."""
+    return ["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}"]
+
+
 def ancestry(tip: str, base: str = "main") -> list[str]:
     """The arguments of the `git` that asks whether the local branch `tip` is an ancestor of `base`."""
     return ["-C", str(REPO), "merge-base", "--is-ancestor", f"refs/heads/{tip}", base]

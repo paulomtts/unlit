@@ -20,6 +20,7 @@ from tests.modules.runs.application.wired import (
     ancestry,
     blocked_into_a_cycle,
     git,
+    origin_probe,
     under_id,
     wired,
 )
@@ -178,11 +179,13 @@ def trail(w: Wired) -> tuple[object, ...]:
 @contextmanager
 def leaving_nothing(w: Wired, *, looked_up: Sequence[str] = (), checked: Sequence[str] = ()) -> Iterator[None]:
     """The block must leave `w`'s trail as it was, read no clock, and run no `git` but one lookup of each branch of
-    `looked_up`, in order, then one ancestry check against `main` of each branch of `checked`, in order."""
+    `looked_up`, in order, then, when `checked` names any, one probe of `origin/main` and one ancestry check against
+    `main` of each branch of `checked`, in order."""
     before, reads = trail(w), w.fakes.clock.reads
     with traced() as started:
         yield
-    expected = [*(lookup(branch) for branch in looked_up), *(ancestry(branch) for branch in checked)]
+    probed = [origin_probe()] if checked else []
+    expected = [*(lookup(branch) for branch in looked_up), *probed, *(ancestry(branch) for branch in checked)]
     assert (started, w.fakes.clock.reads - reads) == (expected, 0)
     assert trail(w) == before
 

@@ -17,6 +17,7 @@ from tests.modules.runs.application.wired import (
     blocked_into_a_cycle,
     events,
     git,
+    origin_probe,
     wired,
 )
 from unlit.modules.runs.application.logic.card_status import is_finished
@@ -484,7 +485,7 @@ def test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_i
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
-        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), ancestry(tip), *REFRESH],
+        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), origin_probe(), ancestry(tip), *REFRESH],
     )
 
 
@@ -500,7 +501,7 @@ def test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base():
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(earlier, []), (later, []), (selected, [earlier, later])],
         RootPlan("merged", base_branch_name(PREFIX, pre.plan.stories[-1]), (earlier, later)),
-        [lookup(tip_earlier), lookup(tip_later), ancestry(tip_earlier), ancestry(tip_later), *REFRESH],
+        [lookup(tip_earlier), lookup(tip_later), origin_probe(), ancestry(tip_earlier), ancestry(tip_later), *REFRESH],
     )
 
 
@@ -536,7 +537,7 @@ def test_only_kept_blockers_count_toward_a_merged_base():
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(kept, []), (selected, [kept])], RootPlan("tip", tip, (kept,)),
-        [lookup(tip), lookup(gone), ancestry(tip), *REFRESH],
+        [lookup(tip), lookup(gone), origin_probe(), ancestry(tip), *REFRESH],
     )
 
 
