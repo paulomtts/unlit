@@ -1653,4 +1653,6 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `test_a_merged_blocker_is_judged_against_origins_base_when_origin_has_it`,
   `test_of_two_done_blockers_only_the_one_the_base_lacks_is_kept_and_the_story_roots_on_its_tip` (same file) and
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`.
+- **Commit.** `0317608` (a done blocker the base holds is dropped), `50fae21` (judged against the ref the story is cut
+  from).
 - **Milestone 5.** The replay need expect nothing.
