@@ -199,7 +199,7 @@ def census_of(w: Wired, n: int) -> Census:
     ports = w.app.ports.runs
     return StoryCensusService(ports.steps).story_census(
         ports.board.tree(w.ids[MILESTONE], repo_dir=REPO), ports.board.tree(card(w, n), repo_dir=REPO), root=REPO,
-        base_branch="main", branch_prefix=PREFIX,
+        branch_prefix=PREFIX,
     )
 
 
@@ -485,7 +485,7 @@ def test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_i
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
-        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), origin_probe(), ancestry(tip), *REFRESH],
+        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), *REFRESH, origin_probe(), ancestry(tip)],
     )
 
 
@@ -501,7 +501,7 @@ def test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base():
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(earlier, []), (later, []), (selected, [earlier, later])],
         RootPlan("merged", base_branch_name(PREFIX, pre.plan.stories[-1]), (earlier, later)),
-        [lookup(tip_earlier), lookup(tip_later), origin_probe(), ancestry(tip_earlier), ancestry(tip_later), *REFRESH],
+        [lookup(tip_earlier), lookup(tip_later), *REFRESH, origin_probe(), ancestry(tip_earlier), ancestry(tip_later)],
     )
 
 
@@ -537,7 +537,52 @@ def test_only_kept_blockers_count_toward_a_merged_base():
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(kept, []), (selected, [kept])], RootPlan("tip", tip, (kept,)),
-        [lookup(tip), lookup(gone), origin_probe(), ancestry(tip), *REFRESH],
+        [lookup(tip), lookup(gone), *REFRESH, origin_probe(), ancestry(tip)],
+    )
+
+
+def an_origin() -> Path:
+    """A real bare `origin` of `REPO` under the sandbox, cloned from `REPO` as it is now and added as its remote, with
+    nothing fetched."""
+    origin = SANDBOX / "origin.git"
+    git(SANDBOX, "clone", "-q", "--bare", str(REPO), str(origin))
+    git(REPO, "remote", "add", "origin", str(origin))
+    return origin
+
+
+def merged_on_origin_only(tip: str) -> None:
+    """`tip` merged into `origin`'s `main` alone: `REPO`'s `main` and its `origin/main`, if any, are left as they
+    were."""
+    git(REPO, "checkout", "-q", "--detach", "main")
+    git(REPO, "merge", "-q", "--no-ff", "-m", f"merge {tip}", tip)
+    merge = git(REPO, "rev-parse", "HEAD").strip()
+    git(REPO, "checkout", "-q", "main")
+    git(REPO, "push", "-q", "origin", f"{merge}:refs/heads/main")
+    git(REPO, "update-ref", "-d", "refs/remotes/origin/main")
+
+
+def test_a_blocker_merged_on_origin_before_the_refresh_fetches_it_is_dropped():
+    w = a_board(story(1, status="done"), story(2, blocked_by=[1]))
+    selected = card(w, 2)
+    an_origin()
+    merged_on_origin_only(branched(w, "Story 1 subtask 1"))
+
+    pre = preflight(w, selected)
+
+    assert (edges(pre.plan), root_of(pre, selected)) == ([(selected, [])], RootPlan("base", "main", ()))
+
+
+def test_a_blocker_merged_into_the_local_base_only_is_kept_once_the_refresh_fetches_origin():
+    w = a_board(story(1, status="done"), story(2, blocked_by=[1]))
+    blocker, selected = card(w, 1), card(w, 2)
+    an_origin()
+    tip = branched(w, "Story 1 subtask 1")
+    git(REPO, "merge", "-q", "--no-ff", "-m", f"merge {tip}", tip)
+
+    pre = preflight(w, selected)
+
+    assert (edges(pre.plan), root_of(pre, selected)) == (
+        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)),
     )
 
 

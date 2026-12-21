@@ -63,7 +63,7 @@ def census_of(w: Wired, title: str, root: Path = REPO) -> Census:
     board = w.app.ports.runs.board
     return StoryCensusService(w.app.ports.runs.steps).story_census(
         board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO), board.tree(w.ids[title], repo_dir=REPO), root=root,
-        base_branch="main", branch_prefix=PREFIX,
+        branch_prefix=PREFIX,
     )
 
 

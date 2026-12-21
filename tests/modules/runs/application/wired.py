@@ -133,8 +133,8 @@ def a_tip(name: str) -> str:
 
 
 def origin_probe(base: str = "main") -> list[str]:
-    """The arguments of the `git` that asks whether `refs/remotes/origin/<base>` resolves."""
-    return ["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}"]
+    """The arguments of the `git` that asks whether `origin/<base>` resolves."""
+    return ["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"origin/{base}"]
 
 
 def ancestry(tip: str, base: str = "main") -> list[str]:

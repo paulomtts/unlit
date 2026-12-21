@@ -60,14 +60,17 @@ class DryRunService:
         entries only. In this order, an earlier refusal winning: `ValueError` for a relative `root`, before the board
         is read; `BoardError` from the roots, read once; `StoryNotFoundError`; `BoardError` from the milestone's tree,
         read once; then what `StoryCensusService.story_census` raises (`CensusOrderError`, `DependencyCycleError`,
-        `CardShapeError` for the story alone, `StoryBlockedError` before any git, a `WorkflowStepError` of a lookup).
+        `CardShapeError` for the story alone, `StoryBlockedError` before any git, a `WorkflowStepError` of a lookup),
+        then what `StoryCensusService.without_landed` raises. A preview fetches nothing: it judges whether a blocker's
+        work is already in the cut against the refs as they are, where a real run judges them after its refresh.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
         match = find_story(self._board.roots(repo_dir=root), story)
         tree = self._board.tree(match.milestone.id, repo_dir=root)
-        plan = self._census.story_census(
-            tree, match.story, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
+        plan = self._census.without_landed(
+            self._census.story_census(tree, match.story, root=root, branch_prefix=branch_prefix),
+            root=root, base_branch=base_branch, branch_prefix=branch_prefix,
         )
         preview = compute_dry_run_plan(
             plan.stories, repo_dir=root, branch_prefix=branch_prefix, base_branch=base_branch, max_concurrent=1,

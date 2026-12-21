@@ -64,25 +64,33 @@ class StoryPreflightService:
         keys.
 
         It then refreshes git once, its only side effect, letting `RepositoryBusyError` and `WorkflowStepError`
-        propagate with the clock unread, then reads the clock once for the run's id, minted from the story's id, and
+        propagate with the clock unread. After the refresh, so against the refs the story will be cut from, a plan with
+        a kept blocker looks `origin/<base_branch>` up once and asks, per kept blocker in order, whether its tip is an
+        ancestor of that ref, or of `base_branch` when it does not resolve: a tip that is is dropped, its work already
+        in the cut, and the story roots as if it had no such blocker; a `WorkflowStepError` of the lookup propagates
+        with the clock unread. It then reads the clock once for the run's id, minted from the story's id, and
         its record: a `started` milestone run of the story's milestone, one story at a time, its `story_id` the story,
         with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit wait, checker
         (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when it is not
-        given). The plan holds the story last, after the done direct blockers whose tip is a local branch; a story out
-        of play plans nothing and one with nothing left to run plans no wave, and neither is refused. `resumed` is `None`.
+        given). The plan holds the story last, after the done direct blockers whose tip is a local branch the cut does
+        not hold; a story out of play plans nothing and one with nothing left to run plans no wave, and neither is
+        refused. `resumed` is `None`.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
         roots = self._board.roots(repo_dir=root)
         match = find_story(roots, story)
         tree = self._board.tree(match.milestone.id, repo_dir=root)
-        plan, levels, tips, keys = self._stories.story_plan(
-            tree, match.story, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
+        census = self._stories.story_census(tree, match.story, root=root, branch_prefix=branch_prefix)
+        holder = self._records.live_claim(
+            self._stories.story_keys(tree, match.story, census, branch_prefix=branch_prefix), excluding=None,
         )
-        holder = self._records.live_claim(keys, excluding=None)
         if holder is not None:
             raise ClaimedError(holder, self._clock.now())
         self._upkeep.refresh_git(root)
+        plan, levels, tips, keys = self._stories.story_plan(
+            tree, match.story, root=root, base_branch=base_branch, branch_prefix=branch_prefix, census=census,
+        )
         started_at = self._clock.now()
         run_id = mint_run_id(match.story.id, started_at)
         run_record = Run(
