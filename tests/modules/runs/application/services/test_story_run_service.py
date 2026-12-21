@@ -12,6 +12,7 @@ from tests.modules.runs.application.wired import (
     CardSeed,
     Wired,
     a_repository,
+    a_tip,
     git,
     wired,
 )
@@ -150,7 +151,7 @@ def test_a_story_with_nothing_to_run_drives_nothing_and_is_recorded_done(story_s
 
 def test_behind_a_done_blocker_the_report_names_only_its_own_story_and_roots_on_the_blockers_tip():
     w = a_story_board(story_cards(story="done", subtasks="done", b_blocked_by=[A]))
-    git(REPO, "branch", branch(w, A2))
+    a_tip(branch(w, A2))
 
     report = run_story(w, B)
 
@@ -168,7 +169,7 @@ def test_behind_a_done_blocker_the_report_names_only_its_own_story_and_roots_on_
 
 def test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_is_rolled_up_and_stacked_on():
     w = a_story_board(story_cards(story="in_progress", subtasks="done", b_blocked_by=[A]))
-    git(REPO, "branch", branch(w, A2))
+    a_tip(branch(w, A2))
 
     report = run_story(w, B)
 
@@ -192,6 +193,27 @@ def test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_ru
         raised.value.blockers, f"branch {branch(w, A2)} is not a local branch" in str(raised.value), w.agent.launches,
         w.run(run_id(w, B)), w.statuses()[A],
     ) == ((w.ids[A],), True, [], None, "in_progress")
+
+
+def test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base():
+    w = a_story_board(story_cards(story="done", subtasks="done", b_blocked_by=[A]))
+    git(REPO, "merge", "-q", "--no-ff", "-m", "merge the blocker", a_tip(branch(w, A2)))
+    git(REPO, "commit", "-q", "--allow-empty", "-m", "a later fix round")
+
+    run_story(w, B)
+
+    assert [(row.card_id, row.base_branch) for row in stored(w, B).stories[0].subtasks] == [(w.ids[B1], "main")]
+
+
+def test_behind_a_blocker_left_in_progress_already_merged_into_the_base_the_story_roots_on_the_base_and_the_card_stays():
+    w = a_story_board(story_cards(story="in_progress", subtasks="done", b_blocked_by=[A]))
+    git(REPO, "merge", "-q", "--no-ff", "-m", "merge the blocker", a_tip(branch(w, A2)))
+
+    run_story(w, B)
+
+    assert (
+        [(row.card_id, row.base_branch) for row in stored(w, B).stories[0].subtasks], w.statuses()[A],
+    ) == ([(w.ids[B1], "main")], "in_progress")
 
 
 @pytest.mark.parametrize("overrides, config", [

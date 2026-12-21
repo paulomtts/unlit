@@ -1645,9 +1645,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   does not roll up, or a best-effort `mark_done` whose rollup was lost) blocks every story behind it, although the
   stale-story re-roll a run makes before it drives would set it `done`: the refusal comes first.
 - **`unlit`.** A stale blocker (`stale_story_anchors`: not closed, no remaining subtask, a done subtask) counts as
-  `done` in `blocker_tips`: it is not open, and its last subtask's branch is its tip. When that tip is a local branch,
-  the blocker is in the story run's plan, and the run's stale-story re-roll sets its card `done` before any lane
-  drives. A stale blocker whose tip is not local is refused with `StoryBlockedError` (`unlanded_stale_blockers`),
+  `done` in `blocker_tips`: it is not open, and its last subtask's branch is its tip. When that tip is a local branch
+  that the ref the story is cut from does not already hold, the blocker is in the story run's plan, and the run's stale-story re-roll sets its
+  card `done` before any lane drives. A stale blocker whose tip is not local is refused with `StoryBlockedError` (`unlanded_stale_blockers`),
   which says its last subtask's branch is not local: its card is not `done`, so a missing tip does not mean its work
   has landed, and the owner sets the card `done` by hand or restores the branch. Only a `done` or `merged` blocker
   keeps the rule that a missing tip means its work has landed. A canceled or archived story is out of play, stale or
@@ -1740,4 +1740,37 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
   `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
 - **Commit.** Branch `fix/plan-cross-milestone-blocks`.
+
+## A story run does not stack on a done blocker the base branch already holds
+
+- **`am`.** A story run keeps a `done` blocker whenever its tip is a local branch (`_restricted_stories` in
+  `src/agent_manager/orchestrate.py`, whose blockers `dag.stack_bases` in `src/agent_manager/dag.py` then stacks on):
+  the story is cut from that tip even when the blocker was merged into
+  `--base-branch` by hand and the base has moved on, so the story's merge conflicts with the base's later fixes.
+- **`unlit`.** `StoryCensusService.without_landed` asks `merge-base --is-ancestor refs/heads/<tip> <cut>` for each
+  kept blocker, where `<cut>` is the ref a story's worktree is cut from: `origin/<base>` when it resolves, else
+  `<base>`. A fresh story run asks after its git refresh, so it judges the refs the cut will use. A tip the cut already
+  holds drops the blocker, and the story is cut from the base branch. A tip the cut does not hold (a blocker merged
+  into the local base but not pushed included), or a check git cannot answer, keeps the blocker and the story still
+  stacks on its tip. A dry run fetches nothing and judges the refs as they are. A stale blocker the run would stack
+  on (the section "A story run stacks on a blocker left open with every subtask done") is judged the same way: one
+  whose tip the cut holds is dropped, so this story run does not re-roll its card, which stays as it is on the board.
+- **Limits.** A resumed story run judges in its preflight, before the engine's own refresh, and keeps that judgment
+  on purpose: judging again after a fetch could flip the decision while the story's first subtask branch already sits
+  on the blocker's tip. So a blocker merged on `origin` between the escalation and the resume, with no fetch between,
+  is still stacked on. `merge-base --is-ancestor` sees only a true merge: a blocker whose work reached the base by
+  squash or rebase is still stacked on; the owner then sets that blocker's card `merged`, which drops it. No test runs
+  a resumed story run with an `origin`.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193`
+  only for a tip inside the cut; no recording has one. The pins are
+  `tests/modules/runs/application/services/test_story_census_service.py::test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base`,
+  `test_a_merged_blocker_is_judged_against_origins_base_when_origin_has_it`,
+  `test_of_two_done_blockers_only_the_one_the_base_lacks_is_kept_and_the_story_roots_on_its_tip` (same file),
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_blocker_merged_on_origin_before_the_refresh_fetches_it_is_dropped`,
+  `test_a_blocker_merged_into_the_local_base_only_is_kept_once_the_refresh_fetches_origin` (same file) and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`
+  and `test_behind_a_blocker_left_in_progress_already_merged_into_the_base_the_story_roots_on_the_base_and_the_card_stays`
+  (same file).
+- **Commit.** `03176086` (a done blocker the base holds is dropped), `50fae21d` (judged against the ref the story is
+  cut from), `d2fe0aec` (judged after the story run's git refresh).
 - **Milestone 5.** The replay need expect nothing.

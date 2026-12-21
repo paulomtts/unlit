@@ -72,7 +72,7 @@ class MilestonePreflightService:
 
         A fresh run (`resume_run_id` is `None`) needs `milestone`, `base_branch` and `branch_prefix`. A resume reads
         the run `resume_run_id` and takes its base, prefix and bound from it, whatever was passed, and reads no
-        `milestone`. In this order, an earlier refusal winning and each leaving no git run, nothing written and the
+        `milestone`. In this order, an earlier refusal winning and each leaving no git refresh, nothing written and the
         clock unread: `ValueError` for a relative `root` or a fresh run missing an input, naming the missing ones; on a
         resume, `UnknownRunError` or `NotResumableError` for a run it may not continue; `BoardError` from the board;
         `MilestoneNotFoundError` for a fresh needle naming no milestone or several, `NotResumableError` for a resumed
@@ -81,19 +81,22 @@ class MilestonePreflightService:
         with `assert_card_shape`'s text, for a misshapen story: a fresh run and a resumed milestone run judge every
         story of the milestone, a resumed story run its own story alone, a misshapen sibling being no refusal;
         `StoryBlockedError` for a story it would run whose blocker outside its milestone is open, as
-        `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a blocker reopened since; then
-        `ClaimedError`, the clock read once, when another run's live lease claims one of the run's keys (a resume's own
-        claims are never a conflict).
+        `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a blocker reopened since; for a
+        resumed story run, the read-only git of `StoryCensusService.story_plan` (each done or stale blocker's tip
+        lookup, `StoryBlockedError` for a stale blocker whose tip is not a local branch, the `origin/<base_branch>`
+        lookup and one ancestry check per kept blocker, a merged tip dropping its blocker), a `WorkflowStepError` of a
+        lookup propagating with nothing written; then `ClaimedError`, the clock read once, when another run's live
+        lease claims one of the run's keys (a resume's own claims are never a conflict).
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
         `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit
         wait, checker (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when
-        it is not given); `harness_override` is not read. A resume runs no git and reads no clock: its record is the
-        loaded run with `harness_override` applied, `started`, stamped with its milestone's id, the given suite and
-        opt-out, and the given launcher and warning only when `launcher` is not `None`; `max_limit_wait_hours`,
-        `checks` and `task_edits` are not read on a resume, the loaded run's limit wait, checker and task edits are
-        kept. `resumed` is the loaded run, unchanged.
+        it is not given); `harness_override` is not read. A resume refreshes no git here and reads no clock: its
+        record is the loaded run with `harness_override` applied, `started`, stamped with its milestone's id, the given
+        suite and opt-out, and the given launcher and warning only when `launcher` is not `None`;
+        `max_limit_wait_hours`, `checks` and `task_edits` are not read on a resume, the loaded run's limit wait, checker
+        and task edits are kept. `resumed` is the loaded run, unchanged.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
