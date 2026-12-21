@@ -268,7 +268,8 @@ def test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_reco
         ),
         ("main", PREFIX, 1),
         [
-            f"card:{milestone}", f"card:{w.ids['Story 1 subtask 1']}", f"card:{w.ids['Story 1 subtask 2']}",
+            f"card:{milestone}", f"card:{w.ids['Story 1']}", f"card:{w.ids['Story 1 subtask 1']}",
+            f"card:{w.ids['Story 1 subtask 2']}",
             f"branch:{INTEGRATE}",
         ],
     )
@@ -434,7 +435,8 @@ def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
     pre = refreshed(w)
 
     assert (pre.keys, w.app.ports.runs.records.live_claim([done], excluding=None).run_id) == (
-        [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1 subtask 2"]), branch_claim(INTEGRATE)], OTHER_RUN,
+        [*(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1", "Story 1 subtask 2")), branch_claim(INTEGRATE)],
+        OTHER_RUN,
     )
 
 
@@ -637,7 +639,8 @@ def test_a_resumed_run_without_a_story_keeps_the_whole_milestone_plan():
     assert (edges(pre.plan), pre.keys, pre.run_record.config.story_id) == (
         [(w.ids["Story 1"], []), (w.ids["Story 2"], [])],
         [
-            *(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1 subtask 1", "Story 2 subtask 1")),
+            *(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1", "Story 2", "Story 1 subtask 1")),
+            card_claim(w.ids["Story 2 subtask 1"]),
             branch_claim(INTEGRATE),
         ],
         None,
@@ -664,7 +667,7 @@ def test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story():
         [[selected]],
         {s1: tip, s2: first},
         [{"story": selected, "tip": last}],
-        [*(card_claim(each) for each in (w.ids[MILESTONE_TITLE], selected, s1, s2)), branch_claim(first), branch_claim(last)],
+        [*(card_claim(each) for each in (selected, s1, s2)), branch_claim(first), branch_claim(last)],
         RESUME_RUN_ID,
         loaded,
         selected,
@@ -717,14 +720,14 @@ def test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git():
     assert (error.story_id, error.blockers) == (w.ids["Story 2"], (w.ids["Story 1"],))
 
 
-def test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_cards():
+def test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_story_card():
     w = a_board(story(1, status="canceled"), story(2))
     an_escalated_run(w, story_id=w.ids["Story 1"])
 
     pre = accepted(w)
 
     assert (pre.plan, pre.levels, pre.tips, pre.keys) == (
-        Census(MILESTONE_TITLE, []), [], [], [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1"])],
+        Census(MILESTONE_TITLE, []), [], [], [card_claim(w.ids["Story 1"])],
     )
 
 
@@ -737,7 +740,7 @@ def test_a_resumed_story_run_judges_only_its_story():
     assert (edges(pre.plan), pre.keys) == (
         [(w.ids["Story 1"], [])],
         [
-            *(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1", "Story 1 subtask 1")),
+            *(card_claim(w.ids[title]) for title in ("Story 1", "Story 1 subtask 1")),
             branch_claim(branch_of(w, "Story 1 subtask 1")),
         ],
     )

@@ -248,8 +248,8 @@ def its_own_lease(pre: MilestonePreflight) -> tuple[str, Sequence[str]]:
     return pre.run_id, ()
 
 
-def a_claim_of_the_milestone(pre: MilestonePreflight) -> tuple[str, Sequence[str]]:
-    return EARLIER_RUN, [f"card:{pre.milestone_card.id}"]
+def a_claim_of_the_story(pre: MilestonePreflight) -> tuple[str, Sequence[str]]:
+    return EARLIER_RUN, [f"card:{pre.run_record.config.story_id}"]
 
 
 @pytest.mark.parametrize("held, error, cause, message", [
@@ -257,8 +257,8 @@ def a_claim_of_the_milestone(pre: MilestonePreflight) -> tuple[str, Sequence[str
                  "run {run} is still running in pid {pid} on {host} (heartbeat 12s ago); wait for it to exit, or"
                  " `unlit status {run}`",
                  id="lease-held"),
-    pytest.param(a_claim_of_the_milestone, ClaimedError, ClaimHeldError,
-                 "card {milestone} is being driven by run {run} (pid {pid} on {host}, heartbeat 12s ago); wait for"
+    pytest.param(a_claim_of_the_story, ClaimedError, ClaimHeldError,
+                 "card {story} is being driven by run {run} (pid {pid} on {host}, heartbeat 12s ago); wait for"
                  " it, or `unlit pause {run}`",
                  id="claim-taken"),
 ])
@@ -274,7 +274,7 @@ def test_recorded_refuses_on_entry_with_nothing_written(held, error, cause, mess
         leases = lease_rows(w)
 
     assert (str(raised.value), type(raised.value.__cause__)) == (
-        message.format(run=run, pid=os.getpid(), host=HERE, milestone=w.ids["M"]), cause,
+        message.format(run=run, pid=os.getpid(), host=HERE, story=w.ids["A"]), cause,
     )
     assert (leases, recorded_rows(w), w.run(pre.run_id), w.agent.launches, queued(w)) == ([(run, token, 1)], [], None, [], [])
 

@@ -1636,3 +1636,34 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
   run's entry and the run's default), `8fc5d45c` (a step's time limit).
 - **Milestone 5.** The replay need expect nothing.
+
+## A story run claims its story, and a milestone run claims every story
+
+- **`am`.** `story_claims` (`src/agent_manager/orchestrate.py:1561`) starts with `card:<milestone>`, so two story
+  runs of one milestone refuse each other with `ClaimedError` while either is live: the stories of one milestone
+  cannot run as separate runs. `milestone_claims` claims the milestone card, the remaining subtasks and the
+  integration branch, but no story card.
+- **`unlit`.** `story_claims` (`unlit/modules/runs/application/logic/claim_keys.py`) is the story card, the card of
+  each remaining subtask, then each of those subtasks' branches; never the milestone card. `milestone_claims` adds the
+  card of every story it plans, right after the milestone card. So two story runs of one milestone run side by side,
+  while a milestone run (or a board run, which claims each milestone's keys) and any story run of that milestone
+  still refuse each other on the story card, even when the story has nothing left to run. Nothing else they share
+  needs the old key: each story has its own subtask branches and merged base, a story run never integrates, the start
+  flush posts a comment once under the board's write lock, and a `worktree add` holds the repository's `git` lock.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467`,
+  `::test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` and
+  `::test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431`, and the claims every
+  recorded milestone, board and story run holds. The pins are
+  `tests/modules/runs/application/logic/test_claim_keys.py::test_milestone_claims_lists_the_milestone_every_story_the_remaining_subtasks_then_the_integration_branch`,
+  `::test_story_claims_lists_the_story_the_remaining_subtasks_then_their_branches_and_never_the_milestone`,
+  `::test_story_claims_of_a_closed_or_finished_story_are_the_story_card_only`,
+  `::test_two_stories_of_one_milestone_share_no_key_and_each_shares_its_card_with_the_milestone_run`,
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_live_claim_on_the_milestone_card_alone_does_not_refuse_the_story`,
+  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_two_story_runs_flushing_one_milestone_comment_at_once_post_it_once`
+  and
+  `tests/modules/workflow/application/services/test_worktree_service.py::test_two_story_runs_on_one_repository_add_their_worktrees_one_at_a_time_under_its_git_lock`.
+- **Commit.** `COMMIT_SHA` (the keys and their tests).
+- **Milestone 5.** The replay expects it as `story-cards-claimed` (`tests/scenario/replay_expected.py`): in a recorded
+  claim list that holds an integration branch, every live story of each milestone card listed follows that card, in
+  census order; in one that holds none, the milestone card is dropped; a status control block stays sorted. Of the
+  replayed scenarios it changes the 21 whose replay map row links here.

@@ -11,9 +11,11 @@ def test_each_milestones_claims_are_unioned_first_occurrence_first():
 
     assert keys == [
         f"card:{one.id}",
+        f"card:{a_plan_id(101)}",
         f"card:{a_plan_id(102)}",
         "branch:pa-integrate",
         f"card:{two.id}",
+        f"card:{a_plan_id(201)}",
         f"card:{a_plan_id(202)}",
         "branch:pb-integrate",
     ]

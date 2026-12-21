@@ -60,4 +60,4 @@ class StoryCensusService:
             tip for tip in story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             if tip["story"] == selected.id
         ]
-        return plan, levels, tips, story_claims(tree.id, selected, branch_prefix)
+        return plan, levels, tips, story_claims(selected, branch_prefix)
