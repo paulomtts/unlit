@@ -1653,9 +1653,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   keeps the rule that a missing tip means its work has landed. A canceled or archived story is out of play, stale or
   not, and never a blocker.
 - **Differs from.** `am` has no test of a stale blocker. The pins are
-  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_blocker_whose_every_subtask_is_done_is_not_open_and_gives_its_tip`
-,
-  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_stale_blocker_whose_tip_is_not_local_is_refused_and_a_done_one_is_not`,
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_blocker_whose_every_subtask_is_done_is_not_open_and_gives_its_tip`,
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_stale_blocker_whose_tip_is_not_local_is_refused_naming_its_branch_and_a_done_one_is_not`,
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_is_rolled_up_and_stacked_on`
   and
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_run_is_refused`.

@@ -55,8 +55,9 @@ def unlanded_stale_blockers(
     """Refuse the stale, in-play blockers of `selected` whose tip `blocker_tips` names but `local_tips` does not hold.
 
     A stale blocker's card is not `done`, so a missing tip does not mean its work has landed: `StoryBlockedError` names
-    every such blocker, in `stories`' order, and says its last subtask's branch is not local. A `selected` with no
-    remaining subtask, a `done` blocker and a blocker whose tip is local are never refused. The inputs are not changed.
+    every such blocker, in `stories`' order, and its message names each missing branch and says it is not local. A
+    `selected` with no remaining subtask, a `done`, `merged` or out-of-play blocker and a blocker whose tip is local are
+    never refused. The inputs are not changed.
     """
     if not remaining_subtasks(selected):
         return
@@ -64,14 +65,26 @@ def unlanded_stale_blockers(
     stale = _stale(blockers)
     unlanded = [
         blocker for blocker in _stacked_on(blockers)
-        if blocker.id in stale and blocker.status.lower() != "done" and _tip(blocker, branch_prefix) not in local_tips
+        if blocker.id in stale and _tip(blocker, branch_prefix) not in local_tips
     ]
     if unlanded:
         raise StoryBlockedError(
             selected.id, selected.title, [(blocker.id, blocker.title) for blocker in unlanded],
-            advice="every subtask is done but the story card is not, and its last subtask's branch is not a local "
-            "branch; set the card done by hand or restore the branch",
+            advice=_unlanded_advice([_tip(blocker, branch_prefix) for blocker in unlanded]),
         )
+
+
+def _unlanded_advice(branches: list[str]) -> str:
+    named = ", ".join(branches)
+    if len(branches) == 1:
+        return (
+            f"every subtask of it is done but its card is not, and its last subtask's branch {named} is not a local "
+            "branch; set the card done by hand or restore the branch"
+        )
+    return (
+        f"every subtask of each is done but their cards are not, and their last subtasks' branches {named} are not "
+        "local branches; set the cards done by hand or restore the branches"
+    )
 
 
 def _blockers(stories: Sequence[StoryPlan], selected: StoryPlan) -> list[StoryPlan]:

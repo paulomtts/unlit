@@ -59,7 +59,7 @@ def test_a_canceled_blocker_whose_every_subtask_is_done_gives_no_tip():
     assert blocker_tips([canceled, selected], selected, branch_prefix=PREFIX) == []
 
 
-def test_a_stale_blocker_whose_tip_is_not_local_is_refused_and_a_done_one_is_not():
+def test_a_stale_blocker_whose_tip_is_not_local_is_refused_naming_its_branch_and_a_done_one_is_not():
     stale = a_plan_story(1, [a_plan_subtask(11, "done")], status="in_progress")
     done = a_plan_story(2, [a_plan_subtask(21, "done")], status="done")
     local = a_plan_story(3, [a_plan_subtask(31, "done")], status="in_progress")
@@ -70,9 +70,34 @@ def test_a_stale_blocker_whose_tip_is_not_local_is_refused_and_a_done_one_is_not
             [stale, done, local, selected], selected, branch_prefix=PREFIX, local_tips={tip_of(local)},
         )
 
-    assert (raised.value.story_id, raised.value.blockers, "branch is not a local branch" in str(raised.value)) == (
-        selected.id, (stale.id,), True,
+    assert (raised.value.story_id, raised.value.blockers, str(raised.value).split(" — ")[1]) == (
+        selected.id, (stale.id,),
+        f"every subtask of it is done but its card is not, and its last subtask's branch {tip_of(stale)} is not a "
+        "local branch; set the card done by hand or restore the branch",
     )
+
+
+def test_several_stale_blockers_whose_tips_are_not_local_are_named_together_in_the_plural():
+    first = a_plan_story(1, [a_plan_subtask(11, "done")], status="in_progress")
+    second = a_plan_story(2, [a_plan_subtask(21, "done")], status="todo")
+    selected = a_plan_story(3, [a_plan_subtask(31)], blocked_by=[second.id, first.id])
+
+    with pytest.raises(StoryBlockedError) as raised:
+        unlanded_stale_blockers([first, second, selected], selected, branch_prefix=PREFIX, local_tips=set())
+
+    assert (raised.value.blockers, str(raised.value).split(" — ")[1]) == (
+        (first.id, second.id),
+        f"every subtask of each is done but their cards are not, and their last subtasks' branches {tip_of(first)}, "
+        f"{tip_of(second)} are not local branches; set the cards done by hand or restore the branches",
+    )
+
+
+@pytest.mark.parametrize("status", ["canceled", "archived", "merged"])
+def test_a_blocker_out_of_play_or_merged_whose_branch_is_gone_is_not_refused(status):
+    blocker = a_plan_story(1, [a_plan_subtask(11, "done")], status=status)
+    selected = a_plan_story(2, [a_plan_subtask(21)], blocked_by=[blocker.id])
+
+    assert unlanded_stale_blockers([blocker, selected], selected, branch_prefix=PREFIX, local_tips=set()) is None
 
 
 def test_stale_blockers_whose_tips_are_local_and_a_story_with_nothing_to_run_are_not_refused():

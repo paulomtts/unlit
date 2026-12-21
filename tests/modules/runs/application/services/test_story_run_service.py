@@ -189,7 +189,7 @@ def test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_ru
         run_story(w, B)
 
     assert (
-        raised.value.blockers, "branch is not a local branch" in str(raised.value), w.agent.launches,
+        raised.value.blockers, f"branch {branch(w, A2)} is not a local branch" in str(raised.value), w.agent.launches,
         w.run(run_id(w, B)), w.statuses()[A],
     ) == ((w.ids[A],), True, [], None, "in_progress")
 

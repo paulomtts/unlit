@@ -10,7 +10,8 @@ class StoryNotFoundError(ValueError):
 
 
 class StoryBlockedError(ValueError):
-    """A story run refused because a direct blocker of the story is still open.
+    """A story run refused because a direct blocker of the story is still open, or is not `done` on the board while
+    its last subtask's branch is not a local branch.
 
     `blockers` are `(id, title)` pairs; only their ids are kept, as `blockers`, in the order given. The message names
     the story and every blocker, then `advice`.
