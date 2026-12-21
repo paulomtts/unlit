@@ -55,7 +55,8 @@ class StoryCensusService:
         `WorkflowStepError` of it propagates), and the cut is that ref when it resolves, else `base_branch`. Then each
         blocker's tip is asked once, in order, whether it is an ancestor of the cut (`merge-base --is-ancestor`): one
         that is is dropped, and a check git cannot answer keeps the blocker. The story keeps its place, last, blocked by
-        the blockers left. The refs are judged as they are when this runs.
+        the blockers left. The refs are judged as they are when this runs, and nothing is fetched. Only a true merge
+        counts: a blocker whose work reached the cut by squash or rebase is kept.
         """
         if len(census.stories) < 2:
             return census
@@ -84,7 +85,11 @@ class StoryCensusService:
 
         `plan` is `without_landed` of `census`, or of `story_census` when `census` is `None`, and raises what they
         raise. `levels` are the plan's pending waves, none for a story with nothing to run; `tips` name `story` alone;
-        `keys` are `story_keys`. A story the census dropped plans nothing.
+        `keys` are `story_keys`. A story the census dropped plans nothing. A fresh story run calls this after its own
+        git refresh, so the judgment uses the refs its cut uses. A resumed story run calls it before the engine's
+        refresh and keeps that judgment, so a later fetch cannot flip it while the story's first branch may already sit
+        on the blocker's tip; a blocker merged on `origin` after the escalation and not fetched before the resume is
+        therefore still stacked on.
         """
         found = self.story_census(tree, story, root=root, branch_prefix=branch_prefix) if census is None else census
         plan = self.without_landed(found, root=root, base_branch=base_branch, branch_prefix=branch_prefix)
