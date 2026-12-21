@@ -1694,3 +1694,50 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   claim list that holds an integration branch, every live story of each milestone card listed follows that card, in
   census order; in one that holds none, the milestone card is dropped; a status control block stays sorted. Of the
   replayed scenarios it changes the 21 whose replay map row links here.
+
+## An open blocker in another milestone refuses the run
+
+- **`am`.** A story's `blocked_by` id outside its milestone is ignored everywhere a run plans: `topological_levels`
+  places the story as if it had no blocker, `blocker_tips` drops the id, and the story-run preflight never looks it
+  up. A story blocked by an open story of another milestone is dispatched at once, before its blocker is done.
+- **`unlit`.** `assert_no_open_outside_blockers` (`unlit/modules/runs/application/logic/outside_blockers.py`) reads
+  the board's root cards the preflight already holds. A story the run would dispatch whose direct blocker is a card
+  outside its milestone that still holds it back refuses the run with `StoryBlockedError`. Its message ends "they are
+  in another milestone; run them first" when every such blocker sits under a root card, else "they are outside this
+  milestone; run them first". A blocker is read as the board reads it: it no longer holds back when it is `done`,
+  `merged`, `canceled` or `archived`, or when it has children and each of them no longer holds back; an ancestor's
+  status is not read, so a `todo` card under a canceled milestone still holds back, as the board shows its dependent
+  `blocked`. The alternative, a blocker inheriting out of play from a canceled or archived ancestor as the census
+  does, was rejected: the run would start a story the board still shows blocked. An id naming no card of the board is
+  still ignored.
+- **Where it is judged.** A fresh or resumed milestone run, a fresh or resumed story run, the milestone and story dry
+  runs, and the board preflight and board dry run, each before any write. The board judges every open milestone up
+  front, so its preview and its run agree; a blocker under an open milestone the judged one waits for through
+  `blocked_by`, directly or through other open milestones, is not judged there, since the board runs that milestone
+  first and runs the judged one only once it ended `done`. A milestone that is not open is never waited for, so an
+  open story under a milestone marked `done` or `merged` by hand still refuses its dependents.
+- **Not built.** A board run does not order milestones by blocks between their stories: two milestones the board would
+  run side by side, one with a story blocked by an open story of the other, refuse the board run. Ordering board
+  milestones by story-level blocks is a design the owner has not asked for; until then, add a milestone-level block
+  (`unlit block <milestone> --by <milestone>`).
+- **Limit: a `done` outside blocker stacks nothing.** A `done` blocker inside the milestone is the base its dependent
+  stacks on; a `done` blocker outside it only lets the story run, and the story still starts from the run's base
+  branch, without the blocker's code unless that code is already in the base. This is no regression: `am` stacked
+  nothing either. The owner can set the blocker `merged` once its milestone's integrate branch is in the base, or
+  add a milestone-level block so the board stacks the dependent milestone on the blocker milestone's integrate
+  branch.
+- **Open.** A subtask blocked from outside its story's milestone, and a card run's own outside blockers, are not
+  judged.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_ignores_a_blocker_outside_the_milestone:9388`
+  (its outside blocker is open; test map row `deviation`). No recording has a blocker outside its milestone. The
+  `unlit` pins are `tests/modules/runs/application/logic/test_outside_blockers.py`,
+  `test_milestone_preflight_service.py::test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git`,
+  `test_story_preflight_service.py::test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_milestone_run_beside_it_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_closed_milestone_it_names_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_a_milestone_it_waits_for_through_another_is_not_refused` and
+  `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
+  `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
+- **Commit.** Branch `fix/plan-cross-milestone-blocks`.
+- **Milestone 5.** The replay need expect nothing.

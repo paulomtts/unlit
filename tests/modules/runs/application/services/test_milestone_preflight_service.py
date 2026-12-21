@@ -428,6 +428,33 @@ def test_a_live_claim_refuses_before_git_naming_its_holder(claim):
     )
 
 
+@pytest.mark.parametrize("act, story_run", [
+    pytest.param(fresh, None, id="a fresh run"),
+    pytest.param(resumed, False, id="a resumed milestone run"),
+    pytest.param(resumed, True, id="a resumed story run"),
+])
+def test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git(act, story_run):
+    w = a_board(story(1), [CardSeed(ELSEWHERE), *story(5, milestone=ELSEWHERE)], story(2, blocked_by=["Story 5"]))
+    if story_run is not None:
+        an_escalated_run(w, story_id=w.ids["Story 2"] if story_run else None)
+
+    error = refused(w, StoryBlockedError, act)
+
+    assert (error.story_id, error.blockers, str(error)) == (
+        w.ids["Story 2"], (w.ids["Story 5"],),
+        f'story "Story 2" ({w.ids["Story 2"]}) is blocked by "Story 5" ({w.ids["Story 5"]})'
+        " — they are in another milestone; run them first",
+    )
+
+
+def test_a_story_blocked_by_a_done_story_of_another_milestone_runs():
+    w = a_board(story(1), [CardSeed(ELSEWHERE), *story(5, status="done", milestone=ELSEWHERE)], story(2, blocked_by=["Story 5"]))
+
+    pre = refreshed(w)
+
+    assert wave_ids(pre.levels) == [[w.ids["Story 1"], w.ids["Story 2"]]]
+
+
 def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
     w = a_board(story(1, subtasks=2, first_status="done"))
     done = card_claim(w.ids["Story 1 subtask 1"])

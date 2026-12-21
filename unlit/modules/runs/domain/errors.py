@@ -10,18 +10,15 @@ class StoryNotFoundError(ValueError):
 
 
 class StoryBlockedError(ValueError):
-    """A story run refused because a direct blocker of the story is still open, or is not `done` on the board while
-    its last subtask's branch is not a local branch.
+    """A run, fresh or resumed, of a story or of a milestone or board holding it, refused because a direct blocker of
+    the story is still open, or is not `done` on the board while its last subtask's branch is not a local branch.
 
     `blockers` are `(id, title)` pairs; only their ids are kept, as `blockers`, in the order given. The message names
-    the story and every blocker, then `advice`.
+    the story and every blocker, then ends with `advice`.
     """
 
     def __init__(
-        self,
-        story_id: str,
-        story_title: str,
-        blockers: Sequence[tuple[str, str]],
+        self, story_id: str, story_title: str, blockers: Sequence[tuple[str, str]], *,
         advice: str = "run them first, or run the milestone",
     ) -> None:
         self.story_id = story_id

@@ -707,7 +707,7 @@ Not built here:
 | `test_preflight_story_refuses_a_story_with_an_open_blocker_before_anything_is_written:9316` | reshaped | `SY::test_an_open_blocker_refuses_before_any_lookup_or_claim_leaving_nothing_behind` | rows `todo`, `started`; `_run_dirs() == []` is the store's events, the same before and after; no claim read is a holder on every key still giving `StoryBlockedError` |
 | `test_preflight_story_refuses_a_blocker_brd_reports_as_blocked:9343` | reshaped | `SY::test_a_blocker_the_board_derives_as_blocked_is_open_and_only_the_direct_one_is_named` | `unlit`'s own board derives the status |
 | `test_preflight_story_names_every_open_blocker_and_looks_up_no_branch:9363` | reshaped | `SY::test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_is_not_asked` | git's own trace names no lookup |
-| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | reshaped | `SY::test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` | no lookup is none in git's own trace |
+| `test_preflight_story_ignores_a_blocker_outside_the_milestone:9388` | deviation | `SY::test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind`, `SY::test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` | an open outside blocker refuses; only a released one is ignored, with no lookup in git's own trace; see [engine-deviations.md](../engine-deviations.md#an-open-blocker-in-another-milestone-refuses-the-run) |
 | `test_preflight_story_with_nothing_to_run_is_not_refused_for_an_open_blocker:9409` | reshaped | `SY::test_a_story_with_nothing_to_run_is_not_refused_for_an_open_blocker` | rows `done/done`, `todo/done` |
 | `test_preflight_story_counts_a_blocker_listed_twice_once:9432` | reshaped | `SB::test_a_blocker_named_twice_gives_its_tip_once` | `unlit`'s board keeps one edge per pair, so the stories are given to `blocker_tips` |
 | `test_preflight_story_reads_blocker_statuses_case_insensitively:9450` | reshaped | `SB::test_only_a_done_blocker_with_subtasks_gives_a_tip` | row `a done blocker in any case gives its last subtask's branch`; `unlit`'s board stores a status in lower case only, so the stories are given to `blocker_tips` |
@@ -820,7 +820,7 @@ Not built here:
 | `SB::test_an_open_blocker_refuses_naming_every_open_blocker_in_census_order` | every open status refuses, naming every open blocker in census order |
 | `SB::test_a_story_with_nothing_to_run_is_carried_alone_and_never_refused` | a story with nothing to run is carried alone, even with an open blocker |
 | `SB::test_only_a_done_blocker_with_subtasks_gives_a_tip` | `merged`, `canceled`, `archived` and subtask-less blockers give no tip; `Done` in any case does |
-| `SB::test_a_blocker_outside_the_stories_is_ignored` | a blocker id outside the milestone is ignored |
+| `SB::test_a_blocker_outside_the_stories_is_ignored` | a blocker id outside the milestone is ignored by `blocker_tips`; `assert_no_open_outside_blockers` judges it ([deviation](../engine-deviations.md#an-open-blocker-in-another-milestone-refuses-the-run)) |
 | `SB::test_a_blocker_named_twice_gives_its_tip_once` | a blocker named twice is looked up once |
 | `SB::test_restricted_stories_keeps_a_done_blocker_only_when_its_tip_is_local` | only a local tip keeps its blocker; the inputs are unchanged |
 | `SB::test_kept_blockers_follow_census_order_not_the_blocked_by_order` | kept blockers in census order |

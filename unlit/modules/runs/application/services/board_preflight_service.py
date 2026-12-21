@@ -6,7 +6,9 @@ from unlit.modules.runs.application.logic.assert_card_shape import assert_card_s
 from unlit.modules.runs.application.logic.board_claims import board_claims
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
+from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
+from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
@@ -48,9 +50,11 @@ class BoardPreflightService:
         "refs/heads/<branch>")`, before any milestone's blockers are judged; `MilestoneBlockersError` for the first
         open milestone left with two or more blockers to stack on; `CardShapeError`, with `assert_card_shape`'s text,
         for the first open milestone in level order whose stories are misshapen, or `CensusOrderError` for a cycle
-        among a judged story's subtasks, a milestone that is not open never being judged; then, only when a milestone
-        is open, `ClaimedError`, the clock read once, when another run's live lease holds one of the open milestones'
-        claim keys, asked in level order.
+        among a judged story's subtasks, a milestone that is not open never being judged; `StoryBlockedError` for the
+        first open milestone in level order with a story it would run whose blocker elsewhere on the board is open, as
+        `assert_no_open_outside_blockers` judges it, the open milestones it waits for through `blocked_by`, directly or
+        through other open milestones, never judged; then, only when a milestone is open, `ClaimedError`, the clock
+        read once, when another run's live lease holds one of the open milestones' claim keys, asked in level order.
 
         `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
@@ -75,7 +79,7 @@ class BoardPreflightService:
 
         `RunRecords` and the clock are never read, and nothing is written through any port: the board is read once,
         and each unlanded, not open direct blocker's integrate branch is looked up once, as `ref_exists(root,
-        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `CardShapeError`, with the same texts, and the
+        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `StoryBlockedError`, with the same texts, and the
         answer is the `BoardPreflight` `preflight` answers for the same board when no claim is held.
         """
         if max_concurrent < 1:
@@ -93,6 +97,10 @@ class BoardPreflightService:
         bases = milestone_bases(all_roots, prefixes, local, base_branch)
         for card in milestones:
             assert_card_shape(card)
+        for card in milestones:
+            assert_no_open_outside_blockers(
+                all_roots, card, flatten_milestone(card).stories, waits_for=_waited_for(card, milestones),
+            )
         return BoardPreflight(
             root=root,
             base_branch=base_branch,
@@ -105,3 +113,15 @@ class BoardPreflightService:
                 {"level": index, "milestones": [card.id for card in level]} for index, level in enumerate(levels)
             ],
         )
+
+
+def _waited_for(card: CardNode, milestones: list[CardNode]) -> set[str]:
+    by_id = {milestone.id: milestone for milestone in milestones}
+    waited: set[str] = set()
+    pending = list(card.blocked_by)
+    while pending:
+        blocker = pending.pop()
+        if blocker in by_id and blocker not in waited:
+            waited.add(blocker)
+            pending.extend(by_id[blocker].blocked_by)
+    return waited

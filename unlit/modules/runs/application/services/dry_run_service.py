@@ -9,6 +9,7 @@ from unlit.modules.runs.application.logic.dry_run_plan import compute_dry_run_pl
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
 from unlit.modules.runs.application.logic.find_story import find_story
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
+from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
@@ -35,13 +36,15 @@ class DryRunService:
         `root`, both before the board is read; `BoardError` from the roots, read once; `MilestoneNotFoundError`;
         `BoardError` from the milestone's tree, read once; `CensusOrderError` for a sibling cycle;
         `DependencyCycleError` for a blocker cycle; `CardShapeError` when any story of the milestone is misshapen, every
-        problem of the milestone in the one message. Git is never asked.
+        problem of the milestone in the one message; `StoryBlockedError` for a story it would run whose blocker outside
+        the milestone is open, as `assert_no_open_outside_blockers` judges it. Git is never asked.
         """
         if max_concurrent < 1:
             raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
-        found = find_milestone(self._board.roots(repo_dir=root), milestone)
+        roots = self._board.roots(repo_dir=root)
+        found = find_milestone(roots, milestone)
         tree = self._board.tree(found.id, repo_dir=root)
         census = flatten_milestone(tree)
         payload = dry_run_payload(
@@ -49,6 +52,7 @@ class DryRunService:
             max_concurrent=max_concurrent,
         )
         assert_card_shape(tree)
+        assert_no_open_outside_blockers(roots, tree, census.stories)
         return payload
 
     def story(self, story: str, *, root: Path, base_branch: str, branch_prefix: str) -> dict[str, Any]:
@@ -65,9 +69,10 @@ class DryRunService:
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
-        match = find_story(self._board.roots(repo_dir=root), story)
+        roots = self._board.roots(repo_dir=root)
+        match = find_story(roots, story)
         tree = self._board.tree(match.milestone.id, repo_dir=root)
-        plan = self._census.story_census(tree, match.story, root=root, branch_prefix=branch_prefix)
+        plan = self._census.story_census(tree, match.story, roots, root=root, branch_prefix=branch_prefix)
         preview = compute_dry_run_plan(
             plan.stories, repo_dir=root, branch_prefix=branch_prefix, base_branch=base_branch, max_concurrent=1,
         )
