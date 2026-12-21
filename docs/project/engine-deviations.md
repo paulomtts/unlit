@@ -1662,7 +1662,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_comment_outbox_service.py::test_two_story_runs_flushing_one_milestone_comment_at_once_post_it_once`
   and
   `tests/modules/workflow/application/services/test_worktree_service.py::test_two_story_runs_on_one_repository_add_their_worktrees_one_at_a_time_under_its_git_lock`.
-- **Commit.** `COMMIT_SHA` (the keys and their tests).
+- **Commit.** `047e0848` (the keys, their tests and the replay's rewrite), `eaf0a5f6` (two story runs flush and add
+  worktrees side by side).
 - **Milestone 5.** The replay expects it as `story-cards-claimed` (`tests/scenario/replay_expected.py`): in a recorded
   claim list that holds an integration branch, every live story of each milestone card listed follows that card, in
   census order; in one that holds none, the milestone card is dropped; a status control block stays sorted. Of the

@@ -559,6 +559,20 @@ unlit reset RUN_ID                                   # close a run nobody is dri
 - A run **escalates** when it needs you: read `unlit status` and `unlit logs`, fix the cause, then `unlit resume`.
 - Runs are recorded in `runs.db` in the data directory; `unlit backup` copies it safely while runs are live.
 
+**What a run claims.** A live run holds claims on cards and branches. A second run that needs one of them is refused
+with `ClaimedError` (exit code 3) before it writes anything. A claim ends with its run's process.
+
+| Run | Claims |
+|---|---|
+| `unlit run --card C` | `card:C` |
+| `unlit run --story S` | `card:S`, and the card and branch of every remaining subtask of `S`; not the milestone, no integrate branch |
+| `unlit run --milestone M` | `card:M`, every story of `M`, every remaining subtask, and `branch:<prefix>-integrate` |
+| `unlit run --board` | the claims of `--milestone` for each milestone it runs |
+| `unlit resume RUN_ID` | the same set as the run's kind, worked out again from the board |
+
+So two story runs of one milestone run side by side, while a milestone run and a story run of that milestone refuse
+each other. A subtask already `done`, and every subtask of a closed story, adds no claim.
+
 ### The shape a run accepts
 
 A **milestone** is a root card (a card with no parent), its **stories** are its children, and a story's **subtasks**

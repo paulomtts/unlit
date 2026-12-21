@@ -1,6 +1,8 @@
 # Story runs claim their whole milestone: design note
 
-Date: 2026-12-21. Status: proposal. Nothing here is built.
+Date: 2026-12-21. Status: decided. The owner chose option 3 on 2026-12-21, and it is built on the branch
+`fix/story-run-claims-story-only`. See the section "A story run claims its story, and a milestone run claims every
+story" in `docs/project/engine-deviations.md`.
 
 ## The problem
 
@@ -65,9 +67,9 @@ I checked what two story runs of one milestone share. Most of it is already safe
    of the same milestone always collide, even when the story has no work left. This keeps the old
    "milestone run versus story run" guarantee intact in every case.
 
-## Recommendation
+## Recommendation and decision
 
-Option 3. It allows parallel story runs, which is what the Nomica work needs. It keeps a milestone run
+Option 3. The owner chose it. It allows parallel story runs, which is what the Nomica work needs. It keeps a milestone run
 and any story run of that milestone apart, as today. It is still small: two key lists and their tests.
 Record it in `docs/project/engine-deviations.md`, since it differs from `am`, and in the README claims
 table.
@@ -86,5 +88,7 @@ table.
 - **Reading runs by milestone.** A story run is recorded as a `milestone` run of its milestone. Two live
   runs can then show the same `milestone_id` in `unlit runs`. I found no code that assumes one live run
   per milestone, but `unlit runs` and `unlit status` should be checked by hand.
-- **Frozen recordings.** `tests/scenario/` does not cover two story runs of one milestone, so no
-  recording changes. The replay must still pass.
+- **Frozen recordings.** No recording covers two story runs of one milestone. But 21 replayed recordings
+  hold the claim list of a milestone, board or story run, and the new keys differ from them. The recordings stay as
+  they are. The replay expects the difference through a new rewrite, `story-cards-claimed`, in
+  `tests/scenario/replay_expected.py`.
