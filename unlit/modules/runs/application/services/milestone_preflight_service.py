@@ -8,6 +8,7 @@ from unlit.modules.runs.application.logic.find_milestone import find_milestone
 from unlit.modules.runs.application.logic.find_run_milestone import find_run_milestone
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride, with_harness_override
+from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.logic.plan_levels import plan_levels
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.story_tips import story_tips
@@ -78,9 +79,11 @@ class MilestonePreflightService:
         run whose milestone is not on the board; for a resumed story run, `NotResumableError` when its story is no
         longer a child of the milestone; `CensusOrderError` or `DependencyCycleError` for a cycle; `CardShapeError`,
         with `assert_card_shape`'s text, for a misshapen story: a fresh run and a resumed milestone run judge every
-        story of the milestone, a resumed story run its own story alone, a misshapen sibling being no refusal; for a
-        resumed story run, `StoryBlockedError` for a blocker reopened since; then `ClaimedError`, the clock read once,
-        when another run's live lease claims one of the run's keys (a resume's own claims are never a conflict).
+        story of the milestone, a resumed story run its own story alone, a misshapen sibling being no refusal;
+        `StoryBlockedError` for a story it would run whose blocker in another milestone of the board is open, as
+        `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a blocker reopened since; then
+        `ClaimedError`, the clock read once, when another run's live lease claims one of the run's keys (a resume's own
+        claims are never a conflict).
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
@@ -110,7 +113,9 @@ class MilestonePreflightService:
         roots = self._board.roots(repo_dir=root)
         milestone_card = find_milestone(roots, milestone) if resumed is None else find_run_milestone(roots, resumed)
         tree = self._board.tree(milestone_card.id, repo_dir=root)
-        plan, levels, tips, keys = self._plan(tree, resumed, root=root, base_branch=base_branch, branch_prefix=branch_prefix)
+        plan, levels, tips, keys = self._plan(
+            tree, resumed, roots, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
+        )
         holder = self._records.live_claim(keys, excluding=None if resumed is None else resumed.id)
         if holder is not None:
             raise ClaimedError(holder, self._clock.now())
@@ -167,13 +172,15 @@ class MilestonePreflightService:
         )
 
     def _plan(
-        self, tree: CardNode, resumed: Run | None, *, root: Path, base_branch: str, branch_prefix: str,
+        self, tree: CardNode, resumed: Run | None, roots: Sequence[CardNode], *, root: Path, base_branch: str,
+        branch_prefix: str,
     ) -> tuple[Census, list[list[PlannedStory]], list[dict[str, str]], list[str]]:
         story_id = None if resumed is None else resumed.config.story_id
         if resumed is None or story_id is None:
             plan = flatten_milestone(tree)
             levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             assert_card_shape(tree)
+            assert_no_open_outside_blockers(roots, tree, plan.stories)
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix)
         story_card = next((card for card in tree.children if card.id == story_id), None)
@@ -181,4 +188,6 @@ class MilestonePreflightService:
             raise NotResumableError(
                 f"run {resumed.id!r} runs story {story_id}, and milestone {tree.id} has no story card with that id"
             )
-        return self._stories.story_plan(tree, story_card, root=root, base_branch=base_branch, branch_prefix=branch_prefix)
+        return self._stories.story_plan(
+            tree, story_card, roots, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
+        )

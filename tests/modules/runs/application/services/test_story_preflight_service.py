@@ -197,8 +197,8 @@ def census_of(w: Wired, n: int) -> Census:
     """The story census of `Story <n>`, cut from the board as it is now."""
     ports = w.app.ports.runs
     return StoryCensusService(ports.steps).story_census(
-        ports.board.tree(w.ids[MILESTONE], repo_dir=REPO), ports.board.tree(card(w, n), repo_dir=REPO), root=REPO,
-        branch_prefix=PREFIX,
+        ports.board.tree(w.ids[MILESTONE], repo_dir=REPO), ports.board.tree(card(w, n), repo_dir=REPO),
+        ports.board.roots(repo_dir=REPO), root=REPO, branch_prefix=PREFIX,
     )
 
 
@@ -594,13 +594,26 @@ def test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_
 
 
 def test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup():
-    w = a_board([CardSeed(ELSEWHERE)], story(5, milestone=ELSEWHERE), story(1, blocked_by=[5]))
+    w = a_board([CardSeed(ELSEWHERE)], story(5, status="done", milestone=ELSEWHERE), story(1, blocked_by=[5]))
     selected = card(w, 1)
 
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(selected, [])], RootPlan("base", "main", ()), REFRESH,
+    )
+
+
+def test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind():
+    w = a_board([CardSeed(ELSEWHERE)], story(5, milestone=ELSEWHERE), story(1, blocked_by=[5]))
+    blocker, selected = card(w, 5), card(w, 1)
+
+    error = refused(w, StoryBlockedError, selected)
+
+    assert (error.story_id, error.blockers, str(error)) == (
+        selected,
+        (blocker,),
+        f'story "Story 1" ({selected}) is blocked by "Story 5" ({blocker}) — they are in another milestone; run them first',
     )
 
 

@@ -524,6 +524,22 @@ def test_a_story_with_nothing_to_run_previews_no_level(story_status, subtask_sta
     }
 
 
+@pytest.mark.parametrize("preview", [
+    pytest.param(lambda w: milestone_preview(w, "<Milestone 2>"), id="a milestone preview"),
+    pytest.param(lambda w: a_story_preview(w, "<Story 2>"), id="a story preview"),
+])
+def test_a_preview_refuses_an_open_blocker_in_another_milestone(preview):
+    w = milestones(a_milestone(1), [
+        CardSeed("Milestone 2"), CardSeed("Story 2", parent="Milestone 2", blocked_by=["Story 1"]),
+        CardSeed("Story 2 subtask 1", parent="Story 2"),
+    ])
+
+    with leaving_nothing(w), pytest.raises(StoryBlockedError) as caught:
+        preview(w)
+
+    assert (caught.value.story_id, caught.value.blockers) == (w.ids["Story 2"], (w.ids["Story 1"],))
+
+
 def test_a_story_preview_refuses_an_open_blocker_before_any_lookup():
     w = two_stories([
         CardSeed("Story T: cells", parent=MILESTONE_TITLE, blocked_by=["Story A: rows"]),

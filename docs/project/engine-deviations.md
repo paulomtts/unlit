@@ -1636,3 +1636,25 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
   run's entry and the run's default), `8fc5d45c` (a step's time limit).
 - **Milestone 5.** The replay need expect nothing.
+
+## An open blocker in another milestone refuses the run
+
+- **`am`.** A story's `blocked_by` id outside its milestone is ignored everywhere a run plans: `topological_levels`
+  places the story as if it had no blocker, `blocker_tips` drops the id, and the story-run preflight never looks it
+  up. A story blocked by an open story of another milestone is dispatched at once, before its blocker is done.
+- **`unlit`.** `assert_no_open_outside_blockers` (`unlit/modules/runs/application/logic/outside_blockers.py`) reads
+  the board's root cards the preflight already holds. A story the run would dispatch whose direct blocker is a card of
+  another milestone, neither finished (`done`, `merged`) nor out of play (`canceled`, `archived`), refuses the run
+  with `StoryBlockedError`, its message ending "they are in another milestone; run them first". It is judged by a
+  fresh or resumed milestone run, a fresh or resumed story run, and the milestone and story dry runs; a board run meets
+  it when the milestone is started, so that milestone ends `escalated` with the refusal. A finished or out-of-play
+  outside blocker is satisfied and stacks nothing; an id naming no card of the board is still ignored.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_ignores_a_blocker_outside_the_milestone:9388`
+  (its outside blocker is open). No recording has a blocker outside its milestone. The `unlit` pins are
+  `tests/modules/runs/application/logic/test_outside_blockers.py`,
+  `test_milestone_preflight_service.py::test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git`,
+  `test_story_preflight_service.py::test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind`
+  and `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
+  `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
+- **Commit.** Branch `fix/plan-cross-milestone-blocks`.
+- **Milestone 5.** The replay need expect nothing.
