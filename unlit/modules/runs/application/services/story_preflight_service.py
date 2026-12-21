@@ -68,8 +68,9 @@ class StoryPreflightService:
         its record: a `started` milestone run of the story's milestone, one story at a time, its `story_id` the story,
         with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit wait, checker
         (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when it is not
-        given). The plan holds the story last, after the done direct blockers whose tip is a local branch; a story out
-        of play plans nothing and one with nothing left to run plans no wave, and neither is refused. `resumed` is `None`.
+        given). The plan holds the story last, after the done or stale (`blocker_tips`) direct blockers whose tip is a
+        local branch; a story out of play plans nothing and one with nothing left to run plans no wave, and neither is
+        refused. `resumed` is `None`.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")

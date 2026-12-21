@@ -26,10 +26,11 @@ class StoryCensusService:
         `tree`'s census is taken whole first: `CensusOrderError` for a sibling cycle, `DependencyCycleError` for a
         blocker cycle anywhere in it, even one `story` is not part of. Then `CardShapeError`, with `assert_card_shape`'s
         text, when `story` alone has a shape a run would plan wrongly, a misshapen sibling being no refusal. A `story`
-        the census dropped (out of play) gives no stories and asks no git. An open blocker is `StoryBlockedError` before
-        any git. Then each done blocker's tip is looked up once, in order, as `refs/heads/<tip>` in the repository at
-        `root`, so only a local branch counts; a blocker whose tip is not local is dropped, and a `WorkflowStepError` of
-        the lookup propagates. The stories are the kept blockers, each with no `blocked_by`, then `story` blocked by them.
+        the census dropped (out of play) gives no stories and asks no git. An open blocker (`blocker_tips`) is
+        `StoryBlockedError` before any git; a stale one counts as done. Then each done blocker's tip is looked up once,
+        in order, as `refs/heads/<tip>` in the repository at `root`, so only a local branch counts; a blocker whose tip
+        is not local is dropped, and a `WorkflowStepError` of the lookup propagates. The stories are the kept blockers,
+        each with no `blocked_by`, then `story` blocked by them.
         """
         full = flatten_milestone(tree)
         assert_no_blocker_cycles(full.stories)

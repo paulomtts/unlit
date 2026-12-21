@@ -35,6 +35,26 @@ def test_an_open_blocker_refuses_naming_every_open_blocker_in_census_order(statu
     assert (raised.value.story_id, raised.value.blockers) == (selected.id, (first.id, second.id))
 
 
+@pytest.mark.parametrize("status", ["todo", "in_progress", "started"])
+def test_a_blocker_whose_every_subtask_is_done_is_not_open_and_gives_its_tip(status):
+    stale = a_plan_story(1, [a_plan_subtask(11, "done"), a_plan_subtask(12, "Done")], status=status)
+    selected = a_plan_story(2, [a_plan_subtask(21)], blocked_by=[stale.id])
+    stories = [stale, selected]
+
+    tips = blocker_tips(stories, selected, branch_prefix=PREFIX)
+
+    assert (tips, edges(restricted_stories(stories, selected, branch_prefix=PREFIX, local_tips=set(tips)))) == (
+        [tip_of(stale)], [(stale.id, []), (selected.id, [stale.id])],
+    )
+
+
+def test_a_canceled_blocker_whose_every_subtask_is_done_gives_no_tip():
+    canceled = a_plan_story(1, [a_plan_subtask(11, "done")], status="canceled")
+    selected = a_plan_story(2, [a_plan_subtask(21)], blocked_by=[canceled.id])
+
+    assert blocker_tips([canceled, selected], selected, branch_prefix=PREFIX) == []
+
+
 def test_a_story_with_nothing_to_run_is_carried_alone_and_never_refused():
     open_blocker = a_plan_story(1, [a_plan_subtask(11)])
     selected = a_plan_story(2, [a_plan_subtask(21, "done")], blocked_by=[open_blocker.id])
