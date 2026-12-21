@@ -1657,5 +1657,5 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `test_a_blocker_merged_into_the_local_base_only_is_kept_once_the_refresh_fetches_origin` (same file) and
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`.
 - **Commit.** `0317608` (a done blocker the base holds is dropped), `50fae21` (judged against the ref the story is cut
-  from).
+  from), `d2fe0ae` (judged after the story run's git refresh).
 - **Milestone 5.** The replay need expect nothing.
