@@ -1,15 +1,14 @@
 """The `integrate` cases of the steps' seam recording, each mapped: the refused ones replayed on `IntegrateService` over
 an empty `FakeGitPort`, and the one recorded call of each called case replayed on `IntegrateService` or
-`MergeGateService` over `FakeGitPort` and `FakeFiles`, git's answers scripted by hand, the case folder `/case`."""
+`MergeGateService` over `FakeGitPort` and the real files and repository lock of a wired program, git's answers scripted
+by hand, the case folder `case` under the sandbox."""
 
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
-from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_repository_lock import FakeRepositoryLock
+from tests.fakes.edges import SANDBOX
 from tests.modules.workflow.application.services.integrate_answers import (
     CONFLICT_MESSAGE,
     MARKED,
@@ -27,6 +26,7 @@ from tests.modules.workflow.application.services.integrate_answers import (
     unmerged,
     unregistered,
 )
+from tests.modules.workflow.application.wired import Wired, no_wait_lock, wired
 from tests.modules.workflow.steps_recording import CASES, Case, cases, expand
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
 from unlit.modules.workflow.application.services.merge_gate_service import MergeGateService
@@ -34,9 +34,9 @@ from unlit.modules.workflow.application.services.stale_base_service import Stale
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.domain.errors import GitError
 
-FOLDER = Path("/case")
-REPO = "/case/repo"
-WT = "/case/integrate-wt"
+FOLDER = SANDBOX / "case"
+REPO = f"{FOLDER}/repo"
+WT = f"{FOLDER}/integrate-wt"
 REFUSED = frozenset({
     "integrate.bad_arguments_raise_before_any_git_invocation_empty_tip",
     "integrate.bad_arguments_raise_before_any_git_invocation_blank_tip",
@@ -154,8 +154,8 @@ def value(argument: Any) -> Any:
     return expand(argument, FOLDER)
 
 
-def answered(git: FakeGitPort, files: FakeFiles, step: dict[str, Any]) -> dict[str, Any]:
-    lock = FakeRepositoryLock()
+def answered(w: Wired, step: dict[str, Any]) -> dict[str, Any]:
+    git, files, lock = w.fakes.git, w.app.ports.workflow.files, no_wait_lock(w)
     gate = MergeGateService(git, files)
     targets = {
         "merge_tip": IntegrateService(git, WorktreeService(git, files, lock, StaleBaseService(git, lock))).merge_tip,
@@ -171,11 +171,11 @@ def answered(git: FakeGitPort, files: FakeFiles, step: dict[str, Any]) -> dict[s
 
 @pytest.mark.parametrize("case", selected(REFUSED))
 def test_a_refused_case_answers_what_am_recorded(case: Case):
-    git = FakeGitPort()
+    w = wired()
     (step,) = case.given["do"]
 
-    assert [answered(git, FakeFiles(), step)] == case.returned
-    assert git.calls == []
+    assert [answered(w, step)] == case.returned
+    assert w.fakes.git.calls == []
 
 
 @pytest.mark.parametrize("case", selected(CALLED))
@@ -183,8 +183,7 @@ def test_a_called_case_runs_the_calls_am_recorded(case: Case):
     ((index, calls),) = case.observed["git_calls"].items()
     step = [each for each in case.given["do"] if "call" in each][int(index)]
     answers, held, folders = SCRIPTS[case.id]
-    git = FakeGitPort(answers)
-    files = FakeFiles(files={Path(WT) / name: body for name, body in held.items()}, folders=[Path(each) for each in folders])
+    w = wired(git=answers, files={Path(WT) / name: body for name, body in held.items()}, folders=[Path(each) for each in folders])
 
-    assert answered(git, files, step) == expand(case.returned[int(index)], FOLDER)
-    assert git.calls == expand(calls, FOLDER)
+    assert answered(w, step) == expand(case.returned[int(index)], FOLDER)
+    assert w.fakes.git.calls == expand(calls, FOLDER)

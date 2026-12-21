@@ -4,9 +4,9 @@ Source: card `175188b8`; the steps' seam recording, `tests/scenario/recordings/s
 `74cc2a0` (format 1); its 48 cases whose `call` is `worktree`. The `am` tests behind them are mapped in
 [test_worktree.md](test_worktree.md).
 
-`R` replays a case over `FakeGitPort` and `FakeFiles`, asserting each answer (the returned value, or the raised class
+`R` replays a case over `FakeGitPort`, the real files and the real repository lock, asserting each answer (the returned value, or the raised class
 and whole message) and the recorded `all_git_calls` and `git_calls` against `FakeGitPort.calls`. Its lock cases script
-`FakeGitPort` as a fresh repository, put a `holding` step's path in `FakeRepositoryLock.busy` for its inner steps, and
+`FakeGitPort` as a fresh repository, hold the real git lock of a `holding` step's path elsewhere for its inner steps, and
 assert each answer and the recorded `finished`. `GR` replays a case
 on real git through `GitCli`, a fresh folder under `tmp_path` standing for `<case>`; the missing-git case's `PATH`
 becomes `GitCli`'s `executable`.
@@ -16,7 +16,7 @@ becomes `GitCli`'s `executable`.
 1. **The real-git cases are not replayed.** 21 cases build a real repository and run `ensure` on it; `ensure` is a
    service and no tier may run it over the real adapter, so each is proved in two halves, as its row's note says
    ([test_worktree.md, Finding 1](test_worktree.md#findings)). Milestone 5.
-2. **The lock cases.** 8 cases observe threads and the repository lock. 2 are replayed over `FakeRepositoryLock` by
+2. **The lock cases.** 8 cases observe threads and the repository lock. 2 are replayed over the real repository lock by
    `R::test_a_lock_case_answers_what_am_recorded`; the 6 others build real repositories or run real threads and observe
    the real lock (`locks_free`, `overlap_peak`), so each is proved in halves by the `S` rows and the `HL` test its row
    names ([test_worktree.md, Finding 5](test_worktree.md#findings)). Milestone 5.

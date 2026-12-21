@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.workflow.application.helpers import step_parts
+from tests.modules.workflow.application.wired import REPO as REPO_PATH
+from tests.modules.workflow.application.wired import wired
 from unlit.modules.workflow.contract import CheckRef, GitFailed, RefChecked, StepRefused
 from unlit.modules.workflow.domain.errors import GitError
 
-REPO = "/abs/repo"
+REPO = str(REPO_PATH)
 VERIFY = ("-C", REPO, "rev-parse", "--verify", "--quiet", "refs/heads/main")
 MAIN_ABSENT = GitError("no output", argv=list(VERIFY), exit_code=1)
 VERIFY_BROKE = GitError("fatal: not a git repository (or any of the parent directories): .git", argv=list(VERIFY), exit_code=128)
@@ -33,6 +34,6 @@ CHECK_REF = [
 
 @pytest.mark.parametrize("given, when, then, calls", CHECK_REF)
 def test_check_ref(given, when, then, calls):
-    parts = step_parts(given)
+    w = wired(git=given)
 
-    assert (parts.controller.check_ref(when), [tuple(call) for call in parts.git.calls]) == (then, calls)
+    assert (w.workflow.check_ref(when), [tuple(call) for call in w.fakes.git.calls]) == (then, calls)

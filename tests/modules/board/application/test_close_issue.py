@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -45,7 +45,7 @@ from unlit.modules.board.contract import (
 )
 from unlit.modules.board.domain.status import CLOSE_REASONS
 
-HERE = Path("/r/home")
+HERE = ROOT
 THEN = datetime.fromisoformat(LATER)
 I1 = an_issue_value(id=I1_ID, title="Q", body="the body", created_at=OLD)
 SHUT = an_issue_value(id=I1_ID, title="Q", body="the body", status="closed", close_reason="wontfix", created_at=OLD)
@@ -75,7 +75,7 @@ def _closed(issue, reason: str):
     pytest.param({**_home(), "cards": ((HOME.id, C1),), "edges": ((C1_ID, I1_ID),)}, CloseIssue(HERE, I1_ID, "resolved"),
                  Closed(an_issue_detail(_closed(I1, "resolved"), blocks=(BlockedCard(C1_ID, "Work"),))),
                  id="the cards it blocks are still listed"),
-    pytest.param({**_home(), "current": None}, CloseIssue(Path("/elsewhere"), I1_ID, "meh"), Outside("/elsewhere"),
+    pytest.param(_home(), CloseIssue(Path("/elsewhere"), I1_ID, "meh"), Outside("/elsewhere"),
                  id="outside every project, before the reason"),
     pytest.param(_home(), CloseIssue(HERE, I1_ID, "meh"), Unreasoned("meh"),
                  id="a bad reason (brd test_issues.py:32, test_cli_issues.py:50)"),

@@ -1,12 +1,11 @@
 import pytest
 
+from tests.fakes.edges import SANDBOX
 from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_repository_lock import FakeRepositoryLock
 from tests.modules.workflow.application.services.worktree_answers import (
     ANCESTOR,
     BASE,
     BEHIND,
-    BUSY,
     LIST,
     LOCAL_REF,
     LOCK,
@@ -22,14 +21,18 @@ from tests.modules.workflow.application.services.worktree_answers import (
     UPDATE_REF,
     VERIFY_LOCAL,
     VERIFY_ORIGIN,
+    Watched,
+    journal,
     merge,
     porcelain,
     status,
 )
+from tests.modules.workflow.application.wired import lock_path, no_wait_lock, wired
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.domain.errors import GitError, RepositoryLockTimeoutError
 
-SPACED = "/abs/base wt"
+SPACED = str(SANDBOX / "base wt")
+BUSY = RepositoryLockTimeoutError(f"timed out after 0s waiting for the git lock {lock_path(REPO)}", repo=REPO)
 NOWHERE = porcelain((REPO, "other"))
 LINKED = porcelain((REPO, "other"), (SPACED, BASE))
 MERGED_HERE = [*STALE_PROBES, LOCK, LIST, status(), merge(), UNLOCK]
@@ -86,21 +89,23 @@ ROWS = [
 ]
 
 
-def fast_forwarded(given: dict[str, object]) -> tuple[object, FakeGitPort]:
-    git = FakeGitPort(given["answers"])
-    lock = FakeRepositoryLock(journal=git.calls, busy=given.get("busy", ()))
+def fast_forwarded(given: dict[str, object]) -> tuple[object, FakeGitPort, list[list[str]]]:
+    busy = list(given.get("busy", ()))
+    w = wired(git=given["answers"], busy=busy)
+    git = w.fakes.git
+    watched = Watched(git, REPO, busy=REPO in busy)
     try:
-        outcome: object = StaleBaseService(git, lock).fast_forward_base(REPO, BASE)
+        outcome: object = StaleBaseService(watched, no_wait_lock(w)).fast_forward_base(REPO, BASE)
     except (GitError, RepositoryLockTimeoutError, LookupError) as error:
         outcome = error
-    return outcome, git
+    return outcome, git, journal(git, watched)
 
 
 @pytest.mark.parametrize("given, then, calls", ROWS)
 def test_fast_forward_base(given, then, calls):
-    outcome, git = fast_forwarded(given)
+    outcome, _, journaled = fast_forwarded(given)
 
-    assert git.calls == [list(argv) for argv in calls]
+    assert journaled == [list(argv) for argv in calls]
     if isinstance(then, GitError):
         assert outcome is then
     elif isinstance(then, Exception):
@@ -111,7 +116,7 @@ def test_fast_forward_base(given, then, calls):
 
 @pytest.mark.parametrize("given, then, calls", ROWS)
 def test_the_stale_base_never_rewrites(given, then, calls):
-    _, git = fast_forwarded(given)
+    _, git, _ = fast_forwarded(given)
 
     for argv in git.calls:
         assert not set(argv) & set(REWRITES), argv

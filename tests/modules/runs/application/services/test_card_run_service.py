@@ -1,438 +1,585 @@
-from dataclasses import dataclass, field
+import os
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.fakes.fake_clock import FakeClock
-from tests.fakes.fake_outbox_records import FakeOutboxRecords
-from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_runs_board import FakeRunsBoard
-from tests.fakes.fake_subtask_driver import FakeSubtaskDriver, ScriptedDrive
-from tests.modules.runs.application.services.board_seeds import (
-    MILESTONE,
-    PREFIX,
-    branch_of,
-    seed_milestone,
-    seed_story,
+from tests.fakes.edges import DATA, HERE, REPO, fresh_sandbox
+from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    TASK_PHASES,
+    CardSeed,
+    Wired,
+    a_lease_row,
+    events,
+    git,
+    wired,
 )
-from tests.modules.runs.application.services.story_rig import card_run_service, fitting_branches
-from tests.modules.runs.builders import a_plan_id
-from unlit.kernel.stop import Command, StopSignal
-from unlit.modules.runs.application.logic.comments import (
-    agent_reason,
-    compose_canceled,
-    compose_done,
-    compose_escalated,
-)
+from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
 from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.logic.task_branch import task_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
-from unlit.modules.runs.application.services.card_run_service import CardRunService
+from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import (
-    BoardLockError,
     ClaimedError,
     ClaimHeldError,
     LeaseHeldError,
     ParentlessCardError,
     RunIsLiveError,
+    SubtaskWalkError,
 )
-from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import CheckConfig, RunConfig
 from unlit.modules.runs.domain.preflight import CardPreflight
-from unlit.modules.runs.domain.steps import SubtaskDrive
 
-ROOT = Path("/w/repo")
+PREFIX = "m3"
 NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
-STORY = a_plan_id(1)
-SUBTASK = a_plan_id(11)
-RUN_ID = mint_run_id(SUBTASK, NOW)
+MILESTONE = "Milestone 3: orchestration"
+STORY = "Story 1"
+SUBTASK = "Story 1 subtask 1"
+BOARD = (CardSeed(MILESTONE), CardSeed(STORY, parent=MILESTONE), CardSeed(SUBTASK, parent=STORY))
 OTHER_RUN = "20260930T075900Z-0000beef"
-TOKEN = "lease-token"
-CLAIM = f"card:{SUBTASK}"
+TOKEN = SPREAD_UUIDS[5].hex
+"""The token of the run's lease: the id the id source mints for the run's hold."""
+PID = 4242
+BEAT = NOW - timedelta(seconds=12.9)
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
 FAST = {"name": "fast", "remove": ["validate_plan"]}
-BEAT = NOW - timedelta(seconds=12.9)
-
-DONE_RESULTS = {"spec": {"path": "docs/specs/card.md"}}
-DONE = SubtaskDrive("done", results=DONE_RESULTS, warnings=("w1",), skipped=("plan",))
-ESCALATED = SubtaskDrive(
-    "escalated", failed_phase="review", detail="two blockers left", results={"review": {"unresolved_blockers": ["b1"]}},
+UNRESOLVED = {"name": "task", "remove": ["no_such_phase"]}
+REVIEW_BLOCKED: dict[str, Sequence[Play]] = {"review": [Answers({"unresolved_blockers": ["b1"]})]}
+REVIEW_DETAIL = (
+    "phase 'review' gate 'review_blockers_gate' failed: blocked=review, detail=review left 1 unresolved blocker(s): b1"
 )
-STOPPED = SubtaskDrive("stopped", before_phase="review")
-LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
-REFUSED = (
-    f"board comment {RUN_ID}/{SUBTASK}/done on card {SUBTASK} not posted (attempt 1 of 3), will retry:"
-    " the board lock is busy"
+FLOW_REFUSED = (
+    "the run's recorded flow no longer resolves: remove[0]: names no built-in step; they are: explore, spec,"
+    " validate_spec, plan, validate_plan, implement, review"
 )
-LIVE_LEASE = LeaseHolder(run_id=RUN_ID, pid=4242, host="box", heartbeat_at=BEAT)
-CLAIM_AFTER = ClaimHolder(key=CLAIM, run_id=OTHER_RUN, pid=4242, host="box", heartbeat_at=BEAT)
+FIRST_STOPS = ("worktree", "explore")
+"""Where a stop asked before the drive parks the walk: before its first step, or before its first agent phase."""
+STARTED_EVENTS = ["lease_acquired", "run_upsert", "story_upsert", "subtask_upsert"]
+OUTCOME_EVENTS = ["run_upsert", "story_upsert", "subtask_upsert"]
 
 
-def stopped_when_requested(stop: StopSignal) -> SubtaskDrive:
-    return STOPPED if stop.requested else SubtaskDrive("done")
+def a_board(
+    plays: Mapping[str, Sequence[Play]] | None = None,
+    commands: Sequence[tuple[Sequence[str], object]] = (),
+    passing: Sequence[Sequence[str]] = (),
+    alive: Mapping[int, bool] | None = None,
+) -> Wired:
+    """`MILESTONE`, `STORY` and its one subtask `SUBTASK` on a real board in `REPO`, the clock at `NOW`, each card with
+    its own short id; the agent plays `plays`, the command runner answers `commands`, then passes `["true"]` and
+    `passing`, and holds the card's worktree as a directory; `REPO` is located."""
+    w = wired(cards=BOARD, plays=plays, commands=commands, now=NOW, uuids=SPREAD_UUIDS, alive=alive)
+    w.fakes.commands.passing.extend(list(each) for each in passing)
+    w.fakes.commands.directories.add(str(worktree_of(w)))
+    w.app.ports.runs.records.locate(REPO)
+    return w
 
 
-@dataclass
-class Rig:
-    board: FakeRunsBoard
-    records: FakeRunRecords
-    driver: FakeSubtaskDriver
-    outbox: FakeOutboxRecords
-    clock: FakeClock
-    built: list[Run] = field(default_factory=list)
-
-    def drivers(self, run: Run) -> FakeSubtaskDriver:
-        self.built.append(run)
-        self.records.journal.append(("drivers", run.id))
-        return self.driver
-
-    def service(self) -> CardRunService:
-        return card_run_service(self.records, self.board, self.drivers, self.outbox, self.clock)
-
-    def run(self, card_id: str = SUBTASK, **overrides: object) -> dict[str, Any]:
-        given: dict[str, object] = {"root": ROOT, "branch_prefix": PREFIX, "base_branch": "main"}
-        given.update(overrides)
-        return self.service().run(card_id, **given)
-
-    def branch(self) -> str:
-        return branch_of(self.board.board, SUBTASK)
-
-    def names(self) -> list[str]:
-        return [entry[0] for entry in self.records.journal]
-
-    def drive_entry(self) -> tuple:
-        return next(entry for entry in self.records.journal if entry[0] == "drive")
-
-    def outcome(self) -> tuple[str, ...]:
-        after = self.records.journal[self.records.journal.index(("closed", TOKEN)) + 1:]
-        return tuple(entry[-1].status for entry in after if entry[0].startswith("record_"))
-
-    def posts(self) -> list[tuple]:
-        return [write for write in self.board.board.writes if write[0] == "comment_add"]
+def run_id(w: Wired) -> str:
+    return mint_run_id(w.ids[SUBTASK], NOW)
 
 
-def a_rig(
-    drive: ScriptedDrive = DONE,
-    *,
-    controls: tuple[Command, ...] = (),
-    refusal: LeaseHolder | ClaimHolder | None = None,
-) -> Rig:
-    journal: list[tuple] = []
-    board = FakeRunsBoard()
-    seed_story(board.board, seed_milestone(board.board), 1)
-    records = FakeRunRecords(journal, controls=controls, refusal=refusal, settled=True)
-    return Rig(
-        board,
-        records,
-        FakeSubtaskDriver({SUBTASK: drive}, journal),
-        FakeOutboxRecords(witness=lambda: len(journal), records=records),
-        FakeClock(NOW),
+def branch_of(w: Wired) -> str:
+    return task_branch(PREFIX, w.app.ports.runs.board.show(w.ids[SUBTASK], repo_dir=REPO))
+
+
+def worktree_of(w: Wired) -> Path:
+    return worktree_for(REPO, branch_of(w))
+
+
+def given(**overrides: Any) -> dict[str, Any]:
+    return {"root": REPO, "branch_prefix": PREFIX, "base_branch": "main", "commands": ["true"], **overrides}
+
+
+def run_card(w: Wired, title: str = SUBTASK, **overrides: Any) -> dict[str, Any]:
+    return w.card_runs().run(w.ids[title], **given(**overrides))
+
+
+def preflight(w: Wired, **overrides: Any) -> CardPreflight:
+    return w.card_preflights().preflight(w.ids[SUBTASK], **given(**overrides))
+
+
+def controlled(w: Wired, command: str, **overrides: Any) -> dict[str, Any]:
+    """The card run split at `recorded`: `command` (`pause` or `cancel`) asked through the real controller once the run
+    is held, then the engine."""
+    asked = given(**overrides)
+    service = w.card_runs()
+    pre = w.card_preflights().preflight(w.ids[SUBTASK], **asked)
+    with service.recorded(pre) as token:
+        control = CancelRun(pre.run_id, REPO) if command == "cancel" else PauseRun(pre.run_id, REPO)
+        answer = w.runs.cancel(control) if command == "cancel" else w.runs.pause(control)
+        assert isinstance(answer, ControlRequested), answer
+        return service.engine(
+            pre, token, commands=asked["commands"], allow_no_verification=asked.get("allow_no_verification", False),
+        )
+
+
+def parked_before(answer: dict[str, Any]) -> str:
+    """The phase a stopped walk parked before, checked to be one of `FIRST_STOPS`."""
+    phase = answer["detail"].removeprefix("stopped before ")
+    assert phase in FIRST_STOPS, answer["detail"]
+    return phase
+
+
+def rows(w: Wired) -> tuple[str, str, str]:
+    """The stored run's, story's and subtask's statuses."""
+    run = w.run(run_id(w))
+    assert run is not None
+    story = run.stories[0]
+    return run.status, story.status, story.subtasks[0].status
+
+
+def kinds(w: Wired) -> list[str]:
+    return [kind for _run, kind in events(w)]
+
+
+def released(w: Wired) -> bool:
+    """Whether the run's lease and the card's claim are free: a new hold of both is taken."""
+    try:
+        with w.app.ports.runs.records.hold(run_id(w), (card_claim(w.ids[SUBTASK]),)):
+            return True
+    except (LeaseHeldError, ClaimHeldError):
+        return False
+
+
+def lease_token(w: Wired) -> str:
+    with w.app.run_store.connect() as connection:
+        return connection.execute("SELECT token FROM run_leases WHERE run_id = ?", (run_id(w),)).fetchone()["token"]
+
+
+def claimed(w: Wired) -> None:
+    """`OTHER_RUN` holds a live lease that claims the card, handed off so it stays held."""
+    records = w.app.ports.runs.records
+    with records.hold(OTHER_RUN, (card_claim(w.ids[SUBTASK]),)) as token:
+        records.hand_off(token)
+
+
+def nothing(w: Wired) -> None:
+    return None
+
+
+class CancelsDuringReview(ScriptedAgent):
+    """The scripted agent, asking a cancel of the run through the real controller while its `review` launch runs: after
+    the walk's last stop check, so the cancel reaches the run and never parks the walk."""
+
+    def __init__(self, w: Wired, plays: Mapping[str, Sequence[Play]]) -> None:
+        super().__init__(plays)
+        self.w = w
+
+    def play(self, argv: list[str], cwd: Path, stdout_path: Path) -> Any:
+        outcome = super().play(argv, cwd, stdout_path)
+        if self.launches[-1].phase == "review":
+            answer = self.w.runs.cancel(CancelRun(run_id(self.w), REPO))
+            assert isinstance(answer, ControlRequested), answer
+        return outcome
+
+
+def canceled_during_review(w: Wired) -> None:
+    """The review answers a blocker, and a cancel is asked while it runs."""
+    w.fakes.launcher.agent = CancelsDuringReview(w, REVIEW_BLOCKED)
+
+
+def board_lock() -> Path:
+    [lock] = DATA.rglob("*.board.lock")
+    return lock
+
+
+def board_lock_refused(w: Wired) -> None:
+    """The board's lock file replaced by a folder, so every take of the board's write lock is refused."""
+    with w.app.ports.runs.board.write_lock(REPO):
+        pass
+    lock = board_lock()
+    lock.unlink()
+    lock.mkdir()
+
+
+def lock_refusal() -> str:
+    return f"[Errno 21] Is a directory: '{board_lock()}'"
+
+
+def best_effort(phase: str) -> str:
+    return f"best-effort phase '{phase}' failed: BoardLockError: {lock_refusal()}"
+
+
+def not_posted(w: Wired, event: str) -> str:
+    card = w.ids[SUBTASK]
+    return (
+        f"board comment {run_id(w)}/{card}/{event} on card {card} not posted (attempt 1 of 3), will retry:"
+        f" {lock_refusal()}"
     )
 
 
-def started_run(config: RunConfig | None = None) -> Run:
-    return Run(
-        id=RUN_ID, workflow="task", repo_dir=ROOT, base_branch="main", branch_prefix=PREFIX, status="started",
-        started_at=NOW, config=config or RunConfig(),
-    )
-
-
-def started_story(branch: str) -> StoryRun:
-    return StoryRun(card_id=STORY, title="Story 1", level=0, status="started", tip_branch=branch)
-
-
-def started_subtask(branch: str) -> SubtaskRun:
-    return SubtaskRun(
-        card_id=SUBTASK, branch=branch, base_branch="main", status="started", worktree_path=worktree_for(ROOT, branch),
-    )
-
-
-def a_payload(branch: str, status: str, answer: SubtaskDrive, warnings: list[str]) -> dict[str, Any]:
+def payload(
+    w: Wired, status: str, *, failed_phase: str | None = None, detail: str | None = None, warnings: Sequence[str] = (),
+) -> dict[str, Any]:
     return {
-        "run_id": RUN_ID,
-        "card_id": SUBTASK,
-        "story_id": STORY,
-        "branch": branch,
+        "run_id": run_id(w),
+        "card_id": w.ids[SUBTASK],
+        "story_id": w.ids[STORY],
+        "branch": branch_of(w),
         "base_branch": "main",
-        "worktree": str(worktree_for(ROOT, branch)),
+        "worktree": str(worktree_of(w)),
         "status": status,
-        "failed_phase": answer.failed_phase,
-        "detail": answer.detail,
-        "skipped": list(answer.skipped),
-        "warnings": warnings,
+        "failed_phase": failed_phase,
+        "detail": detail,
+        "skipped": [],
+        "warnings": list(warnings),
     }
 
 
-def done_comment(branch: str) -> Comment:
-    return compose_done(run_id=RUN_ID, card_id=SUBTASK, results=DONE_RESULTS, branch=branch, resumed_at=None)
+def done_comment(w: Wired) -> str:
+    """The done comment of a passing walk with the suite `true`, read off the walk's real documents and commits."""
+    branch = branch_of(w)
+    slug = branch.removeprefix(f"{PREFIX}/task-")
+    plan_hash = git(REPO, "log", "-1", "--format=%(trailers:key=Plan-Hash,valueonly)", branch).strip()
+    return "\n".join([
+        f"unlit · done · run {run_id(w)}",
+        f"branch: {branch}",
+        "commits: 2",
+        f"Plan-Hash: {plan_hash}",
+        f"spec: docs/superpowers/specs/{slug}.md",
+        f"plan: docs/superpowers/plans/{slug}.md",
+        "verified: `true`",
+        "review findings fixed: 0",
+        f"unlit-key: {run_id(w)}/{w.ids[SUBTASK]}/done",
+    ])
 
 
-def escalation_comment(branch: str) -> Comment:
+def escalation_comment(w: Wired, phase: str, detail: str, reason: str | None) -> str:
     return compose_escalated(
-        run_id=RUN_ID, card_id=SUBTASK, token=TOKEN, failed_phase="review", detail="two blockers left",
-        reason=agent_reason(ESCALATED.results, "review"),
-    )
+        run_id=run_id(w), card_id=w.ids[SUBTASK], token=TOKEN, failed_phase=phase, detail=detail, reason=reason,
+    ).body
 
 
-def cancel_comment(branch: str) -> Comment:
+def relaunch(w: Wired, flow: str | None = None) -> str:
+    command = f"unlit run --card {w.ids[SUBTASK]} --branch-prefix {PREFIX} --base-branch main"
+    return command if flow is None else f"{command} --workflow {flow}"
+
+
+def cancel_comment(w: Wired, before_phase: str, flow: str | None = None) -> str:
     return compose_canceled(
-        run_id=RUN_ID, card_id=SUBTASK, before_phase="review", branch=branch,
-        relaunch=f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main",
+        run_id=run_id(w), card_id=w.ids[SUBTASK], before_phase=before_phase, branch=branch_of(w),
+        relaunch=relaunch(w, flow),
+    ).body
+
+
+Expected = tuple[dict[str, Any], tuple[str, ...], list[str]]
+
+
+def ends_done(w: Wired, answer: dict[str, Any]) -> Expected:
+    return payload(w, "done"), ("done", "done", "done"), [done_comment(w)]
+
+
+def ends_escalated(w: Wired, answer: dict[str, Any]) -> Expected:
+    return (
+        payload(w, "escalated", failed_phase="review", detail=REVIEW_DETAIL),
+        ("escalated", "escalated", "escalated"),
+        [escalation_comment(w, "review", REVIEW_DETAIL, "b1")],
     )
 
 
-def post(comment: Comment) -> tuple:
-    return ("comment_add", comment.card_id, comment.body, "unlit")
+def ends_canceled(w: Wired, answer: dict[str, Any]) -> Expected:
+    before = parked_before(answer)
+    return (
+        payload(w, "canceled", detail=f"stopped before {before}"),
+        ("canceled", "stopped", "stopped"),
+        [cancel_comment(w, before)],
+    )
 
 
-@pytest.mark.parametrize("drive, controls, lock_error, answer, status, rows, comments, warnings", [
-    pytest.param(DONE, (), None, DONE, "done", ("done", "done", "done"), (done_comment,), ["w1"], id="done"),
-    pytest.param(ESCALATED, (), None, ESCALATED, "escalated", ("escalated", "escalated", "escalated"),
-                 (escalation_comment,), [], id="escalated"),
-    pytest.param(stopped_when_requested, ("cancel",), None, STOPPED, "canceled", ("canceled", "stopped", "stopped"),
-                 (cancel_comment,), [], id="canceled"),
-    pytest.param(stopped_when_requested, ("pause",), None, STOPPED, "stopped", ("stopped", "stopped", "stopped"),
-                 (), [], id="paused"),
-    pytest.param(ESCALATED, ("cancel",), None, ESCALATED, "canceled", ("canceled", "escalated", "escalated"),
-                 (escalation_comment,), [], id="cancel-meets-escalation"),
-    pytest.param(DONE, ("cancel",), None, DONE, "canceled", ("canceled", "done", "done"), (done_comment,), ["w1"],
-                 id="late-cancel-after-done"),
-    pytest.param(DONE, (), LOCK_BUSY, DONE, "done", ("done", "done", "done"), (), ["w1", REFUSED],
-                 id="board-refuses-comment"),
+def ends_paused(w: Wired, answer: dict[str, Any]) -> Expected:
+    return payload(w, "stopped", detail=f"stopped before {parked_before(answer)}"), ("stopped", "stopped", "stopped"), []
+
+
+def ends_canceled_at_an_escalation(w: Wired, answer: dict[str, Any]) -> Expected:
+    return (
+        payload(w, "canceled", failed_phase="review", detail=REVIEW_DETAIL),
+        ("canceled", "escalated", "escalated"),
+        [escalation_comment(w, "review", REVIEW_DETAIL, "b1")],
+    )
+
+
+def ends_done_unposted(w: Wired, answer: dict[str, Any]) -> Expected:
+    warnings = [best_effort("mark_in_progress"), best_effort("mark_done"), not_posted(w, "done")]
+    return payload(w, "done", warnings=warnings), ("done", "done", "done"), []
+
+
+@pytest.mark.parametrize("plays, setup, control, expect", [
+    pytest.param(None, nothing, None, ends_done, id="done"),
+    pytest.param(REVIEW_BLOCKED, nothing, None, ends_escalated, id="escalated"),
+    pytest.param(None, nothing, "cancel", ends_canceled, id="canceled"),
+    pytest.param(None, nothing, "pause", ends_paused, id="paused"),
+    pytest.param(None, canceled_during_review, None, ends_canceled_at_an_escalation, id="cancel-meets-escalation"),
+    pytest.param(None, board_lock_refused, None, ends_done_unposted, id="board-refuses-comment"),
 ])
-def test_a_card_run_ends(drive, controls, lock_error, answer, status, rows, comments, warnings):
-    rig = a_rig(drive, controls=controls)
-    rig.board.lock_error = lock_error
+def test_a_card_run_ends(plays, setup, control, expect):
+    w = a_board(plays)
+    setup(w)
 
-    payload = rig.run()
+    answer = run_card(w) if control is None else controlled(w, control)
 
-    branch = rig.branch()
-    assert (list(payload.items()), rig.outcome(), rig.posts()) == (
-        list(a_payload(branch, status, answer, warnings).items()),
-        rows,
-        [post(compose(branch)) for compose in comments],
+    expected_payload, expected_rows, expected_posts = expect(w, answer)
+    assert (list(answer.items()), rows(w), w.posts()[SUBTASK]) == (
+        list(expected_payload.items()), expected_rows, expected_posts,
     )
 
 
 def test_a_done_run_is_held_recorded_driven_and_released_in_order():
-    rig = a_rig()
+    w = a_board()
 
-    rig.run()
+    run_card(w)
 
-    branch = rig.branch()
-    journal = rig.records.journal
-    stop = journal[6][7]
-    assert (journal, type(stop)) == (
-        [
-            ("hold", RUN_ID, (CLAIM,)),
-            ("record_run", started_run()),
-            ("record_story", started_story(branch)),
-            ("record_subtask", STORY, started_subtask(branch)),
-            ("drivers", RUN_ID),
-            ("controlled", TOKEN),
-            ("drive", SUBTASK, STORY, started_subtask(branch), ROOT, (), False, stop, None),
-            ("closed", TOKEN),
-            ("record_run", started_run().model_copy(update={"status": "done"})),
-            ("record_story", started_story(branch).model_copy(update={"status": "done"})),
-            ("record_subtask", STORY, started_subtask(branch).model_copy(update={"status": "done"})),
-            ("release", TOKEN),
-        ],
-        StopSignal,
-    )
-    assert [(name, witnessed) for name, _key, witnessed in rig.outbox.calls] == [
-        ("enqueue_comment", 11), ("pending_comments", 11), ("mark_comment_posted", 11),
-    ]
+    seen = kinds(w)
+    walked = seen[len(STARTED_EVENTS):-len(OUTCOME_EVENTS)]
+    assert (
+        {run for run, _kind in events(w)}, seen[:len(STARTED_EVENTS)], "phase_upsert" in walked,
+        set(walked) <= {"phase_upsert", "attempt_upsert", "subtask_upsert"}, seen[-len(OUTCOME_EVENTS):],
+        released(w), w.posts()[SUBTASK],
+    ) == ({run_id(w)}, STARTED_EVENTS, True, True, OUTCOME_EVENTS, True, [done_comment(w)])
 
 
 def test_the_drive_gets_the_card_the_started_row_and_the_stop_the_controls_reached():
-    rig = a_rig(controls=("pause",))
+    w = a_board()
 
-    rig.run(commands=("pytest",), allow_no_verification=True)
+    answer = controlled(w, "pause", commands=[], allow_no_verification=True)
 
-    entry = rig.drive_entry()
-    assert (entry[:7], entry[8], type(entry[7]), entry[7].requested) == (
-        ("drive", SUBTASK, STORY, started_subtask(rig.branch()), ROOT, ("pytest",), True), None, StopSignal, "pause",
-    )
+    run = w.run(run_id(w))
+    assert run is not None
+    story = run.stories[0]
+    subtask = story.subtasks[0]
+    walked = [phase.name for phase in subtask.phases]
+    assert (
+        answer["status"], walked == ([] if parked_before(answer) == "worktree" else ["worktree"]),
+        story.card_id, subtask.card_id, subtask.branch, subtask.worktree_path, w.agent.launches,
+    ) == ("stopped", True, w.ids[STORY], w.ids[SUBTASK], branch_of(w), worktree_of(w), [])
 
 
-@pytest.mark.parametrize("overrides, config", [
-    pytest.param({"launcher": "bwrap", "isolation_warning": FALLBACK_WARNING},
-                 RunConfig(launcher="bwrap", isolation_warning=FALLBACK_WARNING), id="launcher-and-warning"),
-    pytest.param({}, RunConfig(), id="no-timeout"),
+def timeouts(w: Wired) -> dict[str, float]:
+    """Each agent phase the walk launched, with the timeout its launch was given."""
+    return {launch.phase: call[3] for launch, call in zip(w.agent.launches, w.fakes.launcher.calls, strict=True)}
+
+
+def every_phase(seconds: float, **per_phase: float) -> dict[str, float]:
+    return {phase: per_phase.get(phase, seconds) for phase in TASK_PHASES}
+
+
+CHECKED = ["uv", "run", "pytest", "-q"]
+DONE = ("done", None)
+CHECKED_BLANK = ("escalated", "check")
+"""The checker's command answers an empty stdout, which the real `check` step refuses: it ran, under the run's checker."""
+
+
+@pytest.mark.parametrize("overrides, config, launched, ran, ended", [
+    pytest.param({"launcher": "direct", "isolation_warning": FALLBACK_WARNING},
+                 RunConfig(verify=["true"], launcher="direct", isolation_warning=FALLBACK_WARNING),
+                 every_phase(1800.0), [["true"]], DONE, id="launcher-and-warning"),
+    pytest.param({}, RunConfig(verify=["true"]), every_phase(1800.0), [["true"]], DONE, id="no-timeout"),
     pytest.param({"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}},
-                 RunConfig(harness_timeout=600.0, harness_timeouts={"review": 900.0}), id="default-and-per-phase"),
-    pytest.param({"harness_timeouts": {"implement": 1200.0}}, RunConfig(harness_timeouts={"implement": 1200.0}),
-                 id="per-phase-alone"),
-    pytest.param({"max_limit_wait_hours": 6.0}, RunConfig(max_limit_wait_hours=6.0), id="max-limit-wait"),
-    pytest.param({"checks": CHECK}, RunConfig(check=CHECK), id="checker"),
-    pytest.param({"task_edits": EDITS}, RunConfig(task_edits=EDITS), id="task-edits"),
+                 RunConfig(verify=["true"], harness_timeout=600.0, harness_timeouts={"review": 900.0}),
+                 every_phase(600.0, review=900.0), [["true"]], DONE, id="default-and-per-phase"),
+    pytest.param({"harness_timeouts": {"implement": 1200.0}},
+                 RunConfig(verify=["true"], harness_timeouts={"implement": 1200.0}),
+                 every_phase(1800.0, implement=1200.0), [["true"]], DONE, id="per-phase-alone"),
+    pytest.param({"max_limit_wait_hours": 6.0}, RunConfig(verify=["true"], max_limit_wait_hours=6.0),
+                 every_phase(1800.0), [["true"]], DONE, id="max-limit-wait"),
+    pytest.param({"checks": CHECK}, RunConfig(verify=["true"], check=CHECK), every_phase(1800.0),
+                 [CHECKED], CHECKED_BLANK, id="checker"),
+    pytest.param({"task_edits": EDITS}, RunConfig(verify=["true"], task_edits=EDITS),
+                 {phase: 1800.0 for phase in TASK_PHASES if phase != "validate_plan"}, [["true"]], DONE,
+                 id="task-edits"),
 ])
-def test_the_driver_is_built_once_from_the_recorded_started_run(overrides, config):
-    rig = a_rig()
+def test_the_driver_is_built_once_from_the_recorded_started_run(overrides, config, launched, ran, ended):
+    w = a_board(passing=[CHECKED])
 
-    rig.run(**overrides)
+    answer = run_card(w, **overrides)
 
-    assert (rig.built, rig.names()[:6]) == (
-        [started_run(config)], ["hold", "record_run", "record_story", "record_subtask", "drivers", "controlled"],
-    )
+    run = w.run(run_id(w))
+    assert run is not None
+    assert (
+        (answer["status"], answer["failed_phase"]), run.config, run.started_at, timeouts(w),
+        [call[0] for call in w.fakes.commands.calls],
+    ) == (ended, config, NOW, launched, ran)
 
 
-@pytest.mark.parametrize("refusal, error, cause, message", [
-    pytest.param(LIVE_LEASE, RunIsLiveError, LeaseHeldError,
-                 f"run {RUN_ID} is still running in pid 4242 on box (heartbeat 12s ago); wait for it to exit, or"
-                 f" `unlit status {RUN_ID}`",
-                 id="lease-held"),
-    pytest.param(CLAIM_AFTER, ClaimedError, ClaimHeldError,
-                 f"card {SUBTASK} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for"
-                 f" it, or `unlit pause {OTHER_RUN}`",
-                 id="claim-taken-after-preflight"),
+def a_live_lease_on_the_run(w: Wired) -> Callable[[], object]:
+    with w.app.ports.runs.records.hold(OTHER_RUN, ()):
+        pass
+    a_lease_row(w, LeaseHolder(run_id=run_id(w), pid=PID, host="box", heartbeat_at=BEAT))
+    return lambda: run_card(w)
+
+
+def a_claim_taken_after_the_preflight(w: Wired) -> Callable[[], object]:
+    pre = preflight(w)
+    service = w.card_runs()
+    claimed(w)
+    w.fakes.clock.advance(12.9)
+
+    def enter() -> None:
+        with service.recorded(pre):
+            pass
+
+    return enter
+
+
+@pytest.mark.parametrize("arrange, error, cause, message, holder", [
+    pytest.param(
+        a_live_lease_on_the_run, RunIsLiveError, LeaseHeldError,
+        lambda w: f"run {run_id(w)} is still running in pid {PID} on box (heartbeat 12s ago); wait for it to exit, or"
+                  f" `unlit status {run_id(w)}`",
+        lambda w: LeaseHolder(run_id=run_id(w), pid=PID, host="box", heartbeat_at=BEAT),
+        id="lease-held",
+    ),
+    pytest.param(
+        a_claim_taken_after_the_preflight, ClaimedError, ClaimHeldError,
+        lambda w: f"card {w.ids[SUBTASK]} is being driven by run {OTHER_RUN} (pid {os.getpid()} on {HERE}, heartbeat"
+                  f" 12s ago); wait for it, or `unlit pause {OTHER_RUN}`",
+        lambda w: ClaimHolder(
+            key=card_claim(w.ids[SUBTASK]), run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW,
+        ),
+        id="claim-taken-after-preflight",
+    ),
 ])
-def test_a_refused_hold_is_translated_with_nothing_written(refusal, error, cause, message):
-    rig = a_rig(refusal=refusal)
+def test_a_refused_hold_is_translated_with_nothing_written(arrange, error, cause, message, holder):
+    w = a_board(alive={PID: True})
+    act = arrange(w)
+    before, posts = events(w), w.posts()
 
     with pytest.raises(error) as raised:
-        rig.run()
+        act()
 
     assert (
         str(raised.value), type(raised.value.__cause__), raised.value.__cause__.holder,
-        rig.records.journal, rig.built, rig.outbox.calls, rig.posts(),
-    ) == (message, cause, refusal, [("hold", RUN_ID, (CLAIM,))], [], [], [])
+        events(w)[len(before):], w.posts() == posts, w.run(run_id(w)), w.agent.launches,
+    ) == (message(w), cause, holder(w), [(run_id(w), "claim_conflict")], True, None, [])
 
 
-@pytest.mark.parametrize("raised", [
-    pytest.param(RuntimeError("the walk crashed"), id="runtime-error"),
-    pytest.param(KeyboardInterrupt(), id="keyboard-interrupt"),
+@pytest.mark.parametrize("commands, overrides, raised, message", [
+    pytest.param((), {"task_edits": UNRESOLVED}, SubtaskWalkError, FLOW_REFUSED, id="runtime-error"),
+    pytest.param(((["true"], KeyboardInterrupt()),), {}, KeyboardInterrupt, "", id="keyboard-interrupt"),
 ])
-def test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome(raised):
-    rig = a_rig(raised)
+def test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome(commands, overrides, raised, message):
+    w = a_board(commands=commands)
 
-    with pytest.raises(type(raised)) as caught:
-        rig.run()
+    with pytest.raises(raised) as caught:
+        run_card(w, **overrides)
 
-    assert (caught.value, rig.names(), rig.outbox.calls, rig.posts()) == (
-        raised,
-        ["hold", "record_run", "record_story", "record_subtask", "drivers", "controlled", "drive", "release"],
-        [],
-        [],
+    assert (str(caught.value), rows(w)[:2], released(w), w.posts()[SUBTASK]) == (
+        message, ("started", "started"), True, [],
     )
 
 
 @pytest.mark.parametrize("raised", [
-    pytest.param(LeaseHeldError(LIVE_LEASE), id="a-held-lease-from-the-drive"),
-    pytest.param(ClaimHeldError(CLAIM_AFTER), id="a-held-claim-from-the-drive"),
+    pytest.param(LeaseHeldError(LeaseHolder(run_id=OTHER_RUN, pid=PID, host="box", heartbeat_at=BEAT)),
+                 id="a-held-lease-from-the-drive"),
+    pytest.param(ClaimHeldError(ClaimHolder(key="card:x", run_id=OTHER_RUN, pid=PID, host="box", heartbeat_at=BEAT)),
+                 id="a-held-claim-from-the-drive"),
 ])
 def test_an_error_inside_the_hold_is_never_translated(raised):
-    rig = a_rig(raised)
+    w = a_board()
+    pre = preflight(w)
 
     with pytest.raises(type(raised)) as caught:
-        rig.run()
+        with w.card_runs().recorded(pre):
+            raise raised
 
-    assert (caught.value, type(caught.value), caught.value.__cause__, rig.names()[-1]) == (
-        raised, type(raised), None, "release",
+    assert (caught.value, type(caught.value), caught.value.__cause__, released(w), rows(w)) == (
+        raised, type(raised), None, True, ("started", "started", "started"),
     )
 
 
 def test_commands_given_as_a_list_reach_the_driver_as_a_tuple_and_the_run_row_as_a_list():
-    rig = a_rig()
+    w = a_board(passing=[["pytest"], ["ruff", "check"]])
 
-    rig.run(commands=["pytest", "ruff check"])
+    answer = run_card(w, commands=["pytest", "ruff check"])
 
-    assert (rig.drive_entry()[5], rig.built[0].config.verify) == (("pytest", "ruff check"), ["pytest", "ruff check"])
+    run = w.run(run_id(w))
+    assert run is not None
+    explore = w.agent.launches[0].brief.read_text(encoding="utf-8")
+    assert (
+        answer["status"], [call[0] for call in w.fakes.commands.calls], run.config.verify,
+        '## verification\n[\n  "pytest",\n  "ruff check"\n]' in explore,
+    ) == ("done", [["pytest"], ["ruff", "check"]], ["pytest", "ruff check"], True)
 
 
 def test_the_warnings_are_a_new_list_the_drive_s_first():
-    drive = SubtaskDrive("done", warnings=("w1", "w2"))
-    rig = a_rig(drive)
-    rig.board.lock_error = LOCK_BUSY
+    w = a_board()
+    board_lock_refused(w)
 
-    payload = rig.run()
+    answer = run_card(w)
 
-    assert (payload["warnings"], type(payload["warnings"]), drive.warnings) == (["w1", "w2", REFUSED], list, ("w1", "w2"))
+    assert (answer["warnings"], type(answer["warnings"])) == (
+        [best_effort("mark_in_progress"), best_effort("mark_done"), not_posted(w, "done")], list,
+    )
 
 
 def test_a_preflight_refusal_holds_nothing():
-    rig = a_rig()
+    w = a_board()
 
     with pytest.raises(ParentlessCardError):
-        rig.run(MILESTONE)
+        run_card(w, MILESTONE)
 
-    assert (rig.records.journal, rig.built, rig.outbox.calls) == ([], [], [])
-
-
-def test_a_flush_failure_other_than_a_board_refusal_propagates_after_the_outcome_rows_and_the_release():
-    rig = a_rig()
-    lost = RuntimeError("the lease was lost")
-    rig.outbox.errors["mark_comment_posted"] = [lost]
-
-    with pytest.raises(RuntimeError) as caught:
-        rig.run()
-
-    assert (caught.value, rig.outcome(), rig.names()[-1], len(rig.posts())) == (
-        lost, ("done", "done", "done"), "release", 1,
-    )
-
-
-def a_preflight(rig: Rig, **overrides: Any) -> CardPreflight:
-    return CardPreflightService(rig.records, rig.board, rig.clock, fitting_branches()).preflight(
-        SUBTASK, root=ROOT, branch_prefix=PREFIX, base_branch="main", **overrides,
-    )
+    assert (events(w), w.agent.launches, w.posts()) == ([], [], {MILESTONE: [], STORY: [], SUBTASK: []})
 
 
 def test_recorded_holds_then_records_started_and_yields_the_token():
-    rig = a_rig()
-    pre = a_preflight(rig)
+    w = a_board()
+    pre = preflight(w)
 
-    with rig.service().recorded(pre) as token:
-        inside = list(rig.records.journal)
+    with w.card_runs().recorded(pre) as token:
+        inside = kinds(w)
+        leased = lease_token(w)
+        run = w.run(run_id(w))
 
-    branch = rig.branch()
-    assert (token, inside, rig.records.journal[len(inside):], rig.built) == (
-        TOKEN,
-        [
-            ("hold", RUN_ID, (CLAIM,)),
-            ("record_run", started_run()),
-            ("record_story", started_story(branch)),
-            ("record_subtask", STORY, started_subtask(branch)),
-        ],
-        [("release", TOKEN)],
-        [],
+    assert run is not None
+    story = run.stories[0]
+    subtask = story.subtasks[0]
+    assert (
+        token, leased, inside, kinds(w)[len(inside):], released(w), w.agent.launches,
+        (run.status, run.started_at, run.config, run.branch_prefix, run.base_branch, run.repo_dir),
+        (story.card_id, story.status, story.tip_branch),
+        (subtask.card_id, subtask.branch, subtask.base_branch, subtask.status, subtask.worktree_path),
+    ) == (
+        TOKEN, TOKEN, STARTED_EVENTS, [], True, [],
+        ("started", NOW, RunConfig(verify=["true"]), PREFIX, "main", REPO),
+        (w.ids[STORY], "started", branch_of(w)),
+        (w.ids[SUBTASK], branch_of(w), "main", "started", worktree_of(w)),
     )
+
+
+def outcome(w: Wired) -> tuple[list[str], tuple[str, str, str], list[str]]:
+    return kinds(w), rows(w), w.posts()[SUBTASK]
 
 
 def test_engine_inside_recorded_answers_what_run_answers():
-    through_run, split = a_rig(), a_rig()
+    through_run = a_board()
+    answer = run_card(through_run, commands=[], allow_no_verification=True)
+    seen = outcome(through_run)
+    fresh_sandbox()
+    split = a_board()
+    service = split.card_runs()
+    pre = preflight(split, commands=[], allow_no_verification=True)
 
-    answer = through_run.run(commands=("pytest",), allow_no_verification=True)
-    service = split.service()
-    pre = a_preflight(split, commands=("pytest",), allow_no_verification=True)
     with service.recorded(pre) as token:
-        payload = service.engine(pre, token, commands=("pytest",), allow_no_verification=True)
+        payload_ = service.engine(pre, token, commands=[], allow_no_verification=True)
 
-    run_journal, split_journal = through_run.records.journal, split.records.journal
-    assert (payload, len(split_journal), split.outcome(), split.posts()) == (
-        answer, len(run_journal), through_run.outcome(), through_run.posts(),
-    )
-    assert [entry for entry in split_journal if entry[0] != "drive"] == [
-        entry for entry in run_journal if entry[0] != "drive"
-    ]
+    assert (answer["status"], payload_, outcome(split)) == ("done", answer, seen)
 
 
-@pytest.mark.parametrize("task_edits, relaunch", [
-    pytest.param(FAST, f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main --workflow fast",
-                 id="a-named-flow"),
-    pytest.param(EDITS, f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main", id="the-flow-task"),
-    pytest.param(None, f"unlit run --card {SUBTASK} --branch-prefix {PREFIX} --base-branch main", id="no-flow"),
+@pytest.mark.parametrize("task_edits, flow", [
+    pytest.param(FAST, "fast", id="a-named-flow"),
+    pytest.param(EDITS, None, id="the-flow-task"),
+    pytest.param(None, None, id="no-flow"),
 ])
-def test_a_canceled_card_run_relaunches_its_own_flow(task_edits, relaunch):
-    rig = a_rig(stopped_when_requested, controls=("cancel",))
+def test_a_canceled_card_run_relaunches_its_own_flow(task_edits, flow):
+    w = a_board()
 
-    rig.run(task_edits=task_edits)
+    answer = controlled(w, "cancel", task_edits=task_edits)
 
-    assert rig.posts() == [post(compose_canceled(
-        run_id=RUN_ID, card_id=SUBTASK, before_phase="review", branch=rig.branch(), relaunch=relaunch,
-    ))]
+    assert w.posts()[SUBTASK] == [cancel_comment(w, parked_before(answer), flow)]

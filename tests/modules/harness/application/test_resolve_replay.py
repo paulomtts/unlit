@@ -7,7 +7,7 @@ import re
 import pytest
 
 from tests.fakes.fake_probe_runner import FakeProbeRunner
-from tests.modules.harness.application.helpers import controller
+from tests.modules.harness.application.wired import controller
 from tests.modules.harness.launcher_recording import Case, cases, mutates, runner_answers
 from unlit.modules.harness.contract import Isolation, IsolationResolved, IsolationUnavailable, ResolveIsolation
 from unlit.modules.harness.domain.errors import IsolationUnavailableError
@@ -16,7 +16,7 @@ from unlit.modules.harness.domain.errors import IsolationUnavailableError
 @pytest.mark.parametrize("case", cases("resolve_isolation"))
 def test_each_resolve_step_answers_what_am_recorded(case: Case):
     runner = FakeProbeRunner()
-    harness = controller(runner=runner)
+    harness = controller(probes=runner)
 
     for step, answer, calls in zip(case.given["steps"], case.returned, case.observed["runner_calls"], strict=True):
         runner.answers, runner.mutates, runner.calls = runner_answers(step["runner"]), mutates(step["runner"]), []

@@ -1,39 +1,71 @@
 """Use case: save one checkpoint of a subtask of the run this process holds."""
+from dataclasses import replace
 from datetime import UTC, datetime
-from unittest.mock import Mock, call
 
 import pytest
 
-from tests.modules.runstore.application.helpers import controller
-from unlit.modules.runstore.application.ports.run_journal import RunJournal
-from unlit.modules.runstore.contract import CheckpointEntry, FloorEntry, Recorded, RecordRefused, SaveCheckpoint
-from unlit.modules.runstore.domain.errors import NoRunOpenError, StoreBusyError
+from tests.fakes.edges import REPO
+from tests.modules.runstore.application.wired import RecordedRunSeed, controller
+from unlit.modules.runstore.contract import (
+    CheckpointEntry,
+    CheckpointShown,
+    FloorEntry,
+    HoldRun,
+    Recorded,
+    RecordRefused,
+    ReleaseRun,
+    RunHeld,
+    SaveCheckpoint,
+    SavedEntry,
+    ShowRunCheckpoint,
+)
 
 CARD_ID = "921ed349"
 AT = datetime(2026, 9, 26, tzinfo=UTC)
 ENTRY = CheckpointEntry(
     "floors", "d1", "turn", {"name": "subtask-921ed349"}, AT, FloorEntry("explore", 0, "run-2026-09-26-02", 2)
 )
-BUSY = StoreBusyError("save_checkpoint", 5, 10.0)
 NO_RUN = "this process holds no run to record into: a run's records are written by the process that runs it"
+SHOWN = ShowRunCheckpoint("r1", CARD_ID)
 
 
-@pytest.mark.parametrize("given, when, then", [
-    pytest.param(None, SaveCheckpoint(CARD_ID, ENTRY), Recorded(), id="recorded"),
-    pytest.param(BUSY, SaveCheckpoint(CARD_ID, ENTRY), RecordRefused("StoreBusyError", str(BUSY)), id="refused busy"),
+def _runstore():
+    return controller(runs=[RecordedRunSeed("r1")])
+
+
+def _held(runstore, step):
+    hold = runstore.hold_run(HoldRun(REPO, "r1"))
+    assert isinstance(hold, RunHeld), hold
+    try:
+        return step()
+    finally:
+        runstore.release_run(ReleaseRun(hold.token))
+
+
+def _record(runstore, held, when):
+    if not held:
+        return runstore.save_checkpoint(when)
+    return _held(runstore, lambda: runstore.save_checkpoint(when))
+
+
+@pytest.mark.parametrize("given, when, then, written", [
     pytest.param(
-        NoRunOpenError(), SaveCheckpoint(CARD_ID, ENTRY), RecordRefused("NoRunOpenError", NO_RUN), id="refused no run",
+        True, SaveCheckpoint(CARD_ID, ENTRY), Recorded(), CheckpointShown(SavedEntry("r1", CARD_ID, 0, ENTRY)),
+        id="recorded",
+    ),
+    pytest.param(
+        False, SaveCheckpoint(CARD_ID, ENTRY), RecordRefused("NoRunOpenError", NO_RUN), CheckpointShown(None),
+        id="refused no run",
     ),
 ])
-def test_save_checkpoint_result(given, when, then):
-    journal = Mock(spec=RunJournal)
-    journal.save_checkpoint.side_effect = given
-    result = controller(journal=journal).save_checkpoint(when)
-    assert (result, journal.save_checkpoint.call_args_list) == (then, [call(CARD_ID, ENTRY)])
+def test_save_checkpoint_result(given, when, then, written):
+    runstore = _runstore()
+    assert (_record(runstore, given, when), runstore.show_run_checkpoint(SHOWN)) == (then, written)
 
 
 def test_a_type_error_from_the_journal_propagates():
-    journal = Mock(spec=RunJournal)
-    journal.save_checkpoint.side_effect = TypeError("Object of type set is not JSON serializable")
+    runstore = _runstore()
+    unserializable = replace(ENTRY, agent={"x": {1}})
     with pytest.raises(TypeError, match="not JSON serializable"):
-        controller(journal=journal).save_checkpoint(SaveCheckpoint(CARD_ID, ENTRY))
+        _held(runstore, lambda: runstore.save_checkpoint(SaveCheckpoint(CARD_ID, unserializable)))
+    assert runstore.show_run_checkpoint(SHOWN) == CheckpointShown(None)

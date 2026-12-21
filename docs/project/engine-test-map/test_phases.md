@@ -9,8 +9,9 @@ Source: `am` at `74cc2a0`, `tests/workflow/test_phases.py`, which tests `src/age
    load. `DeclaredWorkflowsService.check` is that caller: it loads each role through `RoleFiles` and passes every
    `RoleBundleError` as `role_errors`, and
    `tests/modules/workflow/application/services/test_declared_workflows_service.py::test_a_role_that_does_not_load_is_refused`
-   proves that a missing or broken bundle is refused. That `PackagedRoleFiles` raises `RoleBundleError` and honours a
-   root is proved by `tests/modules/workflow/adapters/test_packaged_role_files.py`. Closed by card `6eaf7a21`.
+   proves that a role with no bundle is refused at the earliest phase that names it. That `PackagedRoleFiles` raises
+   `RoleBundleError` and honours a root is proved by `tests/modules/workflow/adapters/test_packaged_role_files.py`.
+   Closed by card `6eaf7a21`.
 2. `Workflow.validate()` no longer reads `prompt.INPUT_NAMES`. The caller passes `input_names`. The tests use a
    stand-in set (`card`, `explore`, `branch`). The real set is the keys of `am:prompt.py:326-340` (`card`,
    `parent_story`, `repo_docs`, `explore`, `verification`, `spec_path`, `plan_path`, `branch`, `base_branch`,

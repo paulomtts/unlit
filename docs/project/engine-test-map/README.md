@@ -138,8 +138,9 @@ by design" means the finding records a choice and leaves nothing to close.
     finding 1). [test_loader.md, Finding 1](test_loader.md#findings)
 16. The entry points are renamed to methods of `PackagedRoleFiles`. None, by design.
     [test_loader.md, Finding 2](test_loader.md#findings)
-17. `RoleFiles`' port test proves the fake and not the adapter; `RoleFiles` has its first user,
-    `DeclaredWorkflowsService.check`. Closed by card `6eaf7a21`. [test_loader.md, Finding 3](test_loader.md#findings)
+17. `RoleFiles` has no port test of its own: its adapter's tests prove it, and its first user,
+    `DeclaredWorkflowsService.check`, reads the real bundles in its tests. Closed by card `6eaf7a21`.
+    [test_loader.md, Finding 3](test_loader.md#findings)
 18. Packaging and byte identity are proved by a command (`uv build --wheel`, `diff -r`), not by a test. None, by
     design. [test_loader.md, Finding 4](test_loader.md#findings)
 19. The loader's callers in `am` are not rows of this map. `prompt.py` and the brief tests came over with `d461183c`
@@ -292,7 +293,8 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 | [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
 
 The `outside_proof.md` row counts reads, not tests, and is not summed in the total: it maps no `am` test file, so
-`Tests` is `—`; `Mapped` is its 309 driven reads and `Left` its 81 reads not proved (69 `NOT_PROVED` entries).
+`Tests` is `—`; `Mapped` is its 309 reads that were driven (loaded and printed) before the print test was deleted on
+2026-12-10, of which only the load is still proved, and `Left` its 81 reads not proved (69 `NOT_PROVED` entries).
 
 The `test_cli.md` row is the file as milestone 2 left it. Of its 417 `left` rows, 415 are the write commands (`run`,
 `resume`, `pause`, `cancel`, `reset`) and their error envelope, left for milestone 5, whose table counts what became of
@@ -661,9 +663,9 @@ nothing to close.
 122. `MigrationRequiredError` rows are left: no legacy database exists in `unlit`. None, by design.
      [test_cli.md, Finding 6](test_cli.md#findings)
 123. No acceptance test shows a recorded run through the real wiring, since nothing writes `runs.db` before milestone
-     5. Card `f2717cab` proves 82 recorded `status` reads in two tests chained through the recorded view, the load and
-     the print; that they are not one test through the wiring is `outside_proof.md` Finding 2, the open part.
-     Milestone 2, the maintainer's call. [test_cli.md, Finding 7](test_cli.md#findings)
+     5. Card `f2717cab` loaded 82 recorded `status` reads into a real store and printed them through the controller
+     in two tests chained through the recorded view; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains (`outside_proof.md`
+     Finding 2). None, by design. [test_cli.md, Finding 7](test_cli.md#findings)
 124. "Never opens a journal" is "no file under the data folder is read or created". None, by design.
      [test_cli.md, Finding 8](test_cli.md#findings)
 125. `render`, `ok_envelope`, `error_envelope` and `resolve_repo_dir`'s tests are mapped with `status`. None, by
@@ -675,20 +677,18 @@ nothing to close.
      [test_cli.md, Finding 12](test_cli.md#findings)
 129. `CliError` is defined in `runstore` with `am`'s class name, because the envelope's `type` is the class name.
      Milestone 2, the maintainer's call. [test_cli.md, Finding 13](test_cli.md#findings)
-130. No acceptance test lists a recorded run through the real wiring. Card `f2717cab` proves 50 recorded `runs`
-     listings in two tests chained through the recorded view; that they are not one test through the wiring is
-     `outside_proof.md` Finding 2, the open part. Milestone 2, the maintainer's call.
-     [test_cli.md, Finding 14](test_cli.md#findings)
+130. No acceptance test lists a recorded run through the real wiring. Card `f2717cab` loaded 50 recorded `runs`
+     listings and printed them in two tests chained through the recorded view; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains
+     (`outside_proof.md` Finding 2). None, by design. [test_cli.md, Finding 14](test_cli.md#findings)
 131. `events`' unknown-run text names `unlit runs --all-projects`. None, by design.
      [test_cli.md, Finding 15](test_cli.md#findings)
 132. `--project` is located by `RepoFolders.locate` in the service; a missing path or a file is never refused. None,
      by design. [test_cli.md, Finding 16](test_cli.md#findings)
 133. `events`' checks all run in the service, in `am`'s order, before any port. None, by design.
      [test_cli.md, Finding 17](test_cli.md#findings)
-134. No acceptance test lists a recorded event through the real wiring. Card `f2717cab` proves 97 recorded `events`
-     reads in two tests chained through the recorded view; that they are not one test through the wiring is
-     `outside_proof.md` Finding 2, the open part. Milestone 2, the maintainer's call.
-     [test_cli.md, Finding 18](test_cli.md#findings)
+134. No acceptance test lists a recorded event through the real wiring. Card `f2717cab` loaded 97 recorded `events`
+     reads and printed them in two tests chained through the recorded view; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains
+     (`outside_proof.md` Finding 2). None, by design. [test_cli.md, Finding 18](test_cli.md#findings)
 135. `logs`' texts name `unlit status`/`unlit runs`; the stderr prefix is `unlit logs:`. None, by design.
      [test_cli.md, Finding 19](test_cli.md#findings)
 136. A `LogsSelection` with neither an attempt row nor a step folder cannot be built; `am`'s two errors for it are
@@ -697,10 +697,10 @@ nothing to close.
      [test_cli.md, Finding 21](test_cli.md#findings)
 138. A closed pipe is proved by the lines iterator raising `BrokenPipeError`. None, by design.
      [test_cli.md, Finding 22](test_cli.md#findings)
-139. No acceptance test shows a recorded attempt or a stream through the real wiring. Card `f2717cab` proves 80
-     recorded `logs` reads in two tests chained through the recorded view, and no `logs --follow` stream; that the
-     reads are not one test through the wiring is `outside_proof.md` Finding 2, the open part. Milestone 2, the
-     maintainer's call. [test_cli.md, Finding 23](test_cli.md#findings)
+139. No acceptance test shows a recorded attempt or a stream through the real wiring. Card `f2717cab` loaded 80
+     recorded `logs` reads and printed them in two tests chained through the recorded view, and no `logs --follow`
+     stream; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains (`outside_proof.md` Finding 2). None, by design.
+     [test_cli.md, Finding 23](test_cli.md#findings)
 140. `step_end_status`'s two tests, once marked for milestone 5, are mapped. None, by design.
      [test_cli.md, Finding 24](test_cli.md#findings)
 141. `watch`'s "exactly one" text names `unlit watch`; its stderr prefix is `unlit watch:`. None, by design.
@@ -708,11 +708,12 @@ nothing to close.
 142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expects where the recordings
      hold `0.2.0`. Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
      [test_cli.md, Finding 26](test_cli.md#findings)
-143. The polls are counted through `Polls`; the reads `am` spied on are `FakeWatchReader`'s recorded calls. None, by
-     design. [test_cli.md, Finding 27](test_cli.md#findings)
+143. The polls are counted through `Polls`; the reads `am` spied on are checked by their outcome, a stream's lines
+     by their gseq keys, each equal to the `events` read at its gseq; the cursor's step past rows `since` drops is proved by the adapter's
+     poll and the service's loop. None, by design. [test_cli.md, Finding 27](test_cli.md#findings)
 144. No acceptance test shows a recorded event or a stream through the real wiring, and the recordings hold no
      driven `watch` read: card `f2717cab` sets `watch` and its streams aside, so `watch` is proved against `am`'s
-     output nowhere; the open part is `outside_proof.md` Finding 2. Milestone 2, the maintainer's call.
+     output nowhere (`outside_proof.md` Finding 2). None, by design.
      [test_cli.md, Finding 28](test_cli.md#findings)
 145. `--project` is located once, before the stream. None, by design.
      [test_cli.md, Finding 29](test_cli.md#findings)
@@ -721,20 +722,20 @@ nothing to close.
 
 146. `migrate`, the migration marker and `export` rows are left: that code is not brought over. None, by design.
      [test_cli_read_only.md, Finding 1](test_cli_read_only.md#findings)
-147. No acceptance test shows a recorded run through the real wiring; card `f2717cab` proves 82 recorded `status`
-     reads in two chained tests, not one through the wiring (`outside_proof.md` Finding 2). Milestone 2, the
-     maintainer's call. [test_cli_read_only.md, Finding 2](test_cli_read_only.md#findings)
-148. No acceptance test lists a recorded run through the real wiring; card `f2717cab` proves 50 recorded `runs`
-     listings in two chained tests, not one through the wiring (`outside_proof.md` Finding 2). Milestone 2, the
-     maintainer's call. [test_cli_read_only.md, Finding 3](test_cli_read_only.md#findings)
-149. No acceptance test lists a recorded event through the real wiring; card `f2717cab` proves 97 recorded `events`
-     reads in two chained tests, not one through the wiring (`outside_proof.md` Finding 2). Milestone 2, the
-     maintainer's call. [test_cli_read_only.md, Finding 4](test_cli_read_only.md#findings)
-150. No acceptance test shows a recorded attempt or a stream through the real wiring; card `f2717cab` proves 80
-     recorded `logs` reads in two chained tests and no stream (`outside_proof.md` Finding 2). Milestone 2, the
-     maintainer's call. [test_cli_read_only.md, Finding 5](test_cli_read_only.md#findings)
+147. No acceptance test shows a recorded run through the real wiring; card `f2717cab` loaded 82 recorded `status`
+     reads and printed them in two chained tests; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains (`outside_proof.md` Finding 2). None, by design.
+     [test_cli_read_only.md, Finding 2](test_cli_read_only.md#findings)
+148. No acceptance test lists a recorded run through the real wiring; card `f2717cab` loaded 50 recorded `runs`
+     listings and printed them in two chained tests; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains (`outside_proof.md` Finding 2). None, by design.
+     [test_cli_read_only.md, Finding 3](test_cli_read_only.md#findings)
+149. No acceptance test lists a recorded event through the real wiring; card `f2717cab` loaded 97 recorded `events`
+     reads and printed them in two chained tests; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains (`outside_proof.md` Finding 2). None, by design.
+     [test_cli_read_only.md, Finding 4](test_cli_read_only.md#findings)
+150. No acceptance test shows a recorded attempt or a stream through the real wiring; card `f2717cab` loaded 80
+     recorded `logs` reads and printed them in two chained tests, and no stream; the print test was deleted on 2026-12-10 with the replay of `am`, so only the load remains (`outside_proof.md`
+     Finding 2). None, by design. [test_cli_read_only.md, Finding 5](test_cli_read_only.md#findings)
 151. No acceptance test shows a watch stream through the real wiring, and the recordings hold no driven `watch` read
-     (`outside_proof.md` Finding 2). Milestone 2, the maintainer's call.
+     (`outside_proof.md` Finding 2). None, by design.
      [test_cli_read_only.md, Finding 6](test_cli_read_only.md#findings)
 
 **test_backup.md**
@@ -762,8 +763,9 @@ nothing to close.
      the read is not proved; milestone 5's replay of the run is where `unlit`'s live order can be held to `am`'s. Closed
      by card `3c8f5d48`: the replay row `resume_killed_milestone` (deviation). [outside_proof.md, Finding
      1](outside_proof.md#findings)
-160. The outside proof is two tests chained through the recorded view, the load and the print, not one test through
-     the wiring. Milestone 2, the maintainer's call. [outside_proof.md, Finding 2](outside_proof.md#findings)
+160. The outside proof was two tests chained through the recorded view, the load and the print, not one test through
+     the wiring; the print test was deleted on 2026-12-10 with the replay of `am`, and only the load remains. None, by
+     design. [outside_proof.md, Finding 2](outside_proof.md#findings)
 161. A read that shows a lease or a control request is not proved: neither row is an event. Milestone 2, the
      maintainer's call. [outside_proof.md, Finding 3](outside_proof.md#findings)
 162. Reads made before a scenario's last event (34 reads) are not proved: a store holding every event answers with a
@@ -803,9 +805,11 @@ nothing to close.
      raised where a value is refused: reading the database, replaying or rendering its events, taking or adopting a
      lease, recording a control and checking its command. Every refusal keeps its `type` and message; any other
      `ValueError` propagates
-     (`tests/modules/runstore/application/test_runs.py::test_a_value_error_that_is_no_refusal_propagates`). Closed by
-     the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal). [test_cli.md,
-     Finding 30](test_cli.md#findings)
+     (`tests/modules/runstore/application/test_record_phase.py::test_a_value_error_from_the_journal_propagates`; the
+     refusal side is
+     `tests/modules/runstore/adapters/test_runs_database.py::test_reading_turns_a_value_error_into_a_refusal_that_keeps_its_name`).
+     Closed by the deviation in [engine-deviations.md](../engine-deviations.md#only-a-refused-value-is-a-refusal).
+     [test_cli.md, Finding 30](test_cli.md#findings)
 171. In `am`, `replay` folded any line that was not a run, story, subtask or phase upsert as an attempt; its callers
     pass only `NODE_KINDS` lines, so no recorded output depended on it. `unlit`'s `replay` and `diverging` now skip a
     line outside `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every
@@ -841,10 +845,11 @@ nothing to close.
    nor are `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4 and
    5). None, by design.
 3. Design l. 172 asks for a first outside proof in which a recording's events are loaded into the new store and the
-   read commands' output is compared with what `am` printed. Card `f2717cab` does it in two tests chained through the
-   recorded view, not one ([outside_proof.md](outside_proof.md#findings) Finding 2), and its driven reads cover
-   `status`, `runs`, `events` and `logs`, none of `watch`. Every command of l. 172 has an acceptance test through the
-   wiring: `tests/acceptance/test_{status,runs,events,logs,watch,backup}.py`. Milestone 2, the maintainer's call.
+   read commands' output is compared with what `am` printed. Card `f2717cab` did it in two tests chained through the
+   recorded view, not one; the print test was deleted on 2026-12-10 and only the load remains
+   ([outside_proof.md](outside_proof.md#findings) Finding 2), and the recordings' reads cover `status`, `runs`,
+   `events` and `logs`, none of `watch`. Every command of l. 172 has an acceptance test through the
+   wiring: `tests/acceptance/test_{status,runs,events,logs,watch,backup}.py`. None, by design.
 
 Here "design" means `docs/superpowers/specs/2026-11-30-phase-03-engine-design.md`.
 
@@ -966,21 +971,21 @@ Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` 
 
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
-| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 41 | 3 | 26 |
+| [test_worktree.md](test_worktree.md) | `tests/steps/test_worktree.py` | `175188b8` | 44 | 41 | 3 | 22 |
 | [test_stale_base.md](test_stale_base.md) | `tests/steps/test_stale_base.py` | `217474fe`, `9f7e3355` | 9 | 9 | 0 | 15 |
-| [test_plan_check.md](test_plan_check.md) | `tests/steps/test_plan_check.py` | `b0619ec5` | 41 | 41 | 0 | 10 |
-| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 24 |
+| [test_plan_check.md](test_plan_check.md) | `tests/steps/test_plan_check.py` | `b0619ec5` | 41 | 41 | 0 | 9 |
+| [test_docs_commit.md](test_docs_commit.md) | `tests/steps/test_docs_commit.py` | `3429c885`, `9f7e3355` | 37 | 36 | 1 | 22 |
 | [test_integrate_step.md](test_integrate_step.md) | `tests/steps/test_integrate.py` | `6f22906b` | 39 | 39 | 0 | 11 |
-| [test_verify.md](test_verify.md) | `tests/steps/test_verify.py` | `b17113d5`, `4ecbfcef`, `b71967cd` | 87 | 87 | 0 | 17 |
+| [test_verify.md](test_verify.md) | `tests/steps/test_verify.py` | `b17113d5`, `4ecbfcef`, `b71967cd` | 87 | 87 | 0 | 15 |
 | [test_rollup.md](test_rollup.md) | `tests/steps/test_rollup.py` | `6cd37fc7` | 35 | 35 | 0 | 7 |
 | [test_board.md](test_board.md) | `tests/test_board.py` | `3f7d3404` | 70 | 42 | 28 | 17 |
-| [test_fake_board.md](test_fake_board.md) | `tests/test_fake_board.py` | `6cd37fc7` | 33 | 27 | 6 | 18 |
-| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 129 | 9 | 20 |
+| [test_fake_board.md](test_fake_board.md) | `tests/test_fake_board.py` | `6cd37fc7` | 33 | 27 | 6 | 14 |
+| [test_dispatch.md](test_dispatch.md) | `tests/test_dispatch.py` | `d0d50a8e`, `bc8bb7ca`, `cc440b98` | 138 | 129 | 9 | 19 |
 | [test_integrate_workflow.md](test_integrate_workflow.md) | `tests/test_integrate_workflow.py` | `6eaf7a21`, `6215a331` | 6 | 6 | 0 | 0 |
 | [test_state.md](test_state.md) | `tests/runtime/test_state.py` | `efdcbfa8` | 5 | 5 | 0 | 1 |
 | [test_context.md](test_context.md) | `tests/runtime/test_context.py` | `efdcbfa8` | 6 | 5 | 1 | 8 |
 | [test_bridge.md](test_bridge.md) | `tests/runtime/test_bridge.py` | `da7f6748` | 6 | 6 | 0 | 3 |
-| [test_checkpoint.md](test_checkpoint.md) | `tests/runtime/test_checkpoint.py` | `3a6bd80f` | 22 | 22 | 0 | 12 |
+| [test_checkpoint.md](test_checkpoint.md) | `tests/runtime/test_checkpoint.py` | `3a6bd80f` | 22 | 22 | 0 | 13 |
 | [test_compile.md](test_compile.md) | `tests/runtime/test_compile.py` | `5334e07d` | 34 | 34 | 0 | 10 |
 | [test_walk.md](test_walk.md) | `tests/runtime/test_walk.py` | `c4d3cf88`, `ce03275f` | 30 | 29 | 1 | 45 |
 | [test_engine.md](test_engine.md) | `tests/test_engine.py` | `e12a99f9`, `6215a331` | 91 | 91 | 0 | 10 |
@@ -989,7 +994,7 @@ Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` 
 | [test_cancellation.md](test_cancellation.md) | `tests/runtime/test_cancellation.py` | `da7f6748`, `6215a331` | 7 | 7 | 0 | 0 |
 | [test_resume.md](test_resume.md) | `tests/runtime/test_resume.py` | `6215a331` | 36 | 36 | 0 | 0 |
 | [test_exactly_once.md](test_exactly_once.md) | `tests/runtime/test_exactly_once.py` | `6215a331` | 15 | 15 | 0 | 2 |
-| **Total** | | | 807 | 758 | 49 | 257 |
+| **Total** | | | 807 | 758 | 49 | 244 |
 | [steps_seam_verify.md](steps_seam_verify.md) | — (the steps' seam recording, step `verify`) | `b17113d5`, `4ecbfcef` | — | 119 | 0 | 0 |
 | [steps_seam_docs_commit.md](steps_seam_docs_commit.md) | — (the steps' seam recording, step `docs_commit`) | `3429c885`, `9f7e3355` | — | 30 | 30 | 0 |
 | [steps_seam_integrate.md](steps_seam_integrate.md) | — (the steps' seam recording, step `integrate`) | `6f22906b` | — | 23 | 34 | 0 |
@@ -1034,7 +1039,8 @@ a fact that leaves nothing to close.
 
 1. `ensure` is proved in two halves, never on real git end to end: the git tier proves what each command does to a real
    repository, the services tier that `WorktreeService` issues the right commands in the right order over `FakeGitPort`
-   and `FakeFiles`. The other states of `ensure` stay proved in two halves. Closed by card `67fd98f3`:
+   and the real files of a wired program. The other states of `ensure` stay proved in two halves. Closed by card
+   `67fd98f3`:
    `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` runs
    `ensure` through the real composition on a real repository. [test_worktree.md, Finding 1](test_worktree.md#findings)
 2. `am`'s `git_runner=` parameter is the `GitPort` port, its recorders are `FakeGitPort.calls`, and the missing-git
@@ -1074,12 +1080,13 @@ a fact that leaves nothing to close.
 
 **test_plan_check.md**
 
-9. The step on a real file system is proved in two halves: `DiskFiles` on real files, `PlanCheckService` and the
-   recording's replay over `FakeFiles`, whose error texts are pinned equal to the real ones. Closed by card `77cfa7d5`:
+9. The step on a real file system was proved in two halves: `DiskFiles` on real files, `PlanCheckService` and the
+   recording's replay over a fake of `Files`. Both now run over the real files of a wired program in the sandbox.
+   Closed by card `77cfa7d5`:
    the replay row `one_card_run` (deviation) runs `plan_check` on disk. [test_plan_check.md, Finding
    1](test_plan_check.md#findings)
-10. `am`'s `list=` and `read=` callables are the `Files` port; the tests that injected `read=` put the error in
-    `FakeFiles.refused`. None, by design. [test_plan_check.md, Finding 2](test_plan_check.md#findings)
+10. `am`'s `list=` and `read=` callables are the `Files` port; the tests that injected `read=` give the plan mode
+    `000`, so the real read refuses it. None, by design. [test_plan_check.md, Finding 2](test_plan_check.md#findings)
 
 **test_docs_commit.md**
 
@@ -1134,15 +1141,15 @@ a fact that leaves nothing to close.
 
 **test_rollup.md**
 
-21. The rollup runs over `FakeBoardPort`, whose lock is one in-process `RLock`; the wired board's cross-process write
-    lock is proved over the real board module by the lock tests of `tests/acceptance/test_workflow_board.py`. Closed
-    by card `3f7d3404`. [test_rollup.md, Finding 1](test_rollup.md#findings)
+21. The rollup ran over a fake board whose lock was one in-process `RLock`; it now runs over the real board of a wired
+    program, and the wired board's cross-process write lock is proved over the real board module by the lock tests of
+    `tests/acceptance/test_workflow_board.py`. Closed by card `3f7d3404`. [test_rollup.md, Finding
+    1](test_rollup.md#findings)
 
 **test_board.md**
 
-22. The fake and the real board share one contract by case, not by code: the same case ids run over the fake and over
-    the wired adapter, and a case added to one side only is caught only in review. Milestone 4, the maintainer's
-    call. [test_board.md, Finding 1](test_board.md#findings)
+22. The board's contract cases run on the real board alone, over the wired adapter. Closed by card `f910f5f1`.
+    [test_board.md, Finding 1](test_board.md#findings)
 23. No workflow controller use case writes a card's status and rolls it up, so the rollup runs over the real board in no
     test; its use of the lock is proved over the fake and the adapter's lock over the real board.
     `WorkflowController.set_card_status` (card `8742a042`) is now that use case. Closed by card `77cfa7d5`: the replay
@@ -1156,14 +1163,14 @@ a fact that leaves nothing to close.
 26. The wired adapter waits the harness's default ten minutes for the lock and no setting changes it, so a zero wait is
     proved only over a stub harness. None, by design (`am`'s zero wait was only a test's monkeypatch, and the
     composition root wires the default wait as `am` does). [test_board.md, Finding 5](test_board.md#findings)
-27. The fake's release rule is narrower than the board's (it releases a blocker only on `done` and ignores a blocker
-    id it does not hold); no shared case depends on the difference. Milestone 4, the maintainer's call.
+27. The board's release rule is proved on the real board alone; the one case only a fake could reach (a blocker id
+    the board does not hold) was dropped, as the real board refuses to seed it. None, by design.
     [test_board.md, Finding 6](test_board.md#findings)
 
 **test_fake_board.md**
 
-28. The fake is held to the real board case by case: every case the real board can be seeded for runs again under the
-    same id over the wired adapter. Closed by card `3f7d3404`. [test_fake_board.md, Finding 1](test_fake_board.md#findings)
+28. The fake's cases run on the real board itself, over the wired adapter. Closed by card `f910f5f1`.
+    [test_fake_board.md, Finding 1](test_fake_board.md#findings)
 29. The fake now refuses a status outside the board's vocabulary and answers `blocked_by` ascending by id, as the
     board does. Closed by card `3f7d3404`. [test_fake_board.md, Finding 2](test_fake_board.md#findings)
 
@@ -1182,8 +1189,8 @@ a fact that leaves nothing to close.
     [test_dispatch.md, Finding 4](test_dispatch.md#findings)
 34. `next_attempt` counts attempt folders only, a deviation recorded in [engine-deviations.md](../engine-deviations.md).
     None, by design. [test_dispatch.md, Finding 5](test_dispatch.md#findings)
-35. `adopt` reads another run through the `RecordedRuns` port, which no adapter implements: only `FakeRecordedRuns`
-    does. Closed by card `67fd98f3`: `RunstoreRecordedRuns`, built once in `_workflow`
+35. `adopt` reads another run through the `RecordedRuns` port, which no adapter implemented: only a fake did.
+    Closed by card `67fd98f3`: `RunstoreRecordedRuns`, built once in `_workflow`
     (`tests/modules/workflow/adapters/test_runstore_recorded_runs.py::test_a_recorded_run_is_its_subtasks_phases_and_attempts`).
     [test_dispatch.md, Finding 6](test_dispatch.md#findings)
 36. The journal port `PhaseJournal` has no adapter: `RunstoreJournal` does not record attempts, and the walk tests hand
@@ -1292,8 +1299,9 @@ a fact that leaves nothing to close.
 60. Orphaned `started` attempts are marked `harness_error` on resume, by the task resume and by the milestone resume's
     `reopen_rows`; a `started` attempt is proved never adopted. Closed by card `37e1719b`.
     [test_exactly_once.md, Finding 1](test_exactly_once.md#findings)
-61. The source run is read through a fake `RecordedRuns` folded from the earlier walks' journal writes; whether the
-    journal file or the events are read is the adapter's. None, by design.
+61. The source run is read through the `RecordedRuns` port over the real run store, whose replay needs the run's head,
+    which the test records as the `runs` module does before a walk; whether the journal file or the events are read is
+    the adapter's. None, by design.
     [test_exactly_once.md, Finding 2](test_exactly_once.md#findings)
 
 **steps_seam_verify.md**
@@ -1325,21 +1333,23 @@ a fact that leaves nothing to close.
     `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` runs
     `ensure` over the real `GitCli`, and every replay row's `worktree` phase does too. [steps_seam_worktree.md, Finding
     1](steps_seam_worktree.md#findings)
-67. Of the 8 lock cases, 2 are replayed over `FakeRepositoryLock`; the 6 others observe real threads and the real lock
-    and are proved in halves. Closed by card `67fd98f3`:
+67. Of the 8 lock cases, 2 are replayed over the real repository lock; the 6 others observe real threads and the real
+    lock and are proved in halves. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` holds
     the real git lock across processes. [steps_seam_worktree.md, Finding 2](steps_seam_worktree.md#findings)
 
 **steps_seam_plan_check.md**
 
-68. The cases are replayed over `FakeFiles`, not on real files. Closed by card `77cfa7d5`: the replay row `one_card_run`
+68. The cases were replayed over a fake of `Files`; they run on real files in the sandbox since card `f2bbad6f`.
+    Closed by card `77cfa7d5`: the replay row `one_card_run`
     (deviation), whose `plan_check` phase runs on disk. [steps_seam_plan_check.md, Finding
     1](steps_seam_plan_check.md#findings)
 
 **steps_seam_rollup.md**
 
-69. The recorded lock was a real `flock`; the replay runs against the fake's in-process lock, and that the wired
-    board's lock keeps another process out is proved over the real board module. Closed by card `3f7d3404`.
+69. The recorded lock was a real `flock`; the replay runs against the real board's project lock in this process, and
+    that the wired board's lock keeps another process out is proved over the real board module. Closed by card
+    `3f7d3404`.
     [steps_seam_rollup.md, Finding 1](steps_seam_rollup.md#findings)
 
 **steps_seam_stale_base.md**
@@ -1401,20 +1411,20 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 | Map | `am` test file | Card | Tests | Mapped | Left | Added |
 |---|---|---|---|---|---|---|
 | [test_runs.md](test_runs.md) | `tests/test_runs.py` | `7cccc24d`, `ad21bc77`, `37e1719b`, `76c49443`, `67fd98f3` | 32 | 26 | 6 | 9 |
-| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 16 |
-| [test_bases.md](test_bases.md) | `tests/test_bases.py` | `b97774ca` | 38 | 32 | 6 | 29 |
-| [test_integration.md](test_integration.md) | `tests/test_integration.py` | `da5cbc72` | 13 | 12 | 1 | 12 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 395 | 20 | 111 |
-| [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 19 |
-| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 371 | 5 | 222 |
+| [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 12 |
+| [test_bases.md](test_bases.md) | `tests/test_bases.py` | `b97774ca` | 38 | 32 | 6 | 20 |
+| [test_integration.md](test_integration.md) | `tests/test_integration.py` | `da5cbc72` | 13 | 12 | 1 | 10 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 392 | 23 | 88 |
+| [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 15 |
+| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 371 | 5 | 179 |
 | [replay.md](replay.md) | — (the 70 scenario recordings of milestone 0) | `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`, `4b324ec4`, `4bde458b` | — | 53 | 17 | 0 |
 
 The `test_runs.md` row was 24 mapped and 8 left before this count; the map file holds 26 mapped and 6 left, and the
 row now gives the file's numbers.
 
 The `test_cli.md` row counts the `test_cli` rows milestone 2 left to milestone 5: the 415 write-command rows of the
-417 `left` rows it ended with. Over milestones 2 and 5 together the file's 648 `am` tests are 626 mapped (231 by
-milestone 2's cards, 395 by milestone 5's) and 22 `left` (the 20 above and 2 of milestone 2's own), with 111 `## Added`
+417 `left` rows it ended with. Over milestones 2 and 5 together the file's 648 `am` tests are 623 mapped (231 by
+milestone 2's cards, 392 by milestone 5's) and 25 `left` (the 23 above and 2 of milestone 2's own), with 88 `## Added`
 rows, all of milestone 5; each `left` row gives its reason in the map.
 
 The `replay.md` row counts scenarios, not tests, and is not summed: `Mapped` is its 3 `replayed` and 50 `deviation`
@@ -1434,7 +1444,7 @@ rows, `Left` its 17 `left` rows. The `left` rows give their reasons in [replay.m
 - `store_busy_exit_3` (Finding 6): how many `missed a heartbeat` lines it prints follows the heartbeat's timing; its own
   checks run against `unlit`.
 - `board_down_comments` (Finding 5) runs neither its form nor its checks: `unlit` reaches its board in process, so the
-  failing `brd` shim is never called. What it records is proved against `FakeBoardPort` by
+  failing `brd` shim is never called. What it records is proved against the real board by
   `tests/modules/runs/application/services/test_comment_outbox_service.py`.
 
 ## Milestone 5: use cases added to workflow
@@ -1497,6 +1507,9 @@ then a link to the full text.
 
 1. `resumed_run_settings` has no caller, and whether a run should record `RecordedSettings` is open. Milestone 5, the
    maintainer's call. [test_cli.md, Finding 56](test_cli.md#findings)
+2. `HandOffService` aborts the child and releases the claims and the lease when `set_holder` fails after the detach, and
+   no test makes that call fail, so the abort is proved by none; the `am` test of it is `left`. Milestone 5, the
+   maintainer's call. [test_cli.md, Finding 72](test_cli.md#findings)
 
 ## Not yet brought over
 
@@ -1589,7 +1602,7 @@ Milestone 4 brought over, into `workflow` unless named:
 - `board.py` in full ([test_board.md](test_board.md), [test_fake_board.md](test_fake_board.md)): the port
   `BoardPort`, the adapter `BoardModuleBoard` over the board module's controller and `harness`'s `HoldProjectLock`,
   the records in `domain/board.py`, `BoardError` and `BoardLockError` in `domain/errors.py`; `tests/conftest.py`'s
-  fake board as `FakeBoardPort`.
+  fake board by none: its cases run on the real board (`tests/acceptance/test_workflow_board.py`).
 - `dispatch.py` in full ([test_dispatch.md](test_dispatch.md)): the records in `domain/dispatch.py`, the rules in
   `application/logic/dispatch.py` and `application/logic/limit_wait.py`, `next_attempt`, `read_result`, `classify`
   and `RenderedPrompt.write` as `AttemptService`, `AgentRunner` as `AgentRunnerService`, over the ports
@@ -1685,7 +1698,7 @@ closing that replaced each, in the findings sections above. The milestone-5 maps
 The "none" row holds `am`'s meta tests: tests of its own documents and test tiers. The design's table (l. 142-148)
 names none of them. In this repository, the `xarch` guard and `docs/project/testing.md` cover the same ground. This
 README sets them aside as a judgement call (milestone-wide finding 3). `tests/conftest.py` also holds `am`'s fake
-board, and that half is `FakeBoardPort` ([test_fake_board.md](test_fake_board.md)).
+board, and that half runs on the real board ([test_fake_board.md](test_fake_board.md)).
 
 The `am` pin's `tests/e2e/` is not listed. Milestone 0 carried it as recordings or left it as the paid harness
 (`tests/scenario/TEST_MAP.md`).
@@ -1721,6 +1734,7 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 **Open after milestone 5**
 
 - [test_cli.md, Finding 56](test_cli.md#findings): `resumed_run_settings` has no caller.
+- [test_cli.md, Finding 72](test_cli.md#findings): the abort of a hand-off whose `set_holder` fails is proved by no test.
 
 The 17 `left` replay rows ([replay.md](replay.md#findings), Findings 1 to 6) are not open: the maintainer accepted them
 on 2026-12-07.

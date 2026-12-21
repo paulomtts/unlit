@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -26,7 +26,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import Blocker, Card, CardDetail, ListCards, Listed, Outside, Reference
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="Earlier")
 C2 = a_card(id=C2_ID, title="Later", created_at=LATER)
 C1_DONE = a_card(id=C1_ID, title="Earlier", status="done")
@@ -86,7 +86,7 @@ def _d(card: Card, children: tuple[str, ...] = ()) -> CardDetail:
                  Listed((_d(C1_DONE), a_detail(C2, blockers=(EARLIER_DONE,)))),
                  id="a done blocker releases the card it blocks (brd test_cli.py:1104)"),
     pytest.param({}, ListCards(HERE, None, None), Listed(()), id="an empty board"),
-    pytest.param({"cards": _home(C1), "current": None}, ListCards(Path("/elsewhere"), None, None), Outside("/elsewhere"),
+    pytest.param({"cards": _home(C1)}, ListCards(Path("/elsewhere"), None, None), Outside("/elsewhere"),
                  id="outside every project (brd test_cli.py:395)"),
     pytest.param({"cards": _home(C1, C2), "refs": ((C1_ID, C2_ID, "explicit"),)}, ListCards(HERE, None, None),
                  Listed((a_detail(C1, refs=(Reference(C2_ID, "card", "Later", "explicit"),)),

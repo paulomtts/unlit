@@ -1,7 +1,7 @@
 """Use case: list the harnesses that have an adapter, and the default one."""
 import pytest
 
-from tests.modules.harness.application.helpers import controller
+from tests.modules.harness.application.wired import controller
 from unlit.modules.harness.contract import Harnesses, ListHarnesses
 
 

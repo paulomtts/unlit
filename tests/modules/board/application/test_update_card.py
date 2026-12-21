@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.modules.board.application.wired import ROOT, Wired, controller, wired
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -42,7 +42,7 @@ from unlit.modules.board.contract import (
     Updated,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 STAMP = NOW.isoformat()
 C1 = a_card(id=C1_ID, title="t", description="d")
 P1 = a_card(id=P1_ID, title="Parent")
@@ -61,6 +61,12 @@ ON_C1 = a_comment(entity_id=C1_ID, body=f"see [[{C2_ID}]]")
 
 def _home(*cards: Card) -> tuple[tuple[str, Card], ...]:
     return tuple((HOME.id, card) for card in cards)
+
+
+def _stored_rows(wiring: Wired) -> set[tuple[str, str, str]]:
+    refs = wiring.app.ports.board.refs
+    both = {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
+    return {(src, ref.id, ref.origin) for src, made in both.items() for ref in made}
 
 
 def _update(card_id: str, title: str | None = None, description: str | None = None, status: str | None = None,
@@ -121,7 +127,7 @@ def _stamped(card: Card, **changes: str | None) -> CardDetail:
                  id="done written on a held-back card answers done"),
     pytest.param({"cards": _home(P1, K1), "edges": ((P1_ID, GHOST),)}, _update(K1_ID, clear=True),
                  Updated(_stamped(K1, parent_id=None)), id="a child taken from a blocked parent reads todo again"),
-    pytest.param({"cards": _home(C1), "current": None}, _update(C1_ID, status="blocked", cwd=Path("/elsewhere")),
+    pytest.param({"cards": _home(C1)}, _update(C1_ID, status="blocked", cwd=Path("/elsewhere")),
                  Outside("/elsewhere"), id="outside every project before any other check (brd test_cli.py:395)"),
     pytest.param({}, _update("nope", "x"), Missing("nope"), id="an unknown card (brd test_core.py:332)"),
     pytest.param({"cards": _home(C1)}, _update(C1_ID[:8], "x"), Missing(C1_ID[:8]), id="an id is matched exactly, no prefix"),
@@ -210,4 +216,4 @@ def test_an_update_is_stored_and_keeps_the_creation_time():
 def test_a_refused_update_reindexes_nothing():
     wiring = wired(cards=_home(C1, C2), refs=((C1_ID, GHOST, "link"),))
     wiring.board.update(_update(C1_ID, description=f"[[{C2_ID}]]", status="blocked"))
-    assert wiring.refs.stored == {(C1_ID, GHOST, "link")}
+    assert _stored_rows(wiring) == {(C1_ID, GHOST, "link")}

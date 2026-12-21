@@ -1,5 +1,5 @@
-"""The cases `ProfileFile.read_prompt` answers alike from `FakeProfileFile` and from `TomlProfileFile`: each row holds
-the prompt files under the repository, by relative path, and the path read."""
+"""The cases `TomlProfileFile.read_prompt` answers as its contract says: each row holds the prompt files under the
+repository, by relative path, and the path read."""
 
 import pytest
 

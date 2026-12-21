@@ -1,5 +1,5 @@
 """The `worktree` cases of the steps' seam recording that need no real repository, replayed against the step's pure rules
-and `WorktreeService` over `FakeGitPort`, `FakeFiles` and `FakeRepositoryLock`."""
+and `WorktreeService` over `FakeGitPort`, the real files and the real repository lock."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -7,10 +7,9 @@ from typing import Any
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
-from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_repository_lock import FakeRepositoryLock
+from tests.fakes.edges import SANDBOX
 from tests.modules.workflow.application.services.worktree_answers import porcelain, refs
+from tests.modules.workflow.application.wired import Wired, held_elsewhere, no_wait_lock, wired
 from tests.modules.workflow.steps_recording import CASES, Case, cases, expand
 from unlit.modules.workflow.application.logic.worktree import branch_exists, worktree_paths
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
@@ -58,7 +57,7 @@ LEFT = frozenset({
     "worktree.recovering_a_stale_worktree_leaves_every_other_worktree_registered",
     "worktree.a_stale_path_never_forces_a_branch_already_live_at_another_path",
 })
-CASE_FOLDER = Path("/case")
+CASE_FOLDER = SANDBOX / "case"
 
 
 def test_every_recorded_worktree_case_is_mapped():
@@ -77,6 +76,11 @@ def argument(value: Any) -> Any:
     return value
 
 
+def service(w: Wired) -> WorktreeService:
+    git, lock = w.fakes.git, no_wait_lock(w)
+    return WorktreeService(git, w.app.ports.workflow.files, lock, StaleBaseService(git, lock))
+
+
 def outcome(act: Callable[[], Any]) -> dict[str, Any]:
     try:
         return {"returned": act()}
@@ -86,12 +90,10 @@ def outcome(act: Callable[[], Any]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("case", [param for param in cases("worktree") if param.values[0].id in REPLAYED])
 def test_a_worktree_case_answers_what_am_recorded(case: Case):
-    git = FakeGitPort()
-    files = FakeFiles()
-    lock = FakeRepositoryLock()
-    service = WorktreeService(git, files, lock, StaleBaseService(git, lock))
+    w = wired()
+    git = w.fakes.git
     targets: dict[str, Callable[..., Any]] = {
-        "worktree_paths": worktree_paths, "branch_exists": branch_exists, "ensure": service.ensure,
+        "worktree_paths": worktree_paths, "branch_exists": branch_exists, "ensure": service(w).ensure,
     }
     answers = []
     for step in case.given["do"]:
@@ -101,7 +103,6 @@ def test_a_worktree_case_answers_what_am_recorded(case: Case):
     assert answers == case.returned
     if "git_calls" in case.observed:
         assert {"all_git_calls": git.calls, "git_calls": {"0": git.calls}} == case.observed
-        assert files.asked == []
 
 
 def a_fresh_repository(repo: str, worktree: str, branch: str) -> dict[tuple[str, ...], Any]:
@@ -144,20 +145,17 @@ def test_a_lock_case_answers_what_am_recorded(case: Case):
     script: dict[tuple[str, ...], Any] = {}
     for repo, worktree, branch in targets:
         script.update(a_fresh_repository(repo, worktree, branch))
-    git = FakeGitPort(script)
-    lock = FakeRepositoryLock()
-    service = WorktreeService(git, FakeFiles(folders=[Path(worktree) for _, worktree, _ in targets]), lock, StaleBaseService(git, lock))
+    ensuring = service(wired(git=script, folders=[Path(worktree) for _, worktree, _ in targets]))
     answers: list[dict[str, Any]] = []
     finished: list[bool] = []
     for step in steps:
         if "holding" in step:
-            lock.busy.add(step["holding"]["path"])
-            inner = [answered(service, each["args"]) for each in step["holding"]["do"]]
-            lock.busy.discard(step["holding"]["path"])
+            with held_elsewhere(step["holding"]["path"]):
+                inner = [answered(ensuring, each["args"]) for each in step["holding"]["do"]]
             answers.extend(inner)
             finished.append(all("returned" in each for each in inner))
         elif step.get("call") == "ensure":
-            answers.append(answered(service, step["args"]))
+            answers.append(answered(ensuring, step["args"]))
 
     assert answers == expand(case.returned, CASE_FOLDER)
     assert {"finished": finished} == case.observed

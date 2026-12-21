@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AN_ID,
     AWAY,
@@ -28,7 +28,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import AddCard, Added, Blocker, Foreign, Missing, Outside, Reference, ShowCard, Shown, Unfit, Unknown
 
-HERE = Path("/r/home")
+HERE = ROOT
 ELSEWHERE = Path("/elsewhere")
 NEW = a_card(id=str(AN_ID), title="My card", created_at=NOW.isoformat())
 P1 = a_card(id=P1_ID, title="Parent")
@@ -77,9 +77,9 @@ GHOST_STEM = ((HOME.id, a_doc(source_path=f"docs/{GHOST}.md")),)
     pytest.param({"others": (D1_DOC,)}, AddCard(HERE, "My card", None, None, (D1_ID,)), Unfit("document"),
                  id="a document cannot block (brd test_project_scope.py:325)"),
     pytest.param({}, AddCard(HERE, "Child", None, UNKNOWN, (GHOST,)), Missing(UNKNOWN), id="the parent is checked before the blockers"),
-    pytest.param({"current": None}, AddCard(ELSEWHERE, "X", None, None, ()), Outside("/elsewhere"),
+    pytest.param({}, AddCard(ELSEWHERE, "X", None, None, ()), Outside("/elsewhere"),
                  id="outside every project (brd test_cli.py:395)"),
-    pytest.param({"current": None}, AddCard(ELSEWHERE, "X", None, "nope", (GHOST,)), Outside("/elsewhere"),
+    pytest.param({}, AddCard(ELSEWHERE, "X", None, "nope", (GHOST,)), Outside("/elsewhere"),
                  id="outside wins over a bad parent and a bad blocker"),
     pytest.param({"cards": ((HOME.id, C2),), "refs": ((C2_ID, str(AN_ID), "explicit"),)}, AddCard(HERE, "My card", None, None, ()),
                  Added(a_detail(NEW, referenced_by=(Reference(C2_ID, "card", "Second", "explicit"),))),

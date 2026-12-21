@@ -1,98 +1,137 @@
+import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from unlit.modules.runs.application.logic.base_branch import CHECKED_OUT, LOCAL_BRANCHES, ORIGIN_HEAD, branch_probes
+from tests.fakes.edges import REPO, SANDBOX
+from tests.modules.runs.application.wired import a_repository, git, wired
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.domain.errors import BaseBranchError
 
-REPO = Path("/w/repo")
-SHA = "a" * 40 + "\n"
 NO_DEFAULT = (
-    "no --base-branch given and /w/repo has no default branch to derive (no origin/HEAD, no commits on the checked-out"
-    " branch, no `master`); pass --base-branch. Existing branches: "
+    f"no --base-branch given and {REPO} has no default branch to derive (no origin/HEAD, no commits on the"
+    " checked-out branch, no `master`); pass --base-branch. Existing branches: "
 )
 
 
-def heads(name: str) -> tuple[str, ...]:
-    return branch_probes(name)[0]
+def not_a_branch(name: str, listed: str) -> str:
+    return f"--base-branch {name!r} is not a branch of {REPO}; existing branches: {listed}"
 
 
-def remote(name: str) -> tuple[str, ...]:
-    return branch_probes(name)[1]
+def origin_head(branch: str) -> None:
+    git(REPO, "symbolic-ref", "refs/remotes/origin/HEAD", f"refs/remotes/origin/{branch}")
 
 
-def at(*argvs: tuple[str, ...]) -> list[tuple[Path, tuple[str, ...]]]:
-    return [(REPO, argv) for argv in argvs]
+def only_main() -> None:
+    a_repository()
 
 
-def resolved(given: dict[tuple[str, ...], str | None], when: tuple[Path, str | None]) -> tuple[object, FakeWorkflowSteps]:
-    steps = FakeWorkflowSteps(given)
+def trunk_on_origin_head_feature_checked_out() -> None:
+    a_repository({"trunk": ["t1"], "feature": ["f1"]})
+    git(REPO, "update-ref", "refs/remotes/origin/trunk", "trunk")
+    origin_head("trunk")
+    git(REPO, "checkout", "-q", "feature")
+
+
+def trunk_on_the_remote_only() -> None:
+    a_repository({"origin/trunk": ["t1"]})
+    origin_head("trunk")
+
+
+def origin_head_to_a_gone_branch() -> None:
+    a_repository()
+    origin_head("gone")
+
+
+def master_checked_out() -> None:
+    a_repository()
+    git(REPO, "branch", "-m", "main", "master")
+
+
+def master_detached() -> None:
+    master_checked_out()
+    git(REPO, "checkout", "-q", "--detach", "master")
+
+
+def unborn() -> None:
+    REPO.mkdir()
+    git(REPO, "init", "-q", "-b", "main")
+
+
+def develop_and_feature_detached() -> None:
+    a_repository({"develop": ["d1"], "feature": ["f1"]})
+    git(REPO, "checkout", "-q", "--detach", "main")
+    git(REPO, "branch", "-q", "-D", "main")
+
+
+def a_plain_folder() -> None:
+    REPO.mkdir()
+
+
+def develop() -> None:
+    a_repository({"develop": ["d1"]})
+
+
+def release_on_the_remote() -> None:
+    a_repository({"origin/release": ["r1"]})
+
+
+def slashed_release_on_the_remote() -> None:
+    a_repository({"origin/release/1.2": ["r1"]})
+
+
+def nothing() -> None:
+    return None
+
+
+def snapshot() -> tuple[int, str, int, str]:
+    refs = subprocess.run(
+        ["git", "-C", str(REPO), "for-each-ref", "--format=%(refname) %(objectname) %(symref)"],
+        capture_output=True, text=True, check=False,
+    )
+    status = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain"], capture_output=True, text=True, check=False)
+    return refs.returncode, refs.stdout, status.returncode, status.stdout
+
+
+def resolved(when: tuple[Path, str | None]) -> object:
+    service = BaseBranchService(wired(repository=REPO).app.ports.runs.steps)
     try:
-        outcome: object = BaseBranchService(steps).resolve(*when)
+        return service.resolve(*when)
     except (BaseBranchError, ValueError) as error:
-        outcome = (type(error).__name__, str(error))
-    return outcome, steps
+        return type(error).__name__, str(error)
 
 
 ROWS = [
-    pytest.param({ORIGIN_HEAD: None, CHECKED_OUT: "main\n", heads("main"): SHA}, (REPO, None), "main",
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("main")), id="defaults-to-the-checked-out-main"),
-    pytest.param({ORIGIN_HEAD: "origin/trunk\n", CHECKED_OUT: "feature\n", heads("trunk"): SHA}, (REPO, None), "trunk",
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("trunk")), id="origin-head-wins-over-the-checked-out-branch"),
-    pytest.param({ORIGIN_HEAD: "origin/trunk\n", CHECKED_OUT: "main\n", heads("trunk"): None, remote("trunk"): SHA},
-                 (REPO, None), "trunk",
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("trunk"), remote("trunk")), id="origin-head-on-the-remote-only"),
-    pytest.param({ORIGIN_HEAD: "origin/gone\n", CHECKED_OUT: "main\n", heads("gone"): None, remote("gone"): None,
-                  heads("main"): SHA},
-                 (REPO, None), "main",
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("gone"), remote("gone"), heads("main")),
-                 id="dangling-origin-head-falls-back"),
-    pytest.param({ORIGIN_HEAD: None, CHECKED_OUT: "master\n", heads("master"): SHA}, (REPO, None), "master",
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("master")), id="master-checked-out"),
-    pytest.param({ORIGIN_HEAD: None, CHECKED_OUT: None, heads("master"): SHA}, (REPO, None), "master",
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("master")), id="master-when-detached"),
-    pytest.param({ORIGIN_HEAD: None, CHECKED_OUT: "main\n", heads("main"): None, remote("main"): None,
-                  heads("master"): None, remote("master"): None, LOCAL_BRANCHES: ""},
-                 (REPO, None), ("BaseBranchError", NO_DEFAULT + "none"),
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("main"), remote("main"), heads("master"), remote("master"), LOCAL_BRANCHES),
-                 id="no-default-on-an-unborn-branch"),
-    pytest.param({ORIGIN_HEAD: None, CHECKED_OUT: None, heads("master"): None, remote("master"): None,
-                  LOCAL_BRANCHES: "develop\nfeature\n"},
-                 (REPO, None), ("BaseBranchError", NO_DEFAULT + "develop, feature"),
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("master"), remote("master"), LOCAL_BRANCHES),
+    pytest.param(only_main, (REPO, None), "main", id="defaults-to-the-checked-out-main"),
+    pytest.param(trunk_on_origin_head_feature_checked_out, (REPO, None), "trunk",
+                 id="origin-head-wins-over-the-checked-out-branch"),
+    pytest.param(trunk_on_the_remote_only, (REPO, None), "trunk", id="origin-head-on-the-remote-only"),
+    pytest.param(origin_head_to_a_gone_branch, (REPO, None), "main", id="dangling-origin-head-falls-back"),
+    pytest.param(master_checked_out, (REPO, None), "master", id="master-checked-out"),
+    pytest.param(master_detached, (REPO, None), "master", id="master-when-detached"),
+    pytest.param(unborn, (REPO, None), ("BaseBranchError", NO_DEFAULT + "none"), id="no-default-on-an-unborn-branch"),
+    pytest.param(develop_and_feature_detached, (REPO, None), ("BaseBranchError", NO_DEFAULT + "develop, feature"),
                  id="no-default-lists-the-branches"),
-    pytest.param({ORIGIN_HEAD: None, CHECKED_OUT: None, heads("master"): None, remote("master"): None,
-                  LOCAL_BRANCHES: None},
-                 (REPO, None), ("BaseBranchError", NO_DEFAULT + "none"),
-                 at(ORIGIN_HEAD, CHECKED_OUT, heads("master"), remote("master"), LOCAL_BRANCHES),
-                 id="not-a-git-repository"),
-    pytest.param({heads("develop"): SHA}, (REPO, "develop"), "develop",
-                 at(heads("develop")), id="explicit-local-branch-kept"),
-    pytest.param({heads("release"): None, remote("release"): SHA}, (REPO, "release"), "release",
-                 at(heads("release"), remote("release")), id="explicit-remote-branch-kept"),
-    pytest.param({heads("release/1.2"): None, remote("release/1.2"): SHA}, (REPO, "release/1.2"), "release/1.2",
-                 at(heads("release/1.2"), remote("release/1.2")), id="explicit-slashed-branch-kept"),
-    pytest.param({heads("master"): None, remote("master"): None, LOCAL_BRANCHES: "develop\nmain\n"},
-                 (REPO, "master"),
-                 ("BaseBranchError", "--base-branch 'master' is not a branch of /w/repo; existing branches: develop, main"),
-                 at(heads("master"), remote("master"), LOCAL_BRANCHES), id="explicit-missing-refused-listing-branches"),
-    pytest.param({heads("master"): None, remote("master"): None, LOCAL_BRANCHES: ""},
-                 (REPO, "master"),
-                 ("BaseBranchError", "--base-branch 'master' is not a branch of /w/repo; existing branches: none"),
-                 at(heads("master"), remote("master"), LOCAL_BRANCHES),
+    pytest.param(a_plain_folder, (REPO, None), ("BaseBranchError", NO_DEFAULT + "none"), id="not-a-git-repository"),
+    pytest.param(develop, (REPO, "develop"), "develop", id="explicit-local-branch-kept"),
+    pytest.param(release_on_the_remote, (REPO, "release"), "release", id="explicit-remote-branch-kept"),
+    pytest.param(slashed_release_on_the_remote, (REPO, "release/1.2"), "release/1.2",
+                 id="explicit-slashed-branch-kept"),
+    pytest.param(develop, (REPO, "master"), ("BaseBranchError", not_a_branch("master", "develop, main")),
+                 id="explicit-missing-refused-listing-branches"),
+    pytest.param(unborn, (REPO, "master"), ("BaseBranchError", not_a_branch("master", "none")),
                  id="explicit-missing-in-a-repository-with-no-branches"),
-    pytest.param({heads(""): None, remote(""): None, LOCAL_BRANCHES: "main\n"},
-                 (REPO, ""),
-                 ("BaseBranchError", "--base-branch '' is not a branch of /w/repo; existing branches: main"),
-                 at(heads(""), remote(""), LOCAL_BRANCHES), id="explicit-empty-name-refused"),
-    pytest.param({}, (Path("repo"), None), ("ValueError", "resolve needs an absolute repo, got PosixPath('repo')"),
-                 [], id="relative-repo-refused"),
+    pytest.param(only_main, (REPO, ""), ("BaseBranchError", not_a_branch("", "main")),
+                 id="explicit-empty-name-refused"),
+    pytest.param(nothing, (Path("repo"), None), ("ValueError", "resolve needs an absolute repo, got PosixPath('repo')"),
+                 id="relative-repo-refused"),
 ]
 
 
-@pytest.mark.parametrize("given, when, then, calls", ROWS)
-def test_resolve(given, when, then, calls):
-    outcome, steps = resolved(given, when)
-    assert (outcome, steps.calls) == (then, calls)
+@pytest.mark.parametrize("given, when, then", ROWS)
+def test_resolve(given, when, then, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(SANDBOX))
+    given()
+    before = snapshot()
+
+    assert (resolved(when), snapshot()) == (then, before)

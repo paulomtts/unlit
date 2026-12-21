@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller, wired
+from tests.fakes.edges import DATA
+from tests.modules.board.application.wired import AWAY_ROOT, ROOT, controller, wired
 from tests.modules.board.builders import (
     AWAY,
-    AWAY_ROOT,
     C1_ID,
     C2_ID,
     D1_ID,
@@ -29,7 +29,6 @@ from tests.modules.board.builders import (
     MA_ID,
     NOTES,
     NOW,
-    ROOT,
     a_card,
     a_comment,
     a_detail,
@@ -55,7 +54,8 @@ from unlit.modules.board.contract import (
     Viewed,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
+HOME_AT = str(ROOT.resolve())
 C1 = a_card(id=C1_ID, title="Card")
 K1 = a_card(id=K1_ID, title="Older child", parent_id=C1_ID, created_at="2026-02-01T00:00:00+00:00")
 K2 = a_card(id=K2_ID, title="Newer child", parent_id=C1_ID, created_at="2026-03-01T00:00:00+00:00")
@@ -129,22 +129,22 @@ READING = an_issue_value(id=I1_ID, title="Q", body="read [[notes]]")
                  Displayed(a_displayed_detail(REVISED, "updated", "# New\n")), id="a changed source shows updated, its new hash and time"),
     pytest.param({"documents": D1_HOME}, ShowCard(HERE, D1_ID), Displayed(a_displayed_detail(a_doc(), "lost", None)),
                  id="a lost document has no content"),
-    pytest.param({"documents": ESCAPING}, ShowCard(HERE, D1_ID), Escaped("../outside.md", "/r/home"),
+    pytest.param({"documents": ESCAPING}, ShowCard(HERE, D1_ID), Escaped("../outside.md", HOME_AT),
                  id="a document whose stored path escapes the root"),
-    pytest.param({"cards": ((HOME.id, C1),), "documents": ESCAPING}, ShowCard(HERE, C1_ID), Escaped("../outside.md", "/r/home"),
+    pytest.param({"cards": ((HOME.id, C1),), "documents": ESCAPING}, ShowCard(HERE, C1_ID), Escaped("../outside.md", HOME_AT),
                  id="a card whose project holds an escaping document (brd views.py:86)"),
-    pytest.param({"issues": ((HOME.id, I1_HOME),), "documents": ESCAPING}, ShowCard(HERE, I1_ID), Escaped("../outside.md", "/r/home"),
+    pytest.param({"issues": ((HOME.id, I1_HOME),), "documents": ESCAPING}, ShowCard(HERE, I1_ID), Escaped("../outside.md", HOME_AT),
                  id="an issue whose project holds an escaping document"),
     pytest.param({"cards": ((HOME.id, C1),), "documents": ((AWAY.id, a_doc(DA_ID, "../outside.md")),)}, ShowCard(HERE, C1_ID),
                  Shown(a_shown_detail(C1)), id="another project's escaping document does not stop this project's card"),
     pytest.param({"cards": ((AWAY.id, F1),), "documents": ESCAPING}, ShowCard(HERE, F1_ID), Shown(a_shown_detail(F1, (), AWAY)),
                  id="a card of another project syncs its owner, not the current project"),
-    pytest.param({"issues": ((HOME.id, I1_HOME),), "current": None}, ShowCard(Path("/elsewhere"), I1_ID), Outside("/elsewhere"),
+    pytest.param({"issues": ((HOME.id, I1_HOME),)}, ShowCard(Path("/elsewhere"), I1_ID), Outside("/elsewhere"),
                  id="outside every project even a known issue is refused"),
     pytest.param({}, ShowCard(HERE, "nope"), Missing("nope"), id="an unknown id is missing (brd test_cli.py:452)"),
     pytest.param({"cards": ((HOME.id, C1),)}, ShowCard(HERE, C1_ID[:8]), Missing(C1_ID[:8]),
                  id="an id is matched exactly, never by prefix"),
-    pytest.param({"cards": ((HOME.id, C1),), "current": None}, ShowCard(Path("/elsewhere"), C1_ID), Outside("/elsewhere"),
+    pytest.param({"cards": ((HOME.id, C1),)}, ShowCard(Path("/elsewhere"), C1_ID), Outside("/elsewhere"),
                  id="outside every project even a known card is refused (brd test_cli.py:395)"),
     pytest.param({"cards": ((HOME.id, C1),), "comments": (LATE, EARLY)}, ShowCard(HERE, C1_ID),
                  Shown(a_shown_detail(C1, comments=(EARLY, LATE))), id="a card's comments, oldest first"),
@@ -209,11 +209,19 @@ def test_show_card(given, when, then):
     assert controller(**given).show(when) == then
 
 
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+
+
 def test_showing_a_card_syncs_its_projects_documents_and_no_others():
     wiring = wired(cards=((HOME.id, C1),), documents=((HOME.id, a_doc()), (AWAY.id, a_doc(DA_ID))),
                    sources={NOTES_PATH: CHANGED, AWAY_ROOT / "docs" / "notes.md": CHANGED}, backups={D1_ID: NOTES, DA_ID: NOTES})
     shown = wiring.board.show(ShowCard(HERE, C1_ID))
-    assert (shown, wiring.backups.stored, wiring.documents.in_project(HOME.id), wiring.documents.in_project(AWAY.id)) == (
+    documents = wiring.app.ports.board.documents
+    assert (shown, _backups(), documents.in_project(HOME.id), documents.in_project(AWAY.id)) == (
         Shown(a_shown_detail(C1)), {D1_ID: CHANGED, DA_ID: NOTES}, (REVISED,), (a_doc(DA_ID),))
 
 

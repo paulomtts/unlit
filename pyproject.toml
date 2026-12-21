@@ -1,6 +1,6 @@
 [project]
 name = "unlit"
-version = "0.2.0"
+version = "0.2.1"
 description = "A dark software factory: a board and a run engine in one tool"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -25,7 +25,7 @@ build-backend = "uv_build"
 module-root = ""
 
 [dependency-groups]
-dev = ["pytest", "ruff", "xarch @ git+https://github.com/paulomtts/xarch@v0.4.0"]
+dev = ["pytest", "pytest-xdist", "ruff", "xarch @ git+https://github.com/paulomtts/xarch@v0.4.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

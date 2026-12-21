@@ -65,12 +65,12 @@ for it.
 | `test_run_one_step_sends_a_broken_verdict_through_the_catch_all:371` | reshaped | `R::test_a_broken_verdict_goes_through_the_catch_all` | a real raising gate instead of a patched evaluator |
 | `test_a_reserved_key_is_not_overwritten_by_a_same_named_phase:390` | reshaped | `B::test_gate_values[a reserved phase name keeps the context's value]`, `tests/modules/workflow/application/logic/test_subtask_context.py::test_every_key_the_engine_sets_is_reserved` | |
 | `test_a_callable_gate_without_a_name_is_named_by_its_repr:402` | reshaped | `G::test_evaluate_gates[a gate with no name is named by its repr]` | an instance with `__call__` instead of a `functools.partial` |
-| `test_run_one_step_hands_a_declaring_step_a_fresh_attempt_dir_each_call:436` | reshaped | `R::test_a_declaring_step_gets_a_fresh_attempt_folder_each_call` | folders in a fake |
+| `test_run_one_step_hands_a_declaring_step_a_fresh_attempt_dir_each_call:436` | reshaped | `R::test_a_declaring_step_gets_a_fresh_attempt_folder_each_call` | real folders in the held run's folder |
 | `test_run_one_step_creates_no_attempt_dir_for_a_step_that_does_not_declare_log_dir:449` | reshaped | `R::test_no_attempt_folder_is_made_for_a_step_that_does_not_declare_log_dir` | with and without a run |
 | `test_the_engines_log_dir_overrides_document_args_and_the_binding_table:458` | moved | `R::test_the_engines_log_dir_wins_over_args_and_the_table` | |
-| `test_run_one_step_never_overwrites_an_earlier_attempt_directory:467` | reshaped | `R::test_an_earlier_attempt_folder_is_never_reused` | folders in a fake |
+| `test_run_one_step_never_overwrites_an_earlier_attempt_directory:467` | reshaped | `R::test_an_earlier_attempt_folder_is_never_reused` | real folders in the held run's folder |
 | `test_a_store_with_no_run_id_leaves_the_steps_default:489` | reshaped | `R::test_with_no_run_the_step_keeps_its_log_dir_default` | no run is `StepSettings.run = None` |
-| `test_a_red_verify_through_run_one_step_leaves_its_logs_under_the_run_dir:506` | reshaped | `R::test_a_red_verify_leaves_its_logs_in_the_attempt_folder` | fake runner and logs; the real process is `VerifyService`'s and its adapters' tests' |
+| `test_a_red_verify_through_run_one_step_leaves_its_logs_under_the_run_dir:506` | reshaped | `R::test_a_red_verify_leaves_its_logs_in_the_attempt_folder` | `FakeCommandRunner` and the real suite logs; the real process is `VerifyService`'s and its adapters' tests' |
 | `test_run_one_step_hands_a_declaring_step_the_stores_run_id:548` | moved | `R::test_a_declaring_step_gets_the_runs_id` | |
 | `test_the_engines_run_id_overrides_document_args_and_the_binding_table:558` | moved | `R::test_the_engines_run_id_wins_over_args_and_the_table` | |
 | `test_a_store_with_no_run_id_leaves_the_steps_run_id_default:570` | reshaped | `R::test_with_no_run_the_step_keeps_its_run_id_default` | no run is `StepSettings.run = None` |
@@ -115,12 +115,12 @@ for it.
 | — | added | `R::test_with_no_run_a_declaring_step_touches_no_files` | |
 | — | added | `R::test_an_attempt_folder_that_cannot_be_made_fails_the_phase` | a deviation (engine-deviations.md) |
 | — | added | `R::test_a_base_exception_from_the_step_propagates_unrecorded` | |
-| — | added | `R::test_a_busy_started_write_stops_before_the_step` | |
+| — | added | `R::test_a_refused_started_write_stops_before_the_step` | the journal's real refusal (no run held); busy is `test_runstore_journal.py::test_a_busy_refusal_is_journal_busy` |
 | — | added | `R::test_a_failing_done_write_propagates` | |
 | — | added | `R::test_escalate_marks_the_summary_and_records_the_subtask` | |
 | — | added | `R::test_stop_marks_the_summary_and_leaves_failed_phase_alone` | |
 | — | added | `R::test_record_status_records_the_subtask` | |
-| — | added | `R::test_a_busy_subtask_write_propagates_after_the_summary_changed` | |
+| — | added | `R::test_a_refused_subtask_write_propagates_after_the_summary_changed` | the journal's real refusal (no run held); busy is `test_runstore_journal.py::test_a_busy_refusal_is_journal_busy` |
 | — | added | `E::test_with_engine_value` | a table; the input is unchanged and the step never called |
 | — | added | `P::test_a_run_place_refuses_an_empty_run_id` | |
 | — | added | `P::test_a_run_place_keeps_its_id_and_folder` | |

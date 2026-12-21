@@ -1,8 +1,13 @@
+"""Integration: the `task` workflow the wired program declares, its fourteen phases, the steps they are bound to, their
+gates over real dumped results, and the review brief it renders."""
+
+import inspect
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import pytest
 
-from tests.modules.workflow.application.services.declared_workflows import bind, declared
+from tests.modules.workflow.application.wired import Declared, declared_parts, wired
 from unlit.modules.workflow.application.logic.gates import (
     critic_blockers_gate,
     exploration_output_gate,
@@ -17,7 +22,7 @@ from unlit.modules.workflow.application.logic.gates import (
 )
 from unlit.modules.workflow.application.logic.plan_check import has_validated_plan
 from unlit.modules.workflow.application.logic.prompt import render_prompt
-from unlit.modules.workflow.domain.phases import AgentPhase, Retry, Step
+from unlit.modules.workflow.domain.phases import AgentPhase, Retry, Step, Workflow
 from unlit.modules.workflow.domain.results import (
     CriticResult,
     ExploreResult,
@@ -27,9 +32,6 @@ from unlit.modules.workflow.domain.results import (
     SpecResult,
     Verification,
 )
-
-BUILT = declared()
-TASK = BUILT.service.task()
 
 EXPECTED_PHASES = (
     ("worktree", Step),
@@ -47,6 +49,20 @@ EXPECTED_PHASES = (
     ("verify", Step),
     ("mark_done", Step),
 )
+PHASE_NAMES = tuple(name for name, _ in EXPECTED_PHASES)
+
+GATED_PHASES = [
+    ("explore", exploration_output_gate),
+    ("explore", verification_gate),
+    ("validate_spec", critic_blockers_gate),
+    ("validate_plan", critic_blockers_gate),
+    ("docs_commit", stale_branch_gate),
+    ("implement", implement_blocked_gate),
+    ("review", review_blockers_gate),
+    ("review", review_gate),
+    ("review", plan_hash_gate_adapter),
+    ("verify", verification_passed_gate),
+]
 
 SUITE = ["uv run pytest"]
 PLAN_HASH = "a1b2c3d4"
@@ -67,6 +83,23 @@ CONTEXT: dict[str, Any] = {
     "caller_provided": False,
     "provided_verification": None,
 }
+
+
+def built() -> Declared:
+    """The declared workflows of a new wired program, with the services they are bound to."""
+    return declared_parts(wired())
+
+
+def task() -> Workflow:
+    """The `task` workflow, with no cap on fixes, of a new wired program."""
+    return built().service.task()
+
+
+def bind(gate: Callable[..., object], values: Mapping[str, object]) -> dict[str, object]:
+    """The keyword arguments `gate` takes from `values`, by parameter name: a parameter with no default must be a key of
+    `values` (`KeyError` otherwise); one with a default is taken only when it is."""
+    parameters = inspect.signature(gate).parameters.values()
+    return {p.name: values[p.name] for p in parameters if p.name in values or p.default is inspect.Parameter.empty}
 
 
 def explore_result(full_suite: list[str] | None = None) -> dict[str, Any]:
@@ -129,23 +162,22 @@ def values_for(phase_name: str, result: Any = None) -> dict[str, Any]:
     phase's own result, `result` when given, under `result` and under the phase's name."""
     results = phase_results()
     own = results[phase_name] if result is None else result
-    names = TASK.phase_names
-    earlier = {name: results[name] for name in names[: names.index(phase_name)] if name in results}
+    earlier = {name: results[name] for name in PHASE_NAMES[: PHASE_NAMES.index(phase_name)] if name in results}
     return {**CONTEXT, **earlier, "result": own, phase_name: own}
 
 
-def held_gate(phase_name: str, name: str):
-    """The gate named `name` that the declared phase `phase_name` holds."""
-    return next(gate for gate in TASK.phase(phase_name).gates if gate.__name__ == name)
+def held_gate(phase_name: str, name: str) -> Callable[..., Any]:
+    """The gate named `name` that the declared phase `phase_name` of a new wired program's `task` holds."""
+    return next(gate for gate in task().phase(phase_name).gates if gate.__name__ == name)
 
 
-GATED_PHASES = [(phase.name, gate) for phase in TASK.phases for gate in phase.gates]
 HEALTHY = [pytest.param(name, gate, id=f"{gate.__name__} passes on {name}") for name, gate in GATED_PHASES]
 
 
 def test_task_has_the_fourteen_phases_in_order():
-    assert TASK.name == "task"
-    assert tuple((phase.name, type(phase)) for phase in TASK.phases) == EXPECTED_PHASES
+    workflow = task()
+    assert workflow.name == "task"
+    assert tuple((phase.name, type(phase)) for phase in workflow.phases) == EXPECTED_PHASES
 
 
 TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
@@ -153,59 +185,68 @@ INTEGRATE_DIGEST = "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036
 
 
 def test_task_without_a_cap_is_the_fourteen_phases_with_the_digest_it_had():
-    assert TASK.phase_names == tuple(name for name, _ in EXPECTED_PHASES)
-    assert BUILT.service.task() == TASK
-    assert BUILT.service.task(None) == TASK
-    assert TASK.digest() == TASK_DIGEST
-    assert BUILT.service.integrate().digest() == INTEGRATE_DIGEST
+    service = built().service
+    workflow = service.task()
+    assert workflow.phase_names == PHASE_NAMES
+    assert service.task() == workflow
+    assert service.task(None) == workflow
+    assert workflow.digest() == TASK_DIGEST
+    assert service.integrate().digest() == INTEGRATE_DIGEST
 
 
 def test_the_worktree_phase_is_the_real_worktree_step():
-    phase = TASK.phase("worktree")
+    parts = built()
+    phase = parts.service.task().phase("worktree")
     assert isinstance(phase, Step)
-    assert phase.run == BUILT.worktree.ensure
+    assert phase.run == parts.worktree.ensure
     assert dict(phase.args) == {"fast_forward": True}
 
 
 def test_no_agent_phase_precedes_the_worktree_phase():
-    names = list(TASK.phase_names)
-    agent_indexes = [index for index, phase in enumerate(TASK.phases) if isinstance(phase, AgentPhase)]
+    workflow = task()
+    names = list(workflow.phase_names)
+    agent_indexes = [index for index, phase in enumerate(workflow.phases) if isinstance(phase, AgentPhase)]
     assert "worktree" in names
     assert len(agent_indexes) == 7
     assert names.index("worktree") < min(agent_indexes)
 
 
 def test_plan_check_skips_forward_to_docs_commit_when_a_plan_exists():
-    phase = TASK.phase("plan_check")
+    parts = built()
+    phase = parts.service.task().phase("plan_check")
     assert isinstance(phase, Step)
-    assert phase.run == BUILT.plan_check.find_validated_plan
+    assert phase.run == parts.plan_check.find_validated_plan
     assert phase.when is has_validated_plan
     assert phase.skip_to == "docs_commit"
 
 
 def test_docs_commit_sits_between_the_marker_and_the_coder():
-    phase = TASK.phase("docs_commit")
+    parts = built()
+    workflow = parts.service.task()
+    phase = workflow.phase("docs_commit")
     assert isinstance(phase, Step)
-    assert phase.run == BUILT.docs_commit.commit_documents
+    assert phase.run == parts.docs_commit.commit_documents
     assert dict(phase.args) == {}
     assert phase.gates == (stale_branch_gate,)
     assert phase.best_effort is False
     assert phase.when is None
     assert phase.skip_to is None
-    names = TASK.phase_names
+    names = workflow.phase_names
     assert names.index("mark_validated") < names.index("docs_commit") < names.index("implement")
 
 
 def test_mark_validated_stamps_the_plan_between_validation_and_implement():
-    phase = TASK.phase("mark_validated")
+    parts = built()
+    workflow = parts.service.task()
+    phase = workflow.phase("mark_validated")
     assert isinstance(phase, Step)
-    assert phase.run == BUILT.plan_check.mark_validated
+    assert phase.run == parts.plan_check.mark_validated
     assert dict(phase.args) == {}
     assert phase.gates == ()
     assert phase.best_effort is False
     assert phase.when is None
     assert phase.skip_to is None
-    names = TASK.phase_names
+    names = workflow.phase_names
     assert names.index("validate_plan") < names.index("mark_validated") < names.index("implement")
 
 
@@ -214,22 +255,24 @@ def test_mark_validated_stamps_the_plan_between_validation_and_implement():
     pytest.param("mark_done", "done", id="mark_done sets done at best effort"),
 ])
 def test_the_rollup_phases_are_best_effort_with_their_status(phase_name, status):
-    phase = TASK.phase(phase_name)
+    parts = built()
+    phase = parts.service.task().phase(phase_name)
     assert isinstance(phase, Step)
-    assert (phase.run, dict(phase.args), phase.best_effort) == (BUILT.rollup.set_status, {"status": status}, True)
+    assert (phase.run, dict(phase.args), phase.best_effort) == (parts.rollup.set_status, {"status": status}, True)
 
 
 def test_verify_runs_the_suite_and_gates_on_it_passing():
-    phase = TASK.phase("verify")
+    parts = built()
+    phase = parts.service.task().phase("verify")
     assert isinstance(phase, Step)
-    assert phase.run == BUILT.verify.run_suite
+    assert phase.run == parts.verify.run_suite
     assert phase.gates == (verification_passed_gate,)
     assert dict(phase.args) == {}
     assert phase.best_effort is False
 
 
 def test_explore_carries_both_gates_and_its_retry_policy():
-    phase = TASK.phase("explore")
+    phase = task().phase("explore")
     assert isinstance(phase, AgentPhase)
     assert phase.role == "explorer"
     assert phase.inputs == ("card", "parent_story", "repo_docs", "verification")
@@ -239,7 +282,7 @@ def test_explore_carries_both_gates_and_its_retry_policy():
 
 
 def test_spec_declares_the_spec_result_and_still_writes_the_specs_document():
-    phase = TASK.phase("spec")
+    phase = task().phase("spec")
     assert isinstance(phase, AgentPhase)
     assert phase.role == "spec_author"
     assert phase.inputs == ("card", "explore", "spec_path", "feedback")
@@ -250,7 +293,7 @@ def test_spec_declares_the_spec_result_and_still_writes_the_specs_document():
 
 
 def test_plan_declares_the_plan_result_and_writes_the_plans_document():
-    phase = TASK.phase("plan")
+    phase = task().phase("plan")
     assert isinstance(phase, AgentPhase)
     assert phase.role == "planner"
     assert phase.result is PlanResult
@@ -260,13 +303,13 @@ def test_plan_declares_the_plan_result_and_writes_the_plans_document():
 
 
 def test_every_agent_phase_declares_a_result():
-    agent_phases = [phase for phase in TASK.phases if isinstance(phase, AgentPhase)]
+    agent_phases = [phase for phase in task().phases if isinstance(phase, AgentPhase)]
     assert len(agent_phases) == 7
     assert [phase.name for phase in agent_phases if phase.result is None] == []
 
 
 def test_review_carries_its_three_gates_blockers_first():
-    phase = TASK.phase("review")
+    phase = task().phase("review")
     assert isinstance(phase, AgentPhase)
     assert phase.role == "reviewer"
     assert phase.result is ReviewResult
@@ -275,14 +318,14 @@ def test_review_carries_its_three_gates_blockers_first():
 
 
 def test_the_plan_hash_gate_is_the_adapter_not_the_bare_gate():
-    gates = TASK.phase("review").gates
+    gates = task().phase("review").gates
     assert plan_hash_gate_adapter in gates
     assert plan_hash_gate not in gates
     assert plan_hash_gate_adapter is not plan_hash_gate
 
 
 def test_implement_is_handed_the_plan_hash_last_after_the_documents():
-    phase = TASK.phase("implement")
+    phase = task().phase("implement")
     assert isinstance(phase, AgentPhase)
     assert phase.role == "coder"
     assert phase.result is ImplementResult
@@ -292,15 +335,17 @@ def test_implement_is_handed_the_plan_hash_last_after_the_documents():
 
 
 def test_no_phase_declares_plan_hash_before_docs_commit_runs():
-    names = TASK.phase_names
-    declaring = [phase.name for phase in TASK.phases if isinstance(phase, AgentPhase) and "plan_hash" in phase.inputs]
+    workflow = task()
+    names = workflow.phase_names
+    declaring = [phase.name for phase in workflow.phases if isinstance(phase, AgentPhase) and "plan_hash" in phase.inputs]
     assert declaring == ["implement", "review"]
     assert all(names.index("docs_commit") < names.index(name) for name in declaring)
 
 
 def test_both_validation_phases_declare_the_same_critic_model():
-    spec_phase = TASK.phase("validate_spec")
-    plan_phase = TASK.phase("validate_plan")
+    workflow = task()
+    spec_phase = workflow.phase("validate_spec")
+    plan_phase = workflow.phase("validate_plan")
     assert isinstance(spec_phase, AgentPhase) and isinstance(plan_phase, AgentPhase)
     assert spec_phase.result is plan_phase.result is CriticResult
 
@@ -310,26 +355,16 @@ def test_both_validation_phases_declare_the_same_critic_model():
     pytest.param("validate_plan", ("spec_path", "plan_path"), id="validate_plan reads the spec and the plan"),
 ])
 def test_each_critic_phase_declares_the_inputs_its_brief_may_name(phase_name, inputs):
-    assert TASK.phase(phase_name).inputs == inputs
+    assert task().phase(phase_name).inputs == inputs
 
 
 def test_the_workflow_still_holds_exactly_the_gates_this_suite_covers():
-    assert GATED_PHASES == [
-        ("explore", exploration_output_gate),
-        ("explore", verification_gate),
-        ("validate_spec", critic_blockers_gate),
-        ("validate_plan", critic_blockers_gate),
-        ("docs_commit", stale_branch_gate),
-        ("implement", implement_blocked_gate),
-        ("review", review_blockers_gate),
-        ("review", review_gate),
-        ("review", plan_hash_gate_adapter),
-        ("verify", verification_passed_gate),
-    ]
+    assert [(phase.name, gate) for phase in task().phases for gate in phase.gates] == GATED_PHASES
 
 
 @pytest.mark.parametrize("phase_name, gate", HEALTHY)
 def test_every_gate_passes_on_a_healthy_run(phase_name, gate):
+    assert gate in task().phase(phase_name).gates
     assert gate(**bind(gate, values_for(phase_name))) is None
 
 
@@ -392,5 +427,5 @@ def test_implement_blocked_gate_reads_a_real_dumped_blocked_result_and_blocks():
 
 def test_the_real_review_brief_carries_the_hash_docs_commit_recorded():
     context = {"branch": BRANCH, "base": BASE_BRANCH, "plan_path": PLAN_PATH, "docs_commit": {"plan_hash": PLAN_HASH}}
-    rendered = render_prompt(TASK.phase("review"), context)
+    rendered = render_prompt(task().phase("review"), context)
     assert dict(rendered.sections)["plan_hash"] == PLAN_HASH

@@ -1,7 +1,7 @@
 """Use case: explain the profile's keys."""
 import pytest
 
-from tests.modules.profile.application.helpers import controller
+from tests.modules.profile.application.wired import controller
 from unlit.modules.profile.contract import Explained, ExplainProfile, Unknown
 from unlit.modules.profile.domain.published import KEYS
 

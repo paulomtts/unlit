@@ -1,265 +1,459 @@
-"""Use case: walk one subtask through its workflow, refused before anything runs or handed to the engine."""
+"""Use case: walk one subtask through its workflow, on the real controller over the edge fakes, in a held run: refused
+before anything runs, refused at the run's journal, or walked from the start or from a saved checkpoint."""
 
-from pathlib import Path
+import dataclasses
+import json
+import shutil
+from collections.abc import Callable
+from dataclasses import dataclass
 
 import pytest
 
-from tests.fakes.fake_files import FakeFiles
-from tests.fakes.fake_git import FakeGitPort
-from tests.fakes.fake_subtask_engine import FakeSubtaskEngine
-from tests.modules.workflow.application.helpers import (
+from tests.fakes.scripted_agent import Acts, Answers, Exits, Garbles, Passes, Play
+from tests.modules.workflow.application.services.integrate_answers import add, counted, refs_argv
+from tests.modules.workflow.application.services.worktree_answers import refs
+from tests.modules.workflow.application.task_walk import (
     CARD,
-    RUN,
-    SAVED_NAME,
+    CARD_ID,
+    COMMANDS,
+    GATE_CONTEXT,
+    PLAN_HASH,
     STORY,
-    TASK_DIGEST,
-    Subtask,
-    a_command,
-    a_saved,
-    walk_parts,
+    SUBTASK,
+    TASK_AGENT_ROLES,
+    Crash,
+    Kept,
+    agents_after,
+    attempt_statuses,
+    crash,
+    events_after,
+    head_seq,
+    headed,
+    parked,
+    roles,
+    saved,
+    seeded,
+    statuses,
+    summary,
+    tasking,
+    walk,
 )
-from tests.modules.workflow.application.services.declared_workflows import declared
-from tests.modules.workflow.application.services.worktree_answers import (
-    BASE,
-    BRANCH,
-    LIST,
-    NO_ORIGIN,
-    PROBE,
-    REFS,
-    REPO,
-    WT,
-    add,
-    porcelain,
-    refs,
-    rev_list,
-)
+from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, declared_workflows, running
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.document_paths import document_paths
 from unlit.modules.workflow.application.logic.limit_wait import turn_allowance
-from unlit.modules.workflow.application.logic.prompt import render_prompt
 from unlit.modules.workflow.application.logic.subtask_context import subtask_context
-from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
-from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
-from unlit.modules.workflow.application.services.step_runner import StepRunnerService
+from unlit.modules.workflow.application.services.walk_service import NO_VERIFICATION
 from unlit.modules.workflow.contract import (
     Adoption,
     AgentSettings,
     CheckpointMismatched,
     HarnessAssignment,
+    SavedCheckpoint,
     SubtaskSummary,
     SubtaskWalked,
     WalkBusy,
     WalkRefused,
+    WalkSubtask,
+    WalkSubtaskResult,
 )
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
-from unlit.modules.workflow.domain.errors import EngineError, GitError, JournalBusy
+from unlit.modules.workflow.domain.errors import GitError
 from unlit.modules.workflow.domain.prompt import RepoDocument, RepoDocuments
-from unlit.modules.workflow.domain.step_run import StepSettings
-from unlit.modules.workflow.domain.walk_plan import WalkPlan
 
+_REPO = str(REPO)
+_WT = str(WT)
 ALL = ("card, card_details, parent_story_details, branch, base, base_branch, worktree, repo_dir, commands, spec_path, "
        "plan_path")
 RESERVED_WORKTREE = f"extra_context supplies 'worktree', which the engine owns (reserved: {ALL})"
 RESERVED_SPEC_PATH = f"extra_context supplies 'spec_path', which the engine owns (reserved: {ALL})"
-ESCALATED = SubtaskSummary(status="escalated", failed_phase="plan", detail="red")
 OTHER_DIGEST = "0" * 64
 NO_CARD = ("phase 'plan', parameter 'plan_path': is declared as an input, but no card was supplied to expand "
            "'docs/superpowers/plans/{stem}.md' (the stem comes from the card's id and title)")
-MISMATCH = f"checkpoint card-1#7 was saved under digest {OTHER_DIGEST}, but workflow 'task' has digest {TASK_DIGEST}"
-LABEL = "checkpoint #7 of run run-0"
-BROKEN = GitError("fatal: not a git repository", argv=list(REFS), exit_code=128)
-READDED = f"{LABEL}: worktree {WT} was missing and was added again for branch '{BRANCH}'; resuming at 'plan'"
-READDED_NOTHING_LEFT = f"{LABEL}: worktree {WT} was missing and was added again for branch '{BRANCH}'; nothing is left to run"
-GONE = (f"{LABEL} was not resumed (worktree {WT} is missing and branch '{BRANCH}' no longer exists); starting from the "
-        "first phase")
-UNRECOVERABLE = (f"{LABEL} was not resumed (worktree {WT} is missing and could not be added again: GitError: {BROKEN}); "
-                 "starting from the first phase")
-SURVIVING = {REFS: refs(BASE, BRANCH), LIST: porcelain((REPO, BASE)), PROBE: NO_ORIGIN, add(WT, BRANCH): "",
-             rev_list(): "1\n"}
-GONE_BRANCH = {REFS: refs(BASE), LIST: porcelain((REPO, BASE)), PROBE: NO_ORIGIN, add(WT, "-b", BRANCH, BASE): "",
-               rev_list(): "0\n"}
-REPO_DOCUMENTS = RepoDocuments(Path(REPO), (RepoDocument(Path(REPO) / "CLAUDE.md", "the claude doc\n"),))
-NO_TURN = {"name": SAVED_NAME, "current_turn": None, "queue": []}
+JOURNAL_REFUSED = ("the run journal refused the write: NoRunOpenError: this process holds no run to record into: a run's "
+                   "records are written by the process that runs it")
+BROKEN = GitError("fatal: not a git repository", argv=list(refs_argv(_REPO)), exit_code=128)
+REPO_DOCUMENTS = RepoDocuments(WT, (RepoDocument(WT / "CLAUDE.md", "the claude doc\n"),))
+IMPLEMENTED = Answers({"plan_hash": PLAN_HASH})
+LIMIT_LINE = "You've hit your session limit\n"
+AUDIT_PROMPT = {"path": ".unlit/prompts/audit.md", "text": "Audit the diff."}
+ADVISED_UNVERIFIED = {
+    "remove": ["spec", "validate_spec", "plan", "validate_plan"],
+    "step": {"audit": {"prompt": AUDIT_PROMPT, "blocks": False, "after": "implement"}},
+    "verify": False,
+}
+"""A `QUICK` flow with a non-blocking `audit` after `implement` and no `verify`."""
+TASK_DIGEST = "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62"
+"""The digest of the bundled `task` workflow."""
+KILLED_IN_SPEC = "checkpoint #4 of run run-1"
+"""How a resume names the checkpoint a walk killed at its first `spec` launch left."""
+KILLED_IN_PLAN = "checkpoint #6 of run run-1"
+"""How a resume names the checkpoint a walk killed at its first `plan` launch left."""
+WALKED_TO_DONE = "checkpoint #14 of run run-1"
+"""How a resume names the checkpoint a clean walk left."""
+MISMATCH = f"checkpoint {CARD_ID}#6 was saved under digest {OTHER_DIGEST}, but workflow 'task' has digest {TASK_DIGEST}"
+SPEC_ONWARD = ["spec_author", "spec_critic", "planner", "plan_critic", "coder", "reviewer"]
 
 
-def missing(answers) -> dict:
-    """A worktree folder that is gone, and git answering `answers`."""
-    return {"files": FakeFiles(), "git": FakeGitPort(answers)}
+def label(checkpoint: SavedCheckpoint) -> str:
+    return f"checkpoint #{checkpoint.seq} of run run-1"
 
 
-@pytest.mark.parametrize("given, when, then, walked, asked_git", [
-    pytest.param({"engine": FakeSubtaskEngine(ESCALATED)}, {}, SubtaskWalked(ESCALATED), 1, False,
+def readded(named: str, phase: str) -> str:
+    return f"{named}: worktree {WT} was missing and was added again for branch '{BRANCH}'; resuming at '{phase}'"
+
+
+def readded_nothing_left(named: str) -> str:
+    return f"{named}: worktree {WT} was missing and was added again for branch '{BRANCH}'; nothing is left to run"
+
+
+def gone(named: str) -> str:
+    return (f"{named} was not resumed (worktree {WT} is missing and branch '{BRANCH}' no longer exists); "
+            "starting from the first phase")
+
+
+def unrecoverable(named: str) -> str:
+    return (f"{named} was not resumed (worktree {WT} is missing and could not be added again: GitError: {BROKEN}); "
+            "starting from the first phase")
+
+
+def ended(status: str, *, warnings: tuple[str, ...] = (), failed_phase: str | None = None,
+          resumed_at: str | None = None) -> SubtaskSummary:
+    """A summary holding only what a row states: the status, the warnings, the failed phase and the resumed phase."""
+    return SubtaskSummary(status=status, warnings=list(warnings), failed_phase=failed_phase, resumed_at=resumed_at)
+
+
+def outcome(result: WalkSubtaskResult) -> WalkSubtaskResult:
+    """`result`, a `SubtaskWalked`'s summary cut to its status, warnings, failed phase and resumed phase."""
+    if not isinstance(result, SubtaskWalked):
+        return result
+    found = result.summary
+    return SubtaskWalked(ended(found.status, warnings=tuple(found.warnings), failed_phase=found.failed_phase,
+                               resumed_at=found.resumed_at))
+
+
+@dataclass(frozen=True)
+class Walk:
+    """The walk under test: the program, its result, and what the run held before it ran (its head event, the number
+    of git calls and of launches)."""
+
+    w: Wired
+    result: WalkSubtaskResult
+    seq: int = 0
+    calls: int = 0
+    launches: int = 0
+
+    def calls_after(self) -> list[tuple[str, ...]]:
+        return [tuple(argv) for argv in self.w.fakes.git.calls[self.calls:]]
+
+    def roles_after(self) -> list[str]:
+        return roles(self.w)[self.launches:]
+
+    def wrote(self) -> tuple[list[str], bool, bool]:
+        """What the walk did: the roles it launched, whether it asked git to add `WT` on `BRANCH`, and whether it
+        recorded any event."""
+        return self.roles_after(), add(_REPO, _WT, BRANCH) in self.calls_after(), events_after(self.w, self.seq) != []
+
+
+def walked(w: Wired, **changes) -> Walk:
+    """`walk(w, **changes)` as a `Walk`, what the run held read just before."""
+    seq, calls, launches = head_seq(w), len(w.fakes.git.calls), len(w.agent.launches)
+    result, _ = walk(w, **changes)
+    return Walk(w, result, seq, calls, launches)
+
+
+def killed_at(phase: str = "plan", then: Play = Passes(), plays: dict[str, list[Play]] | None = None,
+              **changes) -> tuple[Wired, SavedCheckpoint]:
+    """A walk, `changes` replacing `walk`'s fields, of a run whose head is recorded, killed at the first launch of
+    `phase` (its next launch plays `then`; the other phases play `plays`): the program and the checkpoint the kill
+    left."""
+    w = tasking(plays={**(plays or {}), phase: [Acts(crash), then]})
+    headed(w)
+    with pytest.raises(Crash):
+        walk(w, **changes)
+    return w, saved(w)
+
+
+def branch_gone(w: Wired) -> None:
+    """Git, from now on, lists only `BASE`, adds `WT` on a new `BRANCH` cut from it, and counts no commit on it."""
+    w.fakes.git.answers.update({
+        refs_argv(_REPO): refs(BASE),
+        add(_REPO, _WT, "-b", BRANCH, BASE): "",
+        counted(_WT): "0\n",
+    })
+
+
+Given = tuple[Wired, SavedCheckpoint | None]
+"""The program a row walks, and the checkpoint it resumes (`None` for a fresh walk)."""
+
+
+def a_program() -> Given:
+    return tasking(), None
+
+
+def killed() -> Given:
+    return killed_at()
+
+
+def killed_in_spec_and_removed() -> Given:
+    w, checkpoint = killed_at("spec")
+    shutil.rmtree(WT)
+    return w, checkpoint
+
+
+def killed_on_a_gone_branch() -> Given:
+    w, checkpoint = killed_at()
+    shutil.rmtree(WT)
+    branch_gone(w)
+    return w, checkpoint
+
+
+def killed_with_broken_refs() -> Given:
+    w, checkpoint = killed_at()
+    shutil.rmtree(WT)
+    w.fakes.git.answers[refs_argv(_REPO)] = BROKEN
+    return w, checkpoint
+
+
+def killed_with_a_file_at_the_worktree() -> Given:
+    w, checkpoint = killed_with_broken_refs()
+    WT.write_text("not a folder", encoding="utf-8")
+    return w, checkpoint
+
+
+def done(removed: bool) -> Callable[[], Given]:
+    def given() -> Given:
+        w = tasking()
+        walk(w)
+        checkpoint = saved(w)
+        if removed:
+            shutil.rmtree(WT)
+        return w, checkpoint
+    return given
+
+
+def walking(**changes) -> Callable[[Wired, SavedCheckpoint | None], Walk]:
+    return lambda w, _: walked(w, **changes)
+
+
+def resuming(**changes) -> Callable[[Wired, SavedCheckpoint | None], Walk]:
+    return lambda w, checkpoint: walked(w, resume_from=checkpoint, **changes)
+
+
+def resuming_forged(w: Wired, checkpoint: SavedCheckpoint | None) -> Walk:
+    assert checkpoint is not None
+    other = dataclasses.replace(checkpoint, checkpoint=dataclasses.replace(checkpoint.checkpoint, digest=OTHER_DIGEST))
+    return walked(w, resume_from=other)
+
+
+def walking_a_released_run(w: Wired, _: SavedCheckpoint | None) -> Walk:
+    with running(w) as run:
+        pass
+    result = w.workflow.walk_subtask(WalkSubtask(
+        workflow="task", story_id=STORY, subtask=SUBTASK, repo_dir=REPO, run=run, agents=AgentSettings("direct"),
+        commands=COMMANDS, card=CARD, extra_context=GATE_CONTEXT,
+    ))
+    return Walk(w, result)
+
+
+@pytest.mark.parametrize("given, when, then, wrote", [
+    pytest.param(a_program, walking(), SubtaskWalked(ended("done")), (list(TASK_AGENT_ROLES), True, True),
                  id="a fresh walk returns the engine's summary"),
-    pytest.param({}, {"extra_context": {"worktree": "/x"}}, WalkRefused(None, RESERVED_WORKTREE), 0, False,
-                 id="a reserved extra key is refused"),
-    pytest.param({}, {"extra_context": {"spec_path": "docs/x.md"}}, WalkRefused(None, RESERVED_SPEC_PATH), 0, False,
+    pytest.param(a_program, walking(extra_context={**GATE_CONTEXT, "worktree": "/x"}),
+                 WalkRefused(None, RESERVED_WORKTREE), ([], False, False), id="a reserved extra key is refused"),
+    pytest.param(a_program, walking(extra_context={**GATE_CONTEXT, "spec_path": "docs/x.md"}),
+                 WalkRefused(None, RESERVED_SPEC_PATH), ([], False, False),
                  id="a document path in the extra context is refused as reserved"),
-    pytest.param({}, {"card": None}, WalkRefused("plan", NO_CARD), 0, False,
+    pytest.param(a_program, walking(card=None), WalkRefused("plan", NO_CARD), ([], False, False),
                  id="a document path input without a card is refused"),
-    pytest.param({"engine": FakeSubtaskEngine(EngineError("r", phase="p"))}, {}, WalkRefused("p", "phase 'p': r"), 1, False,
+    pytest.param(a_program, walking_a_released_run, WalkRefused(None, JOURNAL_REFUSED), ([], False, False),
                  id="an engine error is refused"),
-    pytest.param({"engine": FakeSubtaskEngine(JournalBusy("busy"))}, {}, WalkBusy("busy"), 1, False,
-                 id="a busy journal is busy"),
-    pytest.param({}, {"resume_from": a_saved(digest=OTHER_DIGEST)}, CheckpointMismatched(MISMATCH), 0, False,
+    pytest.param(killed, resuming_forged, CheckpointMismatched(MISMATCH), ([], False, False),
                  id="a checkpoint of another digest is refused"),
-    pytest.param({}, {"resume_from": a_saved()}, SubtaskWalked(SubtaskSummary(resumed_at="plan")), 1, False,
+    pytest.param(killed, resuming(), SubtaskWalked(ended("done", resumed_at="plan")),
+                 (["planner", "plan_critic", "coder", "reviewer"], False, True),
                  id="a kept resume continues at its pending phase"),
-    pytest.param({"files": FakeFiles()}, {"subtask": Subtask(worktree_path=None), "resume_from": a_saved()},
-                 SubtaskWalked(SubtaskSummary(resumed_at="plan")), 1, False,
+    pytest.param(killed_in_spec_and_removed, resuming(subtask=dataclasses.replace(SUBTASK, worktree_path=None)),
+                 SubtaskWalked(ended("done", resumed_at="spec")), (SPEC_ONWARD, False, True),
                  id="a resume with no worktree path is kept"),
-    pytest.param(missing(SURVIVING), {"resume_from": a_saved()},
-                 SubtaskWalked(SubtaskSummary(warnings=[READDED], resumed_at="plan")), 1, True,
-                 id="a missing worktree on a surviving branch is re-added"),
-    pytest.param(missing(GONE_BRANCH), {"resume_from": a_saved()}, SubtaskWalked(SubtaskSummary(warnings=[GONE])), 1, True,
-                 id="a missing worktree on a gone branch starts over"),
-    pytest.param(missing({REFS: BROKEN}), {"resume_from": a_saved()},
-                 SubtaskWalked(SubtaskSummary(warnings=[UNRECOVERABLE])), 1, True,
-                 id="an ensure that fails starts over"),
-    pytest.param({"files": FakeFiles(files={Path(WT): "not a folder"}), "git": FakeGitPort({REFS: BROKEN})},
-                 {"resume_from": a_saved()}, SubtaskWalked(SubtaskSummary(warnings=[UNRECOVERABLE])), 1, True,
-                 id="a worktree path that is a file is ensured and its refusal starts over"),
-    pytest.param({}, {"resume_from": a_saved(NO_TURN)}, SubtaskWalked(SubtaskSummary()), 1, False,
+    pytest.param(killed_in_spec_and_removed, resuming(),
+                 SubtaskWalked(ended("done", warnings=(readded(KILLED_IN_SPEC, "spec"),), resumed_at="spec")),
+                 (SPEC_ONWARD, True, True), id="a missing worktree on a surviving branch is re-added"),
+    pytest.param(killed_on_a_gone_branch, resuming(), SubtaskWalked(ended("done", warnings=(gone(KILLED_IN_PLAN),))),
+                 (list(TASK_AGENT_ROLES), False, True), id="a missing worktree on a gone branch starts over"),
+    pytest.param(killed_with_broken_refs, resuming(),
+                 SubtaskWalked(ended("escalated", warnings=(unrecoverable(KILLED_IN_PLAN),), failed_phase="worktree")),
+                 ([], False, True), id="an ensure that fails starts over"),
+    pytest.param(killed_with_a_file_at_the_worktree, resuming(),
+                 SubtaskWalked(ended("escalated", warnings=(unrecoverable(KILLED_IN_PLAN),), failed_phase="worktree")),
+                 ([], False, True), id="a worktree path that is a file is ensured and its refusal starts over"),
+    pytest.param(done(False), resuming(), SubtaskWalked(ended("done")), ([], False, True),
                  id="a resume with no turn left is kept with no phase to resume at"),
-    pytest.param(missing(SURVIVING), {"resume_from": a_saved(NO_TURN)},
-                 SubtaskWalked(SubtaskSummary(warnings=[READDED_NOTHING_LEFT])), 1, True,
-                 id="a re-added worktree with no turn left says nothing is left to run"),
+    pytest.param(done(True), resuming(), SubtaskWalked(ended("done", warnings=(readded_nothing_left(WALKED_TO_DONE),))),
+                 ([], True, True), id="a re-added worktree with no turn left says nothing is left to run"),
 ])
-def test_walk_subtask(given, when, then, walked, asked_git):
-    walk = walk_parts(**given)
+def test_walk_subtask(given, when, then, wrote):
+    w, checkpoint = given()
 
-    result = walk.controller.walk_subtask(a_command(**when))
+    walked_through = when(w, checkpoint)
 
-    assert (result, len(walk.engine.plans), walk.git.calls != []) == (then, walked, asked_git)
+    assert (outcome(walked_through.result), walked_through.wrote()) == (then, wrote)
 
 
-def first_plan(**changes):
-    walk = walk_parts()
-    walk.controller.walk_subtask(a_command(**changes))
-    return walk.engine.plans[0]
+def test_a_walk_over_a_journal_that_takes_every_write_is_never_busy():
+    w = tasking()
+
+    result, _ = walk(w)
+
+    assert (isinstance(result, WalkBusy), statuses(w)) == (False, ["done"])
 
 
 def test_the_plan_carries_the_binding_extra_context_and_document_paths():
-    plan = first_plan(commands=("uv run pytest -q",), extra_context={"merge_tip": "abc"})
+    w = tasking(files={WT / "CLAUDE.md": "the claude doc\n"})
 
-    paths = document_paths(plan.deps.workflow, CARD)
+    binding = seeded(parked(w, commands=("uv run pytest -q",), extra_context={"merge_tip": "abc"}))
+
+    paths = document_paths(declared_workflows(w).task(), CARD)
     assert set(paths) == {"spec_path", "plan_path"}
-    assert dict(plan.binding) == (
-        subtask_context(Subtask(), Path(REPO), ("uv run pytest -q",), card=CARD)
+    assert binding == (
+        subtask_context(SUBTASK, REPO, ("uv run pytest -q",), card=CARD)
         | {"merge_tip": "abc"} | paths | {"repo_documents": REPO_DOCUMENTS}
     )
 
 
 def test_the_binding_carries_the_repository_documents_the_reader_found():
-    plan = first_plan()
+    w = tasking(files={WT / "CLAUDE.md": "the claude doc\n"})
 
-    assert plan.binding["repo_documents"] == REPO_DOCUMENTS
+    assert seeded(parked(w))["repo_documents"] == REPO_DOCUMENTS
 
 
 def test_the_plan_names_the_agent_after_the_run_and_the_card():
-    plan = first_plan()
-
-    assert (plan.agent_name, plan.saved_agent, plan.stale_name) == ("run-1:card-1", None, None)
+    assert parked(tasking()).checkpoint.agent["name"] == f"run-1:{CARD_ID}"
 
 
 def test_the_deps_carry_the_runs_runners_and_its_one_stop():
     stop = StopSignal()
+    w = tasking(plays={"explore": [Acts(lambda: stop.trigger(STORY))]})
 
-    deps = first_plan(stop=stop).deps
+    result, _ = walk(w, stop=stop)
 
-    assert deps.stop is stop
-    assert (type(deps.steps), type(deps.agent_runner), type(deps.checkpoints)) == (
-        StepRunnerService, AgentRunnerService, CheckpointService)
-    assert (deps.render is render_prompt, deps.compiled, deps.store, deps.story_id, deps.subtask) == (
-        True, None, None, STORY, Subtask())
-    assert (deps.workflow.name, deps.warnings, deps.adopt) == ("task", [], None)
-
-
-def test_a_walk_with_no_stop_hands_the_deps_none():
-    assert first_plan().deps.stop is None
+    found = summary(result)
+    assert (found.status, found.before_phase, found.warnings, saved(w).checkpoint.workflow) == (
+        "stopped", "mark_in_progress", [], "task")
 
 
 def test_the_runners_are_built_for_the_walks_story_card_run_and_stop():
-    stop = StopSignal()
-    harness_map = {"coder": HarnessAssignment(harness="claude", model="opus")}
-    agents = AgentSettings("tmux", harness_map=harness_map, harness_timeout=60, harness_timeouts={"plan": 90},
+    harness_map = {"coder": HarnessAssignment(harness="claude", model="haiku")}
+    agents = AgentSettings("direct", harness_map=harness_map, harness_timeout=60, harness_timeouts={"plan": 90},
                            max_limit_wait_hours=2)
-    walk = walk_parts()
+    w = tasking()
 
-    walk.controller.walk_subtask(a_command(agents=agents, stop=stop))
+    result, run = walk(w, agents=agents)
 
-    settings = RunnerSettings(story_id=STORY, card_id="card-1", run_folder=RUN.folder, launcher_mode="tmux",
-                              harness_map=harness_map, harness_timeout=60, harness_timeouts={"plan": 90},
-                              max_limit_wait_hours=2)
-    assert walk.built == [("agent_runner", settings, stop), ("checkpoints", RUN),
-                          ("steps", StepSettings(STORY, Subtask(), RUN))]
-    assert walk.built[0][2] is stop
+    launched = list(zip(w.agent.launches, w.fakes.launcher.calls, strict=True))
+    models = {launch.phase: argv[argv.index("--model") + 1] for launch, (_, argv, *_) in launched}
+    assert summary(result).status == "done"
+    assert [(mode, stdout) for _, (mode, _, _, _, stdout, _) in launched] == [
+        ("direct", run.folder / CARD_ID / f"{launch.phase}.1" / "stdout.log") for launch, _ in launched]
+    assert (models["implement"], models["review"]) == ("haiku", "opus")
+    assert attempt_statuses(w, "explore") == ["started", "ok"]
 
 
 def test_with_no_stop_the_agent_runner_gets_one_never_triggered():
-    walk = walk_parts()
+    w = tasking(plays={"explore": [Exits(1, LIMIT_LINE), Passes()]})
 
-    walk.controller.walk_subtask(a_command())
+    result, _ = walk(w, agents=AgentSettings("direct", max_limit_wait_hours=1.0))
 
-    runner_stop = walk.built[0][2]
-    assert (isinstance(runner_stop, StopSignal), runner_stop.stop_requested()) == (True, False)
+    assert (summary(result).status, roles(w).count("explorer"), len(w.fakes.sleeper.sleeps) >= 1) == ("done", 2, True)
+
+
+def first_turn_timeout(checkpoint: SavedCheckpoint) -> float:
+    agent = checkpoint.checkpoint.agent
+    return (agent.get("current_turn") or agent["queue"][0])["timeout"]
 
 
 def test_the_turn_allowance_comes_from_the_agent_settings():
-    waiting = first_plan(agents=AgentSettings("direct", max_limit_wait_hours=1)).deps.turn_allowance
+    waiting, plain = Kept(), Kept(run_id="run-2")
+    w = tasking(plays={"explore": [Acts(waiting), Acts(plain)]})
+    waiting.w = plain.w = w
 
-    expected = turn_allowance(RunnerSettings(story_id=STORY, card_id="card-1", run_folder=RUN.folder,
+    _, run = walk(w, agents=AgentSettings("direct", max_limit_wait_hours=1))
+    walk(w, run_id="run-2", agents=AgentSettings("direct"))
+
+    expected = turn_allowance(RunnerSettings(story_id=STORY, card_id=CARD_ID, run_folder=run.folder,
                                              launcher_mode="direct", max_limit_wait_hours=1))
-    assert (waiting, expected > 0, first_plan().deps.turn_allowance) == (expected, True, 0.0)
+    difference = first_turn_timeout(waiting.saved[0]) - first_turn_timeout(plain.saved[0])
+    assert (difference, expected > 0) == (expected, True)
 
 
 def test_the_launcher_timeout_is_the_runs_per_phase_seconds():
-    plan = first_plan(agents=AgentSettings("direct", harness_timeout=60, harness_timeouts={"plan": 90}))
+    w = tasking()
 
-    assert (plan.launcher_timeout("plan"), plan.launcher_timeout("spec")) == (90, 60)
+    walk(w, agents=AgentSettings("direct", harness_timeout=60, harness_timeouts={"plan": 90}))
+
+    timeouts = {launch.phase: call[3] for launch, call in zip(w.agent.launches, w.fakes.launcher.calls, strict=True)}
+    assert (timeouts["plan"], timeouts["spec"]) == (90, 60)
 
 
 def test_a_kept_resume_hands_the_saved_agent_and_its_floor():
-    floor = Adoption("plan", 0, "run-0", 2)
-    saved = a_saved(floor=floor)
+    turns = Kept()
+    w, killed = killed_at(then=Acts(turns))
+    turns.w = w
+    mark = head_seq(w)
 
-    plan = first_plan(resume_from=saved)
+    result, run = walk(w, resume_from=killed)
 
-    assert (plan.saved_agent, plan.deps.adopt, plan.stale_name) == (saved.checkpoint.agent, floor, SAVED_NAME)
+    explored = (run.folder / CARD_ID / "explore.1" / "result.json").read_text(encoding="utf-8")
+    found = summary(result)
+    assert (found.status, found.resumed_at, agents_after(w, mark)[0], roles(w).count("explorer")) == (
+        "done", "plan", "plan", 1)
+    assert found.results["explore"] == json.loads(explored)
+    assert (killed.checkpoint.floor, turns.saved[0].checkpoint.floor) == (
+        Adoption("plan", 0, "run-1", 0), Adoption("plan", 0, "run-1", 1))
 
 
 def test_a_declined_resume_still_frees_the_saved_name():
-    walk = walk_parts(**missing(GONE_BRANCH))
+    w, killed = killed_at()
+    shutil.rmtree(WT)
+    branch_gone(w)
+    launches = len(w.agent.launches)
 
-    walk.controller.walk_subtask(a_command(resume_from=a_saved(floor=Adoption("plan", 0, "run-0", 2))))
+    result, _ = walk(w, resume_from=killed)
 
-    plan = walk.engine.plans[0]
-    assert (plan.saved_agent, plan.deps.adopt, plan.stale_name) == (None, None, SAVED_NAME)
+    found = summary(result)
+    assert (found.status, found.resumed_at, found.warnings, saved(w).checkpoint.floor) == (
+        "done", None, [gone(label(killed))], None)
+    assert roles(w)[launches:] == list(TASK_AGENT_ROLES)
 
 
 def test_a_resume_names_the_new_agent_and_frees_the_saved_name():
-    plan = first_plan(resume_from=a_saved())
+    w, killed = killed_at()
+    walk(w, run_id="run-2", resume_from=killed)
+    shutil.rmtree(WT)
+    branch_gone(w)
 
-    assert (plan.agent_name, plan.stale_name) == ("run-1:card-1", SAVED_NAME)
+    walk(w, run_id="run-3", resume_from=killed)
 
-
-def warned_by_both(plan: WalkPlan) -> SubtaskSummary:
-    """A summary carrying one warning of the engine's, after the agent runner collected one of its own."""
-    plan.deps.agent_runner.warnings.append("from the runner")
-    return SubtaskSummary(warnings=["from the walk"])
+    assert (saved(w, "run-2").checkpoint.agent["name"], saved(w, "run-3").checkpoint.agent["name"]) == (
+        f"run-1:{CARD_ID}", f"run-3:{CARD_ID}")
 
 
 def test_the_summary_carries_the_agent_runners_warnings_after_the_walks():
-    walk = walk_parts(engine=FakeSubtaskEngine(warned_by_both))
+    w, killed = killed_at("implement", IMPLEMENTED, {"audit": [Garbles("not json")]}, task_edits=ADVISED_UNVERIFIED)
+    shutil.rmtree(WT)
 
-    result = walk.controller.walk_subtask(a_command())
+    result, _ = walk(w, resume_from=killed, task_edits=ADVISED_UNVERIFIED)
 
-    assert result == SubtaskWalked(SubtaskSummary(warnings=["from the walk", "from the runner"]))
+    warnings = summary(result).warnings
+    assert len(warnings) == 3
+    assert (warnings[0], warnings[1].startswith("advisory step 'audit' failed: "), warnings[2]) == (
+        readded(label(killed), "implement"), True, NO_VERIFICATION.format(branch=BRANCH))
 
 
 def test_the_integrate_workflow_is_walked_by_name():
-    plan = first_plan(workflow="integrate", card=None)
+    checkpoint = parked(tasking(), workflow="integrate", card=None)
 
-    assert (plan.deps.workflow.name, "spec_path" in plan.binding) == ("integrate", False)
+    assert (checkpoint.checkpoint.workflow, "spec_path" in seeded(checkpoint)) == ("integrate", False)
 
 
 UNCHECKED_KEYS = ["card", "card_details", "parent_story_details", "branch", "base", "base_branch", "worktree", "repo_dir",
@@ -267,10 +461,10 @@ UNCHECKED_KEYS = ["card", "card_details", "parent_story_details", "branch", "bas
 
 
 def test_a_walk_without_a_checker_binds_what_it_bound():
-    plan = first_plan(extra_context={"merge_tip": "abc"})
+    binding = seeded(parked(tasking(), extra_context={"merge_tip": "abc"}))
 
-    assert list(plan.binding) == UNCHECKED_KEYS
-    assert ("checks" in plan.binding, "protected" in plan.binding) == (False, False)
+    assert list(binding) == sorted(UNCHECKED_KEYS)
+    assert ("checks" in binding, "protected" in binding) == (False, False)
 
 
 REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
@@ -278,64 +472,81 @@ SUBTASK_KEYS = UNCHECKED_KEYS[:9]
 
 
 def test_a_checked_walk_binds_the_checker_commands_and_the_protected_paths_last():
-    plan = first_plan(extra_context={"merge_tip": "abc"},
-                      check_commands=("chk a",), protected=("architecture/", "unlit.toml"))
+    binding = seeded(parked(tasking(), extra_context={"merge_tip": "abc"}, check_commands=("chk a",),
+                            protected=("architecture/", "unlit.toml")))
 
-    assert list(plan.binding) == [*UNCHECKED_KEYS, "checks", "protected"]
-    assert (plan.binding["checks"], plan.binding["protected"]) == (["chk a"], ["unlit.toml", "architecture"])
+    assert list(binding) == sorted([*UNCHECKED_KEYS, "checks", "protected"])
+    assert (binding["checks"], binding["protected"]) == (["chk a"], ["unlit.toml", "architecture"])
 
 
 def test_the_checker_wins_over_extra_context_keys_of_its_names():
-    plan = first_plan(extra_context={"checks": "x", "protected": "y"}, check_commands=("chk a",))
+    binding = seeded(parked(tasking(), extra_context={"checks": "x", "protected": "y"}, check_commands=("chk a",)))
 
-    assert list(plan.binding) == [*SUBTASK_KEYS, "plan_path", "spec_path", "repo_documents", "checks", "protected"]
-    assert (plan.binding["checks"], plan.binding["protected"]) == (["chk a"], ["unlit.toml"])
+    assert list(binding) == sorted([*SUBTASK_KEYS, "plan_path", "spec_path", "repo_documents", "checks", "protected"])
+    assert (binding["checks"], binding["protected"]) == (["chk a"], ["unlit.toml"])
 
 
 def test_without_a_checker_extra_keys_named_checks_and_protected_stay_as_given():
-    plan = first_plan(extra_context={"checks": "x", "protected": "y"})
+    binding = seeded(parked(tasking(), extra_context={"checks": "x", "protected": "y"}))
 
-    assert list(plan.binding) == [*SUBTASK_KEYS, "checks", "protected", "plan_path", "spec_path", "repo_documents"]
-    assert (plan.binding["checks"], plan.binding["protected"]) == ("x", "y")
+    assert list(binding) == sorted([*SUBTASK_KEYS, "checks", "protected", "plan_path", "spec_path", "repo_documents"])
+    assert (binding["checks"], binding["protected"]) == ("x", "y")
 
 
 def test_a_checked_task_walks_the_capped_workflow():
-    workflows = declared().service
+    w = tasking()
+    workflows = declared_workflows(w)
 
-    capped = first_plan(check_commands=("chk",), max_fixes=3).deps.workflow
-    unchecked = first_plan().deps.workflow
+    capped = parked(w, check_commands=("chk",), max_fixes=3).checkpoint
+    unchecked = parked(w).checkpoint
 
-    assert (capped.name, capped.digest()) == ("task", workflows.task(3).digest())
-    assert (unchecked.name, unchecked.digest()) == ("task", workflows.task().digest())
-    assert capped.digest() != unchecked.digest()
+    assert (capped.workflow, capped.digest) == ("task", workflows.task(3).digest())
+    assert (unchecked.workflow, unchecked.digest) == ("task", workflows.task().digest())
+    assert capped.digest != unchecked.digest
 
 
 def test_an_integrate_walk_with_a_checker_is_still_integrate():
-    plan = first_plan(workflow="integrate", card=None, check_commands=("chk a",))
+    w = tasking()
 
-    assert (plan.deps.workflow.name, plan.deps.workflow.digest()) == ("integrate", declared().service.integrate().digest())
-    assert list(plan.binding)[-2:] == ["checks", "protected"]
-    assert (plan.binding["checks"], plan.binding["protected"]) == (["chk a"], ["unlit.toml"])
+    checkpoint = parked(w, workflow="integrate", card=None, check_commands=("chk a",))
+
+    binding = seeded(checkpoint)
+    assert (checkpoint.checkpoint.workflow, checkpoint.checkpoint.digest) == (
+        "integrate", declared_workflows(w).integrate().digest())
+    assert (binding["checks"], binding["protected"]) == (["chk a"], ["unlit.toml"])
 
 
 def test_a_checked_repair_walks_the_capped_repair_workflow():
-    plan = first_plan(workflow="repair", check_commands=("chk",), max_fixes=3)
+    w = tasking()
 
-    assert (plan.deps.workflow.name, plan.deps.workflow.digest()) == ("repair", declared().service.repair(3).digest())
+    checkpoint = parked(w, workflow="repair", check_commands=("chk",), max_fixes=3).checkpoint
+
+    assert (checkpoint.workflow, checkpoint.digest) == ("repair", declared_workflows(w).repair(3).digest())
 
 
 def test_repair_without_a_checker_is_refused_before_anything_runs():
-    walk = walk_parts()
+    w = tasking()
 
-    result = walk.controller.walk_subtask(a_command(workflow="repair", extra_context={"worktree": "/x"}))
+    result, _ = walk(w, workflow="repair", extra_context={"worktree": "/x"})
 
-    assert (result, walk.engine.plans, walk.git.calls, walk.built) == (WalkRefused(None, REPAIR_REFUSED), [], [], [])
+    assert (result, w.fakes.git.calls, w.agent.launches, events_after(w, 0)) == (
+        WalkRefused(None, REPAIR_REFUSED), [], [], [])
 
 
 def test_a_refused_protected_entry_raises_before_the_engine():
-    walk = walk_parts()
+    w = tasking()
 
     with pytest.raises(ValueError, match="a protected path must be a relative path inside the repository"):
-        walk.controller.walk_subtask(a_command(check_commands=("chk",), protected=("../out",)))
+        walk(w, check_commands=("chk",), protected=("../out",))
 
-    assert (walk.engine.plans, walk.built) == ([], [])
+    assert (w.fakes.git.calls, w.agent.launches, events_after(w, 0)) == ([], [], [])
+
+
+def test_the_agent_runner_asks_the_walks_stop_during_a_limit_wait():
+    stop = StopSignal()
+    w = tasking(plays={"explore": [Acts(lambda: stop.trigger(STORY), Exits(1, LIMIT_LINE))]})
+
+    result, _ = walk(w, stop=stop, agents=AgentSettings("direct", max_limit_wait_hours=1.0))
+
+    found = summary(result)
+    assert (found.status, found.before_phase, roles(w), w.fakes.sleeper.sleeps) == ("stopped", "explore", ["explorer"], [])

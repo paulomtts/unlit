@@ -4,21 +4,19 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.workflow.application.helpers import step_parts
+from tests.modules.workflow.application.services.worktree_answers import LOCK, REPO, UNLOCK, Watched, journal
+from tests.modules.workflow.application.wired import lock_path, no_wait_controller, wired
 from unlit.modules.workflow.contract import GitFailed, RefreshRepository, RepositoryBusy, RepositoryRefreshed, StepRefused
 from unlit.modules.workflow.domain.errors import GitError
 
-REPO = "/abs/repo"
 REMOTE = ("-C", REPO, "remote")
 FETCH = ("-C", REPO, "fetch", "origin")
 PRUNE = ("-C", REPO, "worktree", "prune")
-LOCK = ("lock", REPO)
-UNLOCK = ("unlock", REPO)
 REMOTE_BROKE = GitError("fatal: not a git repository (or any of the parent directories): .git", argv=list(REMOTE), exit_code=128)
 FETCH_BROKE = GitError("fatal: unable to access 'https://example.invalid/repo.git/': Could not resolve host", argv=list(FETCH),
                        exit_code=128)
 PRUNE_BROKE = GitError("error: could not lock config file .git/config", argv=list(PRUNE), exit_code=255)
-BUSY_MESSAGE = f"the git lock of {REPO} is held by another holder"
+BUSY_MESSAGE = f"timed out after 0s waiting for the git lock {lock_path(REPO)}"
 
 REFRESH = [
     pytest.param({REMOTE: "origin\n", FETCH: "", PRUNE: ""}, (), RefreshRepository(Path(REPO)), RepositoryRefreshed(True),
@@ -47,14 +45,17 @@ REFRESH = [
 
 @pytest.mark.parametrize("given, busy, when, then, calls", REFRESH)
 def test_refresh_repository(given, busy, when, then, calls):
-    parts = step_parts(given, busy=busy)
+    w = wired(git=given, busy=busy)
+    watched = Watched(w.fakes.git, REPO, busy=REPO in busy)
 
-    assert (parts.controller.refresh_repository(when), [tuple(call) for call in parts.git.calls]) == (then, calls)
+    result = no_wait_controller(w, watched).refresh_repository(when)
+
+    assert (result, [tuple(call) for call in journal(w.fakes.git, watched)]) == (then, calls)
 
 
 def test_only_the_fetch_is_given_a_time_limit():
-    parts = step_parts({REMOTE: "origin\n", FETCH: "", PRUNE: ""})
+    w = wired(git={REMOTE: "origin\n", FETCH: "", PRUNE: ""})
 
-    parts.controller.refresh_repository(RefreshRepository(Path(REPO)))
+    w.workflow.refresh_repository(RefreshRepository(Path(REPO)))
 
-    assert [(tuple(argv), timeout) for argv, timeout in parts.git.timeouts] == [(FETCH, 600.0)]
+    assert [(tuple(argv), timeout) for argv, timeout in w.fakes.git.timeouts] == [(FETCH, 600.0)]

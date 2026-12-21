@@ -1,25 +1,11 @@
-from collections.abc import Callable
+from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
-from pathlib import Path
+from typing import Any
 
 import pytest
 
-from tests.fakes.fake_board_port import FakeBoardPort
-from tests.fakes.fake_run_records import FakeRunRecords
-from tests.fakes.fake_runs_board import FakeRunsBoard
-from tests.modules.runs.application.services.board_seeds import (
-    MILESTONE,
-    MILESTONE_TITLE,
-    seed_board_milestone,
-    seed_milestone,
-    seed_misshapen_board_milestone,
-    seed_misshapen_story,
-    seed_story,
-    shape_problem,
-    shape_refusal,
-)
-from tests.modules.runs.builders import a_plan_id
-from unlit.modules.runs.application.services.shape_check_service import ShapeCheckService
+from tests.fakes.edges import REPO, SANDBOX
+from tests.modules.runs.application.wired import CardSeed, Wired, blocked_into_a_cycle, events, wired
 from unlit.modules.runs.domain.errors import (
     BoardError,
     CardShapeError,
@@ -29,215 +15,288 @@ from unlit.modules.runs.domain.errors import (
     RecordsRefusedError,
 )
 
-M1, M2, M3, M4, M5 = a_plan_id(901), a_plan_id(902), a_plan_id(903), a_plan_id(904), a_plan_id(905)
-LOCATED = Path("/repo")
-TYPED = Path("typed/elsewhere")
-NOT_A_FOLDER = RecordsRefusedError(
-    "RepoDirError", "--repo-dir 'typed/elsewhere' is not a directory (resolved to /nowhere/typed/elsewhere)",
-)
+MILESTONE_TITLE = "Milestone 3: orchestration"
+NOWHERE = SANDBOX / "nowhere"
+NOT_A_FOLDER = f"--repo-dir '{NOWHERE}' is not a directory (resolved to {NOWHERE})"
+NO_BOARD = f"no registered project at or above {REPO}; run `unlit init` there"
+
+Seeds = tuple[list[CardSeed], list[tuple[str, str]]]
+"""The cards of a board, and the `(title, blocker)` edges added after them through an import of the whole board."""
 
 
-def a_board(seed: Callable[[FakeBoardPort], None]) -> FakeRunsBoard:
-    board = FakeRunsBoard()
-    seed(board.board)
-    return board
+def a_story(milestone: str, n: int, *, subtasks: int = 1, status: str | None = None) -> list[CardSeed]:
+    """`Story <n>` under `milestone`, with `subtasks` subtasks, each blocked by the one before it, all set to
+    `status` when one is given."""
+    story = f"Story {n}"
+    chain = [
+        CardSeed(f"{story} subtask {k}", parent=story, blocked_by=[f"{story} subtask {k - 1}"] if k > 1 else [],
+                 status=status)
+        for k in range(1, subtasks + 1)
+    ]
+    return [CardSeed(story, parent=milestone, status=status), *chain]
 
 
-def an_empty_board(board: FakeBoardPort) -> None:
-    pass
+def a_misshapen_story(milestone: str, n: int, shape: str) -> list[CardSeed]:
+    """`Story <n>` under `milestone` with `shape`: `no subtask`, `unchained` (a second subtask not blocked by the
+    first) or `deep card` (a card under its one subtask)."""
+    if shape == "no subtask":
+        return a_story(milestone, n, subtasks=0)
+    if shape == "unchained":
+        return [*a_story(milestone, n), CardSeed(f"Story {n} subtask 2", parent=f"Story {n}")]
+    return [*a_story(milestone, n), CardSeed(f"Story {n} deep card", parent=f"Story {n} subtask 1")]
 
 
-def a_chained_milestone(board: FakeBoardPort) -> None:
-    seed_milestone(board)
-    seed_story(board, MILESTONE, 1, subtasks=2)
+def a_milestone(n: int, story: int, *, blocked_by: Sequence[int] = (), status: str | None = None) -> list[CardSeed]:
+    """`Milestone <n>`, blocked by `Milestone <each>` of `blocked_by`, with `Story <story>` and its one subtask, every
+    card set to `status` when one is given."""
+    title = f"Milestone {n}"
+    return [
+        CardSeed(title, blocked_by=[f"Milestone {each}" for each in blocked_by], status=status),
+        *a_story(title, story, status=status),
+    ]
 
 
-def a_chained_milestone_beside_a_milestone_cycle(board: FakeBoardPort) -> None:
-    a_chained_milestone(board)
-    seed_board_milestone(board, 902, 2, blocked_by=[903])
-    seed_board_milestone(board, 903, 3, blocked_by=[902])
+def a_misshapen_milestone(n: int, story: int, shape: str, *, status: str | None = None) -> list[CardSeed]:
+    title = f"Milestone {n}"
+    return [CardSeed(title, status=status), *a_misshapen_story(title, story, shape)]
 
 
-def three_open_milestones_the_first_blocked_by_the_last(board: FakeBoardPort) -> None:
-    seed_board_milestone(board, 901, 1, blocked_by=[903])
-    seed_board_milestone(board, 902, 2)
-    seed_board_milestone(board, 903, 3)
+def problem(n: int, shape: str) -> str:
+    """The text `assert_card_shape` gives for `Story <n>` of `shape`, with `<title>` where a card's id goes."""
+    if shape == "no subtask":
+        return f'story "Story {n}" (<Story {n}>) has no subtask'
+    if shape == "unchained":
+        return (
+            f'subtask "Story {n} subtask 2" (<Story {n} subtask 2>) of story "Story {n}" (<Story {n}>) '
+            f'is not blocked by "Story {n} subtask 1" (<Story {n} subtask 1>), the subtask before it'
+        )
+    return f'card "Story {n} deep card" (<Story {n} deep card>) sits under subtask "Story {n} subtask 1" (<Story {n} subtask 1>)'
 
 
-def a_done_and_a_canceled_misshapen_milestone_beside_an_open_one(board: FakeBoardPort) -> None:
-    done = board.add_card("Milestone 901", card_id=M1, status="done")
-    seed_misshapen_story(board, done, 1, "unchained")
-    canceled = board.add_card("Milestone 902", card_id=M2, status="canceled")
-    seed_misshapen_story(board, canceled, 2, "no subtask")
-    seed_board_milestone(board, 903, 3)
+def refusal(title: str, *problems: str) -> str:
+    return (
+        f'card shape: milestone "{title}" (<{title}>) has {len(problems)} problem(s) — '
+        + "; ".join(problems)
+        + " — a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
+    )
 
 
-def only_finished_milestones(board: FakeBoardPort) -> None:
-    seed_board_milestone(board, 901, 1, status="done")
-    seed_board_milestone(board, 902, 2, status="merged")
+def named(text: str, ids: Mapping[str, str]) -> str:
+    """`text` with every `<title>` replaced by the id the board minted for `title`."""
+    for title, card in ids.items():
+        text = text.replace(f"<{title}>", card)
+    return text
 
 
-def two_open_milestones(board: FakeBoardPort) -> None:
-    seed_board_milestone(board, 901, 1)
-    seed_board_milestone(board, 902, 2)
+def a_board(seeds: Seeds) -> Wired:
+    cards, edges = seeds
+    w = wired(cards=cards, initialized=True)
+    for title, blocker in edges:
+        blocked_into_a_cycle(w, title, blocker)
+    return w
 
 
-def a_chained_milestone_with(*shapes: tuple[int, str]) -> Callable[[FakeBoardPort], None]:
-    def seed(board: FakeBoardPort) -> None:
-        a_chained_milestone(board)
-        for n, shape in shapes:
-            seed_misshapen_story(board, MILESTONE, n, shape)
-
-    return seed
+def check(w: Wired, milestone: str | None) -> dict[str, object]:
+    return w.shape_checks().check(REPO, None if milestone is None else named(milestone, w.ids))
 
 
-def a_finished_misshapen_and_a_finished_chained_milestone(board: FakeBoardPort) -> None:
-    finished = board.add_card("Milestone 904", card_id=M4, status="done")
-    seed_misshapen_story(board, finished, 4, "unchained")
-    seed_board_milestone(board, 905, 5, status="done")
+def a_chained_milestone() -> Seeds:
+    return [CardSeed(MILESTONE_TITLE), *a_story(MILESTONE_TITLE, 1, subtasks=2)], []
 
 
-def two_misshapen_milestones_around_a_chained_one(board: FakeBoardPort) -> None:
-    seed_misshapen_board_milestone(board, 901, 1, "unchained", blocked_by=[902])
-    seed_board_milestone(board, 902, 2, blocked_by=[903])
-    seed_misshapen_board_milestone(board, 903, 3, "deep card")
+def a_chained_milestone_beside_a_milestone_cycle() -> Seeds:
+    cards, _ = a_chained_milestone()
+    return [*cards, *a_milestone(902, 2), *a_milestone(903, 3, blocked_by=[902])], [("Milestone 902", "Milestone 903")]
 
 
-def a_misshapen_milestone_then_one_whose_stories_cycle(board: FakeBoardPort) -> None:
-    seed_misshapen_board_milestone(board, 901, 1, "unchained")
-    cyclic = board.add_card("Milestone 902", card_id=M2, blocked_by=[M1])
-    seed_story(board, cyclic, 5, blocked_by=[a_plan_id(6)])
-    seed_story(board, cyclic, 6, blocked_by=[a_plan_id(5)])
+def three_open_milestones_the_first_blocked_by_the_last() -> Seeds:
+    return [*a_milestone(901, 1), *a_milestone(902, 2), *a_milestone(903, 3)], [("Milestone 901", "Milestone 903")]
 
 
-def a_misshapen_milestone_then_one_whose_story_blocks_itself(board: FakeBoardPort) -> None:
-    seed_misshapen_board_milestone(board, 901, 1, "unchained")
-    cyclic = board.add_card("Milestone 902", card_id=M2, blocked_by=[M1])
-    seed_story(board, cyclic, 5, blocked_by=[a_plan_id(5)])
+def a_done_and_a_canceled_misshapen_milestone_beside_an_open_one() -> Seeds:
+    return [
+        CardSeed("Milestone 901", status="done"), *a_misshapen_story("Milestone 901", 1, "unchained"),
+        CardSeed("Milestone 902", status="canceled"), *a_misshapen_story("Milestone 902", 2, "no subtask"),
+        *a_milestone(903, 3),
+    ], []
 
 
-def a_misshapen_milestone_then_a_misshapen_story_whose_subtasks_cycle(board: FakeBoardPort) -> None:
-    seed_misshapen_board_milestone(board, 901, 1, "unchained")
-    cyclic = board.add_card("Milestone 902", card_id=M2, blocked_by=[M1])
-    story = seed_misshapen_story(board, cyclic, 4, "deep card")
-    board.add_card("Story 4 subtask 2", parent_id=story, card_id=a_plan_id(42), blocked_by=[a_plan_id(43)])
-    board.add_card("Story 4 subtask 3", parent_id=story, card_id=a_plan_id(43), blocked_by=[a_plan_id(42)])
+def only_finished_milestones() -> Seeds:
+    return [*a_milestone(901, 1, status="done"), *a_milestone(902, 2, status="merged")], []
 
 
-def a_misshapen_milestone_beside_two_that_block_each_other(board: FakeBoardPort) -> None:
-    seed_misshapen_board_milestone(board, 901, 1, "unchained")
-    seed_board_milestone(board, 902, 2, blocked_by=[903])
-    seed_board_milestone(board, 903, 3, blocked_by=[902])
+def two_open_milestones() -> Seeds:
+    return [*a_milestone(901, 1), *a_milestone(902, 2)], []
 
 
-@pytest.mark.parametrize("seed, milestone", [
-    pytest.param(a_chained_milestone, MILESTONE, id="named by its id, a chained milestone passes and is named"),
+def an_empty_board() -> Seeds:
+    return [], []
+
+
+def a_chained_milestone_with(*shapes: tuple[int, str]) -> Any:
+    def seeds() -> Seeds:
+        cards, edges = a_chained_milestone()
+        return [*cards, *(card for n, shape in shapes for card in a_misshapen_story(MILESTONE_TITLE, n, shape))], edges
+
+    return seeds
+
+
+def a_finished_misshapen_and_a_finished_chained_milestone() -> Seeds:
+    return [
+        CardSeed("Milestone 904", status="done"), *a_misshapen_story("Milestone 904", 4, "unchained"),
+        *a_milestone(905, 5, status="done"),
+    ], []
+
+
+def two_misshapen_milestones_around_a_chained_one() -> Seeds:
+    return [
+        *a_misshapen_milestone(903, 3, "deep card"),
+        *a_milestone(902, 2, blocked_by=[903]),
+        *a_misshapen_milestone(901, 1, "unchained"),
+    ], [("Milestone 901", "Milestone 902")]
+
+
+def a_misshapen_milestone_then(*cards: CardSeed, edges: Sequence[tuple[str, str]] = ()) -> Seeds:
+    return [
+        *a_misshapen_milestone(901, 1, "unchained"),
+        CardSeed("Milestone 902", blocked_by=["Milestone 901"]),
+        *cards,
+    ], list(edges)
+
+
+def a_misshapen_milestone_then_one_whose_stories_cycle() -> Seeds:
+    return a_misshapen_milestone_then(
+        *a_story("Milestone 902", 5), *a_story("Milestone 902", 6), edges=[("Story 5", "Story 6"), ("Story 6", "Story 5")],
+    )
+
+
+def a_misshapen_milestone_then_one_whose_story_blocks_itself() -> Seeds:
+    return a_misshapen_milestone_then(*a_story("Milestone 902", 5), edges=[("Story 5", "Story 5")])
+
+
+def a_misshapen_milestone_then_a_misshapen_story_whose_subtasks_cycle() -> Seeds:
+    return a_misshapen_milestone_then(
+        *a_misshapen_story("Milestone 902", 4, "deep card"),
+        CardSeed("Story 4 subtask 2", parent="Story 4"),
+        CardSeed("Story 4 subtask 3", parent="Story 4"),
+        edges=[("Story 4 subtask 2", "Story 4 subtask 3"), ("Story 4 subtask 3", "Story 4 subtask 2")],
+    )
+
+
+def a_misshapen_milestone_beside_two_that_block_each_other() -> Seeds:
+    return [
+        *a_misshapen_milestone(901, 1, "unchained"), *a_milestone(902, 2), *a_milestone(903, 3, blocked_by=[902]),
+    ], [("Milestone 902", "Milestone 903")]
+
+
+@pytest.mark.parametrize("seeds, milestone", [
+    pytest.param(a_chained_milestone, f"<{MILESTONE_TITLE}>",
+                 id="named by its id, a chained milestone passes and is named"),
     pytest.param(a_chained_milestone, "orchestration",
                  id="named by a piece of its title, a chained milestone passes and is named"),
-    pytest.param(a_chained_milestone_beside_a_milestone_cycle, MILESTONE,
+    pytest.param(a_chained_milestone_beside_a_milestone_cycle, f"<{MILESTONE_TITLE}>",
                  id="named, a chained milestone passes beside a cycle among other milestones"),
 ])
-def test_a_well_shaped_milestone_passes_and_is_named(seed, milestone):
-    service = ShapeCheckService(FakeRunRecords(), a_board(seed))
+def test_a_well_shaped_milestone_passes_and_is_named(seeds, milestone):
+    w = a_board(seeds())
 
-    assert service.check(TYPED, milestone) == {"milestones": [{"milestone_id": MILESTONE, "title": MILESTONE_TITLE}]}
+    assert check(w, milestone) == {"milestones": [{"milestone_id": w.ids[MILESTONE_TITLE], "title": MILESTONE_TITLE}]}
 
 
-@pytest.mark.parametrize("seed, problems", [
-    pytest.param(a_chained_milestone_with((4, "no subtask")), (shape_problem(4, "no subtask"),),
+@pytest.mark.parametrize("seeds, problems", [
+    pytest.param(a_chained_milestone_with((4, "no subtask")), (problem(4, "no subtask"),),
                  id="a story with no subtask is refused with the run's own text"),
-    pytest.param(a_chained_milestone_with((4, "unchained")), (shape_problem(4, "unchained"),),
+    pytest.param(a_chained_milestone_with((4, "unchained")), (problem(4, "unchained"),),
                  id="an unchained subtask is refused with the run's own text"),
-    pytest.param(a_chained_milestone_with((4, "deep card")), (shape_problem(4, "deep card"),),
+    pytest.param(a_chained_milestone_with((4, "deep card")), (problem(4, "deep card"),),
                  id="a card under a subtask is refused with the run's own text"),
     pytest.param(a_chained_milestone_with((4, "deep card"), (5, "unchained")),
-                 (shape_problem(4, "deep card"), shape_problem(5, "unchained")),
+                 (problem(4, "deep card"), problem(5, "unchained")),
                  id="two misshapen stories of one milestone are one line naming both"),
 ])
-def test_a_misshapen_milestone_is_refused_with_the_runs_own_text(seed, problems):
-    service = ShapeCheckService(FakeRunRecords(), a_board(seed))
+def test_a_misshapen_milestone_is_refused_with_the_runs_own_text(seeds, problems):
+    w = a_board(seeds())
 
     with pytest.raises(CardShapeError) as caught:
-        service.check(TYPED, MILESTONE)
+        check(w, f"<{MILESTONE_TITLE}>")
 
-    assert str(caught.value) == shape_refusal(MILESTONE, MILESTONE_TITLE, *problems)
+    assert str(caught.value) == named(refusal(MILESTONE_TITLE, *problems), w.ids)
     assert "\n" not in str(caught.value)
 
 
 def test_a_named_finished_milestone_is_still_judged():
-    service = ShapeCheckService(FakeRunRecords(), a_board(a_finished_misshapen_and_a_finished_chained_milestone))
+    w = a_board(a_finished_misshapen_and_a_finished_chained_milestone())
 
     with pytest.raises(CardShapeError) as caught:
-        service.check(TYPED, M4)
+        check(w, "<Milestone 904>")
 
-    assert str(caught.value) == shape_refusal(M4, "Milestone 904", shape_problem(4, "unchained"))
-    assert service.check(TYPED, M5) == {"milestones": [{"milestone_id": M5, "title": "Milestone 905"}]}
+    assert str(caught.value) == named(refusal("Milestone 904", problem(4, "unchained")), w.ids)
+    assert check(w, "<Milestone 905>") == {"milestones": [{"milestone_id": w.ids["Milestone 905"], "title": "Milestone 905"}]}
 
 
 def test_no_name_judges_every_open_milestone_in_level_order():
-    service = ShapeCheckService(FakeRunRecords(), a_board(three_open_milestones_the_first_blocked_by_the_last))
+    w = a_board(three_open_milestones_the_first_blocked_by_the_last())
 
-    assert service.check(TYPED, None) == {"milestones": [
-        {"milestone_id": M2, "title": "Milestone 902"},
-        {"milestone_id": M3, "title": "Milestone 903"},
-        {"milestone_id": M1, "title": "Milestone 901"},
+    assert check(w, None) == {"milestones": [
+        {"milestone_id": w.ids["Milestone 902"], "title": "Milestone 902"},
+        {"milestone_id": w.ids["Milestone 903"], "title": "Milestone 903"},
+        {"milestone_id": w.ids["Milestone 901"], "title": "Milestone 901"},
     ]}
 
 
 def test_no_name_skips_a_milestone_that_is_not_open():
-    service = ShapeCheckService(FakeRunRecords(), a_board(a_done_and_a_canceled_misshapen_milestone_beside_an_open_one))
+    w = a_board(a_done_and_a_canceled_misshapen_milestone_beside_an_open_one())
 
-    assert service.check(TYPED, None) == {"milestones": [{"milestone_id": M3, "title": "Milestone 903"}]}
+    assert check(w, None) == {"milestones": [{"milestone_id": w.ids["Milestone 903"], "title": "Milestone 903"}]}
 
 
-@pytest.mark.parametrize("seed", [
+@pytest.mark.parametrize("seeds", [
     pytest.param(an_empty_board, id="an empty board passes with no milestone"),
     pytest.param(only_finished_milestones, id="a board of finished milestones passes with no milestone"),
 ])
-def test_a_board_with_no_open_milestone_passes_with_none(seed):
-    service = ShapeCheckService(FakeRunRecords(), a_board(seed))
+def test_a_board_with_no_open_milestone_passes_with_none(seeds):
+    w = a_board(seeds())
 
-    assert service.check(TYPED, None) == {"milestones": []}
+    assert check(w, None) == {"milestones": []}
 
 
 def test_every_misshapen_milestone_is_in_the_one_refusal():
-    service = ShapeCheckService(FakeRunRecords(), a_board(two_misshapen_milestones_around_a_chained_one))
+    w = a_board(two_misshapen_milestones_around_a_chained_one())
 
     with pytest.raises(CardShapeError) as caught:
-        service.check(TYPED, None)
+        check(w, None)
 
-    assert str(caught.value) == "\n".join([
-        shape_refusal(M3, "Milestone 903", shape_problem(3, "deep card")),
-        shape_refusal(M1, "Milestone 901", shape_problem(1, "unchained")),
-    ])
+    assert str(caught.value) == named("\n".join([
+        refusal("Milestone 903", problem(3, "deep card")),
+        refusal("Milestone 901", problem(1, "unchained")),
+    ]), w.ids)
 
 
-@pytest.mark.parametrize("seed, error, text", [
+@pytest.mark.parametrize("seeds, error, text", [
     pytest.param(a_misshapen_milestone_then_one_whose_stories_cycle, CensusOrderError,
-                 "census: 2 card(s) could not be ordered — cyclic blocked_by among siblings: "
-                 f"{a_plan_id(5)}, {a_plan_id(6)}",
+                 "census: 2 card(s) could not be ordered — cyclic blocked_by among siblings: <Story 5>, <Story 6>",
                  id="a cycle among the stories wins over a misshapen milestone judged before it"),
     pytest.param(a_misshapen_milestone_then_one_whose_story_blocks_itself, CensusOrderError,
-                 f"census: 1 card(s) could not be ordered — cyclic blocked_by among siblings: {a_plan_id(5)}",
+                 "census: 1 card(s) could not be ordered — cyclic blocked_by among siblings: <Story 5>",
                  id="a story blocking itself is a census cycle that wins over a misshapen milestone judged before it"),
     pytest.param(a_misshapen_milestone_then_a_misshapen_story_whose_subtasks_cycle, CensusOrderError,
                  "census: 2 card(s) could not be ordered — cyclic blocked_by among siblings: "
-                 f"{a_plan_id(42)}, {a_plan_id(43)}",
+                 "<Story 4 subtask 2>, <Story 4 subtask 3>",
                  id="a cycle among a story's subtasks wins over a misshapen milestone judged before it"),
     pytest.param(a_misshapen_milestone_beside_two_that_block_each_other, DependencyCycleError,
-                 f"dag: dependency cycle among milestones #{M2}, #{M3}",
+                 "dag: dependency cycle among milestones #<Milestone 902>, #<Milestone 903>",
                  id="a cycle among the milestones is raised before any milestone is judged"),
 ])
-def test_a_cycle_is_raised_at_once_whatever_else_is_misshapen(seed, error, text):
-    service = ShapeCheckService(FakeRunRecords(), a_board(seed))
+def test_a_cycle_is_raised_at_once_whatever_else_is_misshapen(seeds, error, text):
+    w = a_board(seeds())
 
     with pytest.raises(error) as caught:
-        service.check(TYPED, None)
+        check(w, None)
 
-    assert str(caught.value) == text
+    assert str(caught.value) == named(text, w.ids)
 
 
-@pytest.mark.parametrize("seed, milestone, text", [
+@pytest.mark.parametrize("seeds, milestone, text", [
     pytest.param(a_chained_milestone, "nothing like it",
                  'no milestone card matching "nothing like it" — root cards are: Milestone 3: orchestration',
                  id="a name that matches no root is refused"),
@@ -248,49 +307,45 @@ def test_a_cycle_is_raised_at_once_whatever_else_is_misshapen(seed, error, text)
                  'ambiguous milestone "" — matches: Milestone 901, Milestone 902',
                  id="the empty name is a name, ambiguous on a board of two roots"),
 ])
-def test_a_name_that_matches_no_milestone_or_several_is_refused(seed, milestone, text):
-    service = ShapeCheckService(FakeRunRecords(), a_board(seed))
+def test_a_name_that_matches_no_milestone_or_several_is_refused(seeds, milestone, text):
+    w = a_board(seeds())
 
     with pytest.raises(MilestoneNotFoundError) as caught:
-        service.check(TYPED, milestone)
+        check(w, milestone)
 
     assert str(caught.value) == text
 
 
 def test_a_repository_that_cannot_be_located_is_refused_before_the_board_is_read():
-    board = a_board(a_chained_milestone)
-    service = ShapeCheckService(FakeRunRecords(located=NOT_A_FOLDER), board)
+    w = wired()
 
     with pytest.raises(RecordsRefusedError) as caught:
-        service.check(TYPED, None)
+        w.shape_checks().check(NOWHERE, None)
 
-    assert caught.value is NOT_A_FOLDER
-    assert board.board.calls == []
+    with pytest.raises(BoardError):
+        w.shape_checks().check(REPO, None)
+    assert (caught.value.kind, caught.value.message) == ("RepoDirError", NOT_A_FOLDER)
 
 
 def test_a_board_that_is_down_is_its_own_refusal():
-    board = a_board(a_chained_milestone)
-    board.down = True
-    records = FakeRunRecords()
+    w = wired()
 
     with pytest.raises(BoardError) as caught:
-        ShapeCheckService(records, board).check(TYPED, MILESTONE)
+        check(w, None)
 
-    assert (str(caught.value), records.located_from, board.board.calls) == ("the board is down", [TYPED], [])
+    assert str(caught.value) == NO_BOARD
 
 
-@pytest.mark.parametrize("seed, outcome", [
+@pytest.mark.parametrize("seeds, outcome", [
     pytest.param(a_chained_milestone, nullcontext(), id="a passing check reads the board once and writes nothing"),
     pytest.param(a_chained_milestone_with((4, "unchained")), pytest.raises(CardShapeError),
                  id="a refused check reads the board once and writes nothing"),
 ])
-def test_a_check_reads_the_board_once_and_writes_nothing(seed, outcome):
-    board = a_board(seed)
-    records = FakeRunRecords()
+def test_a_check_reads_the_board_once_and_writes_nothing(seeds, outcome):
+    w = a_board(seeds())
+    before = (w.statuses(), w.posts(), events(w))
 
     with outcome:
-        ShapeCheckService(records, board).check(TYPED, None)
+        check(w, None)
 
-    assert (board.board.calls, board.board.call_dirs, board.board.writes, records.journal) == (
-        [("roots", False)], [LOCATED], [], [],
-    )
+    assert (w.statuses(), w.posts(), events(w)) == before

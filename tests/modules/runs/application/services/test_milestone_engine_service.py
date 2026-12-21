@@ -1,59 +1,84 @@
 import asyncio
+import contextlib
+import json
+import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from pathlib import Path
+from functools import partial
 from typing import Any, Literal
 
 import pytest
+from typer.testing import CliRunner
 
-from tests.fakes.fake_subtask_walker import FakeSubtaskWalker
-from tests.fakes.fake_workflow_steps import FakeWorkflowSteps
-from tests.modules.runs.application.services.board_seeds import MILESTONE, PREFIX, seed_story
-from tests.modules.runs.application.services.story_rig import (
-    A1,
-    A1_BRANCH,
-    A2,
-    A2_BRANCH,
-    B1,
-    B1_BRANCH,
-    CLEAN_MERGE,
-    DIGESTS,
-    EDITS,
-    INTEGRATION,
-    INTEGRATION_WORKTREE,
-    MILESTONE_RUN_ID,
-    NO_LONGER_RESOLVES,
-    NOW,
-    PROBLEMS,
-    ROOT,
-    RUN_ID,
-    TASK_DIGEST,
-    TOKEN,
-    A,
-    AskedDigests,
-    B,
-    Rig,
-    a_bare_rig,
-    a_milestone_rig,
-    a_recorded_milestone_run,
-    a_rig,
-    checked_task_digest,
-    digests_by_run,
-    edited_task_digest,
-    post,
-    refusing_edits,
-    repair_digest,
-    run_end,
+from tests.fakes.edges import DATA, HERE, NOW, REPO, SANDBOX, fresh_sandbox
+from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_command_runner import a_result
+from tests.fakes.scripted_agent import Answers, Garbles, Play
+from tests.modules.runs.application.services.milestone_program import (
+    BLOCKED,
+    BLOCKED_DETAIL,
+    BOTH_WRITE,
+    CHECK,
+    EARLIER_RUN,
+    GREEN_SUITE,
+    HANG_GUARD,
+    INTEGRATED_BRANCH,
+    INTEGRATED_WORKTREE,
+    NO_FINDINGS,
+    PREFIX,
+    RED_SUITE,
+    Call,
+    CallingAgent,
+    DoneClock,
+    Held,
+    OnceClock,
+    Steering,
+    a_board,
+    a_leftover_comment,
+    a_story,
+    blocked_at_the_review,
+    board_lock,
+    board_lock_refused,
+    branch,
+    data_files,
+    ended,
+    finished,
+    integrated,
+    launched,
+    lease_rows,
+    merged_into_the_integration,
+    misreported,
+    phases,
+    playing,
+    posted,
+    refused,
+    run_id,
+    run_rows,
+    stored,
+    suites,
+    tokens,
+    two_stories,
+    two_stories_and_their_dependent,
+    verifying,
+    written,
 )
-from tests.modules.runs.builders import a_checkpoint, a_plan_id, an_attempt
+from tests.modules.runs.application.wired import (
+    TASK_PHASES,
+    Wired,
+    WorkflowDigests,
+    a_lease_row,
+    events,
+    git,
+    saved,
+)
+from tests.modules.runs.builders import a_checkpoint
 from tests.modules.runs.graph_works import Killed
-from unlit.kernel.stop import Command, StopSignal
+from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import (
     compose_canceled,
-    compose_done,
     compose_escalated,
     compose_run_end,
 )
@@ -63,11 +88,11 @@ from unlit.modules.runs.application.logic.milestone_integration import (
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.integration_service import IntegrationService
-from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.comment import Comment
+from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
+from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.errors import (
-    BoardLockError,
-    CardStatusError,
     CheckpointMismatchError,
     ClaimedError,
     ClaimHeldError,
@@ -77,106 +102,12 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     WorkflowStepError,
 )
-from unlit.modules.runs.domain.models import CheckConfig, PhaseRun, Run, StoryRun, SubtaskRun
-from unlit.modules.runs.domain.resume import RunCheckpoint
-from unlit.modules.runs.domain.steps import SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.preflight import MilestonePreflight
+from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW, RunCheckpoint
+from unlit.modules.runs.domain.steps import SuiteVerdict, WalkEnd
 
-OTHER_RUN = "20260930T075900Z-0000beef"
-BEAT = NOW - timedelta(seconds=12.9)
-EARLIER = NOW - timedelta(hours=1)
-LIVE_LEASE = LeaseHolder(run_id=RUN_ID, pid=4242, host="box", heartbeat_at=BEAT)
-CLAIM_AFTER = ClaimHolder(key=f"card:{MILESTONE}", run_id=OTHER_RUN, pid=4242, host="box", heartbeat_at=BEAT)
-LOCK_BUSY = BoardLockError("the board lock is busy", kind="LockTimeoutError")
-LEFTOVER = f"{OTHER_RUN}/{MILESTONE}/done"
-RUN_END_KEY = f"{RUN_ID}/{MILESTONE}/run-end:{TOKEN}"
-RELAUNCH = f"unlit run --story {A} --branch-prefix {PREFIX} --base-branch main"
-ESCALATED = SubtaskDrive("escalated", "review", "gave up")
-STOPPED_AT_IMPLEMENT = SubtaskDrive("stopped", before_phase="implement")
-CANCEL_A1 = compose_canceled(run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=RELAUNCH)
-ESCALATION_A1 = compose_escalated(
-    run_id=RUN_ID, card_id=A1, token=TOKEN, failed_phase="review", detail="gave up", reason=None,
-)
-DONE_A1 = compose_done(run_id=RUN_ID, card_id=A1, results={}, branch=A1_BRANCH, resumed_at=None)
-DONE_A2 = compose_done(run_id=RUN_ID, card_id=A2, results={}, branch=A2_BRANCH, resumed_at=None)
-ESCALATION = {"level": 0, "story": A, "subtask": A1, "failed_phase": "review", "detail": "gave up"}
-ORDERED = frozenset({
-    "hold", "record_run", "pending_comments", "set_card_status", "supervisors", "controlled", "closed",
-    "enqueue_comment", "mark_comment_posted", "release",
-})
-
-CLEAN = {
-    "done": True,
-    "run_id": RUN_ID,
-    "levels": [{"level": 0, "stories": [A]}],
-    "completed": [A1, A2],
-    "tips": [{"story": A, "tip": A2_BRANCH}],
-    "warnings": [],
-}
-CANCELED = {
-    "canceled": True,
-    "run_id": RUN_ID,
-    "stopped": [{"story": A, "subtask": A1, "before_phase": "implement"}],
-    "completed": [],
-    "pending": [],
-    "warnings": [],
-}
-PAUSED = {
-    "paused": True,
-    "run_id": RUN_ID,
-    "stopped": [{"story": A, "subtask": A1, "before_phase": None}],
-    "completed": [],
-    "pending": [],
-    "warnings": [],
-    "resume": f"unlit resume {RUN_ID}",
-}
-ESCALATED_REPORT = {
-    "escalated": True,
-    "run_id": RUN_ID,
-    "level": 0,
-    "story": A,
-    "subtask": A1,
-    "failed_phase": "review",
-    "detail": "gave up",
-    "warnings": [],
-}
-CANCELED_WITH_AN_ESCALATION = {
-    "canceled": True,
-    "run_id": RUN_ID,
-    "stopped": [],
-    "completed": [],
-    "pending": [],
-    "warnings": [],
-    "escalations": [ESCALATION],
-}
-INTEGRATED = {"branch": INTEGRATION, "worktree": str(INTEGRATION_WORKTREE), "merged": [A, B], "resolved": []}
-MILESTONE_CLEAN = {
-    "done": True,
-    "run_id": MILESTONE_RUN_ID,
-    "levels": [{"level": 0, "stories": [A, B]}],
-    "completed": [A1, A2, B1],
-    "tips": [{"story": A, "tip": A2_BRANCH}, {"story": B, "tip": B1_BRANCH}],
-    "warnings": [],
-    "integrated": INTEGRATED,
-}
-CLEAN_ORDER = frozenset({
-    "hold", "record_run", "controlled", "drive", "mark_comment_posted", "closed", "merge_tip", "verify_suite", "release",
-})
-HANG_GUARD = 30.0
-CONFLICT = TipMerge(conflict=True, already_merged=False, files=("src/app.py",))
-GAVE_UP = WalkEnd("escalated", "resolve", "could not finish the merge")
-RED = "verification failed: uv run pytest — exit 1 — 1 failed"
-INTEGRATE_NAMES = frozenset({"integrations", "merge_tip", "verify_suite"})
 TURNS = 20
-C = a_plan_id(3)
-DEAD_LEASE = LeaseHolder(run_id=MILESTONE_RUN_ID, pid=4141, host="old-box", heartbeat_at=NOW - timedelta(minutes=5))
-TOOK_OVER = {"pid": 4141, "host": "old-box", "heartbeat_at": (NOW - timedelta(minutes=5)).isoformat()}
-ORPHAN = an_attempt(1, "started")
-INTERRUPTED_A1 = SubtaskRun(
-    card_id=A1, branch=A1_BRANCH, base_branch="main", status="escalated", worktree_path=worktree_for(ROOT, A1_BRANCH),
-    phases=[PhaseRun(name="review", kind="agent", status="started", attempts=[ORPHAN])],
-)
-INTERRUPTED_A = StoryRun(card_id=A, title="Story 1", level=0, status="escalated", subtasks=[INTERRUPTED_A1])
-TURN_A1 = a_checkpoint(A1, 4, "turn", phase="review", digest=TASK_DIGEST, run_id=MILESTONE_RUN_ID)
 
 
 class CountingSlots(asyncio.Semaphore):
@@ -189,133 +120,163 @@ class CountingSlots(asyncio.Semaphore):
         return await super().acquire()
 
 
-def requesting(command: Command, answer: SubtaskDrive) -> Callable[[StopSignal], SubtaskDrive]:
-    def drive(stop: StopSignal) -> SubtaskDrive:
-        stop.request(command)
-        return answer
-
-    return drive
+def of_a(w: Wired, **overrides: Any) -> MilestonePreflight:
+    """The preflight of a fresh run of the story `A`, its arguments updated with `overrides`."""
+    given: dict[str, Any] = {"root": REPO, "base_branch": "main", "branch_prefix": PREFIX, **overrides}
+    return w.preflights().preflight(w.ids["A"], **given)
 
 
-def board_back(rig: Rig) -> Callable[[StopSignal], SubtaskDrive]:
-    def drive(stop: StopSignal) -> SubtaskDrive:
-        rig.board.lock_error = None
-        return SubtaskDrive("done")
-
-    return drive
+def of_m(w: Wired, **overrides: Any) -> MilestonePreflight:
+    """The preflight of a fresh run of `M`, its arguments updated with `overrides`."""
+    given: dict[str, Any] = {"root": REPO, "base_branch": "main", "branch_prefix": PREFIX, **overrides}
+    return w.milestone_preflights().preflight(w.ids["M"], **given)
 
 
-def refused(key: str, attempt: int, card: str = MILESTONE) -> str:
-    return f"board comment {key} on card {card} not posted (attempt {attempt} of 3), will retry: the board lock is busy"
+def drive(
+    w: Wired, pre: MilestonePreflight, supervisors: SuperviseFactory | None = None,
+    integrations: IntegrationFactory | None = None, workflow_digests: WorkflowDigests | None = None, **given: Any,
+) -> dict[str, Any]:
+    """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations` and
+    `workflow_digests`, with the suite `true` and `given`."""
+    engine = w.engine(supervisors, workflow_digests, integrations)
+
+    async def whole() -> dict[str, Any]:
+        with engine.recorded(pre) as recorded:
+            return await engine.run(pre, recorded, **{"commands": ["true"], **given})
+
+    return asyncio.run(whole())
 
 
-def a_stale_rig() -> Rig:
-    rig = a_bare_rig()
-    seed_story(rig.board.board, MILESTONE, 1, subtasks=2, subtask_status="done")
-    return rig
+def a_stale_story() -> Wired:
+    """`a_board` of `A`, still `todo` with its subtasks `a1` and `a2` `done`."""
+    return a_board(a_story("A", "a1", "a2", done=["a1", "a2"]))
 
 
-class HeldMerge(FakeWorkflowSteps):
-    def __init__(self, journal: list[tuple], merges: Mapping[str, TipMerge]) -> None:
-        super().__init__(journal=journal, merges=merges)
-        self.entered = threading.Event()
-        self.go = threading.Event()
-
-    def merge_tip(self, repo_dir: Path, worktree: Path, integration_branch: str, base_branch: str, tip: str) -> TipMerge:
-        answer = super().merge_tip(repo_dir, worktree, integration_branch, base_branch, tip)
-        self.entered.set()
-        self.go.wait()
-        return answer
+def accepting(w: Wired) -> list[int]:
+    """Whether each lease the store holds now takes control requests, `1` or `0`."""
+    return [taking for _run, _token, taking in lease_rows(w)]
 
 
-def done_on(card_id: str, branch: str, run_id: str = MILESTONE_RUN_ID) -> Comment:
-    return compose_done(run_id=run_id, card_id=card_id, results={}, branch=branch, resumed_at=None)
+def queued(w: Wired) -> list[str]:
+    """The key of each comment the store ever queued."""
+    with w.app.run_store.connect() as connection:
+        return [row["key"] for row in connection.execute("SELECT key FROM board_comments").fetchall()]
 
 
-def a_capped_milestone_run(cap: int | None, stories: Sequence[StoryRun] = ()) -> Run:
-    run = a_recorded_milestone_run(stories)
-    check = None if cap is None else CheckConfig(commands=["c"], max_fixes=cap)
-    return run.model_copy(update={"config": run.config.model_copy(update={"check": check})})
+def recorded_rows(w: Wired) -> list[tuple[str | None, str]]:
+    """The card, `None` for the run's own row, and the status of each run, story and subtask row the store took, oldest
+    first."""
+    return [(row.get("card_id"), row["status"]) for row in written(w, "run_upsert", "story_upsert", "subtask_upsert")]
 
 
-def rows_before_the_first_drive(rig: Rig) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for entry in rig.journal:
-        if entry[0] == "drive":
-            return found
-        if entry[0] == "record_story":
-            found[entry[1].card_id] = entry[1].status
-        elif entry[0] == "record_subtask":
-            found[entry[2].card_id] = entry[2].status
-    return found
+class CommentClock(FakeClock):
+    """A clock at `NOW` that calls `call` once for each comment `unlit` puts on the board of `w`, at its first reading after
+    the comment is there."""
+
+    def __init__(self, w: Wired, call: Call) -> None:
+        super().__init__(NOW)
+        self.w = w
+        self.call = call
+        self.seen = len(posted(w))
+
+    def now(self) -> Any:
+        if len(posted(self.w)) > self.seen:
+            self.seen += 1
+            self.call()
+        return super().now()
+
+
+def asked_during(w: Wired, title: str, phase: str, command: Command, **plays: Sequence[Play]) -> Steering:
+    """`command` is asked of the run's own stop while the agent of `phase` works for `title`, the agent playing `plays`."""
+    steer = Steering(w)
+    playing(w, plays, {(title, phase): lambda: steer.stop.request(command)})
+    return steer
 
 
 def test_recorded_holds_the_lease_then_records_the_run_started_and_the_plan_pending():
-    rig = a_rig()
-    pre = rig.preflight()
-    before = len(rig.journal)
+    w = two_stories()
+    pre = of_a(w)
 
-    with rig.engine().recorded(pre) as recorded:
-        inside = rig.journal[before:]
+    with w.engine().recorded(pre) as recorded:
+        rows, leases, kinds = recorded_rows(w), lease_rows(w), [kind for _run, kind in events(w)]
+        [taken] = written(w, "lease_acquired")
 
-    story_row = StoryRun(card_id=A, title="Story 1", level=0, status="pending", tip_branch=A2_BRANCH)
-    a1_row = SubtaskRun(
-        card_id=A1, branch=A1_BRANCH, base_branch="main", status="pending", worktree_path=worktree_for(ROOT, A1_BRANCH),
+    story_row = StoryRun(card_id=w.ids["A"], title="A", level=0, status="pending", tip_branch=branch(w, "a2"))
+    a1_row, a2_row = (
+        SubtaskRun(
+            card_id=w.ids[title], branch=branch(w, title), base_branch=base_branch, status="pending",
+            worktree_path=worktree_for(REPO, branch(w, title)),
+        )
+        for title, base_branch in (("a1", "main"), ("a2", branch(w, "a1")))
     )
-    a2_row = SubtaskRun(
-        card_id=A2, branch=A2_BRANCH, base_branch=A1_BRANCH, status="pending",
-        worktree_path=worktree_for(ROOT, A2_BRANCH),
+    assert (kinds, leases, taken["claims"]) == (
+        ["lease_acquired", "run_upsert", "story_upsert", "subtask_upsert", "subtask_upsert"],
+        [(pre.run_id, recorded.token, 1)], list(pre.keys),
     )
-    assert inside == [
-        ("hold", RUN_ID, tuple(pre.keys)),
-        ("record_run", pre.run_record),
-        ("record_story", story_row),
-        ("record_subtask", A, a1_row),
-        ("record_subtask", A, a2_row),
-    ]
-    assert (
-        recorded.run_id, recorded.token, recorded.rows, recorded.checkpoints, rig.built, rig.outbox.calls,
-        rig.driven(), rig.journal[-1],
-    ) == (RUN_ID, TOKEN, {A: (story_row, {A1: a1_row, A2: a2_row})}, None, [], [], [], ("release", TOKEN))
+    assert rows == [(None, "started"), *((w.ids[title], "pending") for title in ("A", "a1", "a2"))]
+    assert (recorded.run_id, recorded.token, recorded.rows, recorded.checkpoints) == (
+        pre.run_id, taken["token"], {w.ids["A"]: (story_row, {w.ids["a1"]: a1_row, w.ids["a2"]: a2_row})}, None,
+    )
+    assert stored(w, pre.run_id) == pre.run_record.model_copy(
+        update={"stories": [story_row.model_copy(update={"subtasks": [a1_row, a2_row]})]},
+    )
+    assert (w.agent.launches, queued(w), lease_rows(w)) == ([], [], [])
 
 
 def test_a_fresh_run_takes_over_nothing_and_reports_no_resume_even_over_a_displaced_lease():
-    rig = a_milestone_rig()
-    rig.records.displaced = DEAD_LEASE
-    pre = rig.milestone_preflight()
-    engine = rig.engine()
+    w = two_stories()
+    pre = of_m(w)
+    dead = LeaseHolder(run_id=pre.run_id, pid=os.getpid(), host="old-box", heartbeat_at=NOW - timedelta(minutes=5))
+    with w.app.ports.runs.records.hold(EARLIER_RUN, ()):
+        pass
+    a_lease_row(w, dead)
+    engine = w.engine()
 
-    async def whole() -> tuple[object, dict]:
+    async def whole() -> tuple[object, object, dict]:
         with engine.recorded(pre) as recorded:
-            return recorded.took_over, await engine.run(pre, recorded)
+            displaced = w.app.ports.runs.records.took_over(recorded.token)
+            return displaced, recorded.took_over, await engine.run(pre, recorded, commands=["true"])
 
-    took_over, report = asyncio.run(whole())
+    displaced, took_over, report = asyncio.run(whole())
 
-    assert (took_over, list(report.items())) == (None, list(MILESTONE_CLEAN.items()))
+    assert (displaced, took_over, report["done"], list(report)) == (
+        dead, None, True, ["done", "run_id", "levels", "completed", "tips", "warnings", "integrated"],
+    )
 
 
-@pytest.mark.parametrize("refusal, error, cause, message", [
-    pytest.param(LIVE_LEASE, RunIsLiveError, LeaseHeldError,
-                 f"run {RUN_ID} is still running in pid 4242 on box (heartbeat 12s ago); wait for it to exit, or"
-                 f" `unlit status {RUN_ID}`",
+def its_own_lease(pre: MilestonePreflight) -> tuple[str, Sequence[str]]:
+    return pre.run_id, ()
+
+
+def a_claim_of_the_milestone(pre: MilestonePreflight) -> tuple[str, Sequence[str]]:
+    return EARLIER_RUN, [f"card:{pre.milestone_card.id}"]
+
+
+@pytest.mark.parametrize("held, error, cause, message", [
+    pytest.param(its_own_lease, RunIsLiveError, LeaseHeldError,
+                 "run {run} is still running in pid {pid} on {host} (heartbeat 12s ago); wait for it to exit, or"
+                 " `unlit status {run}`",
                  id="lease-held"),
-    pytest.param(CLAIM_AFTER, ClaimedError, ClaimHeldError,
-                 f"card {MILESTONE} is being driven by run {OTHER_RUN} (pid 4242 on box, heartbeat 12s ago); wait for"
-                 f" it, or `unlit pause {OTHER_RUN}`",
+    pytest.param(a_claim_of_the_milestone, ClaimedError, ClaimHeldError,
+                 "card {milestone} is being driven by run {run} (pid {pid} on {host}, heartbeat 12s ago); wait for"
+                 " it, or `unlit pause {run}`",
                  id="claim-taken"),
 ])
-def test_recorded_refuses_on_entry_with_nothing_written(refusal, error, cause, message):
-    rig = a_rig()
-    rig.records.refusal = refusal
-    pre = rig.preflight()
-    before = len(rig.journal)
+def test_recorded_refuses_on_entry_with_nothing_written(held, error, cause, message):
+    w = two_stories()
+    pre = of_a(w)
+    run, claims = held(pre)
 
-    with pytest.raises(error) as raised, rig.engine().recorded(pre):
-        pass
+    with w.app.ports.runs.records.hold(run, claims) as token:
+        w.fakes.clock.advance(12.9)
+        with pytest.raises(error) as raised, w.engine().recorded(pre):
+            pytest.fail("the hold was taken")
+        leases = lease_rows(w)
 
-    assert (str(raised.value), type(raised.value.__cause__), rig.journal[before:], rig.built, rig.outbox.calls) == (
-        message, cause, [("hold", RUN_ID, tuple(pre.keys))], [], [],
+    assert (str(raised.value), type(raised.value.__cause__)) == (
+        message.format(run=run, pid=os.getpid(), host=HERE, milestone=w.ids["M"]), cause,
     )
+    assert (leases, recorded_rows(w), w.run(pre.run_id), w.agent.launches, queued(w)) == ([(run, token, 1)], [], None, [], [])
 
 
 @pytest.mark.parametrize("raised", [
@@ -323,122 +284,233 @@ def test_recorded_refuses_on_entry_with_nothing_written(refusal, error, cause, m
     pytest.param(KeyboardInterrupt(), id="keyboard-interrupt"),
 ])
 def test_an_exception_inside_recorded_propagates_and_releases_the_hold(raised):
-    rig = a_rig()
-    pre = rig.preflight()
+    w = two_stories()
+    pre = of_a(w)
 
-    with pytest.raises(type(raised)) as caught, rig.engine().recorded(pre):
+    held: list[int] = []
+
+    def block() -> None:
+        held.extend(accepting(w))
         raise raised
 
-    assert (caught.value, rig.journal[-1], [run.status for run in rig.runs()]) == (raised, ("release", TOKEN), ["started"])
+    with pytest.raises(type(raised)) as caught, w.engine().recorded(pre):
+        block()
+
+    assert (caught.value, held, lease_rows(w), run_rows(w)) == (raised, [1], [], ["started"])
 
 
 def test_a_clean_run_flushes_rerolls_and_drives_before_it_records_and_comments():
-    rig = a_stale_rig()
+    w = a_stale_story()
+    a_leftover_comment(w)
+    pre = of_a(w)
+    seen: list[tuple] = []
 
-    rig.run_engine()
+    def look() -> None:
+        seen.append((w.statuses()["A"], len(w.posts()["M"]), accepting(w), run_rows(w)))
 
-    assert (rig.timeline(ORDERED), ("set_card_status", ROOT, A2, "done") in rig.journal, rig.runs()[-1].status) == (
-        [
-            "hold", "record_run", "pending_comments", "set_card_status", "supervisors", "controlled", "closed",
-            "record_run", "enqueue_comment", "pending_comments", "mark_comment_posted", "release",
-        ],
-        True,
-        "done",
-    )
+    def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
+        look()
+        return w.supervisors(run, poster)
+
+    w.fakes.clock = CommentClock(w, look)
+    drive(w, pre, supervisors)
+
+    assert seen == [
+        ("todo", 1, [1], ["started"]), ("done", 1, [1], ["started"]), ("done", 2, [0], ["started", "done"]),
+    ]
+    assert lease_rows(w) == []
 
 
-@pytest.mark.parametrize("drive, controls, status, report, lanes, cancels", [
-    pytest.param(requesting("cancel", STOPPED_AT_IMPLEMENT), (), "canceled", CANCELED, [], [CANCEL_A1], id="canceled"),
-    pytest.param(None, ("pause",), "stopped", PAUSED, [], [], id="paused"),
-    pytest.param(ESCALATED, (), "escalated", ESCALATED_REPORT, [ESCALATION_A1], [], id="escalated"),
-    pytest.param(requesting("pause", ESCALATED), (), "escalated", {**ESCALATED_REPORT, "control": "pause"},
-                 [ESCALATION_A1], [], id="escalated-under-pause"),
-    pytest.param(requesting("cancel", ESCALATED), (), "canceled", CANCELED_WITH_AN_ESCALATION, [ESCALATION_A1], [],
+def done_comment(w: Wired, title: str, run: str) -> tuple[str, str]:
+    """The card and the body of the done comment `run` leaves on the subtask `title`, read off its branch's documents and
+    commits."""
+    slug = branch(w, title).removeprefix(f"{PREFIX}/task-")
+    plan_hash = git(REPO, "log", "-1", "--format=%(trailers:key=Plan-Hash,valueonly)", branch(w, title)).strip()
+    return w.ids[title], "\n".join([
+        f"unlit · done · run {run}", f"branch: {branch(w, title)}", "commits: 2", f"Plan-Hash: {plan_hash}",
+        f"spec: docs/superpowers/specs/{slug}.md", f"plan: docs/superpowers/plans/{slug}.md", "verified: `true`",
+        "review findings fixed: 0", f"unlit-key: {run}/{w.ids[title]}/done",
+    ])
+
+
+def cancel_comment(w: Wired, run: str, on: str | None = None) -> tuple[str, str]:
+    """The card and the body of the cancel comment `run`, a run of the story `A`, leaves on `a1` parked before
+    `mark_validated`, its branch `on` (the branch of `a1` when none is given)."""
+    return w.ids["a1"], compose_canceled(
+        run_id=run, card_id=w.ids["a1"], before_phase="mark_validated", branch=on or branch(w, "a1"),
+        relaunch=f"unlit run --story {w.ids['A']} --branch-prefix {PREFIX} --base-branch main",
+    ).body
+
+
+def escalation_comment(w: Wired, run: str) -> tuple[str, str]:
+    """The card and the body of the comment `run` leaves on `a1`, whose review left a blocker."""
+    [token] = tokens(w)
+    return w.ids["a1"], compose_escalated(
+        run_id=run, card_id=w.ids["a1"], token=token, failed_phase="review", detail=BLOCKED_DETAIL, reason="b1",
+    ).body
+
+
+def parked_row(w: Wired) -> dict[str, Any]:
+    return {"story": w.ids["A"], "subtask": w.ids["a1"], "before_phase": "mark_validated"}
+
+
+def escalated_row(w: Wired) -> dict[str, Any]:
+    return {
+        "level": 0, "story": w.ids["A"], "subtask": w.ids["a1"], "failed_phase": "review", "detail": BLOCKED_DETAIL,
+    }
+
+
+def a_canceled_report(w: Wired, run: str) -> dict[str, Any]:
+    return {
+        "canceled": True, "run_id": run, "stopped": [parked_row(w)], "completed": [], "pending": [], "warnings": [],
+    }
+
+
+def a_paused_report(w: Wired, run: str) -> dict[str, Any]:
+    return {
+        "paused": True, "run_id": run, "stopped": [parked_row(w)], "completed": [], "pending": [], "warnings": [],
+        "resume": f"unlit resume {run}",
+    }
+
+
+def an_escalated_report(w: Wired, run: str) -> dict[str, Any]:
+    return {"escalated": True, "run_id": run, **escalated_row(w), "warnings": []}
+
+
+def an_escalated_report_under_a_pause(w: Wired, run: str) -> dict[str, Any]:
+    return {**an_escalated_report(w, run), "control": "pause"}
+
+
+def a_canceled_report_with_an_escalation(w: Wired, run: str) -> dict[str, Any]:
+    return {
+        "canceled": True, "run_id": run, "stopped": [], "completed": [], "pending": [], "warnings": [],
+        "escalations": [escalated_row(w)],
+    }
+
+
+def a_clean_report(w: Wired, run: str) -> dict[str, Any]:
+    return {
+        "done": True, "run_id": run, "levels": [{"level": 0, "stories": [w.ids["A"]]}],
+        "completed": [w.ids["a1"], w.ids["a2"]], "tips": [{"story": w.ids["A"], "tip": branch(w, "a2")}], "warnings": [],
+    }
+
+
+def both_done(w: Wired, run: str) -> list[tuple[str, str]]:
+    return [done_comment(w, "a1", run), done_comment(w, "a2", run)]
+
+
+@pytest.mark.parametrize("steer, status, report, comments", [
+    pytest.param(lambda w: asked_during(w, "a1", "validate_plan", "cancel"), "canceled", a_canceled_report,
+                 lambda w, run: [cancel_comment(w, run)], id="canceled"),
+    pytest.param(lambda w: asked_during(w, "a1", "validate_plan", "pause"), "stopped", a_paused_report,
+                 lambda w, run: [], id="paused"),
+    pytest.param(blocked_at_the_review, "escalated", an_escalated_report,
+                 lambda w, run: [escalation_comment(w, run)], id="escalated"),
+    pytest.param(lambda w: asked_during(w, "a1", "review", "pause", review=[BLOCKED]), "escalated",
+                 an_escalated_report_under_a_pause, lambda w, run: [escalation_comment(w, run)],
+                 id="escalated-under-pause"),
+    pytest.param(lambda w: asked_during(w, "a1", "review", "cancel", review=[BLOCKED]), "canceled",
+                 a_canceled_report_with_an_escalation, lambda w, run: [escalation_comment(w, run)],
                  id="cancel-with-an-escalated-lane"),
-    pytest.param(None, (), "done", CLEAN, [DONE_A1, DONE_A2], [], id="clean"),
+    pytest.param(Steering, "done", a_clean_report, both_done, id="clean"),
 ])
-def test_a_story_run_ends(drive, controls, status, report, lanes, cancels):
-    rig = a_rig()
-    if drive is not None:
-        rig.driver.drives[A1] = drive
-    rig.records.controls = controls
+def test_a_story_run_ends(steer, status, report, comments):
+    w = two_stories()
+    pre = of_a(w)
 
-    answer = rig.run_engine()
+    answer = drive(w, pre, steer(w).supervisors)
 
-    assert (list(answer.items()), rig.runs()[-1].status, rig.posts()) == (
-        list(report.items()), status,
-        [post(comment) for comment in [*lanes, *cancels]] + [post(run_end(report, story_id=A))],
-    )
+    assert (list(answer.items()), run_rows(w)) == (list(report(w, pre.run_id).items()), ["started", status])
+    assert posted(w) == [*comments(w, pre.run_id), (w.ids["M"], ended(w, answer, total=2, story="A"))]
 
 
 def test_the_cancel_comment_names_the_branch_of_the_recorded_row():
-    rig = a_rig()
-    rig.driver.drives[A1] = requesting("cancel", STOPPED_AT_IMPLEMENT)
-    pre = rig.preflight()
-    engine = rig.engine()
+    w = two_stories()
+    engine = w.engine(asked_during(w, "a1", "validate_plan", "cancel").supervisors)
+    pre = of_a(w)
+    story = w.ids["A"]
 
-    async def moved() -> dict:
+    async def moved() -> None:
         with engine.recorded(pre) as recorded:
-            story_row, subtask_rows = recorded.rows[A]
-            elsewhere = {**subtask_rows, A1: subtask_rows[A1].model_copy(update={"branch": "m3/elsewhere"})}
-            return await engine.run(pre, replace(recorded, rows={A: (story_row, elsewhere)}))
+            story_row, subtask_rows = recorded.rows[story]
+            a1_row = subtask_rows[w.ids["a1"]].model_copy(update={"branch": "m3/elsewhere"})
+            elsewhere = {**subtask_rows, w.ids["a1"]: a1_row}
+            await engine.run(pre, replace(recorded, rows={story: (story_row, elsewhere)}), commands=["true"])
 
     asyncio.run(moved())
 
-    assert rig.posts()[0] == post(compose_canceled(
-        run_id=RUN_ID, card_id=A1, before_phase="implement", branch="m3/elsewhere", relaunch=RELAUNCH,
-    ))
+    assert posted(w)[0] == cancel_comment(w, pre.run_id, "m3/elsewhere")
 
 
 def test_a_stale_story_is_rerolled_and_its_warning_reported():
-    rig = a_stale_rig()
-    rig.steps.status_failures[A2] = CardStatusError("the board refused the rollup")
+    w = a_stale_story()
+    pre = of_a(w)
+    stale = w.statuses()["A"]
+    anchor = w.ids["a2"]
+    with contextlib.chdir(REPO):
+        deleted = CliRunner().invoke(w.app.cli, ["delete", anchor], obj=w.app)
+    assert deleted.exit_code == 0, deleted.output
 
-    report = rig.run_engine()
+    report = drive(w, pre)
 
-    assert (report["done"], report["warnings"], rig.runs()[-1].status) == (
-        True, [f"could not re-roll stale story {A} through subtask {A2}: the board refused the rollup"], "done",
+    assert (stale, report["done"], report["warnings"], run_rows(w)) == (
+        "todo", True,
+        [f"could not re-roll stale story {w.ids['A']} through subtask {anchor}: no card, issue, or document with id {anchor}"],
+        ["started", "done"],
     )
 
 
 def test_a_start_flush_the_board_refuses_is_a_warning_and_the_run_goes_on():
-    rig = a_rig()
-    rig.outbox.seed(run_id=OTHER_RUN, card_id=MILESTONE, key=LEFTOVER, body="left over", now=EARLIER)
-    rig.board.lock_error = LOCK_BUSY
-    rig.driver.drives[A1] = board_back(rig)
+    w = two_stories()
+    a_leftover_comment(w)
+    pre = of_a(w)
+    board_lock_refused(w)
+    expected = refused("k1", w.ids["M"])
+    playing(w, calls={("a1", "explore"): lambda: board_lock().rmdir()})
 
-    report = rig.run_engine()
+    report = drive(w, pre)
 
-    assert (report["warnings"], report["completed"], rig.runs()[-1].status, [write[1:3] for write in rig.posts()]) == (
-        [refused(LEFTOVER, 1)], [A1, A2], "done",
-        [(A1, DONE_A1.body), (A2, DONE_A2.body), (MILESTONE, "left over"), (MILESTONE, run_end(report).body)],
+    assert (report["warnings"], report["completed"], run_rows(w)) == (
+        [expected], [w.ids["a1"], w.ids["a2"]], ["started", "done"],
     )
+    assert posted(w) == [
+        *both_done(w, pre.run_id), (w.ids["M"], "leftover"),
+        (w.ids["M"], ended(w, report, total=2, token=tokens(w)[-1], story="A")),
+    ]
+
+
+def run_end_key(w: Wired, run: str) -> str:
+    """The key of the run-end comment of `run`, the only run that took a lease since the one of `EARLIER_RUN`, if any."""
+    return f"{run}/{w.ids['M']}/run-end:{tokens(w)[-1]}"
 
 
 def test_a_refused_run_end_comment_is_one_more_warning():
-    rig = a_rig()
-    rig.board.lock_error = LOCK_BUSY
+    w = two_stories()
+    pre = of_a(w)
+    w.fakes.clock = OnceClock(lambda: run_rows(w)[-1:] == ["done"], partial(board_lock_refused, w))
 
-    report = rig.run_engine()
+    report = drive(w, pre)
 
-    assert (list(report.items()), rig.runs()[-1].status, rig.posts()) == (
-        list({**CLEAN, "warnings": [
-            refused(DONE_A1.key, 1, A1), refused(DONE_A2.key, 1, A2), refused(RUN_END_KEY, 1),
-        ]}.items()), "done", [],
+    expected = {**a_clean_report(w, pre.run_id), "warnings": [refused(run_end_key(w, pre.run_id), w.ids["M"])]}
+    assert (list(report.items()), run_rows(w), posted(w)) == (
+        list(expected.items()), ["started", "done"], both_done(w, pre.run_id),
     )
 
 
 def test_the_warnings_are_one_list_start_flush_lanes_then_comments():
-    rig = a_rig()
-    rig.outbox.seed(run_id=OTHER_RUN, card_id=MILESTONE, key=LEFTOVER, body="left over", now=EARLIER)
-    rig.board.lock_error = LOCK_BUSY
-    rig.driver.drives[A1] = SubtaskDrive("done", warnings=("w1",))
+    w = a_board(a_story("A", "a1"))
+    a_leftover_comment(w)
+    pre = of_a(w)
+    board_lock_refused(w)
+    playing(w, {"review": [Answers({"plan_hash": "aaaaaaaa"})]}, {("a1", "explore"): lambda: board_lock().rmdir()})
+    w.fakes.clock = DoneClock(w, "a1", partial(board_lock_refused, w))
 
-    report = rig.run_engine()
+    report = drive(w, pre)
 
     assert report["warnings"] == [
-        refused(LEFTOVER, 1), "w1", refused(DONE_A1.key, 1, A1), refused(DONE_A2.key, 1, A2), refused(LEFTOVER, 2),
-        refused(RUN_END_KEY, 1),
+        refused("k1", w.ids["M"]), misreported(w, "a1", "aaaaaaaa"),
+        refused(f"{pre.run_id}/{w.ids['a1']}/done", w.ids["a1"]), refused("k1", w.ids["M"], attempt=2),
+        refused(run_end_key(w, pre.run_id), w.ids["M"]),
     ]
 
 
@@ -448,229 +520,320 @@ def test_the_warnings_are_one_list_start_flush_lanes_then_comments():
     pytest.param("lane", Killed(), id="a-lanes-plain-base-exception"),
 ])
 def test_the_lanes_raising_leaves_no_final_row_and_no_comment(where, raised):
-    rig = a_rig()
-    if where == "factory":
-        rig.factory_error = raised
-    else:
-        rig.driver.drives[A1] = raised
+    w = two_stories()
+    pre = of_a(w)
+
+    def raising(*_: object) -> Any:
+        raise raised
+
+    playing(w, calls={("a1", "explore"): raising})
 
     with pytest.raises(type(raised)) as caught:
-        rig.run_engine()
+        drive(w, pre, raising if where == "factory" else None)
 
-    assert (
-        caught.value, [run.status for run in rig.runs()], [name for name, _key, _witnessed in rig.outbox.calls],
-        rig.posts(), rig.journal[-1],
-    ) == (raised, ["started"], ["pending_comments"], [], ("release", TOKEN))
+    assert (caught.value, run_rows(w), queued(w), posted(w), lease_rows(w)) == (raised, ["started"], [], [], [])
+    assert stored(w, pre.run_id).stories[0].status == ("pending" if where == "factory" else "started")
 
 
 def test_slots_given_are_the_supervisors_slots():
-    rig = a_rig()
+    w = two_stories()
     slots = CountingSlots()
 
-    report = rig.run_engine(slots=slots)
+    report = drive(w, of_a(w), slots=slots)
 
-    assert (slots.acquired, report["completed"]) == (1, [A1, A2])
+    assert (slots.acquired, report["completed"]) == (1, [w.ids["a1"], w.ids["a2"]])
 
 
 @pytest.mark.parametrize("missing", ["task", "integrate"])
 def test_construction_refuses_digests_missing_a_workflow(missing):
-    rig = a_rig()
-    digests = {name: digest for name, digest in DIGESTS.items() if name != missing}
+    w = two_stories()
+    real = w.app.ports.runs.steps.workflow_digests
+    before = data_files()
 
     with pytest.raises(ValueError, match="no digest given for workflow") as caught:
-        rig.engine(digests_by_run(digests))
+        w.engine(workflow_digests=lambda cap, edits: {
+            name: digest for name, digest in real(cap, edits).items() if name != missing
+        })
 
-    assert (str(caught.value), rig.journal, rig.outbox.calls) == (f"no digest given for workflow {missing!r}", [], [])
+    assert (str(caught.value), data_files(), w.agent.launches) == (f"no digest given for workflow {missing!r}", before, [])
 
 
-def test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last():
-    rig = a_milestone_rig()
+def test_a_clean_milestone_run_drives_closes_the_window_integrates_then_records_done_and_releases_last(monkeypatch):
+    w = two_stories()
+    pre = of_m(w)
+    seen: list[tuple] = []
+    pending: list[tuple] = []
 
-    report = rig.run_engine(rig.milestone_preflight())
+    def look(what: str) -> None:
+        seen.append((what, len(posted(w)), accepting(w), run_rows(w)))
 
-    assert list(report.items()) == list(MILESTONE_CLEAN.items())
-    assert rig.timeline(CLEAN_ORDER) == [
-        "hold", "record_run", "controlled", "drive", "mark_comment_posted", "drive", "mark_comment_posted", "drive",
-        "mark_comment_posted", "closed", "merge_tip", "merge_tip", "verify_suite", "record_run", "mark_comment_posted",
-        "release",
+    def started(title: str) -> None:
+        look(title)
+        if title == "a1":
+            pending.extend(recorded_rows(w))
+
+    def git_run(argv: Sequence[str], *args: Any, **given: Any) -> Any:
+        if "merge" in argv and "--no-ff" in argv:
+            look("merge")
+        return real_run(argv, *args, **given)
+
+    real_run = w.fakes.git.run
+    monkeypatch.setattr(w.fakes.git, "run", git_run)
+    playing(w, calls={(title, "explore"): partial(started, title) for title in ("a1", "a2", "b1")})
+    w.fakes.clock = CommentClock(w, partial(look, "comment"))
+
+    report = drive(w, pre)
+
+    assert list(report.items()) == [
+        ("done", True),
+        ("run_id", pre.run_id),
+        ("levels", [{"level": 0, "stories": [w.ids["A"], w.ids["B"]]}]),
+        ("completed", [w.ids["a1"], w.ids["a2"], w.ids["b1"]]),
+        ("tips", [{"story": w.ids["A"], "tip": branch(w, "a2")}, {"story": w.ids["B"], "tip": branch(w, "b1")}]),
+        ("warnings", []),
+        ("integrated", integrated(w, resolved=["B"])),
     ]
-    assert rows_before_the_first_drive(rig) == {A: "started", A1: "started", A2: "pending", B: "pending", B1: "pending"}
-    assert ([run.status for run in rig.runs()], rig.journal[-1]) == (["started", "done"], ("release", TOKEN))
+    assert seen == [
+        ("a1", 0, [1], ["started"]), ("comment", 1, [1], ["started"]),
+        ("a2", 1, [1], ["started"]), ("comment", 2, [1], ["started"]),
+        ("b1", 2, [1], ["started"]), ("comment", 3, [1], ["started"]),
+        ("merge", 3, [0], ["started"]), ("merge", 3, [0], ["started"]),
+        ("comment", 4, [0], ["started", "done"]),
+    ]
+    latest = {card: status for card, status in pending if card is not None}
+    assert latest == {
+        w.ids[title]: status
+        for title, status in (("A", "started"), ("a1", "started"), ("a2", "pending"), ("B", "pending"), ("b1", "pending"))
+    }
+    assert recorded_rows(w)[-2:] == [("integrate", "done"), (None, "done")]
+    assert (suites(w)[-1], lease_rows(w)) == (str(INTEGRATED_WORKTREE), [])
 
 
 def test_a_milestone_run_with_nothing_left_still_integrates_once():
-    rig = a_bare_rig()
-    seed_story(rig.board.board, MILESTONE, 1, subtasks=2, status="done")
-    rig.steps.merges[A2_BRANCH] = CLEAN_MERGE
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1", "a2"]))
+    finished(w, "a2")
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, of_m(w))
 
     assert (
-        report["levels"], report["completed"], report["integrated"]["merged"], rig.driven(),
-        rig.names(frozenset({"integrations", "verify_suite"})), rig.runs()[-1].status,
-    ) == ([], [], [A], [], ["integrations", "verify_suite"], "done")
+        report["levels"], report["completed"], report["integrated"]["merged"], launched(w),
+        merged_into_the_integration(w), suites(w), run_rows(w),
+    ) == ([], [], [w.ids["A"]], [], [branch(w, "a2")], [str(INTEGRATED_WORKTREE)], ["started", "done"])
 
 
 def test_the_engine_hands_the_runs_checker_to_integrate():
-    checked = a_milestone_rig()
-    checked.run_engine(checked.milestone_preflight(checks=CheckConfig(commands=["c"])))
-    unchecked = a_milestone_rig()
-    unchecked.run_engine(unchecked.milestone_preflight())
+    ran: dict[str, list[tuple[str, ...]]] = {}
+    for kind, checks in (("checked", CHECK), ("unchecked", None)):
+        fresh_sandbox()
+        w = a_board(a_story("A", "a1"))
+        w.fakes.commands.answers = [NO_FINDINGS]
+        assert drive(w, of_m(w, checks=checks))["done"] is True
+        ran[kind] = [tuple(argv) for argv, cwd, _ in w.fakes.commands.calls if cwd == str(INTEGRATED_WORKTREE)]
 
-    kept = frozenset({"merge_tip", "check", "verify_suite"})
-    assert (
-        checked.names(kept), [entry for entry in checked.journal if entry[0] == "check"], checked.runs()[-1].status,
-        unchecked.names(kept), unchecked.runs()[-1].status,
-    ) == (
-        ["merge_tip", "merge_tip", "check", "verify_suite"], [("check", INTEGRATION_WORKTREE, CheckConfig(commands=["c"]))],
-        "done", ["merge_tip", "merge_tip", "verify_suite"], "done",
+    assert ran == {"checked": [("uv", "run", "pytest", "-q"), ("true",)], "unchecked": [("true",)]}
+
+
+def an_unresolved_conflict(w: Wired, run: str) -> str:
+    """The resolver of the merge of `b1` writes no valid result, twice; the detail `run` gives."""
+    playing(w, {"resolve": [Garbles("not json")]})
+    result = DATA / "unlit" / "runs" / run / w.ids["B"] / "resolve.2" / "result.json"
+    return integrate_resolver_detail(
+        branch(w, "b1"), INTEGRATED_BRANCH, INTEGRATED_WORKTREE,
+        WalkEnd("escalated", "resolve", f"{result} is not valid JSON: Expecting value: line 1 column 1 (char 0)"),
     )
 
 
-@pytest.mark.parametrize("merges, ends, verdict, story, files, detail", [
-    pytest.param({A2_BRANCH: CONFLICT}, [GAVE_UP], SuiteVerdict("verified"), A, ["src/app.py"],
-                 integrate_resolver_detail(A2_BRANCH, INTEGRATION, INTEGRATION_WORKTREE, GAVE_UP), id="conflict"),
-    pytest.param({}, [], SuiteVerdict("failed", RED), None, [],
-                 final_verification_failure(INTEGRATION_WORKTREE, SuiteVerdict("failed", RED)),
-                 id="final-verification"),
-])
-def test_an_integrate_escalation_records_escalated_and_reports_its_payload(merges, ends, verdict, story, files, detail):
-    rig = a_milestone_rig()
-    rig.steps.merges.update(merges)
-    rig.steps.verdict = verdict
-    rig.integrate_ends = ends
+def a_red_final_verification(w: Wired, run: str) -> str:
+    """The suite fails in its fifth run, the last one of a clean run of `two_stories`; the detail `run` gives."""
+    verifying(w, *[GREEN_SUITE] * 4, RED_SUITE)
+    detail = final_verification_failure(
+        INTEGRATED_WORKTREE, SuiteVerdict("failed", "verification failed: true — exit 1 — 1 failed"),
+    )
+    assert detail is not None
+    return detail
 
-    report = rig.run_engine(rig.milestone_preflight())
+
+@pytest.mark.parametrize("arrange, story, files", [
+    pytest.param(an_unresolved_conflict, "B", [BOTH_WRITE], id="conflict"),
+    pytest.param(a_red_final_verification, None, [], id="final-verification"),
+])
+def test_an_integrate_escalation_records_escalated_and_reports_its_payload(arrange, story, files):
+    w = two_stories()
+    pre = of_m(w)
+    detail = arrange(w, pre.run_id)
+
+    report = drive(w, pre)
 
     expected = {
-        "escalated": True, "phase": "integrate", "story": story, "files": files, "detail": detail,
-        "run_id": MILESTONE_RUN_ID, "warnings": [],
+        "escalated": True, "phase": "integrate", "story": story and w.ids[story], "files": files,
+        "detail": detail, "run_id": pre.run_id, "warnings": [],
     }
-    end = run_end(expected, total=3, run_id=MILESTONE_RUN_ID)
-    assert (list(report.items()), rig.runs()[-1].status, rig.posts()[-1]) == (
-        list(expected.items()), "escalated", post(end),
-    )
-    assert any(line.startswith("integrate failed at integrate") for line in end.body.splitlines())
+    assert (list(report.items()), run_rows(w)) == (list(expected.items()), ["started", "escalated"])
+    [end] = w.posts()["M"]
+    assert end == ended(w, report, total=3)
+    assert any(line.startswith("integrate failed at integrate") for line in end.splitlines())
 
 
-@pytest.mark.parametrize("drive, controls", [
-    pytest.param(requesting("cancel", STOPPED_AT_IMPLEMENT), (), id="canceled"),
-    pytest.param(None, ("pause",), id="paused"),
-    pytest.param(ESCALATED, (), id="escalated"),
+def built_by(w: Wired, built: list[Run]) -> IntegrationFactory:
+    """The integrations of `w`, each run one is built for added to `built`."""
+
+    def integrations(run: Run) -> IntegrationService:
+        built.append(run)
+        return w.integrations(run)
+
+    return integrations
+
+
+@pytest.mark.parametrize("steer, ended_as", [
+    pytest.param(lambda w: asked_during(w, "a1", "validate_plan", "cancel"), "canceled", id="canceled"),
+    pytest.param(lambda w: asked_during(w, "a1", "validate_plan", "pause"), "paused", id="paused"),
+    pytest.param(blocked_at_the_review, "escalated", id="escalated"),
 ])
-def test_integrate_is_never_reached_by_a_cancel_a_pause_or_an_escalated_lane(drive, controls):
-    rig = a_milestone_rig()
-    if drive is not None:
-        rig.driver.drives[A1] = drive
-    rig.records.controls = controls
+def test_integrate_is_never_reached_by_a_cancel_a_pause_or_an_escalated_lane(steer, ended_as):
+    w = two_stories()
+    built: list[Run] = []
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, of_m(w), steer(w).supervisors, integrations=built_by(w, built))
 
-    assert (rig.names(INTEGRATE_NAMES), "integrated" in report) == ([], False)
+    assert (report[ended_as], "integrated" in report, built, git(REPO, "branch", "--list", INTEGRATED_BRANCH)) == (
+        True, False, [], "",
+    )
 
 
 def test_a_story_run_never_builds_integrate():
-    rig = a_milestone_rig()
+    w = two_stories()
+    built: list[Run] = []
 
-    report = rig.run_engine()
+    report = drive(w, of_a(w), integrations=built_by(w, built))
 
-    assert (rig.names(INTEGRATE_NAMES), "integrated" in report, report["done"]) == ([], False, True)
-
-
-@pytest.mark.parametrize("where", ["factory", "integrate"])
-def test_an_integrate_that_raises_propagates_with_no_final_row_or_comment_and_releases(where):
-    rig = a_milestone_rig()
-    raised = RuntimeError("integrate fell over")
-    if where == "factory":
-        rig.integration_error = raised
-    else:
-        rig.steps.merges[A2_BRANCH] = raised
-
-    with pytest.raises(RuntimeError) as caught:
-        rig.run_engine(rig.milestone_preflight())
-
-    assert (caught.value, [run.status for run in rig.runs()], [write[1] for write in rig.posts()], rig.journal[-1]) == (
-        raised, ["started"], [A1, A2, B1], ("release", TOKEN),
+    assert (report["done"], "integrated" in report, built, git(REPO, "branch", "--list", INTEGRATED_BRANCH)) == (
+        True, False, [], "",
     )
 
 
-@pytest.mark.parametrize("arrange, raised", [
-    pytest.param(lambda rig: None, None, id="clean"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: ESCALATED}), None, id="escalated"),
-    pytest.param(lambda rig: setattr(rig.records, "controls", ("pause",)), None, id="paused"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: requesting("cancel", STOPPED_AT_IMPLEMENT)}), None,
-                 id="canceled"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: Killed()}), Killed, id="lanes-raise"),
-    pytest.param(lambda rig: rig.steps.merges.update({A2_BRANCH: RuntimeError("git fell over")}), RuntimeError,
-                 id="integrate-raises"),
-    pytest.param(lambda rig: setattr(rig, "integration_error", KeyboardInterrupt()), KeyboardInterrupt,
-                 id="keyboard-interrupt"),
+def a_worktree_that_is_a_file() -> None:
+    """The folder of the integration worktree taken by a file, so `git` cannot add the worktree."""
+    INTEGRATED_WORKTREE.parent.mkdir(parents=True)
+    INTEGRATED_WORKTREE.write_text("not a worktree\n", encoding="utf-8")
+
+
+def raising(error: BaseException) -> Callable[..., Any]:
+    """A callable that raises `error`, whatever it is called with."""
+
+    def call(*_: object) -> Any:
+        raise error
+
+    return call
+
+
+@pytest.mark.parametrize("where, error, message", [
+    pytest.param("factory", RuntimeError, "^integrate fell over$", id="factory"),
+    pytest.param("integrate", WorkflowStepError, f"'{INTEGRATED_WORKTREE}' already exists", id="integrate"),
 ])
-def test_the_hold_is_released_on_every_exit(arrange, raised):
-    rig = a_milestone_rig()
-    arrange(rig)
+def test_an_integrate_that_raises_propagates_with_no_final_row_or_comment_and_releases(where, error, message):
+    w = two_stories()
+    integrations = raising(RuntimeError("integrate fell over")) if where == "factory" else None
+    if where == "integrate":
+        a_worktree_that_is_a_file()
+
+    with pytest.raises(error, match=message):
+        drive(w, of_m(w), integrations=integrations)
+
+    assert (run_rows(w), [card for card, _body in posted(w)], len(queued(w)), lease_rows(w)) == (
+        ["started"], [w.ids[title] for title in ("a1", "a2", "b1")], 3, [],
+    )
+
+
+def killed_in_the_first_lane(w: Wired) -> Steering:
+    """The agent that explores `a1` raises `Killed`."""
+    playing(w, calls={("a1", "explore"): raising(Killed())})
+    return Steering(w)
+
+
+def failing_to_integrate(w: Wired) -> Steering:
+    """The lanes end clean, then `git` cannot add the integration worktree."""
+    a_worktree_that_is_a_file()
+    return Steering(w)
+
+
+@pytest.mark.parametrize("steer, integrations, raised, rows", [
+    pytest.param(Steering, None, None, ["started", "done"], id="clean"),
+    pytest.param(blocked_at_the_review, None, None, ["started", "escalated"], id="escalated"),
+    pytest.param(lambda w: asked_during(w, "a1", "explore", "pause"), None, None, ["started", "stopped"], id="paused"),
+    pytest.param(lambda w: asked_during(w, "a1", "explore", "cancel"), None, None, ["started", "canceled"], id="canceled"),
+    pytest.param(killed_in_the_first_lane, None, Killed, ["started"], id="lanes-raise"),
+    pytest.param(failing_to_integrate, None, WorkflowStepError, ["started"], id="integrate-raises"),
+    pytest.param(Steering, raising(KeyboardInterrupt()), KeyboardInterrupt, ["started"], id="keyboard-interrupt"),
+])
+def test_the_hold_is_released_on_every_exit(steer, integrations, raised, rows):
+    w = two_stories()
+    pre = of_m(w)
+    held: list[tuple] = []
+    steered = steer(w)
+
+    def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
+        held.extend(lease_rows(w))
+        return steered.supervisors(run, poster)
 
     with pytest.raises(raised) if raised is not None else nullcontext():
-        rig.run_engine(rig.milestone_preflight())
+        drive(w, pre, supervisors, integrations=integrations)
 
-    assert (rig.names(frozenset({"hold", "release"})), rig.journal[-1]) == (["hold", "release"], ("release", TOKEN))
+    [token] = tokens(w)
+    assert (run_rows(w), held, lease_rows(w)) == (rows, [(pre.run_id, token, 1)], [])
+    with w.app.ports.runs.records.hold(EARLIER_RUN, pre.keys) as taken:
+        assert lease_rows(w) == [(EARLIER_RUN, taken, 1)]
 
 
-def test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released():
-    rig = a_milestone_rig()
-    steps = HeldMerge(rig.journal, {A2_BRANCH: CLEAN_MERGE, B1_BRANCH: CLEAN_MERGE})
-    rig.steps = steps
-    pre = rig.milestone_preflight()
-    engine = rig.engine()
+def test_a_cancel_during_integrate_waits_for_its_thread_before_the_hold_is_released(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    pre = of_m(w)
+    merge = Held(lambda argv, *_: "merge" in argv and "--no-ff" in argv)
+    monkeypatch.setattr(w.fakes.git, "run", merge.before(w.fakes.git.run))
+    engine = w.engine()
 
-    async def whole() -> dict:
+    async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
-            return await engine.run(pre, recorded)
+            return await engine.run(pre, recorded, commands=["true"])
 
-    async def cancelled_mid_merge() -> tuple[bool, bool]:
+    async def cancelled_mid_merge() -> tuple[bool, int]:
         task = asyncio.create_task(whole())
-        await asyncio.to_thread(steps.entered.wait)
+        assert await asyncio.to_thread(merge.entered.wait, HANG_GUARD)
         task.cancel()
         for _ in range(TURNS):
             await asyncio.sleep(0)
-        held = (task.done(), ("release", TOKEN) in rig.journal)
-        steps.go.set()
+        waiting = (task.done(), len(lease_rows(w)))
+        merge.go.set()
         with pytest.raises(asyncio.CancelledError):
             await task
-        return held
+        return waiting
 
-    held = asyncio.run(cancelled_mid_merge())
+    waiting = asyncio.run(cancelled_mid_merge())
 
-    assert held == (False, False)
-    assert rig.names(frozenset({"merge_tip", "verify_suite", "record_run", "release"})) == [
-        "record_run", "merge_tip", "merge_tip", "verify_suite", "release",
-    ]
-    assert [write[1] for write in rig.posts()] == [A1, A2, B1]
+    assert (waiting, merge.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], ["started"])
+    assert (merged_into_the_integration(w), suites(w)[-1]) == (
+        [branch(w, "a2"), branch(w, "b1")], str(INTEGRATED_WORKTREE),
+    )
+    assert [card for card, _body in posted(w)] == [w.ids[title] for title in ("a1", "a2", "b1")]
 
 
 def test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_released():
-    rig = a_milestone_rig()
-    rig.steps.merges[A2_BRANCH] = CONFLICT
+    w = two_stories()
+    pre = of_m(w)
+    steer = Steering(w)
     entered, aborted = threading.Event(), threading.Event()
-    seen: list[bool] = []
+    seen: list[tuple[bool, int]] = []
 
-    class Resolving(FakeSubtaskWalker):
-        def walk_integrate(self, **given: Any) -> WalkEnd:
-            stop = given["stop"]
-            if stop is not None:
-                stop.on_abort(aborted.set)
-            entered.set()
-            seen.append(aborted.wait(HANG_GUARD))
-            rig.journal.append(("resolver returned",))
-            return GAVE_UP
+    def resolving() -> None:
+        steer.stop.on_abort(aborted.set)
+        entered.set()
+        seen.append((aborted.wait(HANG_GUARD), len(lease_rows(w))))
 
-    rig.integrations = lambda run: IntegrationService(rig.steps, Resolving((), rig.journal), rig.records)
-    pre = rig.milestone_preflight()
-    engine = rig.engine()
+    playing(w, calls={("B", "resolve"): resolving})
+    engine = w.engine(steer.supervisors)
 
-    async def whole() -> dict:
+    async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
-            return await engine.run(pre, recorded)
+            return await engine.run(pre, recorded, commands=["true"])
 
     async def cancelled_mid_resolve() -> None:
         task = asyncio.create_task(whole())
@@ -681,426 +844,541 @@ def test_a_cancel_during_integrate_aborts_its_resolver_before_the_hold_is_releas
 
     asyncio.run(cancelled_mid_resolve())
 
-    assert seen == [True]
-    assert rig.names(frozenset({"resolver returned", "release"})) == ["resolver returned", "release"]
+    assert (seen, lease_rows(w), run_rows(w)) == ([(True, 1)], [], ["started"])
+
+
+def interrupted(w: Wired, **config: Any) -> Run:
+    """The run `run_id(w)` of `M`, recorded `escalated` in the store with the settings `config` and no story, and held by
+    nobody."""
+    run = Run(
+        id=run_id(w), workflow=MILESTONE_WORKFLOW, repo_dir=REPO, base_branch="main", branch_prefix=PREFIX,
+        status="escalated", started_at=NOW, config=RunConfig(max_concurrent_stories=1, **config),
+        milestone_id=w.ids["M"],
+    )
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+    return run
+
+
+def resumed(w: Wired) -> MilestonePreflight:
+    """The preflight of the resume of the run `run_id(w)`."""
+    return w.milestone_preflights().preflight(None, root=REPO, resume_run_id=run_id(w))
+
+
+def digests(w: Wired, cap: int | None = None, edits: Mapping[str, object] | None = None) -> Mapping[str, str]:
+    """The digest of each workflow of a run with the cap `cap` and the task edits `edits`, by name."""
+    return w.app.ports.runs.steps.workflow_digests(cap, edits)
+
+
+def capped(cap: int | None) -> dict[str, Any]:
+    """The settings of a run whose checker has the cap `cap`; of a run with no checker when it is `None`."""
+    return {} if cap is None else {"check": CheckConfig(commands=["c"], max_fixes=cap)}
+
+
+def refused_resume(w: Wired, error: type[Exception], workflow_digests: WorkflowDigests | None = None) -> Exception:
+    """The `error` the recorded stage of the resume of `run_id(w)` raises on entry, with no event written and no agent
+    launched."""
+    pre = resumed(w)
+    before = events(w)
+
+    with pytest.raises(error) as caught, w.engine(workflow_digests=workflow_digests).recorded(pre):
+        pytest.fail("the recorded stage was entered")
+
+    assert (events(w), w.agent.launches, queued(w)) == (before, [], [])
+    return caught.value
+
+
+def checkpoints_read(w: Wired, workflow_digests: WorkflowDigests | None = None) -> Mapping[str, RunCheckpoint] | None:
+    """The checkpoints the recorded stage of the resume of `run_id(w)` hands the engine."""
+    with w.engine(workflow_digests=workflow_digests).recorded(resumed(w)) as recorded:
+        return recorded.checkpoints
+
+
+def git_seen(w: Wired, monkeypatch: pytest.MonkeyPatch) -> list[tuple[list[str], int, int]]:
+    """Each `git` the program runs from now on: its argv, the leases held and the events written when it starts."""
+    seen: list[tuple[list[str], int, int]] = []
+    real = w.fakes.git.run
+
+    def run(argv: Sequence[str], *args: Any, **given: Any) -> Any:
+        seen.append((list(argv), len(lease_rows(w)), len(events(w))))
+        return real(argv, *args, **given)
+
+    monkeypatch.setattr(w.fakes.git, "run", run)
+    return seen
 
 
 @pytest.mark.parametrize("status, message", [
-    pytest.param(
-        "canceled", f"run {MILESTONE_RUN_ID} was canceled; start new work with unlit run --milestone", id="reset",
-    ),
-    pytest.param(
-        "done", f"run {MILESTONE_RUN_ID} finished; start new work with unlit run --milestone", id="finished",
-    ),
+    pytest.param("canceled", "run {run} was canceled; start new work with unlit run --milestone", id="reset"),
+    pytest.param("done", "run {run} finished; start new work with unlit run --milestone", id="finished"),
 ])
-def test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written(status, message):
-    rig = a_milestone_rig()
-    run = a_recorded_milestone_run()
-    pre = rig.resumed_preflight(run)
-    rig.records.held_runs = {run.id: run.model_copy(update={"status": status})}
+def test_a_resumed_run_that_ended_before_the_hold_was_taken_is_refused_with_nothing_written(status, message, monkeypatch):
+    w = two_stories()
+    run = interrupted(w)
+    pre = resumed(w)
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run.model_copy(update={"status": status}))
+    before = len(events(w))
+    ran: list[Sequence[str]] = []
+    monkeypatch.setattr(w.fakes.git, "run", lambda argv, *_, **__: ran.append(argv))
 
-    with pytest.raises(NotResumableError) as caught, rig.engine().recorded(pre):
-        pass
+    with pytest.raises(NotResumableError) as caught, w.engine().recorded(pre):
+        pytest.fail("the recorded stage was entered")
 
-    assert str(caught.value) == message
-    assert rig.names(frozenset({"hold", "release", "record_run", "record_story", "record_subtask", "refresh_repository"})) == [
-        "hold", "release",
-    ]
+    assert str(caught.value) == message.format(run=run.id)
+    assert ([kind for _run, kind in events(w)[before:]], ran, lease_rows(w)) == (["lease_acquired"], [], [])
 
 
 def test_the_supervisor_factory_gets_the_run_row_and_a_poster_bound_to_the_run_and_token():
-    rig = a_milestone_rig()
-    pre = rig.milestone_preflight()
+    w = two_stories()
+    pre = of_m(w)
+    built: list[tuple[Run, str, str]] = []
 
-    rig.run_engine(pre)
+    def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
+        built.append((run, poster.run_id, poster.token))
+        return w.supervisors(run, poster)
 
-    assert (rig.built, [(poster.run_id, poster.token) for poster in rig.posters]) == (
-        [pre.run_record], [(MILESTONE_RUN_ID, TOKEN)],
-    )
+    drive(w, pre, supervisors)
+
+    [token] = tokens(w)
+    assert built == [(pre.run_record, pre.run_id, token)]
 
 
 def test_a_clean_run_leaves_a_done_comment_per_subtask_and_a_run_end_comment():
-    rig = a_milestone_rig()
+    w = two_stories()
+    pre = of_m(w)
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, pre)
 
-    assert rig.posts() == [
-        post(done_on(A1, A1_BRANCH)), post(done_on(A2, A2_BRANCH)), post(done_on(B1, B1_BRANCH)),
-        post(run_end(report, total=3, run_id=MILESTONE_RUN_ID)),
+    assert posted(w) == [
+        *(done_comment(w, title, pre.run_id) for title in ("a1", "a2", "b1")), (w.ids["M"], ended(w, report, total=3)),
     ]
-    assert any(line == f"integrated: {INTEGRATION}" for line in rig.posts()[-1][2].splitlines())
+    assert f"integrated: {INTEGRATED_BRANCH}" in posted(w)[-1][1].splitlines()
 
 
-@pytest.mark.parametrize("lock, expected", [
-    pytest.param(None, lambda escalation, end: ([post(escalation), post(end)], []), id="posted"),
-    pytest.param(LOCK_BUSY, lambda escalation, end: ([], [refused(escalation.key, 1, A1), refused(end.key, 1)]),
-                 id="refused"),
-])
-def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock, expected):
-    rig = a_milestone_rig()
-    rig.driver.drives[A1] = ESCALATED
-    rig.board.lock_error = lock
+@pytest.mark.parametrize("lock", [pytest.param(None, id="posted"), pytest.param("refused", id="refused")])
+def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock):
+    w = two_stories()
+    pre = of_m(w)
+    calls: dict[tuple[str, str], Call] = {} if lock is None else {("a1", "review"): partial(board_lock_refused, w)}
+    playing(w, {"review": [BLOCKED]}, calls)
 
-    report = rig.run_engine(rig.milestone_preflight())
+    report = drive(w, pre)
 
-    escalation = compose_escalated(
-        run_id=MILESTONE_RUN_ID, card_id=A1, token=TOKEN, failed_phase="review", detail="gave up", reason=None,
-    )
-    end = run_end(report, total=3, run_id=MILESTONE_RUN_ID)
-    assert (rig.posts(), report["warnings"]) == expected(escalation, end)
+    escalation = escalation_comment(w, pre.run_id)
+    escalation_key = escalation[1].splitlines()[-1].removeprefix("unlit-key: ")
+    expected = {
+        None: ([escalation, (w.ids["M"], ended(w, report, total=3))], []),
+        "refused": ([], [refused(escalation_key, w.ids["a1"]), refused(run_end_key(w, pre.run_id), w.ids["M"])]),
+    }[lock]
+    assert (posted(w), report["warnings"]) == expected
 
 
-def test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens():
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (TURN_A1,)
-    pre = rig.resumed_preflight(a_recorded_milestone_run([INTERRUPTED_A]))
-    before = len(rig.journal)
+def killed_at_the_review() -> Wired:
+    """A board of `A` (`a1`, then `a2`) and of `B` (`b1`), blocked by `A`, whose run of `M` died while the review of `a1`
+    ran: the attempt and the checkpoint of that review are open, and the rows of the run and of `a1` are then recorded
+    `escalated`. The agents pass from now on."""
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("a1", "review"): raising(Killed())})
+    with pytest.raises(Killed):
+        drive(w, of_m(w))
+    run = stored(w)
+    [a1_row] = [row for story in run.stories for row in story.subtasks if row.card_id == w.ids["a1"]]
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run.model_copy(update={"status": "escalated"}))
+        records.record_subtask(w.ids["A"], a1_row.model_copy(update={"status": "escalated"}))
+    playing(w)
+    return w
 
-    with rig.engine().recorded(pre) as recorded:
-        inside = rig.journal[before:]
 
-    assert [entry[0] for entry in inside] == [
-        "hold", "refresh_repository", "record_run", "record_story", "record_subtask", "record_subtask",
-        "record_story", "record_subtask", "record_attempt", "record_subtask",
+def test_a_resume_reads_checkpoints_then_holds_then_refreshes_then_records_and_reopens(monkeypatch):
+    w = killed_at_the_review()
+    turn = w.app.ports.runs.records.run_checkpoint(run_id(w), w.ids["a1"])
+    pre = resumed(w)
+    before = len(events(w))
+    seen = git_seen(w, monkeypatch)
+
+    with w.engine().recorded(pre) as recorded:
+        kinds = [kind for _run, kind in events(w)[before:]]
+        [orphan], reopened = written(w, "attempt_upsert")[-1:], recorded_rows(w)[-1]
+        claims, status = written(w, "lease_acquired")[-1]["claims"], stored(w).status
+
+    assert kinds == [
+        "lease_acquired", "run_upsert", "story_upsert", "subtask_upsert", "subtask_upsert", "story_upsert",
+        "subtask_upsert", "attempt_upsert", "subtask_upsert",
     ]
-    assert (inside[0], inside[1], inside[2]) == (
-        ("hold", MILESTONE_RUN_ID, tuple(pre.keys)), ("refresh_repository", ROOT), ("record_run", pre.run_record),
-    )
-    assert inside[-2:] == [
-        ("record_attempt", A, A1, "review", ORPHAN.model_copy(update={"status": "harness_error"})),
-        ("record_subtask", A, INTERRUPTED_A1.model_copy(update={"status": "started"})),
-    ]
-    assert (recorded.checkpoints, recorded.took_over, rig.journal[-1]) == ({A1: TURN_A1}, None, ("release", TOKEN))
+    assert seen and {(held, written_by_then) for _argv, held, written_by_then in seen} == {(1, before + 1)}
+    assert (claims, status) == (list(pre.keys), pre.run_record.status)
+    assert (orphan["n"], orphan["status"], reopened) == (1, "harness_error", (w.ids["a1"], "started"))
+    assert (turn is not None, recorded.checkpoints, recorded.took_over, lease_rows(w)) == (True, {w.ids["a1"]: turn}, None, [])
 
 
 def test_a_resume_reads_the_checkpoints_of_its_own_run_with_nothing_held():
-    rig = a_milestone_rig()
-    closed_by_another_run = a_checkpoint(A1, 9, "done", digest=TASK_DIGEST, run_id="20260101T000000Z-0000beef")
-    rig.records.checkpoints = (TURN_A1, closed_by_another_run)
-    pre = rig.resumed_preflight(a_recorded_milestone_run([INTERRUPTED_A]))
-    reads: list[tuple[str, str, bool, bool]] = []
-    answer = rig.records.run_checkpoint
+    w = two_stories()
+    run, earlier = interrupted(w), EARLIER_RUN
+    a1, a2, digest = w.ids["a1"], w.ids["a2"], digests(w)["task"]
+    saved(w, a_checkpoint(a1, 3, "turn", phase="plan", digest="digest-0", run_id=run.id))
+    with w.app.ports.runs.records.hold(run.id, ()):
+        refused_resume(w, CheckpointMismatchError)
+    saved(w, a_checkpoint(a1, 4, "turn", phase="review", digest=digest, run_id=run.id))
+    saved(w, a_checkpoint(a1, 9, "done", digest=digest, run_id=earlier))
+    saved(w, a_checkpoint(a2, 9, "turn", phase="review", digest=digest, run_id=earlier))
 
-    def watched(run_id: str, card_id: str, *, turn_only: bool = False):
-        reads.append((run_id, card_id, turn_only, rig.records.holding))
-        return answer(run_id, card_id, turn_only=turn_only)
+    read = checkpoints_read(w)
 
-    rig.records.run_checkpoint = watched
-
-    with rig.engine().recorded(pre) as recorded:
-        pass
-
-    assert recorded.checkpoints == {A1: TURN_A1}
-    assert (MILESTONE_RUN_ID, A1, False, False) in reads
-    assert [entry for entry in reads if entry[0] != MILESTONE_RUN_ID or entry[3]] == []
+    assert read is not None
+    assert [(card, point.run_id, point.seq) for card, point in read.items()] == [(a1, run.id, 4)]
 
 
-@pytest.mark.parametrize("checkpoint", [
-    pytest.param(a_checkpoint(A1, 4, "turn", phase="review", digest="task-digest-0", run_id=MILESTONE_RUN_ID),
-                 id="task"),
-    pytest.param(a_checkpoint(f"base-{C}", 2, "turn", phase="resolve", workflow="integrate",
-                              digest="integrate-digest-0", run_id=MILESTONE_RUN_ID), id="integrate-resolver"),
+@pytest.mark.parametrize("card, workflow, phase", [
+    pytest.param(lambda w: w.ids["a1"], "task", "review", id="task"),
+    pytest.param(lambda w: f"base-{w.ids['C']}", "integrate", "resolve", id="integrate-resolver"),
 ])
-def test_a_stale_checkpoint_refuses_the_resume_before_the_hold(checkpoint):
-    rig = a_milestone_rig()
-    seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[A, B])
-    rig.records.checkpoints = (checkpoint,)
-    pre = rig.resumed_preflight(a_recorded_milestone_run())
-    before = len(rig.journal)
+def test_a_stale_checkpoint_refuses_the_resume_before_the_hold(card, workflow, phase):
+    w = two_stories_and_their_dependent()
+    run = interrupted(w)
+    saved(w, a_checkpoint(card(w), 4, "turn", phase=phase, workflow=workflow, digest="digest-0", run_id=run.id))
 
-    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
-        pass
+    with w.app.ports.runs.records.hold(run.id, ()):
+        refusal = refused_resume(w, CheckpointMismatchError)
 
-    assert (rig.journal[before:], rig.outbox.calls, rig.built) == ([], [], [])
+    assert f"but workflow {workflow!r} now has digest {digests(w)[workflow]}" in str(refusal)
 
 
-def test_a_resume_of_a_live_run_is_refused_before_git():
-    rig = a_milestone_rig()
-    rig.records.refusal = LeaseHolder(run_id=MILESTONE_RUN_ID, pid=4242, host="box", heartbeat_at=BEAT)
-    pre = rig.resumed_preflight(a_recorded_milestone_run())
-    before = len(rig.journal)
+def test_a_resume_of_a_live_run_is_refused_before_git(monkeypatch):
+    w = two_stories()
+    run = interrupted(w)
+    pre = resumed(w)
 
-    with pytest.raises(RunIsLiveError) as raised, rig.engine().recorded(pre):
-        pass
+    with w.app.ports.runs.records.hold(run.id, ()) as token:
+        before = len(events(w))
+        seen = git_seen(w, monkeypatch)
+        with pytest.raises(RunIsLiveError) as raised, w.engine().recorded(pre):
+            pytest.fail("the recorded stage was entered")
+        left = [kind for _run, kind in events(w)[before:]], lease_rows(w)
 
-    assert (type(raised.value.__cause__), rig.journal[before:]) == (
-        LeaseHeldError, [("hold", MILESTONE_RUN_ID, tuple(pre.keys))],
-    )
+    assert (type(raised.value.__cause__), seen, left) == (LeaseHeldError, [], (["claim_conflict"], [(run.id, token, 1)]))
 
 
 def test_a_failed_refresh_on_resume_propagates_with_nothing_recorded_and_the_hold_released():
-    rig = a_milestone_rig()
-    failure = WorkflowStepError("fetch failed")
-    rig.steps.refreshed = failure
-    pre = rig.resumed_preflight(a_recorded_milestone_run())
-    before = len(rig.journal)
+    w = two_stories()
+    run = interrupted(w)
+    pre = resumed(w)
+    before = len(events(w))
+    git(REPO, "remote", "add", "origin", str(SANDBOX / "missing.git"))
 
-    with pytest.raises(WorkflowStepError) as raised, rig.engine().recorded(pre):
-        pass
+    with pytest.raises(WorkflowStepError, match=r"fetch', 'origin'"), w.engine().recorded(pre):
+        pytest.fail("the recorded stage was entered")
 
-    assert (raised.value, rig.journal[before:]) == (
-        failure, [("hold", MILESTONE_RUN_ID, tuple(pre.keys)), ("refresh_repository", ROOT), ("release", TOKEN)],
-    )
+    assert ([kind for _run, kind in events(w)[before:]], stored(w), lease_rows(w)) == (["lease_acquired"], run, [])
 
 
-@pytest.mark.parametrize("arrange", [
-    pytest.param(lambda rig: None, id="clean"),
-    pytest.param(lambda rig: setattr(rig.records, "controls", ("pause",)), id="paused"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: requesting("cancel", STOPPED_AT_IMPLEMENT)}), id="canceled"),
-    pytest.param(lambda rig: rig.driver.drives.update({A1: ESCALATED}), id="escalated"),
-    pytest.param(lambda rig: setattr(rig.steps, "verdict", SuiteVerdict("failed", RED)), id="integrate-escalated"),
+def a_red_suite_after_the_lanes(w: Wired) -> Steering:
+    """The suite fails in its fifth run, the last one of a clean run of `two_stories`."""
+    verifying(w, *[GREEN_SUITE] * 4, RED_SUITE)
+    return Steering(w)
+
+
+@pytest.mark.parametrize("arrange, status", [
+    pytest.param(Steering, "done", id="clean"),
+    pytest.param(lambda w: asked_during(w, "a1", "explore", "pause"), "stopped", id="paused"),
+    pytest.param(lambda w: asked_during(w, "a1", "explore", "cancel"), "canceled", id="canceled"),
+    pytest.param(blocked_at_the_review, "escalated", id="escalated"),
+    pytest.param(a_red_suite_after_the_lanes, "escalated", id="integrate-escalated"),
 ])
-@pytest.mark.parametrize("displaced, reported", [
-    pytest.param(None, None, id="a-free-lease"),
-    pytest.param(DEAD_LEASE, TOOK_OVER, id="a-dead-lease"),
+@pytest.mark.parametrize("displaced", [
+    pytest.param(False, id="a-free-lease"),
+    pytest.param(True, id="a-dead-lease"),
 ])
-def test_a_resume_reports_resumed_and_took_over_on_every_shape(arrange, displaced, reported):
-    rig = a_milestone_rig()
-    arrange(rig)
-    rig.records.displaced = displaced
+def test_a_resume_reports_resumed_and_took_over_on_every_shape(arrange, status, displaced):
+    w = two_stories()
+    interrupted(w)
+    heartbeat = NOW - timedelta(minutes=5)
+    if displaced:
+        a_lease_row(w, LeaseHolder(run_id=run_id(w), pid=os.getpid(), host="old-box", heartbeat_at=heartbeat))
 
-    report = rig.run_engine(rig.resumed_preflight(a_recorded_milestone_run()))
+    report = drive(w, resumed(w), arrange(w).supervisors)
 
-    assert (report["resumed"], report.get("took_over"), "took_over" in report) == (True, reported, reported is not None)
-    assert rig.posts()[-1] == post(run_end(report, total=3, run_id=MILESTONE_RUN_ID))
+    took_over = {"took_over": {"pid": os.getpid(), "host": "old-box", "heartbeat_at": heartbeat.isoformat()}}
+    assert {key: report[key] for key in ("resumed", "took_over") if key in report} == {
+        "resumed": True, **(took_over if displaced else {}),
+    }
+    assert (stored(w).status, w.posts()["M"]) == (status, [ended(w, report, total=3, token=tokens(w)[-1])])
 
 
 def test_a_resumed_lane_is_handed_the_validated_checkpoint():
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (TURN_A1,)
+    w = killed_at_the_review()
+    theirs = a_checkpoint(w.ids["b1"], 9, "turn", phase="review", digest=digests(w)["task"], run_id=EARLIER_RUN)
+    saved(w, theirs)
 
-    rig.run_engine(rig.resumed_preflight(a_recorded_milestone_run()))
+    drive(w, resumed(w))
 
-    assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, TURN_A1), (A2, None), (B1, None)]
+    assert phases(w) == [
+        ("a1", "review"), *((title, phase) for title in ("a2", "b1") for phase in TASK_PHASES),
+    ]
 
 
 def test_construction_asks_the_digests_of_a_run_with_no_checker():
-    rig = a_rig()
+    w = two_stories()
+    before = data_files()
 
     def task_only_when_checked(cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
-        return {"integrate": DIGESTS["integrate"]} if (cap, edits) == (None, None) else dict(DIGESTS)
+        known = digests(w, cap, edits)
+        return {"integrate": known["integrate"]} if (cap, edits) == (None, None) else known
 
     with pytest.raises(ValueError, match="no digest given for workflow") as caught:
-        rig.engine(task_only_when_checked)
+        w.engine(workflow_digests=task_only_when_checked)
 
-    assert (str(caught.value), rig.journal, rig.outbox.calls) == ("no digest given for workflow 'task'", [], [])
+    assert (str(caught.value), data_files(), w.agent.launches) == ("no digest given for workflow 'task'", before, [])
 
 
 def test_a_checked_resume_reads_its_checkpoints_against_the_digests_of_its_cap():
-    rig = a_milestone_rig()
-    seed_story(rig.board.board, MILESTONE, 3, subtasks=1, blocked_by=[A, B])
-    turn = a_checkpoint(A1, 4, "turn", phase="review", digest=checked_task_digest(3), run_id=MILESTONE_RUN_ID)
-    resolver = a_checkpoint(
-        f"base-{C}", 2, "turn", phase="resolve", workflow="integrate", digest=DIGESTS["integrate"],
-        run_id=MILESTONE_RUN_ID,
+    w = two_stories_and_their_dependent()
+    interrupted(w, **capped(3))
+    resolver = f"base-{w.ids['C']}"
+    saved(
+        w,
+        a_checkpoint(w.ids["a1"], 4, "turn", phase="review", digest=digests(w, 3)["task"], run_id=run_id(w)),
+        a_checkpoint(
+            resolver, 2, "turn", phase="resolve", workflow="integrate", digest=digests(w)["integrate"], run_id=run_id(w),
+        ),
     )
-    rig.records.checkpoints = (turn, resolver)
-    pre = rig.resumed_preflight(a_capped_milestone_run(3))
 
-    with rig.engine().recorded(pre) as recorded:
-        pass
+    read = checkpoints_read(w)
 
-    assert recorded.checkpoints == {A1: turn, f"base-{C}": resolver}
+    assert read is not None
+    assert {card: (point.workflow, point.seq) for card, point in read.items()} == {
+        w.ids["a1"]: ("task", 4), resolver: ("integrate", 2),
+    }
 
 
-@pytest.mark.parametrize("cap, digest", [
-    pytest.param(3, TASK_DIGEST, id="a-checked-run-under-the-unchecked-digest"),
-    pytest.param(None, checked_task_digest(2), id="an-unchecked-run-under-a-checked-digest"),
-    pytest.param(3, checked_task_digest(2), id="a-checked-run-under-another-cap-s-digest"),
+@pytest.mark.parametrize("cap, saved_under", [
+    pytest.param(3, None, id="a-checked-run-under-the-unchecked-digest"),
+    pytest.param(None, 2, id="an-unchecked-run-under-a-checked-digest"),
+    pytest.param(3, 2, id="a-checked-run-under-another-cap-s-digest"),
 ])
-def test_a_checkpoint_of_another_cap_refuses_the_resume_before_the_hold(cap, digest):
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=MILESTONE_RUN_ID),)
-    pre = rig.resumed_preflight(a_capped_milestone_run(cap))
-    before = len(rig.journal)
+def test_a_checkpoint_of_another_cap_refuses_the_resume_before_the_hold(cap, saved_under):
+    w = two_stories()
+    interrupted(w, **capped(cap))
+    theirs, ours = digests(w, saved_under)["task"], digests(w, cap)["task"]
+    saved(w, a_checkpoint(w.ids["a1"], 4, "turn", phase="review", digest=theirs, run_id=run_id(w)))
 
-    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
-        pass
+    refusal = refused_resume(w, CheckpointMismatchError)
 
-    assert (rig.journal[before:], rig.outbox.calls, rig.built) == ([], [], [])
+    assert f"was saved under digest {theirs}, but workflow 'task' now has digest {ours}" in str(refusal)
 
 
-@pytest.mark.parametrize("digest, continued", [
-    pytest.param(checked_task_digest(2), True, id="under-its-cap-s-digest"),
-    pytest.param(TASK_DIGEST, False, id="under-the-unchecked-digest"),
+EDITS: dict[str, object] = {"remove": ["validate_plan"]}
+UNRESOLVED: dict[str, object] = {"remove": ["no_such_phase"]}
+"""Task edits the `task` workflow refuses."""
+NO_STEP = "names no built-in step; they are: explore, spec, validate_spec, plan, validate_plan, implement, review"
+PROBLEMS = (("remove[0]", NO_STEP),)
+NO_LONGER_RESOLVES = f"remove[0]: {NO_STEP}"
+
+
+STARTED_AGAIN = ["explore", "implement", "review"]
+"""The phases the `task` workflow launches, started at its first, on a branch that has a validated plan."""
+EDITED_AGAIN = [phase for phase in TASK_PHASES if phase != "validate_plan"]
+"""The phases the `task` workflow edited with `EDITS` launches, started at its first."""
+
+
+def walked_after_a_killed_run(
+    w: Wired, first: Mapping[str, Any], second: Mapping[str, Any], workflow_digests: WorkflowDigests | None = None,
+) -> list[str]:
+    """The phases of `a1` a fresh run of `A` with the settings `second` launches, after the process of a run of `A` with the
+    settings `first` died while the review of `a1` ran."""
+    w.fakes.commands.answers = [NO_FINDINGS]
+    playing(w, calls={("a1", "review"): raising(Killed())})
+    with pytest.raises(Killed):
+        drive(w, of_a(w, **first))
+    w.fakes.clock.advance(60)
+    agent = w.fakes.launcher.agent
+    assert isinstance(agent, CallingAgent)
+    agent.calls.clear()
+    earlier = len(agent.launches)
+
+    report = drive(w, of_a(w, **second), workflow_digests=workflow_digests)
+
+    assert report["done"] is True
+    return [phase for title, phase in phases(w)[earlier:] if title == "a1"]
+
+
+@pytest.mark.parametrize("first, walked", [
+    pytest.param({"checks": CHECK}, ["review"], id="under-its-cap-s-digest"),
+    pytest.param({}, STARTED_AGAIN, id="under-the-unchecked-digest"),
 ])
-def test_a_fresh_checked_run_continues_only_an_open_checkpoint_of_its_cap(digest, continued):
-    rig = a_rig()
-    open_turn = a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=OTHER_RUN)
-    rig.records.open_checkpoints[(A1, "task")] = open_turn
-
-    rig.run_story(checks=CheckConfig(commands=["c"], max_fixes=2))
-
-    assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, open_turn if continued else None), (A2, None)]
+def test_a_fresh_checked_run_continues_only_an_open_checkpoint_of_its_cap(first, walked):
+    assert walked_after_a_killed_run(two_stories(), first, {"checks": CHECK}) == walked
 
 
-CAPPED = CheckConfig(commands=["c"], max_fixes=3)
+@dataclass
+class AskedDigests:
+    """The digests of `w`'s workflows, every `(cap, edits)` asked for kept in `calls`, in order."""
+
+    w: Wired
+    calls: list[tuple[int | None, Mapping[str, object] | None]] = field(default_factory=list)
+
+    def __call__(self, cap: int | None, edits: Mapping[str, object] | None) -> Mapping[str, str]:
+        self.calls.append((cap, edits))
+        return digests(self.w, cap, edits)
 
 
-def an_edited_milestone_run(cap: int | None = 3) -> Run:
-    run = a_capped_milestone_run(cap)
-    return run.model_copy(update={"config": run.config.model_copy(update={"task_edits": dict(EDITS)})})
-
-
-@pytest.mark.parametrize("digest, continued", [
-    pytest.param(edited_task_digest(3, EDITS), True, id="under-its-own-workflow-s-digest"),
-    pytest.param(checked_task_digest(3), False, id="under-the-unedited-digest-of-its-cap"),
-    pytest.param(TASK_DIGEST, False, id="under-the-digest-of-no-checker-and-no-edits"),
+@pytest.mark.parametrize("first, walked", [
+    pytest.param({"checks": CHECK, "task_edits": EDITS}, ["review"], id="under-its-own-workflow-s-digest"),
+    pytest.param({"checks": CHECK}, EDITED_AGAIN, id="under-the-unedited-digest-of-its-cap"),
+    pytest.param({}, EDITED_AGAIN, id="under-the-digest-of-no-checker-and-no-edits"),
 ])
-def test_the_lanes_get_the_digest_of_the_runs_own_workflow(digest, continued):
-    rig = a_rig()
-    asked = AskedDigests(rig.workflow_digests)
-    rig.workflow_digests = asked
-    open_turn = a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=OTHER_RUN)
-    rig.records.open_checkpoints[(A1, "task")] = open_turn
+def test_the_lanes_get_the_digest_of_the_runs_own_workflow(first, walked):
+    w = two_stories()
+    asked = AskedDigests(w)
 
-    rig.run_engine(rig.preflight(checks=CAPPED, task_edits=EDITS))
-
-    assert [(entry[1], entry[-1]) for entry in rig.driven()] == [(A1, open_turn if continued else None), (A2, None)]
-    assert asked.calls == [(None, None), (3, EDITS)]
+    assert walked_after_a_killed_run(w, first, {"checks": CHECK, "task_edits": EDITS}, asked) == walked
+    assert asked.calls == [(None, None), (CHECK.max_fixes, EDITS)]
 
 
-@pytest.mark.parametrize("digest, continued", [
-    pytest.param(edited_task_digest(3, EDITS), True, id="under-its-own-workflow-s-digest"),
-    pytest.param(checked_task_digest(3), False, id="under-the-unedited-digest-of-its-cap"),
+@pytest.mark.parametrize("edits, continued", [
+    pytest.param(EDITS, True, id="under-its-own-workflow-s-digest"),
+    pytest.param(None, False, id="under-the-unedited-digest-of-its-cap"),
 ])
-def test_a_resume_reads_its_checkpoints_by_the_runs_own_workflow(digest, continued):
-    rig = a_milestone_rig()
-    asked = AskedDigests(rig.workflow_digests)
-    turn = a_checkpoint(A1, 4, "turn", phase="review", digest=digest, run_id=MILESTONE_RUN_ID)
-    rig.records.checkpoints = (turn,)
-    pre = rig.resumed_preflight(an_edited_milestone_run())
-    engine = rig.engine(asked)
-    before = len(rig.journal)
-
-    expected = nullcontext() if continued else pytest.raises(CheckpointMismatchError)
-    with expected, engine.recorded(pre) as recorded:
-        pass
+def test_a_resume_reads_its_checkpoints_by_the_runs_own_workflow(edits, continued):
+    w = two_stories()
+    asked = AskedDigests(w)
+    interrupted(w, **capped(3), task_edits=EDITS)
+    saved(w, a_checkpoint(w.ids["a1"], 4, "turn", phase="review", digest=digests(w, 3, edits)["task"], run_id=run_id(w)))
 
     if continued:
-        assert recorded.checkpoints == {A1: turn}
+        assert list(checkpoints_read(w, asked) or ()) == [w.ids["a1"]]
     else:
-        assert (rig.journal[before:], rig.outbox.calls, rig.built) == ([], [], [])
+        refused_resume(w, CheckpointMismatchError, asked)
     assert asked.calls == [(None, None), (3, EDITS)]
+
+
+def no_longer_resolves(run: str, work: str) -> str:
+    """The refusal of the run `run`, recorded with `UNRESOLVED`, whose new work is started with `work`."""
+    return f"the workflow run {run!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work with {work}"
 
 
 def test_recorded_edits_that_no_longer_resolve_refuse_the_resume():
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (TURN_A1,)
-    pre = rig.resumed_preflight(an_edited_milestone_run(None))
-    engine = rig.engine(refusing_edits)
-    before = len(rig.journal)
+    w = two_stories()
+    interrupted(w, task_edits=UNRESOLVED)
+    saved(w, a_checkpoint(w.ids["a1"], 4, "turn", phase="review", digest=digests(w)["task"], run_id=run_id(w)))
 
-    with pytest.raises(CheckpointMismatchError) as caught, engine.recorded(pre):
-        pass
+    refusal = refused_resume(w, CheckpointMismatchError)
 
-    assert str(caught.value) == (
-        f"the workflow run {MILESTONE_RUN_ID!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work"
-        " with unlit run --milestone"
-    )
-    assert (type(caught.value.__cause__), caught.value.__cause__.problems) == (InvalidWorkflowError, PROBLEMS)
-    assert (rig.journal[before:], rig.outbox.calls, rig.built, rig.driven()) == ([], [], [], [])
+    assert str(refusal) == no_longer_resolves(run_id(w), "unlit run --milestone")
+    cause = refusal.__cause__
+    assert isinstance(cause, InvalidWorkflowError)
+    assert cause.problems == PROBLEMS
 
 
 def test_a_fresh_run_whose_edits_no_longer_resolve_drives_nothing():
-    rig = a_rig()
-    rig.workflow_digests = refusing_edits
+    w = two_stories()
+    pre = of_a(w, task_edits=UNRESOLVED)
 
     with pytest.raises(CheckpointMismatchError) as caught:
-        rig.run_engine(rig.preflight(task_edits=EDITS))
+        drive(w, pre)
 
-    assert str(caught.value) == (
-        f"the workflow run {RUN_ID!r} recorded no longer resolves ({NO_LONGER_RESOLVES}); start new work"
-        " with unlit run --story"
-    )
+    assert str(caught.value) == no_longer_resolves(pre.run_id, "unlit run --story")
     assert type(caught.value.__cause__) is InvalidWorkflowError
-    assert (rig.driven(), [run.status for run in rig.runs()], rig.posts(), rig.journal[-1]) == (
-        [], ["started"], [], ("release", TOKEN),
-    )
-
-
-FAST = {"name": "fast", "remove": ["validate_plan"]}
+    assert (w.agent.launches, run_rows(w), queued(w), lease_rows(w)) == ([], ["started"], [], [])
 
 
 @pytest.mark.parametrize("task_edits, workflow, flag", [
-    pytest.param(FAST, "fast", " --workflow fast", id="a-named-flow"),
+    pytest.param({"name": "fast", "remove": ["validate_plan"]}, "fast", " --workflow fast", id="a-named-flow"),
     pytest.param({"name": "task", "remove": ["validate_plan"]}, None, "", id="the-flow-task"),
     pytest.param(None, None, "", id="no-flow"),
 ])
 def test_a_canceled_story_run_relaunches_its_own_flow(task_edits, workflow, flag):
-    rig = a_rig()
-    rig.driver.drives[A1] = requesting("cancel", STOPPED_AT_IMPLEMENT)
+    w = two_stories()
+    pre = of_a(w, task_edits=task_edits)
 
-    rig.run_engine(rig.preflight(task_edits=task_edits))
+    report = drive(w, pre, asked_during(w, "a1", "explore", "cancel").supervisors)
 
-    assert rig.posts() == [
-        post(compose_canceled(
-            run_id=RUN_ID, card_id=A1, before_phase="implement", branch=A1_BRANCH, relaunch=f"{RELAUNCH}{flag}",
-        )),
-        post(compose_run_end(
-            run_id=RUN_ID, milestone_id=MILESTONE, token=TOKEN, payload={**CANCELED, "total": 2}, story_id=A,
-            branch_prefix=PREFIX, base_branch="main", workflow=workflow,
-        )),
-    ]
+    [token] = tokens(w)
+    canceled = compose_canceled(
+        run_id=pre.run_id, card_id=w.ids["a1"], before_phase=report["stopped"][0]["before_phase"], branch=branch(w, "a1"),
+        relaunch=f"unlit run --story {w.ids['A']} --branch-prefix {PREFIX} --base-branch main{flag}",
+    )
+    end = compose_run_end(
+        run_id=pre.run_id, milestone_id=w.ids["M"], token=token, payload={**report, "total": 2}, story_id=w.ids["A"],
+        branch_prefix=PREFIX, base_branch="main", workflow=workflow,
+    )
+    assert (report["stopped"], posted(w)) == (
+        [{"story": w.ids["A"], "subtask": w.ids["a1"], "before_phase": "mark_in_progress"}],
+        [(w.ids["a1"], canceled.body), (w.ids["M"], end.body)],
+    )
 
 
-def a_saved_repair(digest: str, reason: str = "turn", run_id: str = MILESTONE_RUN_ID) -> RunCheckpoint:
-    return a_checkpoint("check", 5, reason, phase="fix", workflow="repair", digest=digest, run_id=run_id)
+FOUND = a_result(json.dumps({"findings": [{"file": "src/app.py", "line": 3, "message": "unused import"}]}), 1)
+"""What a checker prints that found one thing."""
 
 
 def test_a_checked_resume_reads_the_repair_walk_s_checkpoint_and_integrate_resumes_it():
-    rig = a_milestone_rig()
-    saved = a_saved_repair(repair_digest(3))
-    rig.records.checkpoints = (saved,)
-    rig.integrate_repairs.append(WalkEnd("done"))
-    pre = rig.resumed_preflight(a_capped_milestone_run(3))
+    w = a_board(a_story("A", "a1"))
+    check, clean = NO_FINDINGS
+    w.fakes.commands.answers = [(check, [clean, FOUND, clean])]
+    playing(w, {"fix": [Garbles("not json")]})
+    first = drive(w, of_m(w, checks=CHECK))
+    turn = w.app.ports.runs.records.run_checkpoint(run_id(w), "check", turn_only=True)
+    playing(w)
+    checked = [cwd for argv, cwd, _ in w.fakes.commands.calls if argv == check]
+    pre = resumed(w)
 
-    with rig.engine().recorded(pre) as recorded:
+    with w.engine().recorded(pre) as recorded:
         pass
-    rig.run_engine(pre)
+    report = drive(w, pre)
 
-    repairs = [entry for entry in rig.journal if entry[0] == "walk_repair"]
-    assert (recorded.repair_from, recorded.checkpoints) == (saved, {})
-    assert ([entry[-1] for entry in repairs], "check" in rig.names(frozenset({"check"}))) == ([saved], False)
-    assert rig.runs()[-1].status == "done"
+    agent = w.fakes.launcher.agent
+    assert agent is not None
+    assert (first["escalated"], first["phase"], turn is not None) == (True, "integrate", True)
+    assert (recorded.repair_from, recorded.checkpoints) == (turn, {})
+    assert (report["done"], [launch.phase for launch in agent.launches], stored(w).status) == (True, ["fix"], "done")
+    assert [cwd for argv, cwd, _ in w.fakes.commands.calls if argv == check] == [*checked, str(INTEGRATED_WORKTREE)]
 
 
-@pytest.mark.parametrize("cap, saved, read", [
-    pytest.param(None, a_saved_repair("repair-digest-2"), None, id="a-run-with-no-checker-reads-no-repair"),
-    pytest.param(3, a_saved_repair(repair_digest(3), reason="done"), None, id="a-repair-saved-done-starts-fresh"),
-    pytest.param(3, a_saved_repair(repair_digest(3), run_id=OTHER_RUN), None, id="another-run-s-repair-is-not-read"),
+def a_repair(w: Wired, cap: int, reason: str = "turn", run: str | None = None) -> RunCheckpoint:
+    """A checkpoint at `fix` of the repair walk of `run` (`run_id(w)` when none is given), under the digest of the cap
+    `cap`."""
+    return a_checkpoint(
+        "check", 5, reason, phase="fix", workflow="repair", digest=digests(w, cap)["repair"], run_id=run or run_id(w),
+    )
+
+
+@pytest.mark.parametrize("cap, repair", [
+    pytest.param(None, lambda w: a_repair(w, 2), id="a-run-with-no-checker-reads-no-repair"),
+    pytest.param(3, lambda w: a_repair(w, 3, reason="done"), id="a-repair-saved-done-starts-fresh"),
+    pytest.param(3, lambda w: a_repair(w, 3, run=EARLIER_RUN), id="another-run-s-repair-is-not-read"),
 ])
-def test_a_resume_continues_only_its_own_open_repair_walk(cap, saved, read):
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (saved,)
-    pre = rig.resumed_preflight(a_capped_milestone_run(cap))
+def test_a_resume_continues_only_its_own_open_repair_walk(cap, repair):
+    w = two_stories()
+    interrupted(w, **capped(cap))
+    saved(w, repair(w))
 
-    with rig.engine().recorded(pre) as recorded:
+    with w.engine().recorded(resumed(w)) as recorded:
         pass
 
-    assert recorded.repair_from == read
+    assert recorded.repair_from is None
 
 
 def test_a_repair_checkpoint_of_another_cap_refuses_the_resume_before_the_hold():
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (a_saved_repair(repair_digest(2)),)
-    pre = rig.resumed_preflight(a_capped_milestone_run(3))
-    before = len(rig.journal)
+    w = two_stories()
+    interrupted(w, **capped(3))
+    saved(w, a_repair(w, 2))
 
-    with pytest.raises(CheckpointMismatchError), rig.engine().recorded(pre):
-        pass
+    refusal = refused_resume(w, CheckpointMismatchError)
 
-    assert (rig.journal[before:], rig.built) == ([], [])
+    assert f"but workflow 'repair' now has digest {digests(w, 3)['repair']}" in str(refusal)
 
 
 def test_a_resumed_story_run_reads_no_repair_walk_even_one_of_its_own_under_another_cap():
-    rig = a_milestone_rig()
-    rig.records.checkpoints = (a_saved_repair(repair_digest(2)),)
-    run = a_capped_milestone_run(3)
-    story_run = run.model_copy(update={"config": run.config.model_copy(update={"story_id": A})})
-    pre = rig.resumed_preflight(story_run)
+    w = two_stories()
+    interrupted(w, **capped(3), story_id=w.ids["A"])
+    saved(w, a_repair(w, 2))
+    pre = resumed(w)
 
-    with rig.engine().recorded(pre) as recorded:
+    with w.engine().recorded(pre) as recorded:
         pass
 
-    assert (pre.run_record.config.story_id, recorded.repair_from) == (A, None)
+    assert (pre.run_record.config.story_id, recorded.repair_from) == (w.ids["A"], None)

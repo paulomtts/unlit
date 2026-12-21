@@ -1,13 +1,12 @@
 """Use case: launch one agent process under a launcher mode and answer what happened."""
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
-from tests.fakes.fake_log_tail import FakeLogTail
+from tests.fakes.edges import SANDBOX
 from tests.fakes.fake_probe_runner import FakeProbeRunner
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
-from tests.modules.harness.application.helpers import LOG, controller
+from tests.modules.harness.application.wired import controller
 from unlit.kernel.limits import LimitHit
 from unlit.modules.harness.contract import (
     IsolationUnavailable,
@@ -22,7 +21,8 @@ from unlit.modules.harness.contract import (
 from unlit.modules.harness.domain.errors import IsolationUnavailableError
 from unlit.modules.harness.domain.launcher_form import BWRAP_PREFIX, SEAM_REASON, UNKNOWN_REASON, UNSHARE_PREFIX
 
-WORKTREE = Path("/w")
+LOG = SANDBOX / "d" / "unlit" / "runs" / "r1" / "card" / "plan.1" / "stdout.log"
+WORKTREE = SANDBOX / "w"
 HANDLE = LaunchHandle()
 ARGV = ("claude", "-p", "hi")
 SESSION = "You've hit your session limit · resets 10pm (America/Sao_Paulo)"
@@ -31,8 +31,8 @@ SHOWN_BWRAP = " ".join([*BWRAP_PREFIX, "true"])
 SHOWN_UNSHARE = " ".join([*UNSHARE_PREFIX, "true"])
 EMPTY_ARGV = "launcher argv is empty: there is no program to run"
 NOT_A_DIRECTORY = (
-    "launcher cwd is not a directory: /w -- the worktree step runs before any dispatch, so this is a bug above the"
-    " launcher, not a harness failure"
+    f"launcher cwd is not a directory: {WORKTREE} -- the worktree step runs before any dispatch, so this is a bug above"
+    " the launcher, not a harness failure"
 )
 BAD_TIMEOUT = "launcher timeout must be positive, got nan"
 
@@ -84,8 +84,8 @@ def _ended(exit_code: int | None) -> Outcome:
 ])
 def test_launch(given, when, then):
     harness = controller(
-        log=FakeLogTail(given.get("logs")),
-        runner=FakeProbeRunner(given.get("probes")),
+        logs=given.get("logs"),
+        probes=FakeProbeRunner(given.get("probes")),
         launcher=FakeProcessLauncher(given.get("launches")),
     )
 
@@ -107,7 +107,7 @@ def test_an_interruption_propagates():
 
 def test_a_launch_after_resolve_isolation_probes_the_mode_no_more():
     runner = FakeProbeRunner({"bwrap": 0})
-    harness = controller(runner=runner, launcher=FakeProcessLauncher([_ended(0)]))
+    harness = controller(probes=runner, launcher=FakeProcessLauncher([_ended(0)]))
 
     harness.resolve_isolation(ResolveIsolation("bwrap"))
     result = harness.launch(_launch("bwrap"))

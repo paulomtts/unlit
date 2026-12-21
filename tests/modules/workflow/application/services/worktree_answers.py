@@ -1,14 +1,23 @@
 """What git answers `WorktreeService.ensure` and `StaleBaseService.fast_forward_base`, as `FakeGitPort` scripts: the
-arguments' usual values, the argv of each command the steps run, the text git prints for a ref list and a worktree
-list, and the lock events `FakeRepositoryLock` journals."""
+arguments' usual values, under the sandbox, the argv of each command the steps run, the text git prints for a ref list
+and a worktree list, and the steps' calls as a journal that marks where the repository's real git lock was taken and
+let go."""
 
-from unlit.modules.workflow.domain.errors import GitError, RepositoryLockTimeoutError
+from collections.abc import Sequence
 
-REPO = "/abs/repo"
-WT = "/abs/wt"
-OTHER = "/abs/live-wt"
-BRANCH = "m1/task-9"
-BASE = "main"
+from tests.fakes.edges import SANDBOX
+from tests.fakes.fake_git import FakeGitPort
+from tests.modules.workflow.application.wired import BASE as BASE
+from tests.modules.workflow.application.wired import BRANCH as BRANCH
+from tests.modules.workflow.application.wired import REPO as REPO_PATH
+from tests.modules.workflow.application.wired import WT as WT_PATH
+from tests.modules.workflow.application.wired import lock_free
+from unlit.modules.workflow.application.ports.git import GitPort
+from unlit.modules.workflow.domain.errors import GitError
+
+REPO = str(REPO_PATH)
+WT = str(WT_PATH)
+OTHER = str(SANDBOX / "live-wt")
 
 REFS = ("-C", REPO, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
 LIST = ("-C", REPO, "worktree", "list", "--porcelain")
@@ -53,7 +62,6 @@ UPDATE_REF = ("-C", REPO, "update-ref", LOCAL_REF, NEW, OLD)
 STALE_PROBES = [VERIFY_LOCAL, VERIFY_ORIGIN, PARSE_LOCAL, PARSE_ORIGIN, ANCESTOR]
 BEHIND = {VERIFY_LOCAL: f"{OLD}\n", VERIFY_ORIGIN: f"{NEW}\n", PARSE_LOCAL: f"{OLD}\n", PARSE_ORIGIN: f"{NEW}\n", ANCESTOR: ""}
 NOT_ANCESTOR = GitError("no output", argv=list(ANCESTOR), exit_code=1)
-BUSY = RepositoryLockTimeoutError(f"the git lock of {REPO} is held by another holder", repo=REPO)
 
 
 def status(checkout: str = REPO) -> tuple[str, ...]:
@@ -64,3 +72,33 @@ def status(checkout: str = REPO) -> tuple[str, ...]:
 def merge(checkout: str = REPO) -> tuple[str, ...]:
     """The argv that fast-forwards the checkout at `checkout` to `NEW`."""
     return ("-C", checkout, "merge", "--ff-only", "-q", NEW)
+
+
+class Watched:
+    """`GitPort` over `git` that notes, before each call, whether the real git lock of `repo` is taken (refused to a
+    second holder); `busy` says the lock is held elsewhere for the whole test, so nothing is noted as taken."""
+
+    def __init__(self, git: GitPort, repo: str, busy: bool = False) -> None:
+        self._git = git
+        self.repo = repo
+        self._busy = busy
+        self.held: list[bool] = []
+
+    def run(self, argv: Sequence[str], *, timeout: float | None = None) -> str:
+        self.held.append(not self._busy and not lock_free(self.repo))
+        return self._git.run(argv, timeout=timeout)
+
+
+def journal(git: FakeGitPort, watched: Watched) -> list[list[str]]:
+    """`git.calls` with `LOCK` before the first call made under the lock and `UNLOCK` after the last, for each time it
+    was taken, and `UNLOCK` at the end when the lock, taken at the last call, is free now."""
+    entries: list[list[str]] = []
+    was = False
+    for argv, held in zip(git.calls, watched.held, strict=True):
+        if held != was:
+            entries.append(list(LOCK if held else UNLOCK))
+        entries.append(argv)
+        was = held
+    if was and lock_free(watched.repo):
+        entries.append(list(UNLOCK))
+    return entries

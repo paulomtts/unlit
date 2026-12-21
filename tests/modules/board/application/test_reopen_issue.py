@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -35,7 +35,7 @@ from unlit.modules.board.contract import (
     Viewed,
 )
 
-HERE = Path("/r/home")
+HERE = ROOT
 THEN = datetime.fromisoformat(LATER)
 I1 = an_issue_value(id=I1_ID, title="Q", body="the body", created_at=OLD)
 SHUT = an_issue_value(id=I1_ID, title="Q", body="the body", status="closed", close_reason="wontfix", created_at=OLD)
@@ -52,7 +52,7 @@ def _home(issue=SHUT) -> dict:
                  updated_at=LATER))), id="reopen clears the reason, stamped now, created_at kept (brd test_issues.py:28)"),
     pytest.param(_home(I1), ReopenIssue(HERE, I1_ID), Reopened(an_issue_detail(replace(I1, updated_at=LATER))),
                  id="reopening an open issue still stamps it"),
-    pytest.param({**_home(), "current": None}, ReopenIssue(Path("/elsewhere"), I1_ID), Outside("/elsewhere"),
+    pytest.param(_home(), ReopenIssue(Path("/elsewhere"), I1_ID), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param({}, ReopenIssue(HERE, UNKNOWN), Absent(UNKNOWN), id="an unknown id"),
     pytest.param({"cards": ((HOME.id, C1),)}, ReopenIssue(HERE, C1_ID), Absent(C1_ID), id="a card id is no issue"),

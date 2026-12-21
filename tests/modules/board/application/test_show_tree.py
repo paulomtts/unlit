@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import controller
+from tests.modules.board.application.wired import ROOT, controller
 from tests.modules.board.builders import (
     AWAY,
     C1_ID,
@@ -24,7 +24,7 @@ from tests.modules.board.builders import (
 )
 from unlit.modules.board.contract import Blocker, Card, CardTree, Foreign, Grown, Missing, Outside, ShowTree
 
-HERE = Path("/r/home")
+HERE = ROOT
 C1 = a_card(id=C1_ID, title="First", created_at=OLD)
 C2 = a_card(id=C2_ID, title="Second", created_at=LATER)
 P1 = a_card(id=P1_ID, title="Parent", created_at="2026-03-01T00:00:00+00:00")
@@ -61,7 +61,7 @@ def _n(card: Card, *children: CardTree, status: str | None = None, blockers: tup
     pytest.param({"cards": (*_home(C1), (AWAY.id, F1)), "others": (I1_OPEN,), "edges": ((C1_ID, F1_ID), (C1_ID, I1_ID))},
                  ShowTree(HERE, None), Grown((_n(C1, status="blocked", blockers=(BY_I1, BY_F1)),)),
                  id="a foreign blocker shows its project (brd test_cli.py:1077)"),
-    pytest.param({"cards": _home(C1), "current": None}, ShowTree(Path("/elsewhere"), UNKNOWN), Outside("/elsewhere"),
+    pytest.param({"cards": _home(C1)}, ShowTree(Path("/elsewhere"), UNKNOWN), Outside("/elsewhere"),
                  id="outside every project, before any other check (brd test_cli.py:395)"),
     pytest.param({"cards": _home(C1)}, ShowTree(HERE, UNKNOWN), Missing(UNKNOWN),
                  id="an unknown card (brd test_core.py:521, test_cli.py:676)"),

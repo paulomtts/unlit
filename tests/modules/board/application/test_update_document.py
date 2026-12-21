@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.board.application.helpers import Wired, controller, wired
+from tests.fakes.edges import DATA, REPO
+from tests.modules.board.application.wired import AWAY_ROOT, ROOT, Wired, controller, wired
 from tests.modules.board.builders import (
     AWAY,
-    AWAY_ROOT,
     C1_ID,
     C2_ID,
     D1_ID,
@@ -16,7 +16,6 @@ from tests.modules.board.builders import (
     GHOST,
     HOME,
     NOW,
-    ROOT,
     a_card,
     a_doc,
     a_doc_detail,
@@ -41,7 +40,8 @@ V2 = b"v2"
 V2_HASH = hashlib.sha256(V2).hexdigest()
 STAMP = NOW.isoformat()
 OLD_AT = ROOT / "docs" / "old.md"
-OUT = Path("/elsewhere/x.md")
+OUT = REPO / "x.md"
+HOME_AT = str(ROOT.resolve())
 KEPT = {D1_ID: X}
 
 
@@ -65,7 +65,7 @@ def _given(*paths: str, documents=HOME_D1, backups=KEPT, **more) -> dict:
 AWAY_GIVEN = {"documents": BOTH, "sources": {OLD_AT: X, AWAY_ROOT / "docs" / "notes.md": V2}, "backups": {D1_ID: X, DA_ID: X}}
 TAKEN_GIVEN = _given("docs/old.md", "docs/b.md", documents=((HOME.id, D1), (HOME.id, D2_AT_B)))
 STEM_GIVEN = _given("docs/old.md", "docs/a.md", "other/a.md", documents=((HOME.id, D1), (HOME.id, D2_AT_A)))
-ESCAPING_GIVEN = {"documents": ESCAPING, "sources": {Path("/r/outside.md"): X}, "backups": KEPT}
+ESCAPING_GIVEN = {"documents": ESCAPING, "sources": {REPO / "outside.md": X}, "backups": KEPT}
 LINKED_OUT = {**_given(), "sources": {OUT: X}, "links": {ROOT / "docs" / "link.md": OUT}}
 
 
@@ -103,7 +103,7 @@ LINKED_OUT = {**_given(), "sources": {OUT: X}, "links": {ROOT / "docs" / "link.m
                  UpdateDocument(ROOT, D1_ID, Path("docs/link.md"), None),
                  Amended(a_doc_detail(_d1("docs/real.md", "old", updated_at=STAMP), "ok", "x")),
                  id="a symlink inside to a file inside records the target"),
-    pytest.param({"current": None}, UpdateDocument(Path("/elsewhere"), D1_ID, None, None), Outside("/elsewhere"),
+    pytest.param({}, UpdateDocument(Path("/elsewhere"), D1_ID, None, None), Outside("/elsewhere"),
                  id="outside every project"),
     pytest.param(_given(), UpdateDocument(ROOT, "nope", None, None), Untracked("nope"), id="unknown (brd test_documents.py:177)"),
     pytest.param({"cards": ((HOME.id, a_card()),)}, UpdateDocument(ROOT, C1_ID, None, None), Untracked(C1_ID), id="a card's id"),
@@ -113,15 +113,15 @@ LINKED_OUT = {**_given(), "sources": {OUT: X}, "links": {ROOT / "docs" / "link.m
                  UpdateDocument(ROOT, DA_ID, Path("docs/moved.md"), None), Abroad(DA_ID, AWAY), id="foreign, path"),
     pytest.param(AWAY_GIVEN, UpdateDocument(ROOT, DA_ID, None, None), Abroad(DA_ID, AWAY), id="foreign, sync only"),
     pytest.param(AWAY_GIVEN, UpdateDocument(ROOT, DA_ID, Path("notes.txt"), None), Abroad(DA_ID, AWAY), id="foreign before the path rules"),
-    pytest.param(_given(), UpdateDocument(ROOT, D1_ID, OUT, None), Escaped("/elsewhere/x.md", "/r/home"), id="--path outside the root"),
-    pytest.param(LINKED_OUT, UpdateDocument(ROOT, D1_ID, Path("docs/link.md"), None), Escaped("docs/link.md", "/r/home"),
+    pytest.param(_given(), UpdateDocument(ROOT, D1_ID, OUT, None), Escaped(str(OUT), HOME_AT), id="--path outside the root"),
+    pytest.param(LINKED_OUT, UpdateDocument(ROOT, D1_ID, Path("docs/link.md"), None), Escaped("docs/link.md", HOME_AT),
                  id="--path through a symlink inside to a file outside, named as typed"),
     pytest.param(_given("notes.txt"), UpdateDocument(ROOT, D1_ID, Path("notes.txt"), None), Plain("notes.txt"), id="--path not markdown"),
     pytest.param(_given(), UpdateDocument(ROOT, D1_ID, Path("docs/ghost.md"), None), Sourceless("docs/ghost.md"), id="--path absent"),
     pytest.param(TAKEN_GIVEN, UpdateDocument(ROOT, D1_ID, Path("docs/b.md"), None), Taken("docs/b.md", D2_ID), id="--path taken"),
     pytest.param(STEM_GIVEN, UpdateDocument(ROOT, D1_ID, Path("other/a.md"), None), Ambiguous("a", "docs/a.md"),
                  id="--path to a taken stem (brd test_documents.py:163)"),
-    pytest.param(ESCAPING_GIVEN, UpdateDocument(ROOT, D1_ID, None, None), Escaped("../outside.md", "/r/home"),
+    pytest.param(ESCAPING_GIVEN, UpdateDocument(ROOT, D1_ID, None, None), Escaped("../outside.md", HOME_AT),
                  id="a stored path escaping the root (brd test_documents.py:234)"),
     pytest.param({**_given("docs/old.md"), "tags": ((D1_ID, "x"),)}, UpdateDocument(ROOT, D1_ID, None, None),
                  Amended(a_doc_detail(D1, "ok", "x", tags=("x",))), id="the stored tags in the answer"),
@@ -130,9 +130,26 @@ def test_update_document(given, when, then):
     assert controller(**given).update_document(when) == then
 
 
+def _backups() -> dict[str, bytes]:
+    folder = DATA / "unlit" / "docs"
+    if not folder.exists():
+        return {}
+    return {p.stem: p.read_bytes() for p in folder.iterdir() if p.is_file()}
+
+
+def _files() -> tuple[tuple[Path, bytes], ...]:
+    return tuple(sorted((p, p.read_bytes()) for p in REPO.rglob("*") if p.is_file()))
+
+
+def _stored_rows(wiring: Wired) -> set[tuple[str, str, str]]:
+    refs = wiring.app.ports.board.refs
+    both = {**refs.outgoing_in(HOME.id), **refs.outgoing_in(AWAY.id)}
+    return {(src, ref.id, ref.origin) for src, made in both.items() for ref in made}
+
+
 def _held(wiring: Wired) -> tuple:
-    return (wiring.documents.in_project(HOME.id), wiring.documents.in_project(AWAY.id), dict(wiring.backups.stored),
-            dict(wiring.sources.files))
+    documents = wiring.app.ports.board.documents
+    return documents.in_project(HOME.id), documents.in_project(AWAY.id), _backups(), _files()
 
 
 @pytest.mark.parametrize("given, when", [
@@ -157,28 +174,28 @@ def test_a_refused_update_writes_nothing(given, when):
 def test_an_edited_source_is_backed_up_by_update():
     wiring = wired(documents=HOME_D1, sources={OLD_AT: V2}, backups=KEPT)
     wiring.board.update_document(UpdateDocument(ROOT, D1_ID, None, None))
-    assert wiring.backups.stored == {D1_ID: V2}
+    assert _backups() == {D1_ID: V2}
 
 
 def test_a_renamed_document_is_found_at_its_new_path_and_stem():
     wiring = wired(**_given("docs/new.md"))
     wiring.board.update_document(UpdateDocument(ROOT, D1_ID, Path("docs/new.md"), None))
     renamed = _d1("docs/new.md", "old", updated_at=STAMP)
-    assert (wiring.documents.in_project(HOME.id), wiring.documents.named(HOME.id, "NEW"), wiring.documents.named(HOME.id, "old")) == (
-        (renamed,), renamed, None)
+    documents = wiring.app.ports.board.documents
+    assert (documents.in_project(HOME.id), documents.named(HOME.id, "NEW"), documents.named(HOME.id, "old")) == ((renamed,), renamed, None)
 
 
 def test_update_syncs_only_its_own_document():
     wiring = wired(documents=((HOME.id, D1), (HOME.id, D2_AT_B)), sources={OLD_AT: X, ROOT / "docs" / "b.md": V2},
                    backups={D1_ID: X, D2_ID: X})
     wiring.board.update_document(UpdateDocument(ROOT, D1_ID, None, None))
-    assert (wiring.documents.get(D2_ID), wiring.backups.stored) == (D2_AT_B, {D1_ID: X, D2_ID: X})
+    assert (wiring.app.ports.board.documents.get(D2_ID), _backups()) == (D2_AT_B, {D1_ID: X, D2_ID: X})
 
 
 def test_a_title_is_stored_before_an_escaping_stored_path_fails_the_sync():
     wiring = wired(**ESCAPING_GIVEN)
-    assert (wiring.board.update_document(UpdateDocument(ROOT, D1_ID, None, "Better")), wiring.documents.get(D1_ID)) == (
-        Escaped("../outside.md", "/r/home"), _d1("../outside.md", "Better", updated_at=STAMP))
+    assert (wiring.board.update_document(UpdateDocument(ROOT, D1_ID, None, "Better")), wiring.app.ports.board.documents.get(D1_ID)) == (
+        Escaped("../outside.md", HOME_AT), _d1("../outside.md", "Better", updated_at=STAMP))
 
 
 OLD_AND_NEW = ((HOME.id, a_card(C1_ID, description="[[old]]")), (HOME.id, a_card(C2_ID, description="[[new]]")))
@@ -201,4 +218,4 @@ STALE = ((C1_ID, GHOST, "link"),)
 def test_updating_a_document_reindexes_what_its_change_names(given, when, rows):
     wiring = wired(**given)
     wiring.board.update_document(when)
-    assert wiring.refs.stored == rows
+    assert _stored_rows(wiring) == rows

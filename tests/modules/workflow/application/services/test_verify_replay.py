@@ -1,6 +1,7 @@
-"""Integration: the `run_suite` cases of the steps seam recording, replayed against `VerifyService.run_suite` over a
-fake runner and fake logs: one `FakeSuiteLogs` per case, a fresh `FakeCommandRunner` per step, `<case>` read as
-`/case`, `<python>` kept as written."""
+"""Integration: the `run_suite` cases of the steps seam recording, replayed against `VerifyService.run_suite` over the
+real suite logs of a wired program, one per case, and a fresh `FakeCommandRunner` per step: `<case>` is read as a
+folder of the sandbox, `<python>` kept as written; a snapshot is every file of the sandbox, the program's data folder
+included, written since the wiring until that step."""
 
 import hashlib
 import shlex
@@ -9,14 +10,15 @@ from typing import Any
 
 import pytest
 
+from tests.fakes.edges import SANDBOX
 from tests.fakes.fake_command_runner import FakeCommandRunner
-from tests.fakes.fake_suite_logs import FakeSuiteLogs
+from tests.modules.workflow.application.wired import wired
 from tests.modules.workflow.verify_recording import RUNS, Case, Run, build, expand, plain, suite_cases
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.domain.command_result import CommandResult
 from unlit.modules.workflow.domain.errors import VerifyError
 
-CASE = "/case"
+CASE = str(SANDBOX / "case")
 MASKS = {"<case>": CASE}
 LAUNCH_ERRORS = {
     "FileNotFoundError": lambda argv: FileNotFoundError(2, "No such file or directory", argv[0]),
@@ -88,6 +90,15 @@ def _call(call: tuple[list[str], str, dict[str, str] | None]) -> dict[str, Any]:
     return {"argv": argv, "cwd": cwd, "env": "absent" if env is None else env}
 
 
+def _files() -> set[str]:
+    return {str(path) for path in SANDBOX.rglob("*") if path.is_file()}
+
+
+def _text(path: str, written: dict[str, str]) -> str | None:
+    """The file's text on disk, else what a scripted command wrote there, else `None`."""
+    return Path(path).read_text(encoding="utf-8") if Path(path).is_file() else written.get(path)
+
+
 def _digest(text: str) -> dict[str, Any]:
     masked = text.replace(CASE, "<case>")
     return {"length": len(masked), "sha256": hashlib.sha256(masked.encode()).hexdigest()}
@@ -95,8 +106,10 @@ def _digest(text: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("case", suite_cases())
 def test_each_run_suite_case_answers_what_am_recorded(case: Case):
+    w = wired(folders=[Path(CASE)])
+    logs = w.app.ports.workflow.logs
+    wiring = _files()
     directories = {CASE}
-    logs = FakeSuiteLogs()
     answers: list[dict[str, Any]] = []
     calls: dict[str, list[dict[str, Any]]] = {}
     written: dict[str, str] = {}
@@ -105,9 +118,9 @@ def test_each_run_suite_case_answers_what_am_recorded(case: Case):
         if "mkdir" in step or "repo" in step:
             folder = expand(step.get("mkdir") or step.get("repo"), MASKS)
             directories.add(folder)
-            logs.folders.add(Path(folder))
+            Path(folder).mkdir(parents=True, exist_ok=True)
         if "snapshot" in step:
-            snapshots[step["snapshot"]["name"]] = [str(folder) for folder in logs.asked]
+            snapshots[step["snapshot"]["name"]] = sorted(_files() - wiring)
         if step.get("call") != "run_suite":
             continue
         script, runs = _script(step)
@@ -126,14 +139,12 @@ def test_each_run_suite_case_answers_what_am_recorded(case: Case):
     if calls:
         seen["command_calls"] = calls
     if "files" in wanted:
-        seen["files"] = {
-            path: logs.files.get(Path(path), written.get(path)) for path in expand(wanted["files"], MASKS)
-        }
+        seen["files"] = {path: _text(path, written) for path in expand(wanted["files"], MASKS)}
     if "digests" in wanted:
-        seen["digests"] = {path: _digest(logs.files[Path(path)]) for path in expand(wanted["digests"], MASKS)}
+        seen["digests"] = {path: _digest(Path(path).read_text(encoding="utf-8")) for path in expand(wanted["digests"], MASKS)}
     if "dirs" in wanted:
         seen["dirs"] = {
-            path: sorted(name.name for name in logs.files if name.parent == Path(path)) for path in expand(wanted["dirs"], MASKS)
+            path: sorted(name.name for name in Path(path).iterdir() if name.is_file()) for path in expand(wanted["dirs"], MASKS)
         }
     if snapshots:
         seen["snapshots"] = snapshots
