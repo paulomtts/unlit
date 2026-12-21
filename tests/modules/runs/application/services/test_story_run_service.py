@@ -182,6 +182,18 @@ def test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_i
     )
 
 
+def test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_run_is_refused():
+    w = a_story_board(story_cards(story="in_progress", subtasks="done", b_blocked_by=[A]))
+
+    with pytest.raises(StoryBlockedError) as raised:
+        run_story(w, B)
+
+    assert (
+        raised.value.blockers, "branch is not a local branch" in str(raised.value), w.agent.launches,
+        w.run(run_id(w, B)), w.statuses()[A],
+    ) == ((w.ids[A],), True, [], None, "in_progress")
+
+
 @pytest.mark.parametrize("overrides, config", [
     pytest.param({}, {}, id="defaults"),
     pytest.param({"launcher": "bwrap", "isolation_warning": FALLBACK_WARNING},

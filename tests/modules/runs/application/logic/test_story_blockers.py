@@ -5,7 +5,11 @@ import pytest
 
 from tests.modules.runs.builders import a_plan_id, a_plan_story, a_plan_subtask
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
-from unlit.modules.runs.application.logic.story_blockers import blocker_tips, restricted_stories
+from unlit.modules.runs.application.logic.story_blockers import (
+    blocker_tips,
+    restricted_stories,
+    unlanded_stale_blockers,
+)
 from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.errors import StoryBlockedError
 
@@ -53,6 +57,34 @@ def test_a_canceled_blocker_whose_every_subtask_is_done_gives_no_tip():
     selected = a_plan_story(2, [a_plan_subtask(21)], blocked_by=[canceled.id])
 
     assert blocker_tips([canceled, selected], selected, branch_prefix=PREFIX) == []
+
+
+def test_a_stale_blocker_whose_tip_is_not_local_is_refused_and_a_done_one_is_not():
+    stale = a_plan_story(1, [a_plan_subtask(11, "done")], status="in_progress")
+    done = a_plan_story(2, [a_plan_subtask(21, "done")], status="done")
+    local = a_plan_story(3, [a_plan_subtask(31, "done")], status="in_progress")
+    selected = a_plan_story(4, [a_plan_subtask(41)], blocked_by=[stale.id, done.id, local.id])
+
+    with pytest.raises(StoryBlockedError) as raised:
+        unlanded_stale_blockers(
+            [stale, done, local, selected], selected, branch_prefix=PREFIX, local_tips={tip_of(local)},
+        )
+
+    assert (raised.value.story_id, raised.value.blockers, "branch is not a local branch" in str(raised.value)) == (
+        selected.id, (stale.id,), True,
+    )
+
+
+def test_stale_blockers_whose_tips_are_local_and_a_story_with_nothing_to_run_are_not_refused():
+    stale = a_plan_story(1, [a_plan_subtask(11, "done")], status="in_progress")
+    selected = a_plan_story(2, [a_plan_subtask(21)], blocked_by=[stale.id])
+    finished = a_plan_story(3, [a_plan_subtask(31, "done")], blocked_by=[stale.id])
+    stories = [stale, selected, finished]
+
+    assert (
+        unlanded_stale_blockers(stories, selected, branch_prefix=PREFIX, local_tips={tip_of(stale)}),
+        unlanded_stale_blockers(stories, finished, branch_prefix=PREFIX, local_tips=set()),
+    ) == (None, None)
 
 
 def test_a_story_with_nothing_to_run_is_carried_alone_and_never_refused():

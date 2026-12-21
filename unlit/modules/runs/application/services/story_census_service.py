@@ -5,7 +5,11 @@ from unlit.modules.runs.application.logic.assert_no_blocker_cycles import assert
 from unlit.modules.runs.application.logic.claim_keys import story_claims
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.plan_levels import plan_levels
-from unlit.modules.runs.application.logic.story_blockers import blocker_tips, restricted_stories
+from unlit.modules.runs.application.logic.story_blockers import (
+    blocker_tips,
+    restricted_stories,
+    unlanded_stale_blockers,
+)
 from unlit.modules.runs.application.logic.story_tips import story_tips
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.domain.census import Census, StoryPlan
@@ -27,9 +31,10 @@ class StoryCensusService:
         blocker cycle anywhere in it, even one `story` is not part of. Then `CardShapeError`, with `assert_card_shape`'s
         text, when `story` alone has a shape a run would plan wrongly, a misshapen sibling being no refusal. A `story`
         the census dropped (out of play) gives no stories and asks no git. An open blocker (`blocker_tips`) is
-        `StoryBlockedError` before any git; a stale one counts as done. Then each done blocker's tip is looked up once,
-        in order, as `refs/heads/<tip>` in the repository at `root`, so only a local branch counts; a blocker whose tip
-        is not local is dropped, and a `WorkflowStepError` of the lookup propagates. The stories are the kept blockers,
+        `StoryBlockedError` before any git; a stale one counts as done. Then each done or stale blocker's tip is looked
+        up once, in order, as `refs/heads/<tip>` in the repository at `root`, so only a local branch counts, and a
+        `WorkflowStepError` of the lookup propagates. A stale blocker whose tip is not local is `StoryBlockedError`
+        (`unlanded_stale_blockers`); a `done` one whose tip is not local is dropped. The stories are the kept blockers,
         each with no `blocked_by`, then `story` blocked by them.
         """
         full = flatten_milestone(tree)
@@ -40,6 +45,7 @@ class StoryCensusService:
             return Census(full.milestone_title, [])
         tips = blocker_tips(full.stories, selected, branch_prefix=branch_prefix)
         local = {tip for tip in dict.fromkeys(tips) if self._steps.ref_exists(root, f"refs/heads/{tip}")}
+        unlanded_stale_blockers(full.stories, selected, branch_prefix=branch_prefix, local_tips=local)
         return Census(
             full.milestone_title,
             restricted_stories(full.stories, selected, branch_prefix=branch_prefix, local_tips=local),

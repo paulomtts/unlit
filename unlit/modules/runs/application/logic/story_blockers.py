@@ -15,11 +15,10 @@ def blocker_tips(stories: Sequence[StoryPlan], selected: StoryPlan, *, branch_pr
 
     A `selected` with no remaining subtask gives `[]`, its blockers unjudged. Otherwise its blockers are the stories of
     `stories` whose id `selected.blocked_by` names, in `stories`' order, each once; an id naming none of them is
-    ignored. A blocker that is stale (`stale_story_anchors`: not closed, no remaining subtask, a done subtask) counts as
-    `done`. A blocker neither finished, out of play nor stale, in any case, is open: `StoryBlockedError` names every
-    open one, in that order. Else the answer is, in that order, the branch of the last subtask of each blocker that has
-    subtasks and whose status is `done` in any case, or that is stale and not out of play; a `merged`, an out-of-play or
-    a subtask-less blocker gives none.
+    ignored. A blocker neither finished, out of play nor stale (`stale_story_anchors`: not closed, no remaining subtask,
+    a done subtask), in any case, is open: `StoryBlockedError` names every open one, in that order. Else the answer is,
+    in that order, the branch of the last subtask of each blocker that has subtasks and whose status is `done` in any
+    case, or that is stale and not out of play; a `merged`, an out-of-play or a subtask-less blocker gives none.
     """
     if not remaining_subtasks(selected):
         return []
@@ -37,17 +36,42 @@ def blocker_tips(stories: Sequence[StoryPlan], selected: StoryPlan, *, branch_pr
 def restricted_stories(
     stories: Sequence[StoryPlan], selected: StoryPlan, *, branch_prefix: str, local_tips: Collection[str],
 ) -> list[StoryPlan]:
-    """A story run's stories: the done blockers `selected` stacks on, each with no `blocked_by`, then `selected` with
-    `blocked_by` their ids, in `stories`' order.
+    """A story run's stories: the blockers `selected` stacks on (`done`, or stale and in play), each with no
+    `blocked_by`, then `selected` with `blocked_by` their ids, in `stories`' order.
 
     A `selected` with no remaining subtask is `[selected]` with no `blocked_by`. Otherwise a blocker is kept when
-    `blocker_tips` would name its tip and that tip is in `local_tips`. Refuses nothing: run `blocker_tips` first. The
-    inputs are not changed.
+    `blocker_tips` would name its tip and that tip is in `local_tips`. Refuses nothing: run `blocker_tips` and
+    `unlanded_stale_blockers` first. The inputs are not changed.
     """
     if not remaining_subtasks(selected):
         return [replace(selected, blocked_by=[])]
     kept = [blocker for blocker in _stacked_on(_blockers(stories, selected)) if _tip(blocker, branch_prefix) in local_tips]
     return [*(replace(blocker, blocked_by=[]) for blocker in kept), replace(selected, blocked_by=[blocker.id for blocker in kept])]
+
+
+def unlanded_stale_blockers(
+    stories: Sequence[StoryPlan], selected: StoryPlan, *, branch_prefix: str, local_tips: Collection[str],
+) -> None:
+    """Refuse the stale, in-play blockers of `selected` whose tip `blocker_tips` names but `local_tips` does not hold.
+
+    A stale blocker's card is not `done`, so a missing tip does not mean its work has landed: `StoryBlockedError` names
+    every such blocker, in `stories`' order, and says its last subtask's branch is not local. A `selected` with no
+    remaining subtask, a `done` blocker and a blocker whose tip is local are never refused. The inputs are not changed.
+    """
+    if not remaining_subtasks(selected):
+        return
+    blockers = _blockers(stories, selected)
+    stale = _stale(blockers)
+    unlanded = [
+        blocker for blocker in _stacked_on(blockers)
+        if blocker.id in stale and blocker.status.lower() != "done" and _tip(blocker, branch_prefix) not in local_tips
+    ]
+    if unlanded:
+        raise StoryBlockedError(
+            selected.id, selected.title, [(blocker.id, blocker.title) for blocker in unlanded],
+            advice="every subtask is done but the story card is not, and its last subtask's branch is not a local "
+            "branch; set the card done by hand or restore the branch",
+        )
 
 
 def _blockers(stories: Sequence[StoryPlan], selected: StoryPlan) -> list[StoryPlan]:
