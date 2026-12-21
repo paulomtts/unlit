@@ -58,6 +58,12 @@ def test_a_blocked_story_names_each_blocker_and_keeps_their_ids(blockers, messag
     assert isinstance(error, ValueError)
 
 
+def test_a_blocked_story_ends_its_message_with_the_advice_given():
+    assert str(StoryBlockedError("s1", "S", [("b1", "B")], advice="set it done")) == (
+        'story "S" (s1) is blocked by "B" (b1) — set it done'
+    )
+
+
 def test_a_story_not_found_is_a_value_error_with_its_message():
     error = StoryNotFoundError("no story x")
     assert str(error) == "no story x"

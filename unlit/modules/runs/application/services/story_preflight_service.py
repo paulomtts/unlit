@@ -60,16 +60,17 @@ class StoryPreflightService:
         blocker cycle anywhere in the story's milestone; `CardShapeError`, with `assert_card_shape`'s text, when the
         story has a shape a run would plan wrongly, a misshapen sibling story being no refusal; `StoryBlockedError`,
         naming every open direct blocker, before any branch lookup; a `WorkflowStepError` of a done blocker's tip
-        lookup; then `ClaimedError`, the clock read once, when another run's live lease claims one of the story run's
-        keys.
+        lookup; `StoryBlockedError` for a stale direct blocker whose tip is not a local branch; then `ClaimedError`,
+        the clock read once, when another run's live lease claims one of the story run's keys.
 
         It then refreshes git once, its only side effect, letting `RepositoryBusyError` and `WorkflowStepError`
         propagate with the clock unread, then reads the clock once for the run's id, minted from the story's id, and
         its record: a `started` milestone run of the story's milestone, one story at a time, its `story_id` the story,
         with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit wait, checker
         (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when it is not
-        given). The plan holds the story last, after the done direct blockers whose tip is a local branch; a story out
-        of play plans nothing and one with nothing left to run plans no wave, and neither is refused. `resumed` is `None`.
+        given). The plan holds the story last, after the done or stale (`blocker_tips`) direct blockers whose tip is a
+        local branch; a story out of play plans nothing and one with nothing left to run plans no wave, and neither is
+        refused. `resumed` is `None`.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")

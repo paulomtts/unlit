@@ -1636,3 +1636,26 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
   run's entry and the run's default), `8fc5d45c` (a step's time limit).
 - **Milestone 5.** The replay need expect nothing.
+
+## A story run stacks on a blocker left open with every subtask done
+
+- **`am`.** `_story_plan` (`src/agent_manager/orchestrate.py`) judges a story run's blockers by their own status alone:
+  a blocker neither finished nor out of play is open and refuses the run with `StoryBlockedError`. A story whose every
+  subtask is done but whose card stayed `todo` or `in_progress` (its last subtask set `done` with `unlit update`, which
+  does not roll up, or a best-effort `mark_done` whose rollup was lost) blocks every story behind it, although the
+  stale-story re-roll a run makes before it drives would set it `done`: the refusal comes first.
+- **`unlit`.** A stale blocker (`stale_story_anchors`: not closed, no remaining subtask, a done subtask) counts as
+  `done` in `blocker_tips`: it is not open, and its last subtask's branch is its tip. When that tip is a local branch,
+  the blocker is in the story run's plan, and the run's stale-story re-roll sets its card `done` before any lane
+  drives. A stale blocker whose tip is not local is refused with `StoryBlockedError` (`unlanded_stale_blockers`),
+  which says its last subtask's branch is not local: its card is not `done`, so a missing tip does not mean its work
+  has landed, and the owner sets the card `done` by hand or restores the branch. Only a `done` or `merged` blocker
+  keeps the rule that a missing tip means its work has landed. A canceled or archived story is out of play, stale or
+  not, and never a blocker.
+- **Differs from.** `am` has no test of a stale blocker. The pins are
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_blocker_whose_every_subtask_is_done_is_not_open_and_gives_its_tip`,
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_stale_blocker_whose_tip_is_not_local_is_refused_naming_its_branch_and_a_done_one_is_not`,
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_is_rolled_up_and_stacked_on`
+  and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_run_is_refused`.
+- **Milestone 5.** The replay need expect nothing: no recording runs a story behind a stale blocker.

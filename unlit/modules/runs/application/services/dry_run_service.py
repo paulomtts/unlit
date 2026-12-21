@@ -60,7 +60,8 @@ class DryRunService:
         entries only. In this order, an earlier refusal winning: `ValueError` for a relative `root`, before the board
         is read; `BoardError` from the roots, read once; `StoryNotFoundError`; `BoardError` from the milestone's tree,
         read once; then what `StoryCensusService.story_census` raises (`CensusOrderError`, `DependencyCycleError`,
-        `CardShapeError` for the story alone, `StoryBlockedError` before any git, a `WorkflowStepError` of a lookup).
+        `CardShapeError` for the story alone, `StoryBlockedError` for an open blocker before any git, a
+        `WorkflowStepError` of a lookup, `StoryBlockedError` for a stale blocker whose tip is not a local branch).
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
