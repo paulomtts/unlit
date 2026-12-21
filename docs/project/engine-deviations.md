@@ -1646,8 +1646,11 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** `story_claims` (`unlit/modules/runs/application/logic/claim_keys.py`) is the story card, the card of
   each remaining subtask, then each of those subtasks' branches; never the milestone card. `milestone_claims` adds the
   card of every story it plans, right after the milestone card. So two story runs of one milestone run side by side,
-  while a milestone run (or a board run, which claims each milestone's keys) and any story run of that milestone
-  still refuse each other on the story card, even when the story has nothing left to run. Nothing else they share
+  while a milestone run (or a board run, which claims each milestone's keys) and a story run of every story the
+  milestone run plans still refuse each other on the story card, even when that story has nothing left to run. Two
+  stories are not claimed: a `canceled` or `archived` story, which the milestone run does not plan, and whose story run
+  plans nothing; and a story added after the milestone run started, since claims are fixed at the preflight, which the
+  running milestone run does not integrate. Nothing else they share
   needs the old key: each story has its own subtask branches and merged base, a story run never integrates, the start
   flush posts a comment once under the board's write lock, and a `worktree add` holds the repository's `git` lock.
 - **Differs from.** `am`'s `tests/test_orchestrate.py::test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467`,

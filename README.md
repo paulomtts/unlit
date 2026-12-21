@@ -566,12 +566,17 @@ with `ClaimedError` (exit code 3) before it writes anything. A claim ends with i
 |---|---|
 | `unlit run --card C` | `card:C` |
 | `unlit run --story S` | `card:S`, and the card and branch of every remaining subtask of `S`; not the milestone, no integrate branch |
-| `unlit run --milestone M` | `card:M`, every story of `M`, every remaining subtask, and `branch:<prefix>-integrate` |
+| `unlit run --milestone M` | `card:M`, every story the run plans, every remaining subtask, and `branch:<prefix>-integrate` |
 | `unlit run --board` | the claims of `--milestone` for each milestone it runs |
 | `unlit resume RUN_ID` | the same set as the run's kind, worked out again from the board |
 
-So two story runs of one milestone run side by side, while a milestone run and a story run of that milestone refuse
-each other. A subtask already `done`, and every subtask of a closed story, adds no claim.
+So two story runs of one milestone run side by side, while a milestone run refuses, and is refused by, a story run of
+any story it plans. A subtask already `done`, and every subtask of a closed story, adds no claim. Two stories are not
+claimed by a milestone run:
+
+- a `canceled` or `archived` story, which the run does not plan. A story run of it plans nothing and drives nothing.
+- a story added after the milestone run started: its claims are fixed when it starts. A story run of the new story
+  can run beside it, and the running milestone run does not integrate that story.
 
 ### The shape a run accepts
 

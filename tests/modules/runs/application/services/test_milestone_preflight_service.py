@@ -409,6 +409,7 @@ def test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_mileston
 
 @pytest.mark.parametrize("claim", [
     pytest.param(f"card:<{MILESTONE_TITLE}>", id="a live claim on the milestone card"),
+    pytest.param("card:<Story 1>", id="a live claim on a story card"),
     pytest.param("card:<Story 1 subtask 2>", id="a live claim on a remaining subtask"),
     pytest.param(f"branch:{INTEGRATE}", id="a live claim on the integration branch"),
 ])

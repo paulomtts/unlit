@@ -51,7 +51,7 @@ class StoryCensusService:
 
         `plan` is `story_census` and raises what it raises. `levels` are the plan's pending waves, none for a story
         with nothing to run; `tips` name `story` alone; `keys` are the story run's claim keys, never the integration
-        branch. A story the census dropped plans nothing and claims only the milestone and story cards.
+        branch and never the milestone card. A story the census dropped plans nothing and claims only its story card.
         """
         plan = self.story_census(tree, story, root=root, branch_prefix=branch_prefix)
         selected = plan.stories[-1] if plan.stories else StoryPlan(story.id, story.title, story.status, [], [])
