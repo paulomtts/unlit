@@ -80,7 +80,7 @@ class MilestonePreflightService:
         longer a child of the milestone; `CensusOrderError` or `DependencyCycleError` for a cycle; `CardShapeError`,
         with `assert_card_shape`'s text, for a misshapen story: a fresh run and a resumed milestone run judge every
         story of the milestone, a resumed story run its own story alone, a misshapen sibling being no refusal;
-        `StoryBlockedError` for a story it would run whose blocker in another milestone of the board is open, as
+        `StoryBlockedError` for a story it would run whose blocker outside its milestone is open, as
         `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a blocker reopened since; then
         `ClaimedError`, the clock read once, when another run's live lease claims one of the run's keys (a resume's own
         claims are never a conflict).

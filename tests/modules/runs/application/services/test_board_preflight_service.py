@@ -27,6 +27,7 @@ from unlit.modules.runs.domain.errors import (
     ClaimedError,
     DependencyCycleError,
     MilestoneBlockersError,
+    StoryBlockedError,
     WorkflowStepError,
 )
 from unlit.modules.runs.domain.preflight import BoardPreflight
@@ -283,6 +284,26 @@ def test_each_board_problem_is_refused_before_the_claim_check(make, overrides, e
     every_card_held(w)
 
     assert named(match, w) in str(refused(w, error, **overrides))
+
+
+@pytest.mark.parametrize("call", [preflight, read])
+def test_a_story_blocked_by_an_open_story_of_a_milestone_run_beside_it_is_refused(call):
+    w = a_board(a_milestone(1), a_milestone(2), edges=[("Story 2", "Story 1")])
+
+    error = refused(w, StoryBlockedError, call)
+
+    assert (error.story_id, error.blockers, str(error).endswith("— they are in another milestone; run them first")) == (
+        w.ids["Story 2"], (w.ids["Story 1"],), True,
+    )
+
+
+@pytest.mark.parametrize("status", [None, "done"], ids=["an open blocker milestone", "a done blocker milestone"])
+def test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused(status):
+    w = a_board(a_milestone(1, status=status), a_milestone(2, ["Milestone 1"]), edges=[("Story 2", "Story 1")])
+
+    pre = read(w)
+
+    assert ids(pre.milestones) == [milestone(w, n) for n in ((2,) if status else (1, 2))]
 
 
 def test_a_cycle_is_refused_before_two_blockers():

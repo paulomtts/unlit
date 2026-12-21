@@ -31,7 +31,7 @@ class StoryCensusService:
         blocker cycle anywhere in it, even one `story` is not part of. Then `CardShapeError`, with `assert_card_shape`'s
         text, when `story` alone has a shape a run would plan wrongly, a misshapen sibling being no refusal. A `story`
         the census dropped (out of play) gives no stories and asks no git. An open blocker is `StoryBlockedError` before
-        any git: one of `tree` first, then one in another milestone of `roots`, the board's root cards, as
+        any git: one of `tree` first, then one outside it among `roots`, the board's root cards, as
         `assert_no_open_outside_blockers` judges it. Then each done blocker's tip is looked up once, in order, as
         `refs/heads/<tip>` in the repository at `root`, so only a local branch counts; a blocker whose tip is not local
         is dropped, and a `WorkflowStepError` of the lookup propagates. The stories are the kept blockers, each with no

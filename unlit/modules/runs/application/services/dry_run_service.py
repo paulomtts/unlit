@@ -36,8 +36,8 @@ class DryRunService:
         `root`, both before the board is read; `BoardError` from the roots, read once; `MilestoneNotFoundError`;
         `BoardError` from the milestone's tree, read once; `CensusOrderError` for a sibling cycle;
         `DependencyCycleError` for a blocker cycle; `CardShapeError` when any story of the milestone is misshapen, every
-        problem of the milestone in the one message; `StoryBlockedError` for a story it would run whose blocker in another
-        milestone is open, as `assert_no_open_outside_blockers` judges it. Git is never asked.
+        problem of the milestone in the one message; `StoryBlockedError` for a story it would run whose blocker outside
+        the milestone is open, as `assert_no_open_outside_blockers` judges it. Git is never asked.
         """
         if max_concurrent < 1:
             raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")

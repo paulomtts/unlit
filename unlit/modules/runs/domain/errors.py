@@ -10,7 +10,8 @@ class StoryNotFoundError(ValueError):
 
 
 class StoryBlockedError(ValueError):
-    """A story run refused because a direct blocker of the story is still open.
+    """A run, fresh or resumed, of a story or of a milestone or board holding it, refused because a direct blocker of
+    the story is still open.
 
     `blockers` are `(id, title)` pairs; only their ids are kept, as `blockers`, in the order given. The message ends
     with `advice`.

@@ -527,6 +527,7 @@ def test_a_story_with_nothing_to_run_previews_no_level(story_status, subtask_sta
 @pytest.mark.parametrize("preview", [
     pytest.param(lambda w: milestone_preview(w, "<Milestone 2>"), id="a milestone preview"),
     pytest.param(lambda w: a_story_preview(w, "<Story 2>"), id="a story preview"),
+    pytest.param(board_preview, id="a board preview"),
 ])
 def test_a_preview_refuses_an_open_blocker_in_another_milestone(preview):
     w = milestones(a_milestone(1), [
