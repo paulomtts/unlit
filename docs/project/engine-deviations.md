@@ -1646,14 +1646,18 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   the board's root cards the preflight already holds. A story the run would dispatch whose direct blocker is a card
   outside its milestone that still holds it back refuses the run with `StoryBlockedError`. Its message ends "they are
   in another milestone; run them first" when every such blocker sits under a root card, else "they are outside this
-  milestone; run them first". A blocker is read as the board reads it: it no longer holds back when it or an ancestor
-  is `canceled` or `archived`, when it is `done` or `merged`, or when it has children and each of them no longer
-  holds back. An id naming no card of the board is still ignored.
+  milestone; run them first". A blocker is read as the board reads it: it no longer holds back when it is `done`,
+  `merged`, `canceled` or `archived`, or when it has children and each of them no longer holds back; an ancestor's
+  status is not read, so a `todo` card under a canceled milestone still holds back, as the board shows its dependent
+  `blocked`. The alternative, a blocker inheriting out of play from a canceled or archived ancestor as the census
+  does, was rejected: the run would start a story the board still shows blocked. An id naming no card of the board is
+  still ignored.
 - **Where it is judged.** A fresh or resumed milestone run, a fresh or resumed story run, the milestone and story dry
   runs, and the board preflight and board dry run, each before any write. The board judges every open milestone up
-  front, so its preview and its run agree; a blocker under a milestone the judged one waits for through `blocked_by`,
-  directly or not, is not judged there, since the board runs that milestone first and runs the judged one only once
-  it ended `done`.
+  front, so its preview and its run agree; a blocker under an open milestone the judged one waits for through
+  `blocked_by`, directly or through other open milestones, is not judged there, since the board runs that milestone
+  first and runs the judged one only once it ended `done`. A milestone that is not open is never waited for, so an
+  open story under a milestone marked `done` or `merged` by hand still refuses its dependents.
 - **Not built.** A board run does not order milestones by blocks between their stories: two milestones the board would
   run side by side, one with a story blocked by an open story of the other, refuse the board run. Ordering board
   milestones by story-level blocks is a design the owner has not asked for; until then, add a milestone-level block
@@ -1672,7 +1676,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `test_milestone_preflight_service.py::test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git`,
   `test_story_preflight_service.py::test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind`,
   `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_milestone_run_beside_it_is_refused`,
-  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused` and
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_closed_milestone_it_names_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_a_milestone_it_waits_for_through_another_is_not_refused` and
   `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
   `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
 - **Commit.** Branch `fix/plan-cross-milestone-blocks`.

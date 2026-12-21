@@ -52,9 +52,9 @@ class BoardPreflightService:
         for the first open milestone in level order whose stories are misshapen, or `CensusOrderError` for a cycle
         among a judged story's subtasks, a milestone that is not open never being judged; `StoryBlockedError` for the
         first open milestone in level order with a story it would run whose blocker elsewhere on the board is open, as
-        `assert_no_open_outside_blockers` judges it, the milestones it waits for through `blocked_by`, directly or not,
-        never judged; then, only when a milestone is open, `ClaimedError`, the clock read once, when another run's
-        live lease holds one of the open milestones' claim keys, asked in level order.
+        `assert_no_open_outside_blockers` judges it, the open milestones it waits for through `blocked_by`, directly or
+        through other open milestones, never judged; then, only when a milestone is open, `ClaimedError`, the clock
+        read once, when another run's live lease holds one of the open milestones' claim keys, asked in level order.
 
         `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
@@ -99,7 +99,7 @@ class BoardPreflightService:
             assert_card_shape(card)
         for card in milestones:
             assert_no_open_outside_blockers(
-                all_roots, card, flatten_milestone(card).stories, waits_for=_waited_for(card, all_roots),
+                all_roots, card, flatten_milestone(card).stories, waits_for=_waited_for(card, milestones),
             )
         return BoardPreflight(
             root=root,
@@ -115,8 +115,8 @@ class BoardPreflightService:
         )
 
 
-def _waited_for(card: CardNode, roots: list[CardNode]) -> set[str]:
-    by_id = {root.id: root for root in roots}
+def _waited_for(card: CardNode, milestones: list[CardNode]) -> set[str]:
+    by_id = {milestone.id: milestone for milestone in milestones}
     waited: set[str] = set()
     pending = list(card.blocked_by)
     while pending:

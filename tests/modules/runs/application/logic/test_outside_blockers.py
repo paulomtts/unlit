@@ -47,10 +47,13 @@ def test_an_open_root_card_as_blocker_is_named_outside_the_milestone():
     )
 
 
-def test_a_blocker_under_a_canceled_ancestor_is_out_of_play():
+def test_a_todo_blocker_under_a_canceled_ancestor_still_refuses_as_the_board_shows_it():
     elsewhere = a_card("m2", "canceled", [a_card("m2-s", "todo", [a_card("m2-t")])])
 
-    judged(a_root("m1"), elsewhere, ["m2-s", "m2-t"])
+    with pytest.raises(StoryBlockedError) as raised:
+        judged(a_root("m1"), elsewhere, ["m2-s", "m2-t"])
+
+    assert raised.value.blockers == ("m2-s", "m2-t")
 
 
 @pytest.mark.parametrize("blocked_by", [["m2-s"], ["m2"]], ids=["the story", "its milestone"])

@@ -306,6 +306,26 @@ def test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused
     assert ids(pre.milestones) == [milestone(w, n) for n in ((2,) if status else (1, 2))]
 
 
+@pytest.mark.parametrize("status", ["done", "merged"])
+def test_a_story_blocked_by_an_open_story_of_a_closed_milestone_it_names_is_refused(status):
+    w = a_board(
+        [CardSeed("Milestone 1", status=status), *a_milestone(1)[1:]], a_milestone(2, ["Milestone 1"]),
+        edges=[("Story 2", "Story 1")],
+    )
+
+    error = refused(w, StoryBlockedError, read)
+
+    assert (error.story_id, error.blockers) == (w.ids["Story 2"], (w.ids["Story 1"],))
+
+
+def test_a_story_blocked_by_a_story_of_a_milestone_it_waits_for_through_another_is_not_refused():
+    w = a_board(
+        a_milestone(1), a_milestone(2, ["Milestone 1"]), a_milestone(3, ["Milestone 2"]), edges=[("Story 3", "Story 1")],
+    )
+
+    assert ids(read(w).milestones) == [milestone(w, n) for n in (1, 2, 3)]
+
+
 def test_a_cycle_is_refused_before_two_blockers():
     w = a_board(
         a_milestone(1), a_milestone(2), a_milestone(3, ["Milestone 1", "Milestone 2"]),
