@@ -1636,3 +1636,18 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
   run's entry and the run's default), `8fc5d45c` (a step's time limit).
 - **Milestone 5.** The replay need expect nothing.
+
+## A story run does not stack on a done blocker the base branch already holds
+
+- **`am`.** A story run keeps a `done` blocker whenever its tip is a local branch (`stack_bases` in
+  `src/agent_manager/orchestrate.py`): the story is cut from that tip even when the blocker was merged into
+  `--base-branch` by hand and the base has moved on, so the story's merge conflicts with the base's later fixes.
+- **`unlit`.** `StoryCensusService.story_census` also asks `git merge-base --is-ancestor refs/heads/<tip> <base>` for
+  each local tip; a tip the base already holds drops the blocker, and the story is cut from the base branch. A tip the
+  base does not hold, or a check git cannot answer, keeps the blocker and the story still stacks on its tip.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193`
+  only for a tip inside the base; no recording has one. The pins are
+  `tests/modules/runs/application/services/test_story_census_service.py::test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base`
+  and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`.
+- **Milestone 5.** The replay need expect nothing.

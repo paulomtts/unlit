@@ -14,7 +14,9 @@ from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
     Wired,
+    a_tip,
     added,
+    ancestry,
     blocked_into_a_cycle,
     events,
     git,
@@ -650,11 +652,10 @@ def test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story():
         w.ids[title] for title in ("Story 1", "Story 2", "Story 2 subtask 1", "Story 2 subtask 2")
     )
     first, last = branch_of(w, "Story 2 subtask 1"), branch_of(w, "Story 2 subtask 2")
-    tip = branch_of(w, "Story 1 subtask 2")
-    git(REPO, "branch", tip, "main")
+    tip = a_tip(branch_of(w, "Story 1 subtask 2"))
     loaded = an_escalated_run(w, story_id=selected)
 
-    pre = accepted(w, ran=[lookup(tip)])
+    pre = accepted(w, ran=[lookup(tip), ancestry(tip)])
 
     assert (
         edges(pre.plan), wave_ids(pre.levels), pre.levels[0][0].bases, pre.tips, pre.keys, pre.run_id, pre.resumed,

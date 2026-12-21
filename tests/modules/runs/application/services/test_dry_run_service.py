@@ -15,7 +15,9 @@ from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
     Wired,
+    a_tip,
     added,
+    ancestry,
     blocked_into_a_cycle,
     git,
     under_id,
@@ -174,13 +176,14 @@ def trail(w: Wired) -> tuple[object, ...]:
 
 
 @contextmanager
-def leaving_nothing(w: Wired, *, looked_up: Sequence[str] = ()) -> Iterator[None]:
+def leaving_nothing(w: Wired, *, looked_up: Sequence[str] = (), checked: Sequence[str] = ()) -> Iterator[None]:
     """The block must leave `w`'s trail as it was, read no clock, and run no `git` but one lookup of each branch of
-    `looked_up`, in order."""
+    `looked_up`, in order, then one ancestry check against `main` of each branch of `checked`, in order."""
     before, reads = trail(w), w.fakes.clock.reads
     with traced() as started:
         yield
-    assert (started, w.fakes.clock.reads - reads) == ([lookup(branch) for branch in looked_up], 0)
+    expected = [*(lookup(branch) for branch in looked_up), *(ancestry(branch) for branch in checked)]
+    assert (started, w.fakes.clock.reads - reads) == (expected, 0)
     assert trail(w) == before
 
 
@@ -459,10 +462,11 @@ def test_a_story_preview_roots_the_story_where_the_real_run_would(blocker_status
     w = a_blocked_story(blocker_status)
     tip = tip_of(w, "a1: rows")
     if tip_exists:
-        git(REPO, "branch", tip, "main")
+        a_tip(tip)
     root = tip if rooted_on_tip else "main"
+    checked = [tip] if looked_up and tip_exists else []
 
-    with leaving_nothing(w, looked_up=[tip] if looked_up else []):
+    with leaving_nothing(w, looked_up=[tip] if looked_up else [], checked=checked):
         answer = a_story_preview(w)
 
     assert answer == {
@@ -489,10 +493,10 @@ def test_a_story_preview_roots_on_a_merged_base_for_two_done_blockers():
     ])
     tips = [tip_of(w, "a1: rows"), tip_of(w, "b1: cells")]
     for tip in tips:
-        git(REPO, "branch", tip, "main")
+        a_tip(tip)
     base = merged_base_of(w, "Story S: cols")
 
-    with leaving_nothing(w, looked_up=tips):
+    with leaving_nothing(w, looked_up=tips, checked=tips):
         answer = a_story_preview(w)
 
     (level,) = answer["levels"]

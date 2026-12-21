@@ -15,12 +15,12 @@ from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 class StoryCensusService:
     """Cuts a milestone's census to one story and the done blockers it stacks on; through `WorkflowSteps` it asks only
-    whether a done blocker's tip is a local branch, and it writes nothing."""
+    whether a done blocker's tip is a local branch and whether the base branch already holds it, and it writes nothing."""
 
     def __init__(self, steps: WorkflowSteps) -> None:
         self._steps = steps
 
-    def story_census(self, tree: CardNode, story: CardNode, *, root: Path, branch_prefix: str) -> Census:
+    def story_census(self, tree: CardNode, story: CardNode, *, root: Path, base_branch: str, branch_prefix: str) -> Census:
         """A story run's census: `tree`'s, cut to `story`, a child of `tree`, and the done blockers it stacks on.
 
         `tree`'s census is taken whole first: `CensusOrderError` for a sibling cycle, `DependencyCycleError` for a
@@ -29,7 +29,10 @@ class StoryCensusService:
         the census dropped (out of play) gives no stories and asks no git. An open blocker is `StoryBlockedError` before
         any git. Then each done blocker's tip is looked up once, in order, as `refs/heads/<tip>` in the repository at
         `root`, so only a local branch counts; a blocker whose tip is not local is dropped, and a `WorkflowStepError` of
-        the lookup propagates. The stories are the kept blockers, each with no `blocked_by`, then `story` blocked by them.
+        the lookup propagates. Then each local tip is asked once, in the same order, whether it is an ancestor of
+        `base_branch` (`merge-base --is-ancestor`); one that is is dropped too, since the base already holds its work,
+        and a check git cannot answer keeps the blocker. The stories are the kept blockers, each with no `blocked_by`,
+        then `story` blocked by them.
         """
         full = flatten_milestone(tree)
         assert_no_blocker_cycles(full.stories)
@@ -38,10 +41,14 @@ class StoryCensusService:
         if selected is None:
             return Census(full.milestone_title, [])
         tips = blocker_tips(full.stories, selected, branch_prefix=branch_prefix)
-        local = {tip for tip in dict.fromkeys(tips) if self._steps.ref_exists(root, f"refs/heads/{tip}")}
+        local = [tip for tip in dict.fromkeys(tips) if self._steps.ref_exists(root, f"refs/heads/{tip}")]
+        unmerged = {
+            tip for tip in local
+            if self._steps.run_git(root, ("merge-base", "--is-ancestor", f"refs/heads/{tip}", base_branch)) is None
+        }
         return Census(
             full.milestone_title,
-            restricted_stories(full.stories, selected, branch_prefix=branch_prefix, local_tips=local),
+            restricted_stories(full.stories, selected, branch_prefix=branch_prefix, local_tips=unmerged),
         )
 
     def story_plan(
@@ -53,7 +60,7 @@ class StoryCensusService:
         with nothing to run; `tips` name `story` alone; `keys` are the story run's claim keys, never the integration
         branch. A story the census dropped plans nothing and claims only the milestone and story cards.
         """
-        plan = self.story_census(tree, story, root=root, branch_prefix=branch_prefix)
+        plan = self.story_census(tree, story, root=root, base_branch=base_branch, branch_prefix=branch_prefix)
         selected = plan.stories[-1] if plan.stories else StoryPlan(story.id, story.title, story.status, [], [])
         levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
         tips = [

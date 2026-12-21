@@ -66,7 +66,9 @@ class DryRunService:
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
         match = find_story(self._board.roots(repo_dir=root), story)
         tree = self._board.tree(match.milestone.id, repo_dir=root)
-        plan = self._census.story_census(tree, match.story, root=root, branch_prefix=branch_prefix)
+        plan = self._census.story_census(
+            tree, match.story, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
+        )
         preview = compute_dry_run_plan(
             plan.stories, repo_dir=root, branch_prefix=branch_prefix, base_branch=base_branch, max_concurrent=1,
         )

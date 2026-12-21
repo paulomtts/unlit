@@ -9,6 +9,7 @@ from tests.modules.runs.application.wired import (
     CardSeed,
     Wired,
     a_repository,
+    a_tip,
     added,
     blocked_into_a_cycle,
     git,
@@ -61,7 +62,7 @@ def census_of(w: Wired, title: str, root: Path = REPO) -> Census:
     board = w.app.ports.runs.board
     return StoryCensusService(w.app.ports.runs.steps).story_census(
         board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO), board.tree(w.ids[title], repo_dir=REPO), root=root,
-        branch_prefix=PREFIX,
+        base_branch="main", branch_prefix=PREFIX,
     )
 
 
@@ -80,10 +81,14 @@ def branch_of(w: Wired, title: str) -> str:
 
 
 def branched(w: Wired, title: str) -> str:
-    """The branch of the subtask `title`, made in `REPO` at `main`."""
-    tip = branch_of(w, title)
-    git(REPO, "branch", tip, "main")
-    return tip
+    """The branch of the subtask `title`, cut in `REPO` from `main` with one commit `main` does not hold."""
+    return a_tip(branch_of(w, title))
+
+
+def merged_into_main(tip: str) -> None:
+    """`tip` merged into `main` in `REPO`, then one more commit on `main`, as a later fix round."""
+    git(REPO, "merge", "-q", "--no-ff", "-m", f"merge {tip}", tip)
+    git(REPO, "commit", "-q", "--allow-empty", "-m", "a later fix round")
 
 
 def edges(census: Census) -> list[tuple[str, list[str]]]:
@@ -118,6 +123,15 @@ def test_a_done_blocker_whose_tip_is_local_is_kept_with_no_edges_and_the_story_s
 
     blocker, selected = w.ids["Story 1"], w.ids["Story 3"]
     assert (cut.milestone_title, edges(cut)) == (MILESTONE_TITLE, [(blocker, []), (selected, [blocker])])
+
+
+def test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base():
+    w = a_board(story(1, subtasks=2, status="done"), story(2, subtasks=2, blocked_by=[1]))
+    merged_into_main(branched(w, "Story 1 subtask 2"))
+
+    plan, levels, _, _ = plan_of(w, "Story 2")
+
+    assert (edges(plan), levels[0][0].bases[w.ids["Story 2 subtask 1"]]) == ([(w.ids["Story 2"], [])], "main")
 
 
 @pytest.mark.parametrize("status", ["canceled", "archived"])

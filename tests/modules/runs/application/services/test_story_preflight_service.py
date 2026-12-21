@@ -11,7 +11,9 @@ from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
     Wired,
+    a_tip,
     added,
+    ancestry,
     blocked_into_a_cycle,
     events,
     git,
@@ -97,10 +99,8 @@ def branch_of(w: Wired, title: str) -> str:
 
 
 def branched(w: Wired, title: str) -> str:
-    """The branch of the subtask `title`, made in `REPO` at `main`."""
-    branch = branch_of(w, title)
-    git(REPO, "branch", branch, "main")
-    return branch
+    """The branch of the subtask `title`, cut in `REPO` from `main` with one commit `main` does not hold."""
+    return a_tip(branch_of(w, title))
 
 
 def held(w: Wired, *claims: str) -> None:
@@ -198,7 +198,7 @@ def census_of(w: Wired, n: int) -> Census:
     ports = w.app.ports.runs
     return StoryCensusService(ports.steps).story_census(
         ports.board.tree(w.ids[MILESTONE], repo_dir=REPO), ports.board.tree(card(w, n), repo_dir=REPO), root=REPO,
-        branch_prefix=PREFIX,
+        base_branch="main", branch_prefix=PREFIX,
     )
 
 
@@ -484,7 +484,7 @@ def test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_i
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
-        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), *REFRESH],
+        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), ancestry(tip), *REFRESH],
     )
 
 
@@ -500,7 +500,7 @@ def test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base():
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(earlier, []), (later, []), (selected, [earlier, later])],
         RootPlan("merged", base_branch_name(PREFIX, pre.plan.stories[-1]), (earlier, later)),
-        [lookup(tip_earlier), lookup(tip_later), *REFRESH],
+        [lookup(tip_earlier), lookup(tip_later), ancestry(tip_earlier), ancestry(tip_later), *REFRESH],
     )
 
 
@@ -535,7 +535,8 @@ def test_only_kept_blockers_count_toward_a_merged_base():
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
-        [(kept, []), (selected, [kept])], RootPlan("tip", tip, (kept,)), [lookup(tip), lookup(gone), *REFRESH],
+        [(kept, []), (selected, [kept])], RootPlan("tip", tip, (kept,)),
+        [lookup(tip), lookup(gone), ancestry(tip), *REFRESH],
     )
 
 

@@ -125,6 +125,18 @@ def a_repository(
     return REPO
 
 
+def a_tip(name: str) -> str:
+    """The branch `name`, cut in `REPO` from `main` with one commit `main` does not hold, `REPO` left on `main`."""
+    _branch(name, "main", [f"tip {name}"])
+    git(REPO, "checkout", "-q", "main")
+    return name
+
+
+def ancestry(tip: str, base: str = "main") -> list[str]:
+    """The arguments of the `git` that asks whether the local branch `tip` is an ancestor of `base`."""
+    return ["-C", str(REPO), "merge-base", "--is-ancestor", f"refs/heads/{tip}", base]
+
+
 def _template() -> Path:
     if not TEMPLATE.exists():
         building = TEMPLATE.with_name(f"{TEMPLATE.name}-building")
