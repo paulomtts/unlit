@@ -174,7 +174,6 @@ def test_story_plan_names_only_its_story_in_tips_and_claims_no_integration_branc
         tip,
         [{"story": selected, "tip": branch_of(w, "Story 2 subtask 2")}],
         [
-            f"card:{w.ids[MILESTONE_TITLE]}",
             f"card:{selected}",
             f"card:{s1}",
             f"card:{s2}",
@@ -184,14 +183,12 @@ def test_story_plan_names_only_its_story_in_tips_and_claims_no_integration_branc
     )
 
 
-def test_story_plan_of_an_out_of_play_story_claims_its_milestone_and_story_cards_only():
+def test_story_plan_of_an_out_of_play_story_claims_its_story_card_only():
     w = a_board(story(1, status="canceled"))
 
     plan, levels, tips, keys = plan_of(w, "Story 1", root=PLAIN)
 
-    assert (plan, levels, tips, keys) == (
-        Census(MILESTONE_TITLE, []), [], [], [f"card:{w.ids[MILESTONE_TITLE]}", f"card:{w.ids['Story 1']}"],
-    )
+    assert (plan, levels, tips, keys) == (Census(MILESTONE_TITLE, []), [], [], [f"card:{w.ids['Story 1']}"])
 
 
 def test_a_misshapen_story_is_refused_before_any_git():

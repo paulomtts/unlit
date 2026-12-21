@@ -363,7 +363,7 @@ def test_a_finished_story_has_nothing_to_run_and_claims_only_its_cards(status, s
 
     assert (seeded["Story 1"], seeded["Story 1 subtask 2"]) == (status, subtask_status)
     assert (pre.levels, [each.id for each in pre.plan.stories], pre.keys, started) == (
-        [], [selected], [card_claim(w.ids[MILESTONE]), card_claim(selected)], REFRESH,
+        [], [selected], [card_claim(selected)], REFRESH,
     )
 
 
@@ -375,21 +375,21 @@ def test_an_out_of_play_story_plans_nothing_and_still_records_its_story(status):
     pre, started = preflighted(w, selected)
 
     assert (pre.plan, pre.levels, pre.tips, pre.keys, pre.run_record.config.story_id, started) == (
-        Census(MILESTONE, []), [], [], [card_claim(w.ids[MILESTONE]), card_claim(selected)], selected, REFRESH,
+        Census(MILESTONE, []), [], [], [card_claim(selected)], selected, REFRESH,
     )
 
 
 def test_the_keys_are_the_story_claims_and_never_the_integration_branch():
     w = a_chained_story()
-    milestone, subtasks = w.ids[MILESTONE], ("Story 1 subtask 1", "Story 1 subtask 2")
+    subtasks = ("Story 1 subtask 1", "Story 1 subtask 2")
 
     pre = preflight(w, card(w, 1))
 
     assert (
-        pre.keys, pre.keys == story_claims(milestone, pre.plan.stories[-1], PREFIX), f"branch:{PREFIX}-integrate" in pre.keys,
+        pre.keys, pre.keys == story_claims(pre.plan.stories[-1], PREFIX), f"branch:{PREFIX}-integrate" in pre.keys,
     ) == (
         [
-            f"card:{milestone}", f"card:{card(w, 1)}", *(f"card:{w.ids[title]}" for title in subtasks),
+            f"card:{card(w, 1)}", *(f"card:{w.ids[title]}" for title in subtasks),
             *(f"branch:{branch_of(w, title)}" for title in subtasks),
         ],
         True,
@@ -398,7 +398,7 @@ def test_the_keys_are_the_story_claims_and_never_the_integration_branch():
 
 
 @pytest.mark.parametrize("key_of", [
-    pytest.param(lambda w: card_claim(w.ids[MILESTONE]), id="the milestone card"),
+    pytest.param(lambda w: card_claim(card(w, 1)), id="the story card"),
     pytest.param(lambda w: card_claim(w.ids["Story 1 subtask 2"]), id="a subtask card"),
     pytest.param(lambda w: branch_claim(branch_of(w, "Story 1 subtask 1")), id="a subtask branch"),
 ])
@@ -420,6 +420,15 @@ def test_a_live_claim_on_a_sibling_storys_cards_does_not_refuse_the_story():
 
     assert (pre.run_id, started) == (mint_run_id(card(w, 1), NOW), REFRESH)
     refused(w, ClaimedError, card(w, 2), reads=STORE_READS + 1)
+
+
+def test_a_live_claim_on_the_milestone_card_alone_does_not_refuse_the_story():
+    w = a_board(story(1, subtasks=2), story(2))
+    held(w, card_claim(w.ids[MILESTONE]))
+
+    pre, started = preflighted(w, card(w, 1))
+
+    assert (card_claim(w.ids[MILESTONE]) in pre.keys, pre.run_id, started) == (False, mint_run_id(card(w, 1), NOW), REFRESH)
 
 
 def test_a_story_run_refreshes_git_once_after_every_refusal_then_builds_its_record():

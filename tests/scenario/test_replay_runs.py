@@ -82,6 +82,16 @@ LEFT_NOTE = re.compile(r"card 03\.5\.9\.[2-7], ")
 DEVIATION_LINK = re.compile(r"\(\.\./engine-deviations\.md#(?P<anchor>[^)\s]+)\)")
 """A link from the replay map into a section of `engine-deviations.md`."""
 
+STORY_BOARD = {"before": [
+    {"id": "<uuid:1>", "parent_id": None, "status": "todo", "blocked_by": []},
+    {"id": "<uuid:2>", "parent_id": "<uuid:1>", "status": "todo", "blocked_by": ["<uuid:3>"]},
+    {"id": "<uuid:3>", "parent_id": "<uuid:1>", "status": "Done", "blocked_by": []},
+    {"id": "<uuid:4>", "parent_id": "<uuid:1>", "status": "Canceled", "blocked_by": []},
+    {"id": "<uuid:5>", "parent_id": "<uuid:3>", "status": "todo", "blocked_by": []},
+    {"id": "<uuid:6>", "parent_id": "<uuid:2>", "status": "todo", "blocked_by": []},
+]}
+"""A recorded board: milestone 1, its live stories 3 then 2 (2 waits on 3), story 4 out of play, subtasks 5 and 6."""
+
 CI = REPOSITORY / ".github" / "workflows" / "ci.yml"
 """The repository's CI workflow."""
 
@@ -364,6 +374,38 @@ def dry_run_body(scenario: str, dry_run: dict, label: str = CARD_SHAPE_LABEL) ->
         pytest.param("escalated-resume", "(found: <uuid:3>=done); `unlit status <run:2>` shows the run as it stands",
                      "(found: <uuid:3>=done); `unlit status <run:2>` shows the run as it stands",
                      id="escalated-resume-leaves-a-done-run"),
+        pytest.param("story-cards-claimed",
+                     {"board": STORY_BOARD, "events": [{"claims": ["card:<uuid:1>", "card:<uuid:5>", "branch:m3-integrate"]}]},
+                     {"board": STORY_BOARD, "events": [{"claims": [
+                         "card:<uuid:1>", "card:<uuid:3>", "card:<uuid:2>", "card:<uuid:5>", "branch:m3-integrate",
+                     ]}]},
+                     id="story-cards-claimed-adds-every-live-story-to-a-milestone-run-in-census-order"),
+        pytest.param("story-cards-claimed",
+                     {"board": STORY_BOARD, "control": {"lease": None, "requests": [], "claims": [
+                         "branch:m3-integrate", "card:<uuid:1>", "card:<uuid:5>",
+                     ]}},
+                     {"board": STORY_BOARD, "control": {"lease": None, "requests": [], "claims": [
+                         "branch:m3-integrate", "card:<uuid:1>", "card:<uuid:2>", "card:<uuid:3>", "card:<uuid:5>",
+                     ]}},
+                     id="story-cards-claimed-keeps-a-status-control-block-sorted"),
+        pytest.param("story-cards-claimed",
+                     {"board": STORY_BOARD, "events": [
+                         {"claims": ["card:<uuid:1>", "card:<uuid:2>", "card:<uuid:6>", "branch:m3/task-b"]},
+                         {"claims": ["card:<uuid:6>"]},
+                     ]},
+                     {"board": STORY_BOARD, "events": [
+                         {"claims": ["card:<uuid:2>", "card:<uuid:6>", "branch:m3/task-b"]}, {"claims": ["card:<uuid:6>"]},
+                     ]},
+                     id="story-cards-claimed-drops-the-milestone-from-a-story-run-and-leaves-a-card-run"),
+        pytest.param("story-cards-claimed",
+                     {"board": {"before": [], "after": STORY_BOARD["before"]},
+                      "events": [{"claims": ["card:<uuid:1>", "branch:m3-integrate"]}]},
+                     {"board": {"before": [], "after": STORY_BOARD["before"]},
+                      "events": [{"claims": ["card:<uuid:1>", "card:<uuid:3>", "card:<uuid:2>", "branch:m3-integrate"]}]},
+                     id="story-cards-claimed-reads-a-card-made-after-the-board-was-first-read"),
+        pytest.param("story-cards-claimed", {"events": [{"claims": ["card:<uuid:1>"]}]},
+                     {"events": [{"claims": ["card:<uuid:1>"]}]},
+                     id="story-cards-claimed-leaves-a-value-with-no-board"),
     ],
 )
 def test_each_expectation_rewrites_only_its_form(name, before, after):

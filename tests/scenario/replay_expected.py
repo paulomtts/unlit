@@ -390,6 +390,60 @@ def _escalated_resume(value: object) -> object:
     return comment(rewritten)
 
 
+OUT_OF_PLAY = frozenset({"canceled", "archived"})
+"""The statuses, in any case, that keep a card out of a run's plan."""
+
+
+def _live_stories(board: list[dict], milestone: str) -> list[str]:
+    stories = [card for card in board if card.get("parent_id") == milestone and card["status"].lower() not in OUT_OF_PLAY]
+    ids = [card["id"] for card in stories]
+    waiting = {card["id"]: {blocker for blocker in card.get("blocked_by") or [] if blocker in ids} for card in stories}
+    ordered: list[str] = []
+    while waiting:
+        ready = next(card for card in ids if card in waiting and not waiting[card] - set(ordered))
+        ordered.append(ready)
+        del waiting[ready]
+    return ordered
+
+
+def _story_cards_claimed(value: object) -> object:
+    if not isinstance(value, dict) or not isinstance(value.get("board"), dict):
+        return value
+    before = value["board"].get("before") or []
+    seen = {card["id"] for card in before}
+    board = [*before, *(card for card in value["board"].get("after") or [] if card["id"] not in seen)]
+    milestones = {card["id"] for card in board if card.get("parent_id") is None}
+
+    def milestone_of(key: str) -> str | None:
+        card = key.removeprefix("card:")
+        return card if key.startswith("card:") and card in milestones else None
+
+    def with_stories(key: str) -> list[str]:
+        milestone = milestone_of(key)
+        return [key] if milestone is None else [key, *(f"card:{story}" for story in _live_stories(board, milestone))]
+
+    def claims(keys: list[str], sort: bool) -> list[str]:
+        if any(key.startswith("branch:") and key.endswith("-integrate") for key in keys):
+            grown = [each for key in keys for each in with_stories(key)]
+        else:
+            grown = [key for key in keys if milestone_of(key) is None]
+        unique = list(dict.fromkeys(grown))
+        return sorted(unique) if sort else unique
+
+    def walk(item: object) -> object:
+        if isinstance(item, list):
+            return [walk(each) for each in item]
+        if not isinstance(item, dict):
+            return item
+        rebuilt = {key: walk(each) for key, each in item.items()}
+        found = rebuilt.get("claims")
+        if isinstance(found, list) and found and all(isinstance(key, str) for key in found):
+            rebuilt["claims"] = claims(found, set(rebuilt) == {"lease", "requests", "claims"})
+        return rebuilt
+
+    return {key: item if key == "board" else walk(item) for key, item in value.items()}
+
+
 EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("run-tree", "the-run-tree-lies-in-unlits-data-folder", _in_strings(_run_tree)),
     Expectation("iso-datetime", "every-datetime-prints-as-iso-8601-with-a-t", _iso_datetimes),
@@ -410,6 +464,9 @@ EXPECTATIONS: tuple[Expectation, ...] = (
     Expectation("resumed-card-comment", "a-resumed-card-run-leaves-its-outcome-comment", _resumed_card_comment),
     Expectation("relaunch-flags", "a-relaunch-comment-carries-the-branch-prefix-and-the-base", _relaunch_flags),
     Expectation("escalated-resume", "an-escalated-card-run-is-resumed", _escalated_resume),
+    Expectation(
+        "story-cards-claimed", "a-story-run-claims-its-story-and-a-milestone-run-claims-every-story", _story_cards_claimed,
+    ),
 )
 """Every decided difference between a recording and its replay, in the order `expected_form` applies them."""
 

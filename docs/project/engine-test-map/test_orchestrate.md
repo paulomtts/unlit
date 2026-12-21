@@ -413,10 +413,10 @@ Not built here:
 | `test_build_dag_tree_never_runs_an_item_whose_blocker_raised:335` | reshaped | `GG::test_a_node_whose_blocker_raised_never_runs` |  |
 | `test_build_dag_tree_four_node_shape_completes:370` | reshaped | `GG::test_the_four_node_shape_completes` | the wall-clock gap is an event and loop turns |
 | `test_story_tips_name_every_story_with_subtasks_in_census_order:418` | moved | `ST::test_story_tips_name_every_story_with_subtasks_in_census_order` |  |
-| `test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431` | moved | `CK::test_milestone_claims_lists_the_milestone_the_remaining_subtasks_then_the_integration_branch` |  |
+| `test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431` | reshaped | `CK::test_milestone_claims_lists_the_milestone_every_story_the_remaining_subtasks_then_the_integration_branch` | every story card follows the milestone card: [story claims](../engine-deviations.md#a-story-run-claims-its-story-and-a-milestone-run-claims-every-story) |
 | `test_milestone_claims_has_no_duplicates:451` | moved | `CK::test_milestone_claims_has_no_duplicates` |  |
-| `test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467` | moved | `CK::test_story_claims_lists_the_milestone_the_story_the_remaining_subtasks_then_their_branches` |  |
-| `test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` | moved | `CK::test_story_claims_of_a_closed_or_finished_story_are_the_milestone_and_story_cards_only` |  |
+| `test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467` | reshaped | `CK::test_story_claims_lists_the_story_the_remaining_subtasks_then_their_branches_and_never_the_milestone` | no milestone card: [story claims](../engine-deviations.md#a-story-run-claims-its-story-and-a-milestone-run-claims-every-story) |
+| `test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` | reshaped | `CK::test_story_claims_of_a_closed_or_finished_story_are_the_story_card_only` | the story card only: [story claims](../engine-deviations.md#a-story-run-claims-its-story-and-a-milestone-run-claims-every-story) |
 | `test_story_claims_has_no_duplicates:509` | moved | `CK::test_story_claims_has_no_duplicates` |  |
 | `test_milestone_card_ids_cover_the_milestone_every_story_and_every_subtask:526` | moved | `MC::test_milestone_card_ids_cover_the_milestone_every_story_and_every_subtask` |  |
 | `test_the_escalated_payload_names_the_primary_and_lists_the_rest_in_census_order:548` | moved | `EP::test_the_primary_is_named_and_the_rest_are_listed_in_census_order` | also the key order and the `warnings` object |
@@ -829,7 +829,7 @@ Not built here:
 | `SN::test_a_cycle_elsewhere_in_the_milestone_refuses_before_any_git` | a cycle the story is not part of refuses, before any git |
 | `SN::test_a_ref_lookup_failure_propagates` | a git failure of the lookup is never read as absent |
 | `SN::test_story_plan_names_only_its_story_in_tips_and_claims_no_integration_branch` | `story_plan`'s tips and keys |
-| `SN::test_story_plan_of_an_out_of_play_story_claims_its_milestone_and_story_cards_only` | an out-of-play story plans nothing and claims two cards |
+| `SN::test_story_plan_of_an_out_of_play_story_claims_its_story_card_only` | an out-of-play story plans nothing and claims its story card |
 | `PF::test_a_refusal_leaves_nothing_behind` | rows `an unknown milestone`, `the board down`, `a resume of an unknown run`, `a resume of a finished run`, `a resume whose milestone left the board` |
 | `PF::test_a_fresh_run_missing_an_input_or_with_a_relative_root_is_refused_before_anything` | the fix (Finding 20), and a relative root (Finding 18) |
 | `PF::test_a_failed_refresh_propagates_with_no_clock_read_and_no_record` | a failed refresh leaves no clock read and no record |
@@ -839,7 +839,7 @@ Not built here:
 | `PF::test_a_resume_is_not_refused_by_its_own_claims` | a resume's own claims never refuse it |
 | `PF::test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run` | a claim on a done subtask is not one of the run's keys |
 | `PF::test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_milestone_and_its_integration_branch` | a milestone with no story still claims its card and integration branch |
-| `PF::test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_cards` | a resumed story run whose story was canceled plans nothing |
+| `PF::test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_story_card` | a resumed story run whose story was canceled plans nothing |
 | `SY::test_a_failed_refresh_propagates_with_no_clock_read_and_no_record` | a failed refresh of a story run leaves no clock read and no record |
 | `SY::test_a_board_that_is_down_is_refused_leaving_nothing_behind` | a board failure refuses a story run before anything |
 | `SY::test_a_relative_root_is_refused_before_the_board_is_asked` | a relative root is refused before the board is asked (Finding 22) |
