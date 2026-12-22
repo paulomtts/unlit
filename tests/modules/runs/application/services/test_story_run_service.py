@@ -233,7 +233,7 @@ def test_the_supervisor_is_built_once_from_the_recorded_started_run_row(override
 
     run = stored(w)
     assert (run.config, run.milestone_id, run.branch_prefix, run.base_branch, run.started_at, run.status) == (
-        RunConfig(max_concurrent_stories=1, story_id=w.ids[A], verify=["true"], **config),
+        RunConfig(max_concurrent_stories=1, story_id=w.ids[A], verify=["true"], **{"max_limit_wait_hours": 0.0, **config}),
         w.ids["M"], PREFIX, "main", NOW, "escalated",
     )
 

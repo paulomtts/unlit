@@ -34,13 +34,13 @@ UNKNOWN_PREFIX = "usage limit hit (session, reset time unknown): LIMIT session"
                  id="a cap of 0 with a known reset"),
     pytest.param(UNKNOWN, 1, 1, SETTINGS, (None, f"{UNKNOWN_PREFIX}; waiting is disabled (--max-limit-wait 0)"),
                  id="a cap of 0 with no reset"),
-    pytest.param(SESSION, 7, 0, WAITING, (None, f"{SESSION_PREFIX}; the limit was still hit after 6 waits"),
-                 id="the seventh known-reset hit names 6 waits"),
-    pytest.param(UNKNOWN, 5, 5, WAITING, (None, f"{UNKNOWN_PREFIX}; the limit was still hit after 4 waits"),
-                 id="the fifth unknown hit names 4 waits"),
-    pytest.param(SESSION, 6, 0, WAITING, (SESSION_RESET + timedelta(seconds=60), ""),
-                 id="the sixth known-reset hit still waits"),
-    pytest.param(UNKNOWN, 4, 4, WAITING, (NOW + timedelta(seconds=900), ""), id="an unknown reset backs off 900 s"),
+    pytest.param(SESSION, 6, 0, WAITING, (None, f"{SESSION_PREFIX}; the limit was still hit after 5 waits"),
+                 id="the sixth hit escalates"),
+    pytest.param(UNKNOWN, 6, 6, WAITING, (None, f"{UNKNOWN_PREFIX}; the limit was still hit after 5 waits"),
+                 id="the sixth hit with no reset escalates"),
+    pytest.param(SESSION, 5, 0, WAITING, (SESSION_RESET + timedelta(seconds=60), ""),
+                 id="the fifth hit still waits"),
+    pytest.param(UNKNOWN, 5, 5, WAITING, (NOW + timedelta(seconds=3600), ""), id="a hit with no reset waits an hour"),
     pytest.param(SESSION, 1, 0, WAITING, (SESSION_RESET + timedelta(seconds=60), ""),
                  id="a known reset within the cap is the reset plus 60 s"),
     pytest.param(WEEKLY, 1, 0, WAITING, (None, f"{WEEKLY_PREFIX}; that is 48.0h away, over --max-limit-wait 8h"),
@@ -64,10 +64,12 @@ def test_limit_deadline(hit, waits, unknown_waits, settings, then):
 
 
 @pytest.mark.parametrize("cap, then", [
-    pytest.param(2, 6 * (7200 + 60), id="a cap of 2h"),
+    pytest.param(2, 5 * (7200 + 60), id="a cap of 2h"),
+    pytest.param(5, 5 * (18000.0 + 60.0), id="a cap of 5h"),
     pytest.param(0, 0.0, id="a cap of 0"),
     pytest.param(-1, 0.0, id="a negative cap"),
-    pytest.param(0.1, 6 * (900 + 60), id="a cap under the backoff uses the backoff"),
+    pytest.param(0.1, 5 * (3600 + 60), id="a cap under the backoff uses the backoff"),
+    pytest.param(1, 5 * (3600 + 60), id="a cap of one hour equals the backoff"),
 ])
 def test_turn_allowance(cap, then):
     assert turn_allowance(replace(SETTINGS, max_limit_wait_hours=cap)) == then

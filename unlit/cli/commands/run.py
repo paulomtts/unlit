@@ -108,8 +108,8 @@ def run(
         min=0,
         help=(
             "Hours a phase may wait for a harness usage limit to reset before it escalates; a wait does not use up an"
-            " attempt. The default 0 never waits: a limit hit escalates at once, naming the reset time. Recorded in the"
-            " run and kept on resume."
+            " attempt. The default 5 waits up to five hours: to the stated reset, else an hour at a time."
+            " 0 never waits. Recorded in the run and kept on resume."
         ),
     ),
     max_concurrent: int | None = typer.Option(

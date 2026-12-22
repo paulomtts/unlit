@@ -119,3 +119,15 @@ def wired_over(given: dict) -> Wired:
 ])
 def test_settle(given, when, then):
     assert wired_over(given).runs.settle(when) == then
+
+
+def test_a_settle_without_the_flag_waits_five_hours_and_a_zero_flag_never_waits():
+    runs = wired_over({}).runs
+
+    assert (
+        runs.settle(SettleRun(REPO, card="c1", branch_prefix="m3")),
+        runs.settle(SettleRun(REPO, card="c1", branch_prefix="m3", max_limit_wait_hours=0.0)),
+    ) == (
+        RunSettled(REPO, RecordedSettings(max_limit_wait_hours=5.0), "main", "bwrap"),
+        RunSettled(REPO, RecordedSettings(max_limit_wait_hours=0.0), "main", "bwrap"),
+    )

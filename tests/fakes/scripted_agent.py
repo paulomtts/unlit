@@ -80,10 +80,12 @@ class Ends:
 
 @dataclass(frozen=True)
 class Exits:
-    """Write no result file, append `output` to `stdout_path` (its folders made), and exit `code`."""
+    """Write no result file, append `output` to `stdout_path` (its folders made), and exit `code` after `duration`
+    seconds."""
 
     code: int
     output: str
+    duration: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -139,7 +141,7 @@ class ScriptedAgent:
         `Passes`, `Answers`, `Garbles` and `Stops` write the result file (its folders made, an old file replaced),
         append one line naming the phase and the play to `stdout_path`, and answer `Outcome(argv, 0, False, 0.0,
         stdout_path)`. `Ends` writes nothing and answers its outcome. `Exits` writes no result file, appends its
-        `output` to `stdout_path` (its folders made) and answers `Outcome(argv, code, False, 0.0, stdout_path)`.
+        `output` to `stdout_path` (its folders made) and answers `Outcome(argv, code, False, duration, stdout_path)`.
         `TimesOut` writes no result file, appends its `output` to `stdout_path` (its folders made) and answers
         `Outcome(argv, None, True, duration, stdout_path)`. `Acts` calls its `effect` once the launch is recorded, then
         acts out its `then` as this launch's play; what `effect` raises propagates, and nothing is written. A `Stops`
@@ -226,7 +228,7 @@ def _ended(played: Ends | Exits | TimesOut, argv: list[str], stdout_path: Path) 
         log.write(played.output)
     if isinstance(played, TimesOut):
         return Outcome(argv, None, True, played.duration, stdout_path)
-    return Outcome(argv, played.code, False, 0.0, stdout_path)
+    return Outcome(argv, played.code, False, played.duration, stdout_path)
 
 
 def _work(phase: str, text: str, cwd: Path, number: int) -> None:

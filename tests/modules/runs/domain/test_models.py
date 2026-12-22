@@ -921,8 +921,8 @@ def test_run_config_loads_a_payload_written_before_harness_timeouts():
     pytest.param(float("nan"), id="a nan limit wait is rejected"),
     pytest.param(float("inf"), id="an infinite limit wait is rejected"),
 ])
-def test_run_config_max_limit_wait_defaults_to_never_waiting_and_is_bounded_below(bad):
-    assert RunConfig().max_limit_wait_hours == 0.0
+def test_run_config_max_limit_wait_defaults_to_five_hours_and_is_bounded_below(bad):
+    assert RunConfig().max_limit_wait_hours == 5.0
     assert RunConfig(max_limit_wait_hours=0).max_limit_wait_hours == 0
     with pytest.raises(ValidationError):
         RunConfig(max_limit_wait_hours=bad)
@@ -931,7 +931,8 @@ def test_run_config_max_limit_wait_defaults_to_never_waiting_and_is_bounded_belo
 def test_a_recorded_run_config_keeps_its_own_max_limit_wait():
     assert RunConfig(max_limit_wait_hours=1).max_limit_wait_hours == 1
     assert RunConfig.model_validate({"max_limit_wait_hours": 6}).max_limit_wait_hours == 6
-    assert RunConfig.model_validate({}).max_limit_wait_hours == 0.0
+    assert RunConfig.model_validate({}).max_limit_wait_hours == 5.0
+    assert RunConfig.model_validate({"max_limit_wait_hours": 0.0}).max_limit_wait_hours == 0.0
 
 
 @pytest.mark.parametrize("key, default", [
@@ -945,7 +946,7 @@ def test_a_recorded_run_config_keeps_its_own_max_limit_wait():
     pytest.param("isolation_warning", None, id="a payload without isolation_warning loads none"),
     pytest.param("harness_timeout", None, id="a payload without harness_timeout loads none"),
     pytest.param("harness_timeouts", {}, id="a payload without harness_timeouts loads an empty map"),
-    pytest.param("max_limit_wait_hours", 0.0, id="a payload without max_limit_wait_hours loads zero"),
+    pytest.param("max_limit_wait_hours", 5.0, id="a payload without max_limit_wait_hours loads five hours"),
 ])
 def test_a_run_config_payload_without_a_key_loads_its_default(key, default):
     payload = RunConfig().model_dump(mode="json")
@@ -1019,7 +1020,7 @@ TODAYS_CONFIG_DUMP = {
     "isolation_warning": None,
     "harness_timeout": None,
     "harness_timeouts": {},
-    "max_limit_wait_hours": 0.0,
+    "max_limit_wait_hours": 5.0,
 }
 A_CHECKER = CheckConfig(commands=["c1", "c2"], max_fixes=3, protected=["a/"])
 A_CHECKER_DUMP = {"commands": ["c1", "c2"], "max_fixes": 3, "protected": ["a/"]}
