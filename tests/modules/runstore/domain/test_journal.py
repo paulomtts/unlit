@@ -4,7 +4,7 @@ from typing import get_args
 import pytest
 from pydantic import ValidationError
 
-from unlit.modules.runstore.domain.journal import JOURNAL_NAME, NODE_KINDS, EventKind, JournalLine
+from unlit.modules.runstore.domain.journal import JOURNAL_NAME, NODE_KINDS, NOTICE_KINDS, EventKind, JournalLine
 
 RUN_ID = "run-2026-09-23-01"
 TS = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
@@ -22,10 +22,11 @@ def _without(record: dict, key: str) -> dict:
     return {name: value for name, value in record.items() if name != key}
 
 
-def test_the_event_kinds_are_the_ten_frozen_kinds():
+def test_the_event_kinds_are_the_thirteen_frozen_kinds():
     assert (set(get_args(EventKind)), JOURNAL_NAME) == (
         {"run_upsert", "story_upsert", "subtask_upsert", "phase_upsert", "attempt_upsert",
-         "control_requested", "control_handled", "lease_acquired", "lease_taken_over", "claim_conflict"},
+         "control_requested", "control_handled", "lease_acquired", "lease_taken_over", "claim_conflict",
+         "warning", "governor_limit", "step_cost"},
         "journal.jsonl",
     )
 
@@ -35,9 +36,21 @@ def test_node_kinds_are_the_five_tree_upserts():
     assert NODE_KINDS <= set(get_args(EventKind))
 
 
+def test_notice_kinds_are_the_three_notices():
+    assert NOTICE_KINDS == frozenset({"warning", "governor_limit", "step_cost"})
+    assert NOTICE_KINDS <= set(get_args(EventKind))
+    assert NOTICE_KINDS.isdisjoint(NODE_KINDS)
+
+
 @pytest.mark.parametrize("kind", [pytest.param(kind, id=kind) for kind in LEASE_AND_CONTROL_KINDS])
 def test_a_journal_line_of_a_lease_or_control_kind_validates_and_is_no_node_kind(kind):
     line = JournalLine(seq=1, ts=TS, run_id=RUN_ID, event=kind, payload={"token": "t1"})
+    assert (line.event, kind in NODE_KINDS) == (kind, False)
+
+
+@pytest.mark.parametrize("kind", [pytest.param(kind, id=kind) for kind in sorted(NOTICE_KINDS)])
+def test_a_journal_line_of_a_notice_kind_validates_and_is_no_node_kind(kind):
+    line = JournalLine(seq=1, ts=TS, run_id=RUN_ID, event=kind, payload={"code": "x", "text": "t"})
     assert (line.event, kind in NODE_KINDS) == (kind, False)
 
 

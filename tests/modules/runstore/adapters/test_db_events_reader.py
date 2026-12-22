@@ -99,8 +99,8 @@ def _plant(root: Path, planted: list[Planted]) -> list[EventRow]:
 
 
 def _interleaved(root: Path) -> tuple[list[EventRow], list[EventRow]]:
-    """`RUN_A`'s ten events in `repo`, one of each kind, each followed by a `RUN_B` event in `other`: `RUN_A`'s rows hold
-    the odd `seq`s 1 to 19, `RUN_B`'s the even ones, and the head, 20, is `RUN_B`'s."""
+    """`RUN_A`'s events in `repo`, one of each kind of `EventKind`, each followed by a `RUN_B` event in `other`:
+    `RUN_A`'s rows hold the odd `seq`s, `RUN_B`'s the even ones, and the head is `RUN_B`'s."""
     planted: list[Planted] = []
     for n, kind in enumerate(KINDS):
         planted += [(RUN_A, "repo", kind, {"n": n}), (RUN_B, "other", "run_upsert", {"n": n})]
