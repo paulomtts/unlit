@@ -101,6 +101,11 @@ VERIFY_HELP = (
     "One whole verification command, repeatable. Passed through verbatim and in the order given; the engine runs them"
     " in sequence. Omitted: the profile's verify.commands."
 )
+LIMIT_WAIT_HELP = (
+    "Hours a phase may wait for a harness usage limit to reset before it escalates; a wait does not use up an"
+    " attempt. The default 5 waits up to five hours: to the stated reset, else an hour at a time. 0 never waits."
+    " Recorded in the run and kept on resume."
+)
 
 
 def _plain(output: str) -> str:
@@ -156,6 +161,9 @@ def envelope(kind: str, message: str) -> str:
                  SettleRun(Path("."), card="c1", branch_prefix="m9", harness_timeouts=("59",)), id="harness-timeout-as-typed"),
     pytest.param([*MILESTONE_ARGS, "--max-limit-wait", "1.5"], None,
                  SettleRun(Path("."), milestone="M9", branch_prefix="m9", max_limit_wait_hours=1.5), id="max-limit-wait"),
+    pytest.param([*MILESTONE_ARGS, "--max-limit-wait", "0"], None,
+                 SettleRun(Path("."), milestone="M9", branch_prefix="m9", max_limit_wait_hours=0.0),
+                 id="max-limit-wait-zero"),
     pytest.param([*CARD_ARGS, "--repo-dir", "rel/dir"], None, SettleRun(Path("rel/dir"), card="c1", branch_prefix="m9"),
                  id="repo-dir-as-typed"),
 ])
@@ -168,27 +176,34 @@ def test_the_flags_reach_settle_as_typed(client, args, verify_json, sent):
 
 
 @pytest.mark.parametrize("args, settled, sent", [
-    pytest.param(CARD_ARGS, SETTLED, StartRun(RunCard("c1", "m9"), ROOT, "main"), id="card"),
-    pytest.param(STORY_ARGS, SETTLED, StartRun(RunStory("Story 3.1", "m9"), ROOT, "main"), id="story"),
-    pytest.param(MILESTONE_ARGS, SETTLED, StartRun(RunMilestone("M9", "m9", 4), ROOT, "main"), id="milestone-default-bound"),
-    pytest.param(BOARD_ARGS, SETTLED, StartRun(RunBoard(None, 4), ROOT, "main"), id="board-without-a-prefix"),
-    pytest.param([*BOARD_ARGS, "--branch-prefix", "sprint9"], SETTLED, StartRun(RunBoard("sprint9", 4), ROOT, "main"),
-                 id="board-with-a-prefix"),
+    pytest.param(CARD_ARGS, SETTLED, StartRun(RunCard("c1", "m9"), ROOT, "main", max_limit_wait_hours=5.0), id="card"),
+    pytest.param(STORY_ARGS, SETTLED, StartRun(RunStory("Story 3.1", "m9"), ROOT, "main", max_limit_wait_hours=5.0), id="story"),
+    pytest.param(MILESTONE_ARGS, SETTLED, StartRun(RunMilestone("M9", "m9", 4), ROOT, "main", max_limit_wait_hours=5.0),
+                 id="milestone-default-bound"),
+    pytest.param(BOARD_ARGS, SETTLED, StartRun(RunBoard(None, 4), ROOT, "main", max_limit_wait_hours=5.0),
+                 id="board-without-a-prefix"),
+    pytest.param([*BOARD_ARGS, "--branch-prefix", "sprint9"], SETTLED,
+                 StartRun(RunBoard("sprint9", 4), ROOT, "main", max_limit_wait_hours=5.0), id="board-with-a-prefix"),
     pytest.param(MILESTONE_ARGS, FULL,
                  StartRun(RunMilestone("M9", "m9", 3), ROOT, "trunk", commands=("uv run pytest",), launcher="bwrap",
                           isolation_warning=WARNING, harness_timeout=900.0, harness_timeouts={"implement": 3600.0},
                           max_limit_wait_hours=1.5, checks=CHECK),
                  id="every-settled-value"),
     pytest.param([*CARD_ARGS, "--allow-no-verification"], SETTLED,
-                 StartRun(RunCard("c1", "m9"), ROOT, "main", allow_no_verification=True), id="opt-out"),
-    pytest.param([*CARD_ARGS, "--detach"], SETTLED, StartRun(RunCard("c1", "m9"), ROOT, "main", detach=True), id="detach"),
+                 StartRun(RunCard("c1", "m9"), ROOT, "main", allow_no_verification=True,
+                          max_limit_wait_hours=5.0), id="opt-out"),
+    pytest.param([*CARD_ARGS, "--detach"], SETTLED, StartRun(RunCard("c1", "m9"), ROOT, "main", detach=True, max_limit_wait_hours=5.0),
+                 id="detach"),
     pytest.param([*MILESTONE_ARGS, "--dry-run"], RunSettled(ROOT, RecordedSettings(harness_timeout=900.0), "trunk"),
-                 StartRun(RunMilestone("M9", "m9", 4), ROOT, "trunk", harness_timeout=900.0, dry_run=True),
+                 StartRun(RunMilestone("M9", "m9", 4), ROOT, "trunk", harness_timeout=900.0, dry_run=True,
+                          max_limit_wait_hours=5.0),
                  id="dry-run-keeps-the-settled-values"),
     pytest.param([*CARD_ARGS, "--detach"], RunSettled(ROOT, RecordedSettings(check=CHECK), "main"),
-                 StartRun(RunCard("c1", "m9"), ROOT, "main", detach=True, checks=CHECK), id="checker-with-detach"),
+                 StartRun(RunCard("c1", "m9"), ROOT, "main", detach=True, checks=CHECK,
+                          max_limit_wait_hours=5.0), id="checker-with-detach"),
     pytest.param(CARD_ARGS, RunSettled(ROOT, RecordedSettings(task_edits=EDITS), "main"),
-                 StartRun(RunCard("c1", "m9"), ROOT, "main", task_edits=EDITS), id="task-edits"),
+                 StartRun(RunCard("c1", "m9"), ROOT, "main", task_edits=EDITS, max_limit_wait_hours=5.0),
+                 id="task-edits"),
 ])
 def test_the_settled_values_reach_run(client, args, settled, sent):
     runs = a_controller(settled=settled)
@@ -383,7 +398,7 @@ def test_the_option_help_texts(client):
         "Drive one subtask card, one story (--story, no Integrate), a whole milestone, or every open milestone (--board)"
         " end to end, or preview a story, a milestone or the board with --dry-run.",
         "The repository and unlit board to work in.",
-        DETACH_HELP, HARNESS_HELP, MAX_CONCURRENT_HELP, BASE_HELP, ISOLATION_HELP, VERIFY_HELP,
+        DETACH_HELP, HARNESS_HELP, MAX_CONCURRENT_HELP, BASE_HELP, ISOLATION_HELP, VERIFY_HELP, LIMIT_WAIT_HELP,
     )
 
     assert [text in shown for text in texts] == [True] * len(texts)

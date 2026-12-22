@@ -35,7 +35,7 @@ EVERY_FIELD = RecordedSettings(
 def test_the_built_in_defaults():
     assert (
         DEFAULT_MAX_LIMIT_WAIT_HOURS, DEFAULT_MAX_CONCURRENT, DEFAULT_ISOLATION, DEFAULT_SPECS_DIR, DEFAULT_PLANS_DIR,
-    ) == (0.0, 4, "auto", "docs/superpowers/specs", "docs/superpowers/plans")
+    ) == (5.0, 4, "auto", "docs/superpowers/specs", "docs/superpowers/plans")
 
 
 def test_an_empty_payload_loads_as_the_built_in_defaults():
@@ -48,10 +48,15 @@ def test_an_empty_payload_loads_as_the_built_in_defaults():
         "harness_timeouts": {},
         "specs_dir": "docs/superpowers/specs",
         "plans_dir": "docs/superpowers/plans",
-        "max_limit_wait_hours": 0.0,
+        "max_limit_wait_hours": 5.0,
         "check": None,
         "task_edits": None,
     }
+
+
+def test_recorded_settings_wait_five_hours_by_default_and_keep_a_stored_zero():
+    assert RecordedSettings().max_limit_wait_hours == 5.0
+    assert RecordedSettings.model_validate({"max_limit_wait_hours": 0.0}).max_limit_wait_hours == 0.0
 
 
 def test_recorded_settings_load_back_equal_from_their_stored_form():
