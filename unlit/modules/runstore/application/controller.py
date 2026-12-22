@@ -73,6 +73,7 @@ from unlit.modules.runstore.contract import (
     RecordCommentFailureResult,
     Recorded,
     RecordedUnreadable,
+    RecordNotice,
     RecordPhase,
     RecordPhaseResult,
     RecordRefused,
@@ -387,6 +388,16 @@ class RunstoreController:
         process holds no run. Any other exception, `LeaseLostError` among them, propagates."""
         try:
             self._holds.record_attempt(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=_kind(error), message=str(error))
+        return Recorded()
+
+    def record_notice(self, cmd: RecordNotice) -> RecordRowResult:
+        """`Recorded()` once the notice event is written; `RecordRefused` when the store gave up after its retries or this
+        process holds no run. Any other exception propagates: `LeaseLostError`, and `ValueError` for a kind that is not
+        a notice."""
+        try:
+            self._holds.record_notice(cmd)
         except (StoreBusyError, NoRunOpenError) as error:
             return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
