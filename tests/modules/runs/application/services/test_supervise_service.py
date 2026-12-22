@@ -476,7 +476,10 @@ def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, prim
         outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3, slots=slots))
 
     parked = [
-        LaneOutcome(kind="stopped", story=w.ids[story], level=0, subtask=w.ids[subtask], before_phase="mark_in_progress")
+        LaneOutcome(
+            kind="stopped", story=w.ids[story], level=0, subtask=w.ids[subtask], before_phase="mark_in_progress",
+            warnings=(f"re-applied the mark 'in_progress' on {w.ids[subtask]}: the board said 'todo'",),
+        )
         for story, subtask in (("F", "f1"), ("N", "n1"))
     ]
     assert outcomes == [
