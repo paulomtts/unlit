@@ -2,7 +2,7 @@
 
 `unlit` is a dark software factory: a board and a run engine in one tool; command line `unlit`, alias `un`.
 The board and the run engine are built, and replaced `brd` and `am` on 2026-12-07; the engine is the modules `harness`,
-`runs`, `runstore` and `workflow` in `unlit/modules/`.
+`resources` (the machine's slot limits), `runs`, `runstore` and `workflow` in `unlit/modules/`.
 `AGENTS.md` carries the architecture instructions (`xarch where`, `xarch check --strict`, test shape); this file does
 not repeat them.
 

@@ -281,10 +281,32 @@ its output. Its commands run in the worktree as the suite's do: split into words
 - `prompt` replaces the built-in prompt and its method. `instructions` keeps both and adds your text after them; use it
   for a rule or two.
 - `model` is the model on the run's default harness. An own agent step with none runs on the built-in reviewer's.
-- `timeout_minutes` is the step's real time limit. The first that is set wins: `--harness-timeout PHASE=SECONDS` or
-  `harness.timeouts.<phase>` (built-in step names only), then `timeout_minutes`, then the run's
-  `--harness-timeout SECONDS` or `harness.timeout`, then 1800 seconds.
+- `timeout_minutes` is the step's real time limit; [Time limits](#time-limits) says which limit wins.
 - The [checker](#a-checker)'s fixer cannot change a prompt file of the run's flow, as it cannot change `unlit.toml`.
+
+#### Time limits
+
+Every agent step has a real time limit. The first one that is set wins:
+
+1. `--harness-timeout PHASE=SECONDS`, or `harness.timeouts.<phase>` in `unlit.toml` (built-in step names only);
+2. the step's `timeout_minutes`;
+3. `--harness-timeout SECONDS`, or `harness.timeout` in `unlit.toml`;
+4. the built-in 1800 seconds (30 minutes).
+
+- `harness.timeout` and `harness.timeouts.<phase>` take 60 to 86400 seconds.
+- `--harness-timeout [PHASE=]SECONDS` also takes 60 to 86400, and you can give it more than once: a bare value is the
+  run's default, `PHASE=SECONDS` sets one phase. `unlit run` records it with the run. On `unlit resume` it replaces
+  both recorded values and is recorded; without it, the run keeps the timeouts it started with.
+- **A step near its limit is flagged.** An attempt that did not time out, but ran at least 80% of its limit, adds a
+  warning to the report and records a `warning` event with the code `step_near_limit` on the run, so `unlit watch`
+  shows it:
+
+  ```text
+  phase 'implement': attempt 1 ran 25.0 of 30.0 min (83% of its limit)
+  ```
+
+  Every agent step of every flow is flagged the same way. An attempt that timed out is not flagged: it fails, as
+  before.
 
 #### The engine notes
 
@@ -555,8 +577,21 @@ unlit reset RUN_ID                                   # close a run nobody is dri
 
 - A run uses the `verify.commands` of `unlit.toml`, or each `--verify "<command>"` given. With neither it needs
   `--allow-no-verification`.
-- `--detach` runs in the background. `--max-limit-wait HOURS` waits out a usage limit instead of escalating.
+- `--detach` runs in the background.
+- **Usage limits.** By default, a phase that hits a usage limit of its harness waits up to 5 hours: to the reset the
+  limit states, plus a minute, else an hour at a time, at most 5 waits. Then it escalates. `--max-limit-wait HOURS`
+  sets the cap; `0` never waits. A wait does not use up an attempt and holds no [resource slot](#resources). The run
+  records the value and keeps it on resume; `unlit resume RUN_ID --max-limit-wait HOURS` replaces it.
 - A run **escalates** when it needs you: read `unlit status` and `unlit logs`, fix the cause, then `unlit resume`.
+- **A stuck story stops alone.** A story that escalates (its drive escalates, or its merged base fails) is recorded
+  `escalated`. Running sibling stories finish, every story that does not depend on it still starts, and only its
+  dependents wait. The run ends `escalated`, with no integrate branch, once no story runs and none can start.
+  `unlit resume` picks up the stuck story and its dependents. `unlit pause` and `unlit cancel` still stop the whole
+  run.
+- **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
+  there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
+  and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the
+  profile's `run.max_concurrent`, else 4.
 - Runs are recorded in `runs.db` in the data directory; `unlit backup` copies it safely while runs are live.
 
 **What a run claims.** A live run holds claims on cards and branches. A second run that needs one of them is refused
@@ -914,3 +949,80 @@ run <id> is finishing and no longer accepts pause or cancel; `unlit status <id>`
 Stopping the process (Ctrl-C) still kills the fixer's agent; `unlit resume` then continues the repair walk.
 
 A story run or a card run has no Integrate, so no second check; the walks of the `integrate` resolver are not checked.
+
+## Resources
+
+Every run of every project of yours shares two limits on this machine:
+
+- `agent` slots: one per agent attempt;
+- `gate` slots: one per verification suite (the suite steps, and the verification of a merged base and of the
+  integrated branch).
+
+`run.max_concurrent` still bounds the stories of one run.
+
+**Only new starts are withheld.** A running step is never killed, paused or slowed. A step that waits for a slot shows
+in `unlit status` as its phase `started`, with the detail
+`waiting for a <class> slot: <n> running, limit <limit> (<reason>)`. It asks again every 5 seconds. `unlit pause` or
+`unlit cancel` ends the wait, and the step runs on resume.
+
+**The limit.** In `adaptive` mode (the default) the limit of a class starts at 1. It rises by 1 after a calm minute in
+which the class was full, and it halves (of what ran) under memory, swap, IO or CPU pressure. It never passes the
+class's ceiling. In `fixed` mode the limit is the ceiling.
+
+**The machine file.** `config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in `~/.config/unlit/`. With no file, the
+defaults apply.
+
+```toml
+version = 1
+
+[resources]
+mode = "adaptive"      # or "fixed"
+agents_max = "auto"    # an integer from 1 to 64, or "auto"
+gates_max = "auto"     # an integer from 1 to 64, or "auto"
+gate_nice = 10         # 0 to 19: the niceness verification commands run at
+```
+
+Every key of `[resources]` is optional; the values above are the defaults. Any other key is refused. A file that breaks
+a rule makes the first step fail, naming the file and the key, and the run escalates.
+
+**What `auto` gives.** `RAM GiB` is the machine's memory in whole GiB.
+
+- Agents: `min(cores // 2, RAM GiB // 2)`, at least 1, at most 8.
+- Gates: `min(cores // 4, RAM GiB // G)`, at least 1, at most 4, where `G` is 6 when the temp folder is on tmpfs and 4
+  otherwise; at most 2 when a disk spins.
+
+An explicit number is used as it is, above the `auto` caps too.
+
+| Machine | `auto` agents | `auto` gates |
+|---|---|---|
+| 16 cores, 32 GiB, temp folder on tmpfs | 8 | 4 |
+| 8 cores, 16 GiB, temp folder on disk | 4 | 2 |
+
+**The profile's keys.** A repository's `unlit.toml` can set `[resources]` too:
+
+- `agents_max`, `gates_max`: 1 to 64, the most slots of that class one run of this repository holds at once;
+- `gate_nice`: 0 to 19; it replaces the machine's value.
+
+The profile can only lower the limits, never raise the machine's. It is read live, so a resume uses what the file says
+then.
+
+**Off.** `UNLIT_RESOURCES=off` in the environment turns the governor off for that process: every step starts, no slot
+is taken and nothing is sampled.
+
+**The event.** Each change of a limit is a `governor_limit` event on the run of the step that met it, with `class`,
+`old`, `new`, `reason` and `inputs` (the sample and the counts it was judged on; shortened here). `unlit watch`
+carries it:
+
+```json
+{"class": "gate", "old": 4, "new": 2, "reason": "memory pressure", "inputs": {"seq": 811, "mem_some10": 14.2, "running": {"agent": 3, "gate": 4}}}
+```
+
+**`unlit status`.** For a live run the envelope gains the key `resources`: `mode`, `state` (`live`, `stale`, `empty`,
+`damaged` or `fixed`), `sampled_at`, `limits`, `running`, `ceilings`, `costs`, `gate_nice`, `pressure` and `facts`.
+With the governor off it is `{"mode": "off"}`; when the view cannot be built it is `{"error": "<kind>: <message>"}`.
+The key is absent for a run that is not live. `unlit status` takes no slot and writes no sample.
+
+**Costs.** Each agent attempt and each suite records a `step_cost` event; the governor keeps memory free for one more
+step at the measured cost.
+
+**Nice.** A verification command runs under `nice -n <gate_nice>` when `nice` is on the `PATH`.

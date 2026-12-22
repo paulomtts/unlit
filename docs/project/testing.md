@@ -245,7 +245,7 @@ A test runs real code. A port is filled by its production adapter, built by `boo
 |---|---|---|
 | the outside world, and answers, or passes time (an edge the code under test depends on) | a fake in `tests/fakes/`, named `Fake<Port>`, one per port, scripted by the test | `ProcessLauncher`, `ProbeRunner`, `Detacher`, `CommandRunner`, `GitPort`, `Polls`, `Processes`, `Clock`, `IdSource`, `Sleeper` (its fake moves the fake clock) |
 | the outside world, only fired, with nothing to read back | `Mock(spec=<Port>)`, asserting the call and its payload | `Reexec` |
-| disk or SQLite | the production adapter, over files and databases in the sandbox folder | `DiskFiles`, `DbCardRepo`, `DbStatusReader` |
+| disk or SQLite | the production adapter, over files and databases in the sandbox folder. `/proc` and `/sys` are folders under a root (`Settings.host_root`, `/` in production): a test writes the files it needs (`proc/meminfo`, `proc/pressure/memory`, ...) into its sandbox and the production reader reads them, so no fake is added | `DiskFiles`, `DbCardRepo`, `DbStatusReader`, `FolderHostReader` |
 | `unlit`'s own code (another module's controller, a service, the graph runner) | the production adapter over the real thing | `WorkflowSubtaskWalker`, `RunstoreRunRecords`, `BoardModuleBoard` |
 
 > [!TIP]
