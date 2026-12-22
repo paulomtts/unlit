@@ -1446,22 +1446,23 @@ rows, all of milestone 5; each `left` row gives its reason in the map.
 The `replay.md` row counts scenarios, not tests, and is not summed: `Mapped` is 0 and `Left` all 70 rows. The 53 rows
 that were `replayed` (3) or `deviation` (50) became `left` on 2026-12-22 with the scenario tier (milestone M11,
 [replay.md](replay.md)'s opening paragraph). The 17 rows left before give their reasons in
-[replay.md](replay.md#findings):
+[replay.md](replay.md#findings); the own checks named below ran against `unlit` until the replay left with the
+scenario tier (milestone M11, owner decision 12-09), and no test runs them now:
 
 - `contract_resume`, `milestone_review_fail_relaunch`, `milestone_parked_continues` and
   `parallel_relaunch_after_escalation` (Findings 1 and 3): a relaunched or resumed card finds its own validated plan
   and skips to the plan check, the
   [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation, in
-  ways no rewrite of the recording expresses; their own checks run against `unlit`.
+  ways no rewrite of the recording expresses; their own checks ran against `unlit`.
 - `contract_backup` (Finding 2): the backup's size follows the length of the replay's temporary folder; its own checks
-  run against `unlit`.
+  ran against `unlit`.
 - `parallel_one_lane`, `board_blocked_pair`, `board_stacks_on_blocker`, `board_three_chain`, `detached_board`,
   `detached_milestone`, `detached_milestone_pause_resume`, `multi_claimed_card_refused`,
   `multi_prefix_in_use_refused` and `multi_resume_takes_over` (Finding 4): the order of commits landing in the same
-  second makes the masked form differ from replay to replay; their own checks run against `unlit`.
+  second makes the masked form differ from replay to replay; their own checks ran against `unlit`.
 - `store_busy_exit_3` (Finding 6): how many `missed a heartbeat` lines it prints follows the heartbeat's timing; its own
-  checks run against `unlit`.
-- `board_down_comments` (Finding 5) runs neither its form nor its checks: `unlit` reaches its board in process, so the
+  checks ran against `unlit`.
+- `board_down_comments` (Finding 5) ran neither its form nor its checks: `unlit` reaches its board in process, so the
   failing `brd` shim is never called. What it records is proved against the real board by
   `tests/modules/runs/application/services/test_comment_outbox_service.py`.
 
@@ -1709,7 +1710,7 @@ closing that replaced each, in the findings sections above. The milestone-5 maps
 | Owner | `am` test files |
 |---|---|
 | 2, helpers only | `tests/store/conftest.py` (helper; its `repo`, `conns`, `project_id` and `other_project_id` fixtures are reshaped into builders local to each adapter test, `_client`, `_pair` and `_projects`: see `## Where each name went` in [test_events.md](test_events.md), [test_leases.md](test_leases.md), [test_outbox.md](test_outbox.md), [test_queries.md](test_queries.md) and [test_writer.md](test_writer.md)), `tests/storehelpers.py` (helper; reshaped whole into `_HOLDER`, `_hold`, `_release` and `_reap` of `tests/soak/runstore/test_contention.py`, see [test_contention.md](test_contention.md); its other users are in `tests/e2e/`), `tests/eventlines.py` (helper; `run_lines` is read through `DbEvents.run_lines` and `journal_file` is `StoreLayout(data_dir).journal_path`, see [test_writer.md](test_writer.md); the test files of milestones 4 and 5 that use it bring their own reshaping) |
-| 2 and 5 | `tests/test_cli.py`: the read commands and `backup`, mapped by milestone 2, and the write commands, mapped by milestone 5, both in [test_cli.md](test_cli.md) (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
+| 2 and 5 | `tests/test_cli.py`: the read commands and `backup`, mapped by milestone 2, and the write commands, mapped by milestone 5, both in [test_cli.md](test_cli.md) (milestone 0 already maps its command-contract subset, in the deleted scenario tier's map, `git show c5930d8b~1:tests/scenario/TEST_MAP.md`) |
 | not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper; its `journal_line` and `write_journal` are reshaped in [test_journal.md](test_journal.md)) |
 | none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |
 
@@ -1719,7 +1720,8 @@ README sets them aside as a judgement call (milestone-wide finding 3). `tests/co
 board, and that half runs on the real board ([test_fake_board.md](test_fake_board.md)).
 
 The `am` pin's `tests/e2e/` is not listed. Milestone 0 carried it as recordings or left it as the paid harness
-(`tests/scenario/TEST_MAP.md`).
+(`git show c5930d8b~1:tests/scenario/TEST_MAP.md`; the tier left with milestone M11 and its recordings are in
+`tests/recordings/`).
 
 ## Phase 03 done-when
 
@@ -1733,8 +1735,9 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
    "after the masks and the recorded deviations": of the 70 scenario recordings, [replay.md](replay.md) had, at that
    commit, 3 `replayed` and 50 `deviation` rows, which match, and 17 `left` rows, which do not; since milestone M11
    (2026-12-22) all 70 rows are `left`. The `left` groups and their
-   reasons are listed under "Milestone 5: the files mapped" above: 16 run their own checks against `unlit` but not
-   their form, and `board_down_comments` runs neither. The scenario tier was not run for this section; these counts
+   reasons are listed under "Milestone 5: the files mapped" above: 16 ran their own checks against `unlit` but not
+   their form until the replay left with the scenario tier (milestone M11, owner decision 12-09), and
+   `board_down_comments` ran neither. The scenario tier was not run for this section; these counts
    are the rows [replay.md](replay.md) records for cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`,
    `4b324ec4` and `4bde458b`, not a run made here. The maintainer accepted the 17 `left` rows on 2026-12-07.
 2. **The three gates pass on `main`, and CI passes: met on 2026-12-07.** Milestone 5 went to `dev` (#37), then to
