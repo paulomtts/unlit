@@ -95,6 +95,7 @@ def test_a_record_that_is_neither_calm_nor_high_ends_the_calm_run(breaker):
     assert raises(read(*series(FULL, FULL, FULL, partial(breaker, running=(8, 4)), FULL, FULL, FULL, FULL))) == [
         (8, "agent", 1, 2), (8, "gate", 1, 2),
     ]
+    assert read(*series(FULL, FULL, FULL, breaker, calm, calm, calm, calm)).agent == 1
 
 
 def test_the_limit_never_passes_the_ceiling():
