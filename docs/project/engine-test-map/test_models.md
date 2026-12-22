@@ -5,7 +5,9 @@ Source: `am` at `74cc2a0`, `tests/test_models.py`, which tests `src/agent_manage
 ## Findings
 
 - A new `RunConfig` no longer picks up the CLI's `--max-limit-wait` by itself: the `max_limit_wait_default` context
-  variable (`am:models.py:185`) is not brought over, and a `RunConfig` built without a value records `0.0`. The default
+  variable (`am:models.py:185`) is not brought over, and a `RunConfig` built without a value records
+  `DEFAULT_MAX_LIMIT_WAIT_HOURS`, five hours since M08 (see
+  [engine-deviations.md](../engine-deviations.md#a-usage-limit-is-waited-out-by-default-for-up-to-five-hours)). The default
   and the precedence are now proved (card `579575a7`): a new run's limit wait is `new_run_settings`'s, the flag when
   given, else `DEFAULT_MAX_LIMIT_WAIT_HOURS`, by `tests/modules/runs/application/logic/test_new_run_settings.py`. The
   flag reaches `Settle` (`tests/cli/commands/test_run.py::test_the_flags_reach_settle_as_typed` row `max-limit-wait`),
