@@ -71,7 +71,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `broken`). None, by design.
 26. The hello keeps the key `am`. Its value is `unlit`'s installed version, handed to `WatchService` by `bootstrap/`
     (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
-    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. The replay expects `unlit`'s installed version where the recordings hold `am`'s `0.2.0`. Closed by
+    shape (line 41 of `git show c5930d8b~1:tests/scenario/feed_contract.py`), and design §5 renames only text. The replay
+    expected `unlit`'s installed version where the recordings hold `am`'s `0.2.0`, until it left with the scenario tier
+    (milestone M11, owner decision 12-09). Closed by
     [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
 27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`). The reads `am` spied on
     (`store_events.read` `after_seq`, `store_events.head` count) are checked by their outcome: a stream's lines
@@ -249,8 +251,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     maintainer's call.
 57. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
     The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
-    --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
-    form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
+    --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expected the `task`
+    form until it left with the scenario tier (milestone M11, owner decision 12-09), and
+    `tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command` pins it. Closed by the
     deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
 58. A resumed `task` run posted no outcome comment on its card, as in `am`. `TaskResumeService.resume` now queues and
     posts the same comment a fresh card run does (`card_outcome_comment`) while it holds the run
@@ -315,7 +318,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     stays in `tests/recordings`.
     The lost lease is proved in halves only,
     `tests/acceptance/test_composition.py::test_a_lost_lease_crosses_the_records_adapter_untouched` and the render
-    above: no recording holds one, since it is reachable only by a race (`tests/scenario/NOT_RECORDED.md`,
+    above: no recording holds one, since it is reachable only by a race (`git show c5930d8b~1:tests/scenario/NOT_RECORDED.md`,
     `contract_in_process_fault`), and no test drives `unlit run` to it. Closed by card `67fd98f3`.
 71. `--isolation`, `--max-concurrent`, `--base-branch` and `--max-limit-wait` default to "not given", so the profile
     decides before the built-in default (`CN::test_the_flags_reach_settle_as_typed` row `defaults-not-given`); `am`'s
@@ -575,7 +578,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_an_empty_census_gives_an_empty_dry_run_payload:1229` | moved | `PY::test_an_empty_census_gives_an_empty_payload` | |
 | `test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch:1245` | moved | `PY::test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch` | |
 | `test_run_card_drives_the_task_workflow_to_done:1378` | reshaped | `KR::test_a_card_run_ends` | row `done`: the run, story and subtask rows end `done` and the payload says so; the walk itself is `WorkflowSubtaskWalker`'s, run end to end by the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09) |
-| `test_run_card_really_moves_the_card_on_the_board:1395` | left | | the card's board status is written by the walk's steps in `workflow`; end to end it is the replay's, `one_card_run` |
+| `test_run_card_really_moves_the_card_on_the_board:1395` | left | | the card's board status is written by the walk's steps in `workflow`; end to end it was the replay's, `one_card_run`, which left with the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings` |
 | `test_run_card_derives_its_branch_and_worktree_from_dag:1415` | reshaped | `KR::test_a_card_run_ends`, `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | row `done`: the payload's branch and worktree are the ones the preflight derived |
 | `test_a_relative_repo_dir_still_produces_an_absolute_worktree:1435` | left | | the `run` command resolves `--repo-dir` (story S8); the service takes an absolute root, `CF::test_a_relative_root_is_refused_before_the_board_is_asked` |
 | `test_run_card_hands_the_engine_the_gate_parameters_task_yaml_binds:1451` | reshaped | `KD::test_the_drive_walks_task_with_the_gate_parameters` | rows `with-suite`, `opted-out` |

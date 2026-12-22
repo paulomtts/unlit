@@ -19,8 +19,8 @@ Abbreviations: `C` is `tests/modules/runs/application/logic/test_comments.py`, `
 2. Queuing and posting (`enqueue`, `flush`), the post's author `unlit`, and recognising an already-posted comment by its
    last `unlit-key:` line are proved over the real store and the real board (`F`). Closed by card `bf93cdf1`.
 3. The rename to `unlit` (`unlit · …`, `unlit-key:`, `unlit resume|logs|status|run`) is the design's (P3 §5), and
-   `as_unlit` (`tests/scenario/masking.py`) rewrites `am-key:` and the word `am` in the recordings, so the replay needs
-   no deviation for it. None, by design.
+   `as_unlit` (`git show c5930d8b~1:tests/scenario/masking.py`) rewrote `am-key:` and the word `am` in the recordings, so
+   the replay, which left with the scenario tier (milestone M11, owner decision 12-09), needed no deviation for it. None, by design.
 4. The outbox reaches the run store and the board through `RunstoreOutboxRecords` and `BoardModuleRunsBoard`, in
    `unlit/bootstrap/` (an import from `runs` to `runstore`, `harness` or `workflow` closes the cycle of [test_runs.md,
    Finding 4](test_runs.md#findings); its tests lie in no tier). Closed by card `67fd98f3`: a run's comments were

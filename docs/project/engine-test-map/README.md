@@ -706,8 +706,8 @@ nothing to close.
      [test_cli.md, Finding 24](test_cli.md#findings)
 141. `watch`'s "exactly one" text names `unlit watch`; its stderr prefix is `unlit watch:`. None, by design.
      [test_cli.md, Finding 25](test_cli.md#findings)
-142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expects where the recordings
-     hold `0.2.0`. Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
+142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expected where the recordings
+     hold `0.2.0` until it left with the scenario tier (milestone M11, owner decision 12-09). Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
      [test_cli.md, Finding 26](test_cli.md#findings)
 143. The polls are counted through `Polls`; the reads `am` spied on are checked by their outcome, a stream's lines
      by their gseq keys, each equal to the `events` read at its gseq; the cursor's step past rows `since` drops is proved by the adapter's
