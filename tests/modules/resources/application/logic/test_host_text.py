@@ -35,7 +35,7 @@ ROOT_AND_TMP = "/dev/nvme0n1p2 / ext4 rw,relatime 0 0\ntmpfs /tmp tmpfs rw,nosui
     pytest.param("abc", 4, id="garbage is the unknown machine"),
     pytest.param("0-", 4, id="an open range is the unknown machine"),
     pytest.param("3-1", 4, id="a reversed range is the unknown machine"),
-    pytest.param("²", 4, id="a digit that is not decimal is the unknown machine"),
+    pytest.param("\u00b2", 4, id="a digit that is not decimal is the unknown machine"),
 ])
 def test_read_cores(online, cores):
     assert read_cores(online) == cores
@@ -46,7 +46,7 @@ def test_read_cores(online, cores):
     pytest.param("HugePages_Total:       0\n", {"HugePages_Total": 0}, id="a line with no unit is kept"),
     pytest.param("MemTotal: 1024 kB\nnot a line\nCached: many kB\nBuffers: 1 2 3\n", {"MemTotal": 1024},
                  id="a malformed line is skipped"),
-    pytest.param("MemTotal: 1024 kB\nSquare: ² kB\n", {"MemTotal": 1024}, id="a digit that is not decimal is skipped"),
+    pytest.param("MemTotal: 1024 kB\nSquare: \u00b2 kB\n", {"MemTotal": 1024}, id="a digit that is not decimal is skipped"),
     pytest.param(None, {}, id="none is empty"),
     pytest.param("", {}, id="empty is empty"),
 ])
