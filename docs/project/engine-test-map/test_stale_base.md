@@ -6,10 +6,10 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
 ## Findings
 
 1. **The stale base was proved in two halves, never on real git end to end.** Card runs in a clone one commit behind
-   its origin now fast-forward a checked-out base and one checked out nowhere, and leave a base with local-only commits
-   (checked out or not) and a dirty checkout alone, through the built app
-   (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
-   and its four neighbours). None, by design (the git tier still proves each command and the services their order).
+   its origin fast-forwarded a checked-out base and one checked out nowhere, and left a base with local-only commits
+   (checked out or not) and a dirty checkout alone, through the built app (the scenario tests that proved it, which
+   left with the scenario tier (milestone M11, owner decision 12-09)). None, by design (the git tier still proves each
+   command and the services their order).
 2. **The repository lock is a port.** Both services hold `RepositoryLock`. `HarnessRepositoryLock`
    (`unlit/modules/workflow/adapters/harness_repository_lock.py`, built in `unlit/bootstrap/app.py`) implements it over
    the `harness` use case `HoldProjectLock` (card `5c5fda84`), under the name `git`; `HR` proves the adapter, and
@@ -22,8 +22,8 @@ Source: `am` at `74cc2a0`, `tests/steps/test_stale_base.py`, which tests `src/ag
    `origin/<base>` while the coder's and the reviewer's briefs named `<base>`, so with a dirty or diverged local base
    behind origin the upstream commits counted as the card's, as in `am`; the docs commit likewise recreated a stale
    branch from a diverged local base and did nothing for a base only origin holds. Closed by one cut ref
-   (`WorktreeService.cut_ref`) for the cut, the briefs and the docs commit, proved end to end by
-   `tests/scenario/test_bootstrap_stale_base_review.py`; see
+   (`WorktreeService.cut_ref`) for the cut, the briefs and the docs commit, proved end to end by a scenario test,
+   which left with the scenario tier (milestone M11, owner decision 12-09); see
    [engine-deviations.md](../engine-deviations.md#a-card-is-measured-against-the-ref-it-was-cut-from).
 
 ## Where each name went

@@ -107,7 +107,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`,
     `::test_reads_of_a_missing_database_create_nothing`), and `RunstoreRunRecords`, in `unlit/bootstrap/` (its tests
     lie in no tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 33. `run_lease` is not a function: `RunRecords.hold` refuses on entry with `LeaseHeldError` or `ClaimHeldError`, and
     `CardRunService` turns them into `RunIsLiveError`, its text naming `unlit status`, and `ClaimedError`
     (`KR::test_a_refused_hold_is_translated_with_nothing_written`,
@@ -118,7 +118,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `::test_a_live_claim_refuses_another_runs_hold` and `::test_release_frees_the_claims_then_the_lease` prove the
     refusals and the release order over real rows; `RunstoreRunRecords` is in `unlit/bootstrap/` (its tests lie in no
     tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 34. `card_outcome_comment` is built in `unlit/modules/runs/application/logic/card_outcome_comment.py`, chosen by the
     walk's status first, its relaunch text `unlit run --card <id> --branch-prefix <prefix> --base-branch <base>`
     ([a relaunch comment carries the flags](../engine-deviations.md#a-relaunch-comment-carries-the-branch-prefix-and-the-base))
@@ -129,7 +129,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `67fd98f3`: `BoardModuleRunsBoard` wraps the workflow module's board adapter
     (`tests/modules/workflow/adapters/test_board_module_board.py`) and is in `unlit/bootstrap/` (its tests lie in no
     tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 36. A preview's refusals of `detach`, of a card target, of a bound below 1 and of a relative root are the use case's
     (`RN::test_run`), where `am` made the first three usage errors of the command; the `run` command keeps the usage
     errors `Settle` gives (`CN::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called` row
@@ -150,12 +150,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     adapter that calls `RunstoreController.request_control` is the `RunRecords` adapter's. It turns
     `ControlRecorded(record)` and the command it asked for into `ControlRequest`, and `ControlRequestRefused(kind,
     message)` into `ControlRefusedError(kind, message)`. Closed by card `67fd98f3`:
-    `tests/modules/runstore/application/test_request_control.py` proves the use case,
+    `tests/modules/runstore/application/test_request_control.py` proves the use case and
     `tests/acceptance/test_engine_commands.py::test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says` the
-    refusal envelope, and
-    `tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel` a recorded and
-    applied request, through `RunstoreRunRecords` (in `unlit/bootstrap/` (its tests lie in no tier), run through the
-    real wiring by those tests).
+    refusal envelope, through `RunstoreRunRecords` (in `unlit/bootstrap/` (its tests lie in no tier), run through the
+    real wiring by those tests); the scenario test that drove a recorded and applied request left with the scenario
+    tier (milestone M11, owner decision 12-09).
 41. No acceptance test runs `unlit pause` or `unlit cancel` through the real wiring: `bootstrap` builds no
     `RunsController` yet, so the commands are registered in the rendering tests' `client` only. The composition root
     registers them in `_cli()` and adds `tests/acceptance/test_pause.py` and `test_cancel.py` (rows: unknown run, not
@@ -164,8 +163,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`tests/acceptance/test_composition.py::test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands`)
     and `tests/acceptance/test_engine_commands.py::test_an_unknown_run_is_refused_with_its_envelope` and
     `::test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says` drive `pause` and `cancel` through the real
-    wiring; the recorded-request case is
-    `tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel`.
+    wiring; the recorded-request case was proved by the scenario test that left with the scenario tier (milestone
+    M11, owner decision 12-09).
 42. The control refusals name `unlit status`, `unlit resume`, `unlit reset` and `unlit runs` where `am` named `am` and
     `agent-manager runs` (design §5) (`ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`). None, by
     design.
@@ -193,8 +192,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `--repo-dir` missing). Closed by card `67fd98f3`:
     `tests/acceptance/test_engine_commands.py::test_an_unknown_run_is_refused_with_its_envelope` and
     `::test_a_reset_of_a_live_run_is_refused` drive `reset` through the real wiring; the done, reset and
-    already-canceled rows are the replay's,
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_reset]`.
+    already-canceled rows were proved by the replay of `contract_reset`, which left with the scenario tier (milestone
+    M11, owner decision 12-09); the recording stays in `tests/recordings`.
 46. What a reset leaves in the store (exactly one `run_upsert` event carrying `canceled`, its `seq` after the lease's
     own event, no checkpoint row changed, the lease row gone after the release, the status rebuilt from the events
     `canceled`, and a relaunch reading the card closed once the run is canceled) is `record_run`'s, `hold`'s and
@@ -202,8 +201,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `tests/modules/runstore/application/test_record_row.py` and `test_hold_run.py` prove the run row write and the
     lease over real rows, and
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_release_frees_the_claims_then_the_lease` the release;
-    the exact events a reset leaves are compared with the recording by
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_reset]`.
+    the exact events a reset leaves were compared with the recording by the replay of `contract_reset`, which left
+    with the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`.
 47. The read-only check's liveness is judged by the records at the time of their read, and the heartbeat age in the
     refusal by the service's clock, where `am` used one `now` for both; under an injected clock they agree. None, by
     design.
@@ -221,8 +220,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_adopted_lease_writes_under_its_token` and
     `tests/modules/runstore/application/test_adopt_run.py` prove the lease and the writes over real rows,
     `tests/modules/runstore/application/test_locate_repo.py` the located `RepoDirError`; the orphan-attempt events of
-    a resume are compared with the recording by
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]`.
+    a resume were compared with the recording by the replay of `resume_killed_milestone`, which left with the
+    scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`.
 51. No acceptance test runs `unlit resume` through the real wiring, and `bootstrap` builds no `RunsController`, so the
     command is registered in the rendering tests' `client` only. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands`
@@ -270,9 +269,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     composition root cannot build `ResumeService` without a real `IsolationProbe`, so the card that builds
     `RunsController` supplies one over `harness`'s `ResolveIsolation` where no cycle forms. Closed by card `67fd98f3`:
     `HarnessIsolationProbe` is built in `unlit/bootstrap/`, where `harness` and `runstore` meeting `runs` forms no
-    cycle, and `RunsController` is built with it by `_runs`
-    (`tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    resolves the launcher through it).
+    cycle, and `RunsController` is built with it by `_runs` (the scenario test that resolved the launcher through it
+    left with the scenario tier (milestone M11, owner decision 12-09)).
 62. `runs` does not ask `workflow` for the agent phase names (an adapter over `workflow`'s controller closes an import
     cycle, [test_runs.md](test_runs.md) Finding 4); `ResumeService` and `RunFlagsService` receive `AgentPhases`, and
     `AN` pins the declared names. The composition root builds `AgentPhases` with `agent_phase_names` over the declared
@@ -301,10 +299,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     commands and `tests/acceptance/test_run.py` drives it through the real wiring. Closed by card `67fd98f3`: `_cli()`
     registers `run`
     (`tests/acceptance/test_composition.py::test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands`),
-    `tests/acceptance/test_engine_commands.py::test_a_dry_run_of_a_story_previews_it_and_writes_no_run` and
-    `::test_a_run_in_a_folder_that_is_no_repository_is_refused` drive it through the real wiring, and
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    runs a whole card.
+    and `tests/acceptance/test_engine_commands.py::test_a_dry_run_of_a_story_previews_it_and_writes_no_run` and
+    `::test_a_run_in_a_folder_that_is_no_repository_is_refused` drive it through the real wiring.
 69. `WorkflowStepFailed` renders as `WorkflowStepError` and `WalkFailed` as `SubtaskWalkError`, `unlit`'s names, where
     `am` crashed on a `GitError` and named a refused walk `EngineError`
     (`CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` rows `workflow-step-failed`, `walk-failed`;
@@ -314,8 +310,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`CN::test_a_lost_lease_is_an_envelope_at_exit_3`, row `records-refused-store-busy`).
     `tests/modules/runstore/application/test_held_run.py` and
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_adopting_a_lease_no_longer_held_raises_lease_lost`
-    prove the store raises the lost lease and refuses a busy write. The busy store is driven end to end by the replay
-    (`tests/scenario/test_replay_runs.py::test_a_scenario_whose_form_is_left_still_passes_its_checks[store_busy_exit_3]`).
+    prove the store raises the lost lease and refuses a busy write. The busy store was driven end to end by the replay
+    of `store_busy_exit_3`, which left with the scenario tier (milestone M11, owner decision 12-09); the recording
+    stays in `tests/recordings`.
     The lost lease is proved in halves only,
     `tests/acceptance/test_composition.py::test_a_lost_lease_crosses_the_records_adapter_untouched` and the render
     above: no recording holds one, since it is reachable only by a race (`tests/scenario/NOT_RECORDED.md`,

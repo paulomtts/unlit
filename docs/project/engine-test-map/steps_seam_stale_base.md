@@ -8,7 +8,8 @@ Source: cards `217474fe` and `9f7e3355`; the steps' seam recording, `tests/recor
 
 1. **The real-git cases are not replayed.** Each case builds real repositories (a bare origin, a seed, a clone) and
    records their final state, not the git calls, so the step cannot be replayed over `FakeGitPort`. The four `ensure`
-   cases that fast-forward are driven over real repositories by `tests/scenario/test_bootstrap_stale_base.py`
+   cases that fast-forward were driven over real repositories by the scenario test that proved them, which left with
+   the scenario tier (milestone M11, owner decision 12-09)
    ([test_stale_base.md, Finding 1](test_stale_base.md#findings)); `without_the_flag_the_base_never_moves` and the four
    document-commit cases stay proved as their rows say. None, by design (the recording stays as `am` made it).
 

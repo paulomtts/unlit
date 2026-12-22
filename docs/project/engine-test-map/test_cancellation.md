@@ -8,8 +8,9 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_cancellation.py`, which tests the
 ## Findings
 
 1. There is no async entry to the walk (deviation "The walk is the workflow controller's `WalkSubtask`"), so the cancel
-   and the resumable turn are proved apart: through the real composition, Ctrl-C on a card run and on a story run kills
-   the agent's process before the run's lease is released (`tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`); a killed walk's resumable turn is proved by `WR`.
+   and the resumable turn are proved apart: through the real composition, the scenario test that proved it, which left
+   with the scenario tier (milestone M11, owner decision 12-09), showed Ctrl-C on a card run and on a story run killing
+   the agent's process before the run's lease was released; a killed walk's resumable turn is proved by `WR`.
    `unlit cancel`, a `StopSignal.request("cancel")` that parks, is the run commands'. Closed by the deviation
    [An interrupted run kills its agents](../engine-deviations.md#an-interrupted-run-kills-its-agents-and-keeps-its-lease-until-its-threads-return).
 

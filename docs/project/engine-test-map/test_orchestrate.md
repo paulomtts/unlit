@@ -89,12 +89,10 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
    adapter's to prove. Closed by card `67fd98f3`:
    `tests/modules/runstore/adapters/test_db_run_reads.py::test_load_run_answers_the_projects_run_as_json` and
    `::test_load_run_of_another_projects_run_is_none` prove the read; `RunstoreRunRecords` and `WorkflowControllerSteps`
-   are in `unlit/bootstrap/` (its tests lie in no tier), and through the real wiring a resume reads the run in
-   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]`, a milestone
-   run refreshes git in
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`,
-   and a relaunch sets a stale story's card status in
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_relaunch_rolls_a_stale_story_up_through_the_real_wiring`.
+   are in `unlit/bootstrap/` (its tests lie in no tier), and through the real wiring a resume read the run in the
+   replay of `resume_killed_milestone` (the recording stays in `tests/recordings`), and a milestone run refreshed git
+   and a relaunch set a stale story's card status in the scenario tests that proved them; each left with the scenario
+   tier (milestone M11, owner decision 12-09).
 8. The milestone engine takes the workflows' digests by name (`digests`, which must name `task` and `integrate`;
    `ME::test_construction_refuses_digests_missing_a_workflow`), as `resume_checkpoints` does. Reading them from
    `workflow` needs a use case of its contract that answers a declared workflow's digest; its only caller is the
@@ -128,8 +126,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     floor) is added with the walker's adapter. Closed by card `67fd98f3`: `RunCheckpoint` carries `saved_at` and
     `floor`
     (`tests/modules/runs/domain/test_resume.py::test_a_checkpoint_names_no_saved_time_and_no_floor_unless_given`), and
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[milestone_card_killed_in_plan]`
-    resumes a recorded checkpoint through the walker.
+    the replay of `milestone_card_killed_in_plan`, which left with the scenario tier (milestone M11, owner decision
+    12-09), resumed a recorded checkpoint through the walker; the recording stays in `tests/recordings`.
 13. The unknown-run refusal names `` `unlit runs` `` (`MR::test_a_run_the_records_do_not_hold_is_an_unknown_run`).
     Closed by `adace35`: see [engine-deviations.md](../engine-deviations.md).
 14. `MilestonePreflight` carries no drive and the preflight takes no `driver`: the engine builds the lanes' supervisor,
@@ -144,8 +142,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
 16. `RunsBoard`'s `roots` and `tree` have a fake and no adapter (the shape is `workflow`'s `BoardModuleBoard`). Closed
     by card `67fd98f3`: `BoardModuleRunsBoard` wraps the workflow module's board adapter
     (`tests/modules/workflow/adapters/test_board_module_board.py`) and is in `unlit/bootstrap/` (its tests lie in no
-    tier); a milestone run reads both through it in
-    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
+    tier); a milestone run read both through it in the scenario test that proved it, which left with the scenario
+    tier (milestone M11, owner decision 12-09).
 17. Card `bf93cdf1` (not in this card's base) also creates `runs_board.py`, `fake_runs_board.py`,
     `test_runs_board.py` and `BoardError`, and card `b97774ca` adds `WorkflowSteps.ref_exists` and the fake's
     `refs`; both sides are written to merge as a union (same names, signatures, docstrings, constructor and
@@ -205,8 +203,8 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `BasesService` is built with, and `resume_from` defaults to `None` there, so the lanes call `BasesService.build`
     directly. Wiring production's walker into the `BasesService` the lanes get is the composition root's. Closed by
     card `67fd98f3`: `_runs` builds `BasesService` with the run's walker, in `unlit/bootstrap/` (its tests lie in no
-    tier), and that walker resolves a merged base's conflict through the real wiring in
-    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
+    tier), and that walker resolved a merged base's conflict through the real wiring in the scenario test that proved
+    it, which left with the scenario tier (milestone M11, owner decision 12-09).
 32. Both lanes post their comments through the run's `RunCommentService`, after the outcome each reports is recorded:
     a done comment on each finished subtask, an escalation comment on the escalated one (keyed by the lease token), a
     base-failed comment on a story whose merged base failed; a board refusal is one more warning on the outcome
@@ -230,15 +228,15 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `walk_subtask`, mapping `SubtaskSummary` onto `SubtaskDrive`, is blocked by the import cycle of `test_runs.md`
     Finding 4. Closed by card `67fd98f3`: `WorkflowSubtaskWalker` maps `SubtaskSummary` onto `SubtaskDrive`, in
     `unlit/bootstrap/` (its tests lie in no tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 36. `RunRecords.latest_open_checkpoint` has a fake and no adapter: the closed-card rule (newest row `done` or in a
     canceled run) and the across-runs read are `runstore`'s (`test_checkpoints.md`) and the adapter's. Closed by card
     `67fd98f3`: `tests/modules/runstore/application/test_show_open_checkpoint.py` and
     `tests/modules/runstore/adapters/test_db_run_reads.py::test_checkpoint_reads_answer_the_saved_rows` prove the
     closed-card rule over real rows.
-37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and is proved end
-    to end only by the replay. Closed by card `4bde458b`:
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[live_pause_resume]`.
+37. A real agent finishing its phase and parking before the next on a pause (`t:5724`) is the walk's, and was proved end
+    to end only by the replay. Closed by card `4bde458b`: the replay of `live_pause_resume` that proved it left with
+    the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`.
 38. A lane runs on a worker thread, which cannot be cancelled. When the graph's run is killed (a lane's
     `KeyboardInterrupt` or other `BaseException`) or cancelled, `supervise` aborts the run's stop, which kills what each
     lane's agent started, and ends only once every lane's thread has returned, so the hold is released after them
@@ -270,9 +268,9 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `IntegrationService` are now proved over the real store and the real walker. Closed by card `67fd98f3`:
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_free_lease_was_taken_over_from_nobody` proves the
     takeover; `_runs` builds the poster and the integration factories, in `unlit/bootstrap/` (its tests lie in no
-    tier), and a milestone run posts its comments and resolves an Integrate conflict through them in
-    `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
-    (also `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]`).
+    tier), and a milestone run posted its comments and resolved an Integrate conflict through them in the scenario
+    test that proved it (also the replay of `integrate_conflict_resolved`, whose recording stays in
+    `tests/recordings`), which left with the scenario tier (milestone M11, owner decision 12-09).
 44. The `Run` use case takes resolved values only and starts a fresh run only (`RN::test_run`): its `detach` is card
     `bfe79a91`'s (`RN::test_a_refusal_is_the_same_with_or_without_detach`) and its `dry_run` is card `f809f3cb`'s
     (`RN::test_run` rows `a milestone is previewed`, `a story is previewed`, `a board is previewed`, `a detached dry
@@ -298,10 +296,9 @@ is `tests/modules/runstore/adapters/test_db_checkpoints.py`.
     `76c49443`.
 48. The real fork, the real `run.log` and `report.json` at mode 0600, a lease row naming the child's pid and this host,
     and a child that adopts the lease over its own store are proved together only end to end (`detached_*`,
-    `story_detached_*`, `detached_board*`). Closed by card `4b324ec4`:
-    `tests/scenario/test_replay_runs.py::test_a_scenario_whose_form_is_left_still_passes_its_checks[detached_milestone]`
-    (the files' modes, the lease's pid and the report) and
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[story_detached_pause_resume]`.
+    `story_detached_*`, `detached_board*`). Closed by card `4b324ec4`: the replays of `detached_milestone` (the files'
+    modes, the lease's pid and the report) and `story_detached_pause_resume` that proved it left with the scenario
+    tier (milestone M11, owner decision 12-09); the recordings stay in `tests/recordings`.
 49. The adapter `HarnessRunDetacher`, which would carry `RunDetacher` to `harness`'s `OpenRunLog`, `OpenBoardLog`,
     `WriteReport` and `Detach` (`LogOpened` as `RunFiles`, `BoardLogTaken` as `BoardLogExistsError`, `DetachRefused`
     as `DetachRefusedError`, `Detached` as `Child`), is not built: its import of `unlit.modules.harness.contract`
