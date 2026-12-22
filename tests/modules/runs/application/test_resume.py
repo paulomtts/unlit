@@ -10,7 +10,15 @@ import pytest
 
 from tests.fakes.edges import DATA, HERE, REPO, SANDBOX
 from tests.fakes.scripted_agent import Garbles
-from tests.modules.runs.application.wired import VERIFIED_PROFILE, CardSeed, RunSeed, Wired, a_repository, wired
+from tests.modules.runs.application.wired import (
+    VERIFIED_PROFILE,
+    CardSeed,
+    RunSeed,
+    Wired,
+    a_repository,
+    events,
+    wired,
+)
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, a_story_run, a_subtask_run
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.contract import (
@@ -317,3 +325,103 @@ def test_a_misshapen_resume_records_nothing_and_launches_nothing(cards, story_ru
     stored = w.run(RUN_ID)
     assert (answer, w.agent.launches, sorted({len(bodies) for bodies in w.posts().values()}), stored and stored.status,
             stored) == (then, [], [0], "escalated", before)
+
+
+def a_milestone_run_of_three() -> Wired:
+    w = wired(
+        cards=CARDS, repository=a_repository(profile=VERIFIED_PROFILE), plays={"review": [Garbles("not json")]},
+        directories=[str(WORKTREE), str(INTEGRATE_WORKTREE)],
+    )
+    started(
+        w, SettleRun(REPO, milestone=M, branch_prefix=PREFIX, base_branch="main", isolation="none"),
+        RunMilestone(M, PREFIX, max_concurrent=3),
+    )
+    w.agent.plays = {}
+    return w
+
+
+def bounds(w: Wired) -> tuple[int, float] | None:
+    run = w.run(RUN_ID)
+    return None if run is None else (run.config.max_concurrent_stories, run.config.max_limit_wait_hours)
+
+
+@pytest.mark.parametrize("given, when, kept", [
+    pytest.param(
+        a_milestone_run_of_three, ResumeRun(RUN_ID, REPO, max_concurrent=4), (RunResumed, (4, 0.0)),
+        id="max-concurrent 4 on a milestone run recorded with 3",
+    ),
+    pytest.param(
+        a_milestone_run_of_three, ResumeRun(RUN_ID, REPO, max_limit_wait_hours=8.0), (RunResumed, (3, 8.0)),
+        id="max-limit-wait 8 on a milestone run",
+    ),
+    pytest.param(
+        a_resumable_card, ResumeRun(RUN_ID, REPO, max_limit_wait_hours=8.0),
+        (RunResumed, (RunConfig().max_concurrent_stories, 8.0)),
+        id="max-limit-wait 8 on a card run",
+    ),
+])
+def test_a_resume_records_the_bounds_it_is_given(given: Callable[[], Wired], when: ResumeRun, kept: tuple[type, tuple[int, float]]):
+    w = given()
+
+    answer = w.runs.resume(when)
+
+    assert (type(answer), bounds(w)) == kept
+
+
+def test_a_later_resume_with_neither_bound_keeps_both():
+    w = a_milestone_run_of_three()
+    w.agent.plays = {"review": [Garbles("not json")]}
+    first = w.runs.resume(ResumeRun(RUN_ID, REPO, max_concurrent=4, max_limit_wait_hours=8.0))
+    w.agent.plays = {}
+
+    second = w.runs.resume(ResumeRun(RUN_ID, REPO))
+
+    stored = w.run(RUN_ID)
+    assert (type(first), type(second), stored and stored.status, bounds(w)) == (
+        RunResumed, RunResumed, "done", (4, 8.0),
+    )
+
+
+@pytest.mark.parametrize("when, then", [
+    pytest.param(
+        ResumeRun(RUN_ID, NOWHERE, max_concurrent=0),
+        RunFlagRefused("'--max-concurrent'", "--max-concurrent must be at least 1, got 0"),
+        id="zero stories is refused with nothing located",
+    ),
+    pytest.param(
+        ResumeRun(RUN_ID, NOWHERE, max_limit_wait_hours=-1.0),
+        RunFlagRefused("'--max-limit-wait'", "--max-limit-wait must be 0 or more, got -1.0"),
+        id="a negative limit wait is refused with nothing located",
+    ),
+])
+def test_a_bound_out_of_range_is_refused_with_nothing_located(when: ResumeRun, then: RunFlagRefused):
+    w = wired()
+
+    answer = w.runs.resume(when)
+
+    assert (answer, w.agent.launches) == (then, [])
+
+
+def a_recorded_story_run() -> Wired:
+    seed = a_milestone_run(RUN_ID, milestone_id=M).model_copy(
+        update={"repo_dir": REPO, "branch_prefix": PREFIX, "config": RunConfig(story_id=S)},
+    )
+    return wired(cards=CARDS, recorded=[RunSeed(seed)])
+
+
+@pytest.mark.parametrize("given, drives", [
+    pytest.param(a_task_run, "one card", id="a concurrency on a card run"),
+    pytest.param(a_recorded_story_run, "one story", id="a concurrency on a story run"),
+])
+def test_a_concurrency_for_one_card_or_story_is_refused_with_nothing_held(given: Callable[[], Wired], drives: str):
+    w = given()
+    before, written = w.run(RUN_ID), events(w)
+
+    answer = w.runs.resume(ResumeRun(RUN_ID, REPO, max_concurrent=4))
+
+    records = w.app.ports.runs.records
+    records.locate(REPO)
+    assert (answer, w.agent.launches, records.live_lease(RUN_ID), w.run(RUN_ID), events(w)) == (
+        RunFlagRefused("'--max-concurrent'", f"applies only to a milestone run; run {RUN_ID} drives {drives}"), [],
+        None, before, written,
+    )
