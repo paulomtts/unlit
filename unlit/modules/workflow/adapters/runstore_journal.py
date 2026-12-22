@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from typing import Protocol
 
 from unlit.modules.runstore.contract import (
@@ -5,6 +6,7 @@ from unlit.modules.runstore.contract import (
     FloorEntry,
     PhaseEntry,
     RecordAttempt,
+    RecordNotice,
     RecordPhase,
     RecordPhaseResult,
     RecordRefused,
@@ -31,10 +33,12 @@ class _Runstore(Protocol):
 
     def record_attempt(self, cmd: RecordAttempt) -> RecordRowResult: ...
 
+    def record_notice(self, cmd: RecordNotice) -> RecordRowResult: ...
+
 
 class RunstoreJournal:
-    """`StepJournal`, `CheckpointJournal` and `PhaseJournal` over the run store: each write is a `runstore` command, and a
-    refusal is raised."""
+    """`StepJournal`, `CheckpointJournal`, `PhaseJournal` and `Notices` over the run store: each write is a `runstore`
+    command. Every write but a notice raises the store's refusal; a notice ignores a refusal."""
 
     def __init__(self, runstore: _Runstore) -> None:
         self._runstore = runstore
@@ -79,6 +83,22 @@ class RunstoreJournal:
             "stdout_path": str(attempt.stdout_path),
         }
         _settle(self._runstore.record_attempt(RecordAttempt(story_id, card_id, phase_name, entry)))
+
+    def record_notice(
+        self,
+        kind: str,
+        payload: Mapping[str, object],
+        *,
+        story_id: str | None = None,
+        card_id: str | None = None,
+        phase: str | None = None,
+        attempt: int | None = None,
+    ) -> None:
+        """Record a notice of `kind` with `payload` and the given coordinates in the run this process holds. A refusal
+        (the store busy after its retries, or no run held) is ignored; any error the store raises propagates."""
+        self._runstore.record_notice(
+            RecordNotice(kind, payload, story_id=story_id, card_id=card_id, phase=phase, attempt=attempt)
+        )
 
 
 def _settle(result: RecordPhaseResult | RecordSubtaskResult | SaveCheckpointResult | RecordRowResult) -> None:
