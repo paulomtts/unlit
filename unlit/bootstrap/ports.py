@@ -58,6 +58,7 @@ from unlit.modules.workflow.application.ports.repo_doc_reader import RepoDocRead
 from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
 from unlit.modules.workflow.application.ports.scratch import Scratch
+from unlit.modules.workflow.application.ports.step_slots import StepSlots
 from unlit.modules.workflow.application.ports.subtask_engine import SubtaskEngine
 from unlit.modules.workflow.application.ports.suite_logs import SuiteLogs
 
@@ -139,7 +140,8 @@ class HarnessPorts:
 @dataclass(frozen=True)
 class WorkflowPorts:
     """The adapters the workflow module's services run on, one object each: the very objects they hold. `journal` is
-    the one object that serves as the phase, step and checkpoint journal and as `Notices`."""
+    the one object that serves as the phase, step and checkpoint journal and as `Notices`; `slots` claims and releases
+    a step's governor slot through the app's resources controller."""
 
     files: Files
     lock: RepositoryLock
@@ -153,6 +155,7 @@ class WorkflowPorts:
     repo_docs: RepoDocReader
     scratch: Scratch
     engine: SubtaskEngine
+    slots: StepSlots
 
 
 @dataclass(frozen=True)

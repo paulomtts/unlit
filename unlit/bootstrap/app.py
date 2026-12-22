@@ -195,6 +195,7 @@ from unlit.modules.workflow.adapters.local_repo_doc_reader import LocalRepoDocRe
 from unlit.modules.workflow.adapters.local_suite_logs import LocalSuiteLogs
 from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFiles
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
+from unlit.modules.workflow.adapters.resources_step_slots import ResourcesStepSlots
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
 from unlit.modules.workflow.adapters.runstore_recorded_runs import RunstoreRecordedRuns
 from unlit.modules.workflow.adapters.temp_scratch import TempScratch
@@ -265,12 +266,14 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
-    workflow_ports, workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
+    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
+    workflow_ports, workflow = _workflow(
+        files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board, resources=resources,
+    )
     runs_ports, runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
-    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
     cli = _cli()
 
     return App(
@@ -633,7 +636,13 @@ def _harness(
 
 
 def _workflow(
-    *, files: LocalFiles, edges: Edges, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
+    *,
+    files: LocalFiles,
+    edges: Edges,
+    harness: HarnessController,
+    runstore: RunstoreController,
+    board: BoardModuleBoard,
+    resources: ResourcesController,
 ) -> tuple[WorkflowPorts, WorkflowController]:
     clock = edges.clock
     git = edges.git
@@ -650,6 +659,7 @@ def _workflow(
         repo_docs=LocalRepoDocReader(files),
         scratch=TempScratch(),
         engine=PygentsEngine(),
+        slots=ResourcesStepSlots(resources),
     )
 
     attempts = AttemptService(ports.dispatch_files)
