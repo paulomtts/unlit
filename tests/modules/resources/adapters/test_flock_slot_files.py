@@ -1,0 +1,175 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from unlit.infra.file_lock import FlockFiles
+from unlit.modules.resources.adapters.flock_slot_files import FlockSlotFiles
+from unlit.modules.resources.domain.errors import SlotLocksUnavailable
+
+
+def _files(tmp_path: Path) -> FlockSlotFiles:
+    return FlockSlotFiles(tmp_path / "slots", FlockFiles())
+
+
+def _yes(running: int) -> bool:
+    return True
+
+
+def _below(limit: int):
+    return lambda running: running < limit
+
+
+def _hold(path: Path) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    flocks = FlockFiles()
+    fd = flocks.open(path)
+    assert flocks.try_lock(fd)
+    return fd
+
+
+def _is_held(path: Path) -> bool:
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        return not FlockFiles().try_lock(fd)
+    finally:
+        os.close(fd)
+
+
+def _names(folder: Path) -> set[str]:
+    return {path.name for path in folder.iterdir()}
+
+
+def _locks(folder: Path) -> dict[str, bool]:
+    return {name: _is_held(folder / name) for name in _names(folder)}
+
+
+def test_a_claim_takes_the_lowest_free_file(tmp_path: Path):
+    agent = tmp_path / "slots" / "agent"
+    first, second = _files(tmp_path), _files(tmp_path)
+
+    h1, running1 = first.claim("agent", 4, _yes)
+    h2, running2 = second.claim("agent", 4, _yes)
+
+    assert (h1 is not None, running1, h2 is not None, running2) == (True, 0, True, 1)
+    assert _locks(agent) == {"gate.lock": False, "1.lock": True, "2.lock": True}
+
+    assert first.release(h1) is True
+    h3, running3 = second.claim("agent", 4, _yes)
+    assert (h3 is not None, running3) == (True, 1)
+    assert _locks(agent) == {"gate.lock": False, "1.lock": True, "2.lock": True}
+
+
+def test_the_count_is_the_files_others_hold(tmp_path: Path):
+    agent = tmp_path / "slots" / "agent"
+    files = _files(tmp_path)
+    calls: list[int] = []
+
+    def recording(running: int) -> bool:
+        calls.append(running)
+        return True
+
+    raw = [_hold(agent / name) for name in ("1.lock", "3.lock")]
+    try:
+        hold, _ = files.claim("agent", 4, recording)
+        assert (calls, _is_held(agent / "2.lock")) == ([2], True)
+        assert files.release(hold) is True
+
+        raw += [_hold(agent / name) for name in ("9.lock", "0.lock", "07.lock", "x.lock", "notes.txt")]
+        hold, _ = files.claim("agent", 4, recording)
+        assert (calls, _is_held(agent / "2.lock")) == ([2, 3], True)
+        assert files.release(hold) is True
+        assert not (agent / "4.lock").exists()
+
+        raw.append(_hold(agent / "gate.lock"))
+        assert files.running("agent", 4) == 3
+    finally:
+        for fd in raw:
+            os.close(fd)
+
+
+def test_a_refused_claim_keeps_no_file(tmp_path: Path):
+    agent = tmp_path / "slots" / "agent"
+    files = _files(tmp_path)
+
+    def failing(running: int) -> bool:
+        raise RuntimeError("the limit could not be read")
+
+    assert files.claim("agent", 4, lambda running: False) == (None, 0)
+    assert (files.held("agent"), _locks(agent)) == (0, {"gate.lock": False, "1.lock": False})
+
+    with pytest.raises(RuntimeError, match="the limit could not be read"):
+        files.claim("agent", 4, failing)
+    assert (files.held("agent"), _locks(agent)) == (0, {"gate.lock": False, "1.lock": False})
+
+
+def test_a_release_frees_the_file_for_the_next_claim(tmp_path: Path):
+    agent = tmp_path / "slots" / "agent"
+    first, second = _files(tmp_path), _files(tmp_path)
+    hold, _ = first.claim("agent", 4, _yes)
+
+    assert first.release(hold) is True
+    again, running = second.claim("agent", 4, _yes)
+    assert (again is not None, running) == (True, 0)
+    assert _locks(agent) == {"gate.lock": False, "1.lock": True}
+
+    assert (first.release(hold), first.release(999), first.held("agent")) == (False, False, 0)
+    assert (_is_held(agent / "1.lock"), second.held("agent")) == (True, 1)
+
+
+def test_a_gate_lock_held_elsewhere_means_try_again(tmp_path: Path):
+    agent = tmp_path / "slots" / "agent"
+    files = _files(tmp_path)
+    calls: list[int] = []
+
+    def recording(running: int) -> bool:
+        calls.append(running)
+        return True
+
+    gate = _hold(agent / "gate.lock")
+    try:
+        assert files.claim("agent", 4, recording) == (None, None)
+        assert (calls, _names(agent), files.held("agent")) == ([], {"gate.lock"}, 0)
+    finally:
+        os.close(gate)
+
+    hold, running = files.claim("agent", 4, recording)
+    assert (hold is not None, running, calls) == (True, 0, [0])
+
+
+def test_the_two_classes_do_not_share_files(tmp_path: Path):
+    slots = tmp_path / "slots"
+    files = _files(tmp_path)
+    files.claim("agent", 4, _yes)
+
+    gate = _hold(slots / "agent" / "gate.lock")
+    try:
+        assert files.running("gate", 4) == 0
+        hold, running = files.claim("gate", 4, _below(1))
+        assert (hold is not None, running, _is_held(slots / "gate" / "1.lock")) == (True, 0, True)
+        assert (files.held("agent"), files.held("gate")) == (1, 1)
+    finally:
+        os.close(gate)
+
+
+def test_a_folder_that_cannot_hold_locks_raises_slot_locks_unavailable(tmp_path: Path):
+    folder = tmp_path / "slots"
+    folder.write_text("")
+    with pytest.raises(NotADirectoryError) as expected:
+        (folder / "agent").mkdir(parents=True, exist_ok=True)
+    files = _files(tmp_path)
+    calls: list[int] = []
+
+    def recording(running: int) -> bool:
+        calls.append(running)
+        return True
+
+    with pytest.raises(SlotLocksUnavailable) as claimed:
+        files.claim("agent", 4, recording)
+    assert (claimed.value.text, str(claimed.value), calls, files.held("agent")) == (
+        str(expected.value), str(expected.value), [], 0
+    )
+
+    with pytest.raises(SlotLocksUnavailable) as counted:
+        files.running("agent", 4)
+    assert counted.value.text == str(expected.value)
