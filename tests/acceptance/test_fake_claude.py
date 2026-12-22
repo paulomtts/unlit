@@ -1878,13 +1878,29 @@ def test_appears_is_false_when_the_path_never_appears(tmp_path, monkeypatch):
 
 
 def test_appears_is_true_once_another_thread_writes_the_path(tmp_path):
-    late = tmp_path / "late"
-    writer = threading.Thread(target=late.write_text, args=("",), kwargs={"encoding": "utf-8"})
+    first_check = threading.Event()
+    answers = []
+
+    class Late(type(tmp_path)):
+        def exists(self, *args, **kwargs):
+            answer = super().exists(*args, **kwargs)
+            answers.append(answer)
+            first_check.set()
+            return answer
+
+    late = Late(tmp_path / "late")
+
+    def write_after_the_first_check():
+        if first_check.wait(HANG_GUARD):
+            Path(late).write_text("", encoding="utf-8")
+
+    writer = threading.Thread(target=write_after_the_first_check)
     writer.start()
     try:
         assert _appears(late) is True
     finally:
         writer.join(HANG_GUARD)
+    assert answers[0] is False
 
 
 @pytest.mark.parametrize("exists", [True, False])
@@ -1898,8 +1914,6 @@ def test_appears_leaves_no_watcher_running(tmp_path, monkeypatch, exists):
     _appears(path)
 
     assert set(threading.enumerate()) - before == set()
-
-
 
 
 def _start_fake(prompt_path, cwd):
