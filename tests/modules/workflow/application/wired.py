@@ -20,6 +20,7 @@ from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Play, ScriptedAgent
+from tests.modules.workflow.application.services.governed_host import write_machine
 from unlit.bootstrap.app import App, HarnessRepositoryLock
 from unlit.kernel.logic.project_digest import project_digest
 from unlit.kernel.stop import StopSignal
@@ -39,6 +40,7 @@ from unlit.modules.workflow.application.services.merge_gate_service import Merge
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
@@ -96,6 +98,7 @@ def wired(
     now: datetime = NOW,
     sleeper: FakeSleeper | None = None,
     busy: Iterable[Path | str] = (),
+    governed: str | None = None,
 ) -> Wired:
     """The program as `wired_app` builds it over new edge fakes, with `REPO` made and this state:
 
@@ -104,7 +107,9 @@ def wired(
     `commands` its answers and `unresolvable` the programs it does not resolve; `plays` script the `ScriptedAgent` the
     launcher plays; the clock reads `now`; `sleeper`, when given, is the edges' `FakeSleeper` as it is (not bound to
     the clock), otherwise `fake_edges`' own. The real git lock of each repository in `busy` is held, for the test, by a
-    second holder that is not this process's lock (as another process holds it), until `released()`. Given `cards`
+    second holder that is not this process's lock (as another process holds it), until `released()`. With `governed`,
+    the host files of a calm machine and `governed` as its machine file are written by `write_machine` and the resource
+    governor is on; without it the governor is off. Given `cards`
     are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init`
     and `add` and `workflow_board.set_status`; ids drawn later are fresh and never equal a given one. With no cards no
     project is registered.
@@ -129,7 +134,9 @@ def wired(
         **({} if sleeper is None else {"sleeper": sleeper}),
     )
     REPO.mkdir(parents=True, exist_ok=True)
-    app = wired_app(fakes)
+    if governed is not None:
+        write_machine(governed)
+    app = wired_app(fakes, governed=governed is not None)
     _boarded(app, cards)
     _written(files, folders, links)
     for repo in busy:
@@ -228,7 +235,7 @@ def declared_parts(w: Wired, git: GitPort | None = None, lock: RepositoryLock | 
     plan_check = PlanCheckService(ports.files)
     docs_commit = DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock))
     rollup = RollupService(ports.board)
-    verify = VerifyService(runner, ports.logs)
+    verify = VerifyService(runner, ports.logs, ports.journal)
     merge_gate = MergeGateService(git, ports.files)
     checks = CheckService(runner, ports.logs, ports.files, git)
     service = DeclaredWorkflowsService(
@@ -245,16 +252,21 @@ def declared_workflows(w: Wired) -> DeclaredWorkflowsService:
 def walk_service(w: Wired) -> WalkService:
     """The walk service as `bootstrap/` builds it, over `w`'s workflow ports, its edge fakes and `declared_parts(w)`:
     it walks a subtask in a run held by `running(w)` as `w.workflow` does, but raises what the controller turns into
-    results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled."""
+    results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled;
+    its agent runners and its step runners hold their slots through one `SlotWaitService` over `w`'s slots port,
+    journal and sleeper, and its step runners are given the walk's stop. It reads the project ceilings through `w`'s own caps port,
+    the instance `w.workflow` reads them through."""
     ports, fakes = w.app.ports.workflow, w.fakes
     parts = declared_parts(w)
     attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
+    slot_wait = SlotWaitService(ports.slots, ports.journal, fakes.sleeper)
 
     def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates,
             clock=fakes.clock, settings=settings, sleeper=fakes.sleeper, stop=stop, recorded=ports.recorded,
+            notices=ports.journal, slots=slot_wait,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
@@ -262,12 +274,16 @@ def walk_service(w: Wired) -> WalkService:
             journal=ports.journal, attempts=attempts, wall_clock=fakes.clock, run=run, recorded=ports.recorded
         )
 
-    def steps(settings: StepSettings) -> StepRunnerService:
-        return StepRunnerService(journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings)
+    def steps(settings: StepSettings, stop: StopSignal | None) -> StepRunnerService:
+        return StepRunnerService(
+            journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings, slots=slot_wait,
+            stop=stop,
+        )
 
     return WalkService(
         engine=ports.engine, workflows=parts.service, worktree=parts.worktree, files=ports.files,
         repo_docs=ports.repo_docs, agent_runner=agent_runner, checkpoints=checkpoints, steps=steps, clock=fakes.clock,
+        project_caps=ports.caps,
     )
 
 
@@ -279,7 +295,11 @@ def no_wait_controller(w: Wired, git: GitPort | None = None) -> WorkflowControll
     parts = declared_parts(w, git, lock)
     return WorkflowController(
         walk_service(w), worktree=parts.worktree, integrate=IntegrateService(git, parts.worktree),
-        merge_gate=parts.merge_gate, repository=RepositoryGitService(git, lock), suite=SuiteVerdictService(parts.verify),
+        merge_gate=parts.merge_gate, repository=RepositoryGitService(git, lock),
+        suite=SuiteVerdictService(
+            parts.verify, SlotWaitService(w.app.ports.workflow.slots, w.app.ports.workflow.journal, w.fakes.sleeper),
+            w.app.ports.workflow.caps,
+        ),
         checks=parts.checks, rollup=parts.rollup, workflows=parts.service,
     )
 

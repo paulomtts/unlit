@@ -195,7 +195,9 @@ from unlit.modules.workflow.adapters.local_dispatch_files import LocalDispatchFi
 from unlit.modules.workflow.adapters.local_repo_doc_reader import LocalRepoDocReader
 from unlit.modules.workflow.adapters.local_suite_logs import LocalSuiteLogs
 from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFiles
+from unlit.modules.workflow.adapters.profile_project_caps import ProfileProjectCaps
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
+from unlit.modules.workflow.adapters.resources_step_slots import ResourcesStepSlots
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
 from unlit.modules.workflow.adapters.runstore_recorded_runs import RunstoreRecordedRuns
 from unlit.modules.workflow.adapters.temp_scratch import TempScratch
@@ -214,6 +216,7 @@ from unlit.modules.workflow.application.services.merge_gate_service import Merge
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
@@ -266,12 +269,15 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
-    workflow_ports, workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
+    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
+    workflow_ports, workflow = _workflow(
+        files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board, resources=resources,
+        profile=profile,
+    )
     runs_ports, runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
-    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
     cli = _cli()
 
     return App(
@@ -634,7 +640,14 @@ def _harness(
 
 
 def _workflow(
-    *, files: LocalFiles, edges: Edges, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
+    *,
+    files: LocalFiles,
+    edges: Edges,
+    harness: HarnessController,
+    runstore: RunstoreController,
+    board: BoardModuleBoard,
+    resources: ResourcesController,
+    profile: ProfileController,
 ) -> tuple[WorkflowPorts, WorkflowController]:
     clock = edges.clock
     git = edges.git
@@ -651,13 +664,16 @@ def _workflow(
         repo_docs=LocalRepoDocReader(files),
         scratch=TempScratch(),
         engine=PygentsEngine(),
+        slots=ResourcesStepSlots(resources),
+        caps=ProfileProjectCaps(profile),
     )
 
     attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
     sleeper = edges.sleeper
+    slot_wait = SlotWaitService(ports.slots, ports.journal, sleeper)
     runner = edges.commands
-    verify = VerifyService(runner, ports.logs)
+    verify = VerifyService(runner, ports.logs, ports.journal)
     checks = CheckService(runner, ports.logs, ports.files, git)
     worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
     merge_gate = MergeGateService(git, ports.files)
@@ -676,16 +692,17 @@ def _workflow(
     def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
-            settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, cancelled=ThreadBridge.cancelled,
+            settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, notices=ports.journal,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
         return CheckpointService(journal=ports.journal, attempts=attempts, wall_clock=clock, run=run, recorded=ports.recorded)
 
-    def steps(settings: StepSettings) -> StepRunnerService:
+    def steps(settings: StepSettings, stop: StopSignal | None) -> StepRunnerService:
         return StepRunnerService(
             journal=ports.journal, attempts=attempts, gates=gates, clock=clock, settings=settings,
-            cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled, stop=stop,
         )
 
     walk = WalkService(
@@ -698,6 +715,7 @@ def _workflow(
         checkpoints=checkpoints,
         steps=steps,
         clock=clock,
+        project_caps=ports.caps,
     )
     return ports, WorkflowController(
         walk,
@@ -705,7 +723,7 @@ def _workflow(
         integrate=IntegrateService(git, worktree),
         merge_gate=merge_gate,
         repository=RepositoryGitService(git, ports.lock),
-        suite=SuiteVerdictService(verify),
+        suite=SuiteVerdictService(verify, slot_wait, ports.caps),
         checks=checks,
         rollup=rollup,
         workflows=declared,

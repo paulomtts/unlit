@@ -43,7 +43,8 @@ class StubProcess:
 
 class StubChildProcesses:
     """Stands in for `ChildProcesses`: `start` records `(argv, cwd, stdout_path)` and returns `process`; `wait` records
-    the timeout and answers `0`; `kill_tree` records the process."""
+    the timeout and answers `0`; `kill_tree` records the process; `usage` answers `None`, as for a process whose use was
+    not measured."""
 
     def __init__(self) -> None:
         self.process = StubProcess()
@@ -61,6 +62,9 @@ class StubChildProcesses:
 
     def kill_tree(self, process: StubProcess) -> None:
         self.killed.append(process)
+
+    def usage(self, process: StubProcess) -> None:
+        return None
 
 
 def _isolating(processes: StubChildProcesses, mode: str, ticks: Ticks | None = None) -> IsolatingLauncher:

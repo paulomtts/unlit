@@ -54,7 +54,8 @@ def read_phase(
     The phase is `None` exactly when the problem tuple is not empty. It never raises, whatever `table` holds; it only
     looks names up in `registry` and never calls what they stand for; it reads no file, clock or environment.
 
-    A table with `step` is a step, one with `role` an agent phase; neither or both is one problem. Every problem's key is
+    A table with `step` is a step, carrying the `heavy` of the registry entry its `step` names; one with `role` is an
+    agent phase; neither or both is one problem. Every problem's key is
     `key` joined by `.` to the path inside the table (`add[0].gates[1]`), the path alone when `key` is empty, and `key`
     itself for a problem about the table as a whole. A boolean is never an integer, and an `args` value matches an
     allowed value only with its exact type; an `args` key the step's entry names in `texts` takes a list of one or more
@@ -167,7 +168,7 @@ def _read_step(table: Mapping[Any, Any], name: str, registry: Registry, found: _
     if found or entry is None:
         return None
     return Step(name, entry.run, args=args, gates=gates, best_effort=best_effort, when=when, skip_to=skip_to,
-                on_fail=on_fail)
+                on_fail=on_fail, heavy=entry.heavy)
 
 
 def _read_args(table: Mapping[Any, Any], entry: StepEntry | None, found: _Found) -> dict[str, Any]:

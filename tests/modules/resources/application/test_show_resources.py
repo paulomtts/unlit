@@ -49,12 +49,13 @@ UNKNOWN_MACHINE = {"cores": 4, "ram_mb": 8192, "swap_mb": 0, "rotational": False
 DEFAULT_COSTS = {"agent_mb": 1024, "gate_mb": 2048}
 
 
-def fresh(mode: str, facts: dict[str, object], ceilings: dict[str, int], costs: dict[str, int] = DEFAULT_COSTS) -> dict[str, object]:
+def fresh(mode: str, facts: dict[str, object], ceilings: dict[str, int], costs: dict[str, int] = DEFAULT_COSTS, *,
+          gate_nice: int = 10) -> dict[str, object]:
     """The whole view of a sandbox with no sample, no slot held and no readable load: `empty` in `adaptive` mode and
-    `fixed` in `fixed` mode, the limits at the ceilings."""
+    `fixed` in `fixed` mode, the limits at the ceilings, the gate niceness `gate_nice`."""
     state = "empty" if mode == "adaptive" else "fixed"
     return {"mode": mode, "state": state, "sampled_at": None, "limits": ceilings, "running": {"agent": 0, "gate": 0},
-            "ceilings": ceilings, "costs": costs, "pressure": UNREAD_LOAD, "facts": facts}
+            "ceilings": ceilings, "costs": costs, "gate_nice": gate_nice, "pressure": UNREAD_LOAD, "facts": facts}
 
 
 def step(kind: str, peak_mb: int, *, cpu_seconds: float = 1.0, wall_seconds: float = 2.0) -> dict[str, object]:
@@ -106,6 +107,9 @@ COSTS_OF_TWO_PROJECTS = [
     pytest.param({"governed": True, "files": MACHINE, "config": "version = 1\n"}, ShowResources(),
                  ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4})),
                  id="a machine file of only the version is the defaults"),
+    pytest.param({"governed": True, "files": MACHINE, "config": "version = 1\n[resources]\ngate_nice = 3\n"}, ShowResources(),
+                 ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4}, gate_nice=3)),
+                 id="the machine file's gate niceness is shown"),
     pytest.param({"governed": True, "files": MACHINE, "seed": lambda resources: write_step_costs(resources, COSTS_OF_TWO_PROJECTS)},
                  ShowResources(),
                  ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4}, {"agent_mb": 500, "gate_mb": 5000})),
@@ -284,9 +288,9 @@ def seqs() -> list[int]:
 
 def calm_view(state: str, sampled_at: str | None, limits: dict[str, int], running: dict[str, int],
               ceilings: dict[str, int], mode: str = "adaptive") -> dict[str, object]:
-    """The whole view on the calm host, its costs the defaults."""
+    """The whole view on the calm host, its costs the defaults and its gate niceness 10."""
     return {"mode": mode, "state": state, "sampled_at": sampled_at, "limits": limits, "running": running,
-            "ceilings": ceilings, "costs": DEFAULT_COSTS, "pressure": CALM_PRESSURE, "facts": CALM_FACTS}
+            "ceilings": ceilings, "costs": DEFAULT_COSTS, "gate_nice": 10, "pressure": CALM_PRESSURE, "facts": CALM_FACTS}
 
 
 @pytest.mark.parametrize("given, when, then, ring", [

@@ -1,4 +1,5 @@
-"""Rule: the governor's view of the machine, from its mode, reading, slots running, ceilings, costs, load and facts."""
+"""Rule: the governor's view of the machine, from its mode, reading, slots running, ceilings, costs, gate niceness, load
+and facts."""
 import pytest
 
 from tests.modules.resources.application.logic.sample_rows import CALM_LOAD, calm
@@ -22,9 +23,10 @@ CALM_PRESSURE = {
 NO_PRESSURE = dict.fromkeys(CALM_PRESSURE)
 
 
-def view(mode: str, state: str, sampled_at: str | None, limits: dict[str, int], pressure: dict[str, object]) -> dict[str, object]:
-    """The whole view of `RUNNING`, `CEILINGS`, `COSTS` and `FACTS` with the given mode, state, time, limits and
-    pressure."""
+def view(mode: str, state: str, sampled_at: str | None, limits: dict[str, int], pressure: dict[str, object],
+         gate_nice: int = 10) -> dict[str, object]:
+    """The whole view of `RUNNING`, `CEILINGS`, `COSTS` and `FACTS` with the given mode, state, time, limits, pressure
+    and gate niceness."""
     return {
         "mode": mode,
         "state": state,
@@ -33,6 +35,7 @@ def view(mode: str, state: str, sampled_at: str | None, limits: dict[str, int], 
         "running": {"agent": 1, "gate": 2},
         "ceilings": {"agent": 4, "gate": 2},
         "costs": {"agent_mb": 1024, "gate_mb": 2048},
+        "gate_nice": gate_nice,
         "pressure": pressure,
         "facts": {"cores": 8, "ram_mb": 16384, "swap_mb": 0, "rotational": False, "temp_on_tmpfs": False},
     }
@@ -57,9 +60,13 @@ def view(mode: str, state: str, sampled_at: str | None, limits: dict[str, int], 
     pytest.param({"mode": "fixed", "reading": None, "load": CALM_LOAD},
                  view("fixed", "fixed", None, {"agent": 4, "gate": 2}, CALM_PRESSURE),
                  id="fixed mode shows the ceilings as the limits"),
+    pytest.param({"mode": "fixed", "reading": None, "load": CALM_LOAD, "gate_nice": 15},
+                 view("fixed", "fixed", None, {"agent": 4, "gate": 2}, CALM_PRESSURE, gate_nice=15),
+                 id="the gate niceness is shown after the costs"),
 ])
 def test_resources_view(given, then):
-    shown = resources_view(given["mode"], given["reading"], RUNNING, CEILINGS, COSTS, given["load"], FACTS)
+    shown = resources_view(
+        given["mode"], given["reading"], RUNNING, CEILINGS, COSTS, given.get("gate_nice", 10), given["load"], FACTS)
 
     assert shown == then
     assert list(shown) == list(then)

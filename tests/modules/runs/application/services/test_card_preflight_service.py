@@ -134,7 +134,7 @@ def test_a_card_run_returns_the_run_it_would_record_and_writes_nothing():
         REPO, w.ids[SUBTASK], w.ids[STORY], branch, worktree, "main", [f"card:{w.ids[SUBTASK]}"], run_id,
         Run(
             id=run_id, workflow="task", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX, status="started",
-            started_at=NOW, config=RunConfig(),
+            started_at=NOW, config=RunConfig(max_limit_wait_hours=0.0),
         ),
         StoryRun(card_id=w.ids[STORY], title=STORY, level=0, status="started", tip_branch=branch),
         SubtaskRun(card_id=w.ids[SUBTASK], branch=branch, base_branch="main", status="started", worktree_path=worktree),
@@ -179,7 +179,7 @@ def test_a_card_run_records_the_suite_and_the_opt_out():
     default = preflight(w, w.ids[SUBTASK])
 
     assert (pre.run_record.config, default.run_record.config) == (
-        RunConfig(verify=["a", "b"], allow_no_verification=True), RunConfig(),
+        RunConfig(max_limit_wait_hours=0.0, verify=["a", "b"], allow_no_verification=True), RunConfig(max_limit_wait_hours=0.0),
     )
 
 
@@ -191,7 +191,9 @@ def test_a_card_run_records_the_launcher_and_its_warning():
     default = preflight(w, w.ids[SUBTASK])
 
     assert (fallback.run_record.config, isolated.run_record.config, default.run_record.config) == (
-        RunConfig(launcher="direct", isolation_warning=FALLBACK_WARNING), RunConfig(launcher="unshare"), RunConfig(),
+        RunConfig(max_limit_wait_hours=0.0, launcher="direct", isolation_warning=FALLBACK_WARNING),
+        RunConfig(max_limit_wait_hours=0.0, launcher="unshare"),
+        RunConfig(max_limit_wait_hours=0.0),
     )
 
 

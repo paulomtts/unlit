@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from tests.fakes.edges import SANDBOX
-from tests.modules.workflow.application.wired import Wired, wired
+from tests.modules.workflow.application.wired import Wired, running, wired
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.workflow.application.ports.command_runner import CommandRunner
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.domain.command_result import CommandResult
@@ -33,7 +34,7 @@ def program(
 
 
 def verify(w: Wired, runner: CommandRunner | None = None) -> VerifyService:
-    return VerifyService(runner or w.fakes.commands, w.app.ports.workflow.logs)
+    return VerifyService(runner or w.fakes.commands, w.app.ports.workflow.logs, w.app.ports.workflow.journal)
 
 
 def logged() -> dict[Path, str]:
@@ -51,6 +52,7 @@ def test_run_suite_takes_explore_before_the_keyword_only_options():
         ("log_dir", "KEYWORD_ONLY", None),
         ("run_id", "KEYWORD_ONLY", None),
         ("card", "KEYWORD_ONLY", None),
+        ("nice", "KEYWORD_ONLY", 0),
     ]
 
 
@@ -105,6 +107,7 @@ def test_a_path_worktree_with_surrounding_spaces_is_stripped_then_checked():
     result = verify(w).run_suite(["a"], Path(f"  {WT} "))
     assert w.fakes.commands.calls == [(["a"], WT, None)]
     assert result["passed"] is True
+    assert w.fakes.commands.niceness == [0]
 
 
 class LogsRemovedAtSecond:
@@ -121,11 +124,11 @@ class LogsRemovedAtSecond:
     def resolves(self, program: str, cwd: str) -> bool:
         return self.runner.resolves(program, cwd)
 
-    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None) -> CommandResult:
+    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None, nice: int = 0) -> CommandResult:
         if argv == ["second"]:
             self.removed = logged()
             shutil.rmtree(LOGS)
-        return self.runner.run(argv, cwd, env)
+        return self.runner.run(argv, cwd, env, nice)
 
 
 def test_a_log_dir_that_disappears_between_two_commands_raises_and_keeps_the_first_section():
@@ -170,7 +173,7 @@ def test_run_commands_never_runs_explores_commands():
 
     answer = verify(w).run_commands(["uv run lint"], WT)
 
-    assert parameters == ["self", "step_commands", "worktree", "log_dir", "run_id", "card"]
+    assert parameters == ["self", "step_commands", "worktree", "log_dir", "run_id", "card", "nice"]
     assert w.fakes.commands.resolved == []
     assert [call[0] for call in w.fakes.commands.calls] == [["uv", "run", "lint"]]
     assert answer == {"ok": True, "feedback": ""}
@@ -201,3 +204,84 @@ def test_run_commands_raises_verify_error_for_a_program_that_cannot_start():
 
     assert raised.value.argv == ["nosuch", "--flag"]
     assert raised.value.__cause__ is missing
+
+
+def test_the_suite_passes_the_niceness_to_every_command():
+    w = program(logs=True)
+
+    result = verify(w).run_suite(["uv run pytest", "uv run lint"], WT, log_dir=LOGS, nice=10)
+
+    runner = w.fakes.commands
+    assert (runner.niceness, [call[0] for call in runner.calls]) == (
+        [10, 10], [["uv", "run", "pytest"], ["uv", "run", "lint"]])
+    assert [row["command"] for row in result["verified"]] == ["uv run pytest", "uv run lint"]
+    assert logged() == {
+        LOGS / "stderr.log": "==> uv run pytest (exit 0)\n==> uv run lint (exit 0)\n",
+        LOGS / "stdout.log": "==> uv run pytest (exit 0)\nfine\n==> uv run lint (exit 0)\nfine\n",
+    }
+
+
+def test_run_commands_passes_the_niceness_through():
+    w = program()
+
+    answer = verify(w).run_commands(["uv run lint"], WT, nice=7)
+
+    assert (answer, w.fakes.commands.niceness) == ({"ok": True, "feedback": ""}, [7])
+
+
+RUN_ID = "run-1"
+FIRST_USE = ResourceUse(10.0, 300_000, 20.0)
+SECOND_USE = ResourceUse(5.0, 500_000, 8.0)
+SUITE_COST = {"class": "gate", "wall_seconds": 28.0, "cpu_seconds": 15.0, "peak_rss_kb": 500_000}
+
+
+def costs(w: Wired) -> list[tuple[str | None, str | None, str | None, int | None, object]]:
+    rows = w.app.ports.runstore.events_reader.read_run(RUN_ID, None, None, None, None).rows
+    return [(row.story_id, row.card_id, row.phase, row.attempt, row.payload) for row in rows if row.kind == "step_cost"]
+
+
+@pytest.mark.parametrize("card", [pytest.param("c-1", id="a card"), pytest.param(None, id="no card")])
+def test_a_suite_records_one_cost_for_all_its_commands(card):
+    w = program([(["first"], CommandResult(0, "fine\n", "", FIRST_USE)), (["second"], CommandResult(0, "", "", SECOND_USE))])
+
+    with running(w, RUN_ID):
+        result = verify(w).run_suite(["first", "second"], WT, card=card)
+        recorded = costs(w)
+
+    assert (result["passed"], [row["command"] for row in result["verified"]], recorded) == (
+        True, ["first", "second"], [(None, card, None, None, SUITE_COST)])
+
+
+def test_a_red_suite_still_records_its_cost():
+    w = program([(["first"], CommandResult(0, "fine\n", "", FIRST_USE)),
+                 (["second"], CommandResult(1, "", "boom\n", SECOND_USE)),
+                 (["third"], CommandResult(0, "", "", ResourceUse(99.0, 900_000, 99.0)))])
+
+    with running(w, RUN_ID):
+        result = verify(w).run_suite(["first", "second", "third"], WT, card="c-1")
+        recorded = costs(w)
+
+    assert (result["passed"], [call[0] for call in w.fakes.commands.calls], recorded) == (
+        False, [["first"], ["second"]], [(None, "c-1", None, None, SUITE_COST)])
+
+
+def test_a_suite_with_no_usage_records_none():
+    w = program()
+
+    with running(w, RUN_ID):
+        result = verify(w).run_suite(["a", "b"], WT, card="c-1")
+        recorded = costs(w)
+
+    assert (result["passed"], recorded) == (True, [])
+
+
+def test_a_command_that_cannot_start_records_no_cost():
+    missing = FileNotFoundError(2, "No such file or directory", "nosuch")
+    w = program([(["first"], CommandResult(0, "fine\n", "", FIRST_USE)), (["nosuch"], missing)])
+
+    with running(w, RUN_ID):
+        with pytest.raises(VerifyError):
+            verify(w).run_suite(["first", "nosuch"], WT, card="c-1")
+        recorded = costs(w)
+
+    assert recorded == []

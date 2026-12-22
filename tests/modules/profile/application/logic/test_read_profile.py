@@ -1,4 +1,5 @@
 import datetime
+from dataclasses import replace
 
 import pytest
 
@@ -194,6 +195,7 @@ _NOT_A_PHASE = f"is not a phase; the phases are {_PHASES_SAID}"
 _BAD_PHASE_TIMEOUT = f"must be an integer from 60 to 86400, under one of the phases {_PHASES_SAID}"
 
 _MANY_MISTAKES = {
+    "resources": {"zz": 1, "gate_nice": 20},
     "workflow": {
         "Bad": {"colour": 1},
         "zz": 1,
@@ -366,6 +368,74 @@ def test_workflow_not_a_table_comes_after_check():
     assert [(p.key, p.message) for p in caught.value.problems] == [("check", "must be a table"), ("workflow", "must be a table")]
 
 
+@pytest.mark.parametrize("document, read", [
+    pytest.param({}, (None, None, None), id="no resources table leaves the three unset"),
+    pytest.param({"resources": {}}, (None, None, None), id="an empty resources table leaves the three unset"),
+    pytest.param({"resources": {"gates_max": 2}}, (None, 2, None), id="gates_max = 2 is read"),
+    pytest.param({"resources": {"agents_max": 4}}, (4, None, None), id="agents_max alone is read"),
+    pytest.param({"resources": {"gate_nice": 15}}, (None, None, 15), id="gate_nice alone is read"),
+    pytest.param({"resources": {"agents_max": 4, "gates_max": 2, "gate_nice": 15}}, (4, 2, 15), id="all three are read"),
+    pytest.param({"resources": {"gate_nice": 0}}, (None, None, 0), id="gate_nice = 0 is accepted"),
+    pytest.param({"resources": {"gate_nice": 19}}, (None, None, 19), id="gate_nice = 19 is accepted"),
+    pytest.param({"resources": {"agents_max": 64}}, (64, None, None), id="agents_max = 64 is accepted"),
+    pytest.param({"resources": {"gates_max": 1}}, (None, 1, None), id="gates_max = 1 is accepted"),
+])
+def test_the_resources_table_is_read(document, read):
+    profile = read_profile(document)
+    assert (profile.agents_max, profile.gates_max, profile.gate_nice) == read
+
+
+def test_gates_max_alone_changes_nothing_else():
+    assert read_profile({"resources": {"gates_max": 2}}) == replace(read_profile({}), gates_max=2)
+
+
+_ONE_TO_64 = "must be an integer from 1 to 64"
+_NICENESS = "must be an integer from 0 to 19"
+
+
+@pytest.mark.parametrize("document, problems", [
+    pytest.param({"resources": {"gates_max": 0}}, [("resources.gates_max", _ONE_TO_64)], id="gates_max = 0 is refused"),
+    pytest.param({"resources": {"gates_max": 65}}, [("resources.gates_max", _ONE_TO_64)], id="gates_max = 65 is refused"),
+    pytest.param({"resources": {"agents_max": 0}}, [("resources.agents_max", _ONE_TO_64)], id="agents_max = 0 is refused"),
+    pytest.param({"resources": {"agents_max": 65}}, [("resources.agents_max", _ONE_TO_64)],
+                 id="agents_max = 65 is refused"),
+    pytest.param({"resources": {"gate_nice": 20}}, [("resources.gate_nice", _NICENESS)], id="gate_nice = 20 is refused"),
+    pytest.param({"resources": {"gate_nice": -1}}, [("resources.gate_nice", _NICENESS)], id="gate_nice = -1 is refused"),
+    pytest.param({"resources": {"gates_max": "two"}}, [("resources.gates_max", _ONE_TO_64)],
+                 id="a word for gates_max is refused"),
+    pytest.param({"resources": {"gates_max": True}}, [("resources.gates_max", _ONE_TO_64)],
+                 id="a boolean gates_max is refused"),
+    pytest.param({"resources": {"agents_max": 2.0}}, [("resources.agents_max", _ONE_TO_64)],
+                 id="a float agents_max is refused"),
+    pytest.param({"resources": {"gate_nice": False}}, [("resources.gate_nice", _NICENESS)],
+                 id="a boolean gate_nice is refused"),
+    pytest.param({"resources": {"mode": "fixed"}}, [("resources.mode", _NOT_A_KEY)],
+                 id="an unknown key of resources is refused"),
+    pytest.param({"resources": {"gates_max": 0, "mode": "auto"}},
+                 [("resources.mode", _NOT_A_KEY), ("resources.gates_max", _ONE_TO_64)],
+                 id="an unknown key of resources comes before its bad values"),
+    pytest.param({"resources": {"gate_nice": 20, "gates_max": 0, "agents_max": 0}},
+                 [("resources.agents_max", _ONE_TO_64), ("resources.gates_max", _ONE_TO_64),
+                  ("resources.gate_nice", _NICENESS)],
+                 id="the resources values come in the catalogue's order"),
+    pytest.param({"resources": 3}, [("resources", "must be a table")], id="resources that is not a table is refused"),
+    pytest.param({"resources": [{"gates_max": 0}]}, [("resources", "must be a table")],
+                 id="a list is not the resources table"),
+])
+def test_a_resources_refusal_says_what_is_accepted(document, problems):
+    with pytest.raises(ProfileInvalid) as caught:
+        read_profile(document)
+    assert [(p.key, p.message) for p in caught.value.problems] == problems
+
+
+def test_resources_not_a_table_comes_between_check_and_workflow():
+    with pytest.raises(ProfileInvalid) as caught:
+        read_profile({"workflow": 1, "resources": 2, "check": 3})
+    assert [(p.key, p.message) for p in caught.value.problems] == [
+        ("check", "must be a table"), ("resources", "must be a table"), ("workflow", "must be a table"),
+    ]
+
+
 def test_the_problems_come_in_the_order_of_the_document_walk():
     with pytest.raises(ProfileInvalid) as caught:
         read_profile(_MANY_MISTAKES)
@@ -377,6 +447,7 @@ def test_the_problems_come_in_the_order_of_the_document_walk():
         ("harness.q", "is not a key of the profile"),
         ("docs.zzz", "is not a key of the profile"),
         ("check.yy", "is not a key of the profile"),
+        ("resources.zz", "is not a key of the profile"),
         ("workflow.Bad", _NOT_A_FLOW_NAME),
         ("workflow.zz", "must be a table"),
         ("workflow.task.yy", "is not a key of the profile"),
@@ -395,6 +466,7 @@ def test_the_problems_come_in_the_order_of_the_document_walk():
         ("check.commands", "must be a list of non-empty strings"),
         ("check.max_fixes", "must be an integer from 1 to 5"),
         ("check.protected", "must be a list of non-empty relative paths with no `..` part"),
+        ("resources.gate_nice", "must be an integer from 0 to 19"),
         ("workflow.task.steps", "must be a list of non-empty strings"),
         ("workflow.task.remove", "must be a list of non-empty strings"),
         ("workflow.task.verify", "must be a boolean"),
