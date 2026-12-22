@@ -25,7 +25,7 @@ def read_memory(meminfo: str | None) -> dict[str, int]:
     for line in (meminfo or "").splitlines():
         key, colon, rest = line.partition(":")
         words = rest.split()
-        if colon and key and 1 <= len(words) <= 2 and words[0].isdigit() and words[1:] in ([], ["kB"]):
+        if colon and key and 1 <= len(words) <= 2 and words[0].isdecimal() and words[1:] in ([], ["kB"]):
             values[key] = int(words[0])
     return values
 
@@ -45,7 +45,7 @@ def read_facts(online: str | None, meminfo: str | None) -> HostFacts:
 
 def _span(part: str) -> int:
     first, dash, last = part.partition("-")
-    if not first.isdigit() or (dash and not last.isdigit()):
+    if not first.isdecimal() or (dash and not last.isdecimal()):
         raise ValueError(part)
     count = int(last) - int(first) + 1 if dash else 1
     if count < 1:
