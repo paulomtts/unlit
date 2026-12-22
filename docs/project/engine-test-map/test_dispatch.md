@@ -267,6 +267,6 @@ so there is no `steps_seam_*.md` for it.
   `tests/modules/workflow/domain/test_errors.py::test_an_unreadable_recorded_run_carries_its_reason`: the recorded run's
   values.
 - `tests/modules/workflow/adapters/test_system_sleeper.py`: the sleeper's adapter.
-- `R::test_a_limit_hit_escalates[a limit hit after six waits escalates]`, `R::test_limit_waits[a reset already past
+- `R::test_a_limit_hit_escalates[a limit hit after five waits escalates]`, `R::test_limit_waits[a reset already past
   dispatches again without sleeping]`, `R::test_adopt[a gate warning does not stop the adoption]`,
   `R::test_adopt_propagates`.

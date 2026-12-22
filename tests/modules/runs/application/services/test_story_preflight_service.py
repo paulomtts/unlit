@@ -217,7 +217,7 @@ def test_a_story_selected_by_its_exact_id_is_planned_as_a_one_story_milestone_ru
         Run(
             id=mint_run_id(selected, NOW), workflow=MILESTONE_WORKFLOW, repo_dir=REPO, base_branch="main",
             branch_prefix=PREFIX, status="started", started_at=NOW,
-            config=RunConfig(max_concurrent_stories=1, story_id=selected), milestone_id=milestone,
+            config=RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, story_id=selected), milestone_id=milestone,
         ),
         ("main", PREFIX, 1),
     )
@@ -265,8 +265,8 @@ def test_a_story_run_records_the_suite_and_the_opt_out():
     default = preflight(w, selected)
 
     assert (pre.run_record.config, default.run_record.config) == (
-        RunConfig(max_concurrent_stories=1, story_id=selected, verify=["x"], allow_no_verification=True),
-        RunConfig(max_concurrent_stories=1, story_id=selected),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, story_id=selected, verify=["x"], allow_no_verification=True),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, story_id=selected),
     )
 
 
@@ -279,9 +279,12 @@ def test_a_story_run_records_the_launcher_and_its_warning():
     default = preflight(w, selected)
 
     assert (fallback.run_record.config, isolated.run_record.config, default.run_record.config) == (
-        RunConfig(max_concurrent_stories=1, story_id=selected, launcher="direct", isolation_warning=FALLBACK_WARNING),
-        RunConfig(max_concurrent_stories=1, story_id=selected, launcher="bwrap"),
-        RunConfig(max_concurrent_stories=1, story_id=selected),
+        RunConfig(
+            max_limit_wait_hours=0.0, max_concurrent_stories=1, story_id=selected, launcher="direct",
+            isolation_warning=FALLBACK_WARNING,
+        ),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, story_id=selected, launcher="bwrap"),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, story_id=selected),
     )
 
 
