@@ -1451,3 +1451,17 @@ def test_a_claim_the_governor_cannot_decide_fails_the_phase(stack):
     assert (phases_in(rig), attempts_in(rig), launches_in(rig), last_detail_in(rig)) == (
         [("explore", S), ("explore", "failed")], [(1, S)], 0, f"SlotsRefused: {caught.value}")
     assert "gates_max" in str(caught.value)
+
+
+def test_the_runner_s_agent_ceiling_withholds_a_launch_the_machine_would_grant(stack):
+    rig = a_wired_rig(stack, settings=ONE_AGENT, governed=fixed(4, 1), stop=asked())
+    slots = rig.w.app.ports.workflow.slots
+    answer = slots.claim("agent", None)
+    assert answer.hold is not None
+
+    with pytest.raises(SlotWaitInterrupted):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    slots.release(answer.hold)
+    assert (launches_in(rig), [record.detail for record in phase_records_in(rig)]) == (
+        0, [None, "waiting for a agent slot: 1 running, limit 4 (project ceiling)", SLOT_INTERRUPTED_DETAIL])
