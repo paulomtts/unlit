@@ -85,9 +85,9 @@ class LaneService:
 
         On a merged root the base is built from the blockers' tips before the first subtask, its resolver continuing
         from `plan.checkpoints[base-<story id>]` when the plan holds one; once built, every outcome carries the root as
-        its base. A failed base triggers the stop for the story, records the story `escalated`, posts the base-failed
-        comment on the story card (the base's branch and the failure's detail), then raises `LaneEscalated` with no
-        subtask, `failed_phase="base"`, the failure's detail and the comment's warnings after the recorder's. A base
+        its base. A failed base leaves the stop as it was, records the story `escalated`, posts the base-failed comment
+        on the story card (the base's branch and the failure's detail), then raises `LaneEscalated` with no subtask,
+        `failed_phase="base"`, the failure's detail and the comment's warnings after the recorder's. A base
         whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it was and no comment posted.
 
         Before the base and before each subtask, a stop already triggered raises `LaneStopped` at that subtask (the
@@ -97,7 +97,7 @@ class LaneService:
         `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is the subtask's newest open
         `task` checkpoint when it was saved under `task_digest` and still holds a turn, else `None`. The drive's
         warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the phase it names, the
-        stop left as it was, no comment posted. An `escalated` drive triggers the stop for the story, records it
+        stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was, records it
         `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its phase the
         drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the drive's
         phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its done
@@ -190,7 +190,6 @@ class LaneService:
         except BaseFailed as error:
             if error.stopped:
                 raise LaneStopped(recorder.stopped(None, None)) from error
-            stop.trigger(story_id)
             outcome = recorder.escalated(None, "base", error.detail)
             comment = compose_base_failed(
                 run_id=self._comments.run_id, story_id=story_id, base_branch=root_plan.branch, detail=error.detail,
@@ -226,7 +225,6 @@ class LaneService:
         if result.status == "stopped":
             raise LaneStopped(recorder.stopped(subtask.id, result.before_phase, subtask_row="started"))
         if result.status == "escalated":
-            stop.trigger(story_id)
             outcome = recorder.escalated(subtask.id, result.failed_phase, result.detail, subtask_row="started")
             phase = result.failed_phase or ""
             comment = compose_escalated(
