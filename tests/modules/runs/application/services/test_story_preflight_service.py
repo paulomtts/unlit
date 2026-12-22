@@ -661,10 +661,13 @@ def test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup():
 
 
 def test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind():
-    w = a_board([CardSeed(ELSEWHERE)], story(5, milestone=ELSEWHERE), story(1, blocked_by=[5]))
+    w = a_board(
+        [CardSeed(ELSEWHERE)], story(5, milestone=ELSEWHERE), story(2, status="done"), story(1, blocked_by=[2, 5]),
+    )
     blocker, selected = card(w, 5), card(w, 1)
+    branched(w, "Story 2 subtask 1")
 
-    error = refused(w, StoryBlockedError, selected)
+    error = refused(w, StoryBlockedError, selected, ran=[])
 
     assert (error.story_id, error.blockers, str(error)) == (
         selected,

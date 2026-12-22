@@ -63,6 +63,24 @@ def test_a_blocker_whose_children_are_all_released_is_released(blocked_by):
     judged(a_root("m1"), elsewhere, blocked_by)
 
 
+@pytest.mark.parametrize("elsewhere, blocked_by", [
+    pytest.param(
+        a_card("m2", "todo", [a_card("m2-s", "todo", [a_card("m2-t", "done"), a_card("m2-u", "todo")])]), "m2-s",
+        id="a story with one done and one todo subtask",
+    ),
+    pytest.param(
+        a_card("m2", "todo", [a_card("m2-s", "done", [a_card("m2-t", "done")]), a_card("m2-r", "todo", [a_card("m2-u")])]),
+        "m2",
+        id="a milestone with one done and one open story",
+    ),
+])
+def test_a_blocker_with_one_child_still_holding_back_refuses_naming_it(elsewhere, blocked_by):
+    with pytest.raises(StoryBlockedError) as raised:
+        judged(a_root("m1"), elsewhere, [blocked_by])
+
+    assert raised.value.blockers == (blocked_by,)
+
+
 def test_a_blocker_under_a_root_the_milestone_waits_for_is_not_judged():
     judged(a_root("m1"), a_root("m2"), ["m2-s"], waits_for=("m2",))
 

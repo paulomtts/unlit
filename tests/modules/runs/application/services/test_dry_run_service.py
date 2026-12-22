@@ -538,9 +538,12 @@ def test_a_story_with_nothing_to_run_previews_no_level(story_status, subtask_sta
 ])
 def test_a_preview_refuses_an_open_blocker_in_another_milestone(preview):
     w = milestones(a_milestone(1), [
-        CardSeed("Milestone 2"), CardSeed("Story 2", parent="Milestone 2", blocked_by=["Story 1"]),
+        CardSeed("Milestone 2"), CardSeed("Story D", parent="Milestone 2", status="done"),
+        CardSeed("Story D subtask 1", parent="Story D", status="done"),
+        CardSeed("Story 2", parent="Milestone 2", blocked_by=["Story D", "Story 1"]),
         CardSeed("Story 2 subtask 1", parent="Story 2"),
     ])
+    a_tip(tip_of(w, "Story D subtask 1"))
 
     with leaving_nothing(w), pytest.raises(StoryBlockedError) as caught:
         preview(w)
