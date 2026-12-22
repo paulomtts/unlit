@@ -146,7 +146,7 @@ def test_records_in_the_future_or_older_than_two_hours_do_not_count():
     assert (only_kept.newest, [change.seq for change in only_kept.changes]) == (kept, [2, 2])
     assert read(calm(1, NOW + 61.0), calm(2, NOW - 7201.0)).state == "empty"
     assert (read(calm(1, NOW + 60.0)).state, read(calm(1, NOW - 7200.0)).state) == ("live", "stale")
-    backwards = [plain(1, NOW, running=(8, 4))] + [FULL(seq, NOW - 15.0 * (seq - 1)) for seq in range(2, 6)]
+    backwards = [plain(1, NOW - 60.0, running=(8, 4))] + [FULL(seq, NOW - 15.0 * (5 - seq)) for seq in range(2, 6)]
     by_seq = read(*reversed(backwards))
     assert raises(by_seq) == [(5, "agent", 1, 2), (5, "gate", 1, 2)]
     assert (by_seq.newest, by_seq.state) == (backwards[-1], "live")
