@@ -3314,6 +3314,68 @@ def test_a_lease_event_takes_a_run_seq_but_is_no_node_line(tmp_path):
     assert _lines(tmp_path) == [line]
 
 
+WARNING = {"code": "x", "text": "t"}
+
+
+def _without_events(tmp_path: Path) -> dict[str, list[tuple]]:
+    return {name: rows for name, rows in _tables(tmp_path).items() if name not in ("events", "sqlite_sequence")}
+
+
+def test_a_notice_is_one_event_row_with_its_coordinates_and_no_node_row(tmp_path):
+    ticks = _Ticks()
+    store = _store(tmp_path, clock=ticks)
+    try:
+        store.record_run(_run(tmp_path / "repo"))
+        before = (store.load_run(RUN_A), store.replay_events(RUN_A), _lines(tmp_path), _without_events(tmp_path))
+        store.record_notice("warning", WARNING, story_id="s", card_id="c", phase="implement", attempt=2)
+        after = (store.load_run(RUN_A), store.replay_events(RUN_A), _lines(tmp_path), _without_events(tmp_path))
+    finally:
+        store.close()
+
+    events = _events(tmp_path)
+    newest = events[-1]
+    assert (newest.kind, newest.payload, newest.story_id, newest.card_id, newest.phase, newest.attempt) == (
+        "warning", WARNING, "s", "c", "implement", 2,
+    )
+    assert (newest.source, newest.run_seq, len(events)) == ("live", 2, 2)
+    assert [event.ts for event in events] == [JournalLine.ts_text(reading) for reading in ticks.readings]
+    assert ticks.threads[-1] == f"unlit-store-writer-{RUN_A}"
+    assert after == before
+    assert not StoreLayout(tmp_path / "data").journal_path(RUN_A).exists()
+
+
+def test_a_notice_in_a_held_run_with_no_node_is_numbered_after_the_lease_event(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store)
+        store.record_notice("step_cost", {})
+    finally:
+        store.close()
+
+    events = _events(tmp_path)
+    assert [(event.kind, event.run_seq) for event in events] == [("lease_acquired", 1), ("step_cost", 2)]
+    assert (events[-1].payload, _lines(tmp_path)) == ({}, [])
+
+
+@pytest.mark.parametrize("kind", [
+    pytest.param("run_upsert", id="a-node-kind"),
+    pytest.param("lease_acquired", id="a-lease-kind"),
+    pytest.param("no_such_kind", id="an-unknown-kind"),
+])
+def test_a_kind_that_is_not_a_notice_is_refused(tmp_path, kind):
+    store = _store(tmp_path)
+    try:
+        with pytest.raises(ValueError, match=f"^'{kind}' is not a notice kind"):
+            store.record_notice(kind, {})
+        writers = _writer_threads(RUN_A)
+        line = store.record_run(_run(tmp_path / "repo"))
+    finally:
+        store.close()
+
+    assert writers == []
+    assert (line.seq, [event.kind for event in _events(tmp_path)]) == (1, ["run_upsert"])
+
+
 def test_a_take_refused_by_a_live_lease_records_one_claim_conflict(tmp_path):
     made: list[_RecordingLeases] = []
     store = _store(tmp_path, leases=_recording(made))

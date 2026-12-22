@@ -2,7 +2,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from unlit.modules.runstore.domain.published import ClaimEntry, ControlRecord, HolderEntry, QueuedEntry, SavedEntry
+from unlit.modules.runstore.domain.published import ClaimEntry, ControlRecord, HolderEntry, QueuedEntry, SavedEntry, StepCostEntry
 
 
 @dataclass(frozen=True)
@@ -387,3 +387,21 @@ class CommentsPending:
 RecordCommentFailureResult = FailureCounted | RecordRefused
 
 PendingCommentsResult = CommentsPending | ReadRefused
+
+
+@dataclass(frozen=True)
+class StepCostsShown:
+    """The newest step costs of the class asked for, newest first; `()` when none is recorded."""
+
+    costs: tuple[StepCostEntry, ...]
+
+
+@dataclass(frozen=True)
+class StepCostsRefused:
+    """`show_step_costs` refused: `kind` is the refusing error's class name, `message` its text."""
+
+    kind: str
+    message: str
+
+
+ShowStepCostsResult = StepCostsShown | StepCostsRefused

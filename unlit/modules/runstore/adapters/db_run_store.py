@@ -4,13 +4,13 @@ import queue
 import sqlite3
 import threading
 import weakref
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import Future
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from unlit.infra.sql.client import SqliteClient
 from unlit.infra.sql.transactions import immediate, is_busy, read_snapshot
@@ -37,7 +37,7 @@ from unlit.modules.runstore.domain.errors import (
     ProjectionDivergedError,
 )
 from unlit.modules.runstore.domain.event_row import EventRow
-from unlit.modules.runstore.domain.journal import EventKind, JournalLine
+from unlit.modules.runstore.domain.journal import NOTICE_KINDS, EventKind, JournalLine
 from unlit.modules.runstore.domain.lease_row import ControlRow, LeaseRow, LeaseTake
 
 WRITER_BUSY_TIMEOUT_SECONDS = 0.25
@@ -89,11 +89,13 @@ class DbRunStore:
     store inherited by a forked child process is inert: every write and read raises `sqlite3.ProgrammingError`, and
     `close` touches neither connection, so the child opens a store of its own.
 
-    Each `record_*` records one node of the run's tree as one fenced job that never batches: one live event of the
-    node's kind, numbered one past the run's highest `run_seq` and stamped with the clock read inside the job, and the
-    node's row, committed together; it returns the committed event as a journal line. A busy re-run reads the clock
-    again and returns the committed attempt's line. Whatever the event insert or the row write raises reaches the caller
-    unchanged, with neither committed and no `run_seq` spent. Nothing is written or read outside the database.
+    Each `record_*` but `record_notice` records one node of the run's tree as one fenced job that never batches: one
+    live event of the node's kind, numbered one past the run's highest `run_seq` and stamped with the clock read inside
+    the job, and the node's row, committed together; it returns the committed event as a journal line. A busy re-run
+    reads the clock again and returns the committed attempt's line. Whatever the event insert or the row write raises
+    reaches the caller unchanged, with neither committed and no `run_seq` spent. `record_notice` records no node: its
+    one fenced job inserts one live event of a notice kind, numbered and stamped the same way, and writes no row.
+    Nothing is written or read outside the database.
 
     Checkpoints and queued board comments are rows only. `save_checkpoint` and the three comment writers are each one
     fenced job that never batches and writes no event, so no `run_seq` is spent; whatever the row write raises reaches
@@ -400,6 +402,33 @@ class DbRunStore:
             return event.journal_line()
 
         return self.submit(job, operation="record_attempt", fenced=True)
+
+    def record_notice(
+        self,
+        kind: str,
+        payload: Mapping[str, Any],
+        *,
+        story_id: str | None = None,
+        card_id: str | None = None,
+        phase: str | None = None,
+        attempt: int | None = None,
+    ) -> None:
+        """Record a notice: one live event of `kind` with `payload` as a plain dict at the given coordinates, and
+        nothing else, no row of the run's tree. The coordinates need not name a recorded node.
+
+        `kind` must be in `NOTICE_KINDS`: any other raises `ValueError` naming it before any job is submitted, so
+        nothing is written and no `run_seq` is spent. Otherwise raises as `submit` does, `LeaseLostError` once the
+        bound token lost the lease, with nothing committed.
+        """
+        if kind not in NOTICE_KINDS:
+            raise ValueError(f"{kind!r} is not a notice kind: record_notice records one of {sorted(NOTICE_KINDS)}")
+        notice = cast(EventKind, kind)
+        body = dict(payload)
+
+        def job(connection: sqlite3.Connection) -> None:
+            self._insert_event(notice, body, story_id=story_id, card_id=card_id, phase=phase, attempt=attempt)
+
+        self.submit(job, operation="record_notice", fenced=True)
 
     def save_checkpoint(
         self,

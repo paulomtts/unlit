@@ -36,6 +36,7 @@ NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 TS = "2026-10-07T12:00:00Z"
 
 KINDS = get_args(EventKind)
+HEAD = 2 * len(KINDS)
 
 Planted = tuple[str, str, str, dict[str, object]]
 
@@ -99,8 +100,8 @@ def _plant(root: Path, planted: list[Planted]) -> list[EventRow]:
 
 
 def _interleaved(root: Path) -> tuple[list[EventRow], list[EventRow]]:
-    """`RUN_A`'s ten events in `repo`, one of each kind, each followed by a `RUN_B` event in `other`: `RUN_A`'s rows hold
-    the odd `seq`s 1 to 19, `RUN_B`'s the even ones, and the head, 20, is `RUN_B`'s."""
+    """`RUN_A`'s events in `repo`, one of each kind of `EventKind`, each followed by a `RUN_B` event in `other`:
+    `RUN_A`'s rows hold the odd `seq`s, `RUN_B`'s the even ones, and the head is `RUN_B`'s."""
     planted: list[Planted] = []
     for n, kind in enumerate(KINDS):
         planted += [(RUN_A, "repo", kind, {"n": n}), (RUN_B, "other", "run_upsert", {"n": n})]
@@ -341,7 +342,7 @@ def _window(after_seq, limit, tail, before_seq):
 @pytest.mark.parametrize("window, expected", [
     pytest.param(lambda reader, a: _forward_pages(reader, 3), lambda a: a, id="pages-without-gap-or-repeat"),
     pytest.param(lambda reader, a: list(reader.read_run(RUN_A, a[3].seq, 2, None, None).rows), lambda a: a[4:6], id="after-seq-mid"),
-    pytest.param(_window(20, None, None, None), lambda a: [], id="after-seq-at-head"),
+    pytest.param(_window(HEAD, None, None, None), lambda a: [], id="after-seq-at-head"),
     pytest.param(_window(999, None, None, None), lambda a: [], id="after-seq-beyond-head"),
     pytest.param(_window(None, 2, None, None), lambda a: a[:2], id="limit"),
 ])

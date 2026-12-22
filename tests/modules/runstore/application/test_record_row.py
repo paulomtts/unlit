@@ -1,4 +1,4 @@
-"""Use cases: record the run, a story, a subtask row and an attempt of the run this process holds."""
+"""Use cases: record the run, a story, a subtask row, an attempt and a notice of the run this process holds."""
 import pytest
 
 from tests.fakes.edges import NOW, REPO
@@ -15,6 +15,7 @@ from unlit.modules.runstore.contract import (
     ReadRecordedRun,
     RecordAttempt,
     Recorded,
+    RecordNotice,
     RecordPhase,
     RecordRefused,
     RecordRun,
@@ -39,6 +40,7 @@ ATTEMPT = {
 PHASE = RecordPhase("s1", "c1", PhaseEntry("explore", "agent", "started", NOW, None, None))
 QUEUE = EnqueueComment("r1", "k1", "c1", NOW, "hello")
 POSTED = MarkCommentPosted("k1", "cm-1", NOW)
+NOTICE = RecordNotice("warning", {"code": "x", "text": "t"})
 CONTROLLER_METHOD = {
     RecordRun: "record_run",
     RecordStory: "record_story",
@@ -47,6 +49,7 @@ CONTROLLER_METHOD = {
     EnqueueComment: "enqueue_comment",
     MarkCommentPosted: "mark_comment_posted",
     RecordPhase: "record_phase",
+    RecordNotice: "record_notice",
 }
 BEFORE = {
     RecordRun: (),
@@ -55,6 +58,7 @@ BEFORE = {
     RecordAttempt: (RecordStory(STORY), RecordSubtaskRow("s1", SUBTASK), PHASE),
     EnqueueComment: (),
     MarkCommentPosted: (QUEUE,),
+    RecordNotice: (),
 }
 
 
@@ -95,9 +99,16 @@ def _record(held, when):
         False, RecordAttempt("s1", "c1", "explore", ATTEMPT), RecordRefused("NoRunOpenError", NO_RUN),
         id="refused no run attempt",
     ),
+    pytest.param(True, NOTICE, Recorded(), id="a notice is recorded"),
+    pytest.param(False, NOTICE, RecordRefused("NoRunOpenError", NO_RUN), id="a notice with no run held is refused"),
 ])
 def test_record_row_result(given, when, then):
     assert _record(given, when) == then
+
+
+def test_a_kind_that_is_not_a_notice_propagates_out_of_the_controller():
+    with pytest.raises(ValueError, match="^'run_upsert' is not a notice kind"):
+        _record(True, RecordNotice("run_upsert", {}))
 
 
 def _run(runstore):

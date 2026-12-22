@@ -10,6 +10,7 @@ from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.record_read_service import RecordReadService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.step_costs_service import StepCostsService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.contract import (
@@ -73,6 +74,7 @@ from unlit.modules.runstore.contract import (
     RecordCommentFailureResult,
     Recorded,
     RecordedUnreadable,
+    RecordNotice,
     RecordPhase,
     RecordPhaseResult,
     RecordRefused,
@@ -108,10 +110,14 @@ from unlit.modules.runstore.contract import (
     ShowRunCheckpoint,
     ShowRunCheckpointResult,
     ShowStatus,
+    ShowStepCosts,
+    ShowStepCostsResult,
     ShowTakeover,
     StatusRefused,
     StatusResult,
     StatusShown,
+    StepCostsRefused,
+    StepCostsShown,
     TakeBackup,
     TakeoverShown,
     WatchBroken,
@@ -174,6 +180,7 @@ class RunstoreController:
         control: ControlService,
         holds: HoldService,
         reads: RecordReadService,
+        step_costs: StepCostsService,
     ) -> None:
         self._status = status
         self._runs = runs
@@ -186,6 +193,7 @@ class RunstoreController:
         self._control = control
         self._holds = holds
         self._reads = reads
+        self._step_costs = step_costs
 
     def status(self, cmd: ShowStatus) -> StatusResult:
         try:
@@ -391,6 +399,16 @@ class RunstoreController:
             return RecordRefused(kind=_kind(error), message=str(error))
         return Recorded()
 
+    def record_notice(self, cmd: RecordNotice) -> RecordRowResult:
+        """`Recorded()` once the notice event is written; `RecordRefused` when the store gave up after its retries or this
+        process holds no run. Any other exception propagates: `LeaseLostError`, and `ValueError` for a kind that is not
+        a notice."""
+        try:
+            self._holds.record_notice(cmd)
+        except (StoreBusyError, NoRunOpenError) as error:
+            return RecordRefused(kind=_kind(error), message=str(error))
+        return Recorded()
+
     def show_checkpoint(self, cmd: ShowCheckpoint) -> ShowCheckpointResult:
         """`CheckpointShown` with the held run's checkpoint or `None`; `RecordRefused` when this process holds no run
         or the store gave up. Any other exception propagates."""
@@ -490,6 +508,16 @@ class RunstoreController:
             return CommentsPending(self._reads.pending_comments(cmd))
         except _REFUSED as error:
             return ReadRefused(_kind(error), str(error))
+
+    def show_step_costs(self, cmd: ShowStepCosts) -> ShowStepCostsResult:
+        """`StepCostsShown` with the newest step costs of the class on the machine, newest first, `()` when none;
+        `StepCostsRefused` with the error's class name and text for a limit outside 1 to 500 (`ValueError`) or a store
+        refusal (busy, read, schema). Any other exception propagates."""
+        try:
+            costs = self._step_costs.show(cmd.kind, cmd.limit)
+        except _REFUSED as error:
+            return StepCostsRefused(kind=_kind(error), message=str(error))
+        return StepCostsShown(costs)
 
 
 def _until_refused[B](lines: Iterator[dict[str, object]], broken: Callable[[str, str], B]) -> Iterator[dict[str, object] | B]:
