@@ -1,5 +1,6 @@
 """Integration: a verification suite judged in a worktree, answered as a result through the controller."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -166,3 +167,42 @@ def test_a_broken_machine_file_refuses_the_suite():
         w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
 
     assert ran(w) == []
+
+
+class ReleasingSleeper(FakeSleeper):
+    """A sleeper that calls `release` on its first sleep only; the test sets `release` once `wired` has built the app."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.release: Callable[[], None] = lambda: None
+
+    def sleep(self, seconds: float) -> None:
+        super().sleep(seconds)
+        release, self.release = self.release, lambda: None
+        release()
+
+
+def test_the_worktree_s_gates_max_is_the_ceiling_of_its_verification():
+    sleeper = ReleasingSleeper()
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=fixed(2, 4), sleeper=sleeper,
+              files={WT / "unlit.toml": "[resources]\ngates_max = 1\n"})
+    slots = w.app.ports.workflow.slots
+    hold = slots.claim("gate", None).hold
+    assert hold is not None
+    sleeper.release = lambda: slots.release(hold)
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
+
+    assert (result, ran(w), sleeper.sleeps) == (SuiteVerified(), [(["pytest"], CWD)], [5.0])
+
+
+def test_a_worktree_whose_profile_cannot_be_read_is_verified_with_no_ceiling():
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=fixed(2, 4), files={WT / "unlit.toml": "[resources\n"})
+    slots = w.app.ports.workflow.slots
+    hold = slots.claim("gate", None).hold
+    assert hold is not None
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
+
+    slots.release(hold)
+    assert (result, ran(w), w.fakes.sleeper.sleeps) == (SuiteVerified(), [(["pytest"], CWD)], [])

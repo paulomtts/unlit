@@ -297,7 +297,8 @@ def no_wait_controller(w: Wired, git: GitPort | None = None) -> WorkflowControll
         walk_service(w), worktree=parts.worktree, integrate=IntegrateService(git, parts.worktree),
         merge_gate=parts.merge_gate, repository=RepositoryGitService(git, lock),
         suite=SuiteVerdictService(
-            parts.verify, SlotWaitService(w.app.ports.workflow.slots, w.app.ports.workflow.journal, w.fakes.sleeper)
+            parts.verify, SlotWaitService(w.app.ports.workflow.slots, w.app.ports.workflow.journal, w.fakes.sleeper),
+            w.app.ports.workflow.caps,
         ),
         checks=parts.checks, rollup=parts.rollup, workflows=parts.service,
     )

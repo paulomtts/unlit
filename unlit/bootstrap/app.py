@@ -722,7 +722,7 @@ def _workflow(
         integrate=IntegrateService(git, worktree),
         merge_gate=merge_gate,
         repository=RepositoryGitService(git, ports.lock),
-        suite=SuiteVerdictService(verify, slot_wait),
+        suite=SuiteVerdictService(verify, slot_wait, ports.caps),
         checks=checks,
         rollup=rollup,
         workflows=declared,
