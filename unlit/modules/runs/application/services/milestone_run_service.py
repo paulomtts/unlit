@@ -48,9 +48,9 @@ class MilestoneRunService:
         A fresh run (`resume_run_id` is `None`) is refused first, before any event loop starts, the board is read, git
         runs or the clock is read: `ValueError("max_concurrent must be at least 1, got <n>")` for a `max_concurrent`
         below 1, then `ValueError("a fresh milestone run needs a milestone, a base branch and a branch prefix")` when
-        any of the three is `None`. A resume skips both checks: its base and prefix are the recorded run's, and its bound and limit wait the
-        recorded ones unless `resumed_max_concurrent` or `resumed_max_limit_wait_hours` is given; both are read only on
-        a resume (`resume_run_id` given) and ignored on a fresh run.
+        any of the three is `None`. A resume skips both checks: its base and prefix are the recorded run's, and its
+        bound and limit wait the recorded ones unless `resumed_max_concurrent` or `resumed_max_limit_wait_hours` is
+        given; both are read only on a resume (`resume_run_id` given) and ignored on a fresh run.
         Otherwise it answers what `run_async` answers for the same arguments with no `slots`, and raises what it
         raises; called inside a running event loop, a run that passes both checks raises `RuntimeError`.
         """

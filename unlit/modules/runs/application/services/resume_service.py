@@ -72,11 +72,12 @@ class ResumeService:
         The run then goes on with its record (`resumed_run`): a non-empty `commands` replaces the recorded suite,
         `allow_no_verification` can only add the opt-out, the launcher and warning are the decided ones,
         `harness_override` replaces both recorded timeouts, and a given `max_concurrent` or `max_limit_wait_hours`
-        replaces the recorded concurrency or limit wait, the other kept. A `task` run is resumed by `TaskResumeService` (`commands`
-        as passed); a `milestone` run is run by `MilestoneRunService` as a resume of `run_id`, in one event loop of its
-        own, with both bounds. What either raises propagates unchanged. The report's `warnings` end with the decided isolation warning,
-        when there is one, then `verification: replaced in run record: [...]` when a passed suite differs from the
-        recorded one; the key is created when missing. No profile and no other setting is read.
+        replaces the recorded concurrency or limit wait, one not given keeping the recorded value. A `task` run is
+        resumed by `TaskResumeService` (`commands` as passed); a `milestone` run is run by `MilestoneRunService` as a
+        resume of `run_id`, in one event loop of its own, with both bounds. What either raises propagates unchanged.
+        The report's `warnings` end with the decided isolation warning, when there is one, then
+        `verification: replaced in run record: [...]` when a passed suite differs from the recorded one; the key is
+        created when missing. No profile and no other setting is read.
         """
         root = self._records.locate(repo_dir)
         run = self._records.load_run(run_id)
