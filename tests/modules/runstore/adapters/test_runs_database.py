@@ -136,6 +136,7 @@ _EVENT_ROW: dict[str, object] = {
 _ACCEPTED: dict[str, dict[str, object]] = {**_MINIMAL_ROWS, "events": _EVENT_ROW}
 
 _EVENTS_OBJECTS = [
+    ("index", "events_kind_seq"),
     ("index", "events_project_seq"),
     ("index", "events_run_seq"),
     ("index", "sqlite_autoindex_events_1"),
@@ -679,7 +680,30 @@ def test_the_event_indexes_exist(tmp_path: Path):
                 "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND name LIKE 'events%' ORDER BY name"
             )
         ]
-    assert indexes == [("events_project_seq", "events"), ("events_run_seq", "events")]
+    assert indexes == [("events_kind_seq", "events"), ("events_project_seq", "events"), ("events_run_seq", "events")]
+
+
+def _kind_index(connection: sqlite3.Connection) -> list[tuple[str, str, str]]:
+    return [tuple(row) for row in connection.execute("SELECT type, name, tbl_name FROM sqlite_master WHERE name = 'events_kind_seq'")]
+
+
+def _made_before_the_kind_index(path: Path) -> list[tuple[str, str, str]]:
+    with closing(_db(path).open_db()) as connection:
+        connection.execute("DROP INDEX events_kind_seq")
+        connection.commit()
+        return _kind_index(connection)
+
+
+@pytest.mark.parametrize("given", [
+    pytest.param(lambda path: [], id="a new file gains the index"),
+    pytest.param(_made_before_the_kind_index, id="a stamped file made before the index gains it"),
+])
+def test_the_events_have_an_index_by_kind(tmp_path: Path, given: Callable[[Path], list[tuple[str, str, str]]]) -> None:
+    path = _path(tmp_path)
+    before = given(path)
+    with closing(_db(path).open_db()) as connection:
+        found = _kind_index(connection)
+    assert (before, found, _user_version(path)) == ([], [("index", "events_kind_seq", "events")], SCHEMA_VERSION)
 
 
 def test_the_events_columns_keep_ams_types_and_reference_projects(tmp_path: Path):
@@ -711,6 +735,7 @@ def test_the_event_indexes_cover_run_and_project_by_seq(tmp_path: Path):
     assert found == {
         "events_run_seq": ["run_id", "seq"],
         "events_project_seq": ["project_id", "seq"],
+        "events_kind_seq": ["kind", "seq"],
         "sqlite_autoindex_events_1": ["run_id", "run_seq"],
     }
 

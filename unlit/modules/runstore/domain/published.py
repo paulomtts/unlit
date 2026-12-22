@@ -1,9 +1,12 @@
 """The values the module hands out as they are: the records a run's journal writes, the answer to a control request,
-and the error a bound store raises when its lease is lost."""
+the cost of a step, and the error a bound store raises when its lease is lost."""
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any, Self
 
 from unlit.kernel.stop import Command
 from unlit.modules.runstore.domain.errors import LeaseLostError as LeaseLostError
@@ -109,3 +112,32 @@ class QueuedEntry:
     key: str
     body: str
     failed_attempts: int
+
+
+@dataclass(frozen=True)
+class StepCostEntry:
+    """What one step of class `kind` cost on this machine: its wall and CPU seconds and its peak resident memory in KiB,
+    each above 0."""
+
+    kind: str
+    wall_seconds: float
+    cpu_seconds: float
+    peak_rss_kb: int
+
+    @classmethod
+    def from_payload(cls, kind: str, payload: Mapping[str, Any]) -> Self | None:
+        """The entry of class `kind` a `step_cost` payload records, or `None` when it is not a cost: `wall_seconds` and
+        `cpu_seconds` must each be an `int` or `float` (not a `bool`), finite and above 0, and `peak_rss_kb` an `int`
+        (not a `bool`) above 0. Other keys are ignored."""
+        wall, cpu, rss = payload.get("wall_seconds"), payload.get("cpu_seconds"), payload.get("peak_rss_kb")
+        if not (_is_seconds(wall) and _is_seconds(cpu) and _is_kilobytes(rss)):
+            return None
+        return cls(kind, float(wall), float(cpu), int(rss))
+
+
+def _is_seconds(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def _is_kilobytes(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0

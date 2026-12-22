@@ -149,6 +149,7 @@ from unlit.modules.runstore.adapters.db_run_reads import DbRunReads
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
+from unlit.modules.runstore.adapters.db_step_costs_reader import DbStepCostsReader
 from unlit.modules.runstore.adapters.db_watch_reader import DbWatchReader
 from unlit.modules.runstore.adapters.live_control import Lease, LiveControl
 from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFiles
@@ -169,6 +170,7 @@ from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.record_read_service import RecordReadService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.step_costs_service import StepCostsService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
@@ -501,6 +503,7 @@ def _runstore(
         ),
         store_folders=LocalRunTree(layout, files),
         journal=holds,
+        step_costs_reader=DbStepCostsReader(database=database),
     )
 
     status_service = StatusService(
@@ -559,6 +562,7 @@ def _runstore(
             control=control_service,
             holds=HoldService(ports.holds, ports.folders),
             reads=RecordReadService(reader=ports.reads, folders=ports.folders, clock=clock, processes=processes),
+            step_costs=StepCostsService(ports.step_costs_reader),
         ),
         run_store,
     )

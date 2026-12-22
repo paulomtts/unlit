@@ -41,6 +41,7 @@ from unlit.modules.runstore.application.ports.run_journal import RunJournal
 from unlit.modules.runstore.application.ports.run_reads import RunReads
 from unlit.modules.runstore.application.ports.runs_reader import RunsReader
 from unlit.modules.runstore.application.ports.status_reader import StatusReader
+from unlit.modules.runstore.application.ports.step_costs_reader import StepCostsReader
 from unlit.modules.runstore.application.ports.store_folders import StoreFolders
 from unlit.modules.runstore.application.ports.watch_reader import WatchReader
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
@@ -108,6 +109,7 @@ class RunstorePorts:
     control_requests: ControlRequests
     store_folders: StoreFolders
     journal: RunJournal
+    step_costs_reader: StepCostsReader
 
 
 @dataclass(frozen=True)

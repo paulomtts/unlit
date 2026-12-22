@@ -368,3 +368,12 @@ class PendingComments:
 
     run_id: str | None
     card_ids: tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class ShowStepCosts:
+    """Show the newest step costs of class `kind` on this machine, of every run and project, at most `limit` of them
+    read; `limit` is 1 to 500."""
+
+    kind: str
+    limit: int = 50

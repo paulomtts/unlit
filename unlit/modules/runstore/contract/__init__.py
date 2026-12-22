@@ -35,6 +35,7 @@ from unlit.modules.runstore.contract.commands import (
     ShowOpenCheckpoint,
     ShowRunCheckpoint,
     ShowStatus,
+    ShowStepCosts,
     ShowTakeover,
     TakeBackup,
     WatchEvents,
@@ -99,9 +100,12 @@ from unlit.modules.runstore.contract.results import (
     ShowLiveLeaseResult,
     ShowOpenCheckpointResult,
     ShowRunCheckpointResult,
+    ShowStepCostsResult,
     StatusRefused,
     StatusResult,
     StatusShown,
+    StepCostsRefused,
+    StepCostsShown,
     TakeoverShown,
     WatchBroken,
     WatchFollowing,
@@ -119,6 +123,7 @@ from unlit.modules.runstore.domain.published import (
     PhaseEntry,
     QueuedEntry,
     SavedEntry,
+    StepCostEntry,
     SubtaskEntry,
 )
 
@@ -240,4 +245,9 @@ __all__ = [
     "CommentsPending",
     "RecordCommentFailureResult",
     "PendingCommentsResult",
+    "ShowStepCosts",
+    "StepCostsShown",
+    "StepCostsRefused",
+    "ShowStepCostsResult",
+    "StepCostEntry",
 ]
