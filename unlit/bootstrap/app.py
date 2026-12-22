@@ -16,6 +16,7 @@ from unlit.bootstrap.ports import (
     Ports,
     ProfilePorts,
     ProjectsPorts,
+    ResourcesPorts,
     RunsPorts,
     RunstorePorts,
     WorkflowPorts,
@@ -95,6 +96,9 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.resources.adapters.folder_host_reader import FolderHostReader
+from unlit.modules.resources.application.controller import ResourcesController
+from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.application.controller import RunsController
@@ -225,6 +229,7 @@ class App:
     workflow_board: BoardModuleBoard
     workflow: WorkflowController
     runs: RunsController
+    resources: ResourcesController
     ports: Ports
     argv_warnings: tuple[str, ...] = ()
 
@@ -255,6 +260,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
+    resources_ports, resources = _resources(settings=settings, files=files)
     cli = _cli()
 
     return App(
@@ -271,6 +277,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         workflow_board=workflow_board,
         workflow=workflow,
         runs=runs,
+        resources=resources,
         ports=Ports(
             profile=profile_ports,
             projects=projects_ports,
@@ -279,6 +286,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
             harness=harness_ports,
             workflow=workflow_ports,
             runs=runs_ports,
+            resources=resources_ports,
         ),
     )
 
@@ -309,6 +317,12 @@ def _projects(
     )
 
     return ports, ProjectsController(project_service)
+
+
+def _resources(*, settings: Settings, files: LocalFiles) -> tuple[ResourcesPorts, ResourcesController]:
+    ports = ResourcesPorts(reader=FolderHostReader(files, settings.host_root))
+
+    return ports, ResourcesController(MachineService(ports.reader, settings.resources))
 
 
 def _board(
