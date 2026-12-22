@@ -27,6 +27,7 @@ from unlit.modules.workflow.application.logic.dispatch import append_feedback, b
 from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
 from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
+from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
@@ -173,6 +174,9 @@ EXITS_2 = Exits(2, "")
 EXITS_3 = Exits(3, "")
 TIMES_OUT = TimesOut(1.25)
 LIMIT_HIT = Exits(1, "You've hit your session limit\n")
+LONG_SETTINGS = replace(SETTINGS_AT, harness_timeout=1800.0)
+NEAR_LIMIT_1 = "phase 'explore': attempt 1 ran 25.0 of 30.0 min (83% of its limit)"
+NEAR_LIMIT_2 = "phase 'explore': attempt 2 ran 25.0 of 30.0 min (83% of its limit)"
 
 
 def attempt_at(n: int, phase: str = "explore") -> Path:
@@ -190,6 +194,19 @@ def exits_3_with_a_result(n: int) -> Acts:
         result_at(n).write_text(VALID, encoding="utf-8")
 
     return Acts(write, EXITS_3)
+
+
+def runs_long(n: int, text: str = VALID) -> Acts:
+    """Attempt `n` of `explore` writes `text` as its result, then exits 0 after 1500 seconds."""
+
+    def write() -> None:
+        result_at(n).write_text(text, encoding="utf-8")
+
+    return Acts(write, Exits(0, "", 1500.0))
+
+
+def near_limit(text: str, n: int, timeout: float = 1800.0) -> tuple[str, int, dict[str, object]]:
+    return ("explore", n, {"code": "step_near_limit", "text": text, "duration": 1500.0, "timeout": timeout})
 
 
 def no_result_at(n: int, phase: str = "explore") -> str:
@@ -277,7 +294,8 @@ class WiredRig:
 def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, folders: Iterable[Path] = (),
                 files: Mapping[Path, str] | None = None, settings: RunnerSettings = SETTINGS_AT, role: str = "explorer",
                 clock: FakeClock | None = None, sleeper: FakeSleeper | None = None, stop: StopSignal | None = None,
-                cancelled: Callable[[], bool] | None = None, source: Source | None = None) -> WiredRig:
+                cancelled: Callable[[], bool] | None = None, source: Source | None = None,
+                notices: Notices | None = None) -> WiredRig:
     w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper)
     ports = w.app.ports.workflow
     if source is not None:
@@ -295,7 +313,8 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
     agent = AgentRunnerService(roles=ports.roles, launcher=ports.launcher, journal=ports.journal,
                                attempts=AttemptService(touched), gates=GateEvaluationService(), clock=clock,
                                settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal() if stop is None else stop,
-                               recorded=ports.recorded, cancelled=cancelled)
+                               recorded=ports.recorded, cancelled=cancelled,
+                               notices=ports.journal if notices is None else notices)
     return WiredRig(agent, w, touched, ports.roles.load(role), clock)
 
 
@@ -333,6 +352,10 @@ def _events(rig: WiredRig, kind: str) -> list[Any]:
     picked = [row for row in rows if row.kind == kind]
     assert all((row.story_id, row.card_id) == (STORY, CARD_ID) for row in picked)
     return picked
+
+
+def notices_in(rig: WiredRig) -> list[tuple[str, int, dict[str, object]]]:
+    return [(row.phase, row.attempt, row.payload) for row in _events(rig, "warning")]
 
 
 def _time(text: str | None) -> datetime | None:
@@ -1229,3 +1252,57 @@ def test_an_unknown_note_fails_the_phase(stack):
     assert caught.value.reason.startswith("names no engine note: 'nonsense'; the notes are: one_shot, ")
     assert (phases_in(rig), last_detail_in(rig), launches_in(rig)) == (
         [("explore", S), ("explore", "failed")], f"EngineError: {caught.value}", 0)
+
+
+def test_an_attempt_that_used_most_of_its_limit_is_flagged_and_recorded(stack):
+    rig = a_wired_rig(stack, (runs_long(1),), settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (result, rig.agent.warnings, notices_in(rig)) == (PRODUCED, [NEAR_LIMIT_1], [near_limit(NEAR_LIMIT_1, 1)])
+
+
+def test_a_timed_out_attempt_is_not_flagged(stack):
+    rig = a_wired_rig(stack, (TimesOut(1800.0),), settings=LONG_SETTINGS)
+
+    outcome = ran_in(rig, explore(passing, retry=None))
+
+    assert (outcome[0], [w for w in rig.agent.warnings if "of its limit" in w], notices_in(rig)) == (HE, [], [])
+
+
+def test_a_refused_notice_does_not_fail_the_phase(stack):
+    holding_no_run = wired(now=NOW).app.ports.workflow.journal
+    rig = a_wired_rig(stack, (runs_long(1),), settings=LONG_SETTINGS, notices=holding_no_run)
+
+    result = rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (result, rig.agent.warnings, phases_in(rig), notices_in(rig)) == (
+        PRODUCED, [NEAR_LIMIT_1], [("explore", S), ("explore", "done")], [])
+
+
+def test_each_long_attempt_is_flagged_by_itself(stack):
+    rig = a_wired_rig(stack, (runs_long(1, INVALID), runs_long(2)), settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, attempts_in(rig), rig.agent.warnings, notices_in(rig)) == (
+        PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)], [NEAR_LIMIT_1, NEAR_LIMIT_2],
+        [near_limit(NEAR_LIMIT_1, 1), near_limit(NEAR_LIMIT_2, 2)])
+
+
+def test_the_share_is_of_the_attempts_effective_timeout(stack):
+    settings = replace(LONG_SETTINGS, harness_timeouts={"explore": 1600.0})
+    rig = a_wired_rig(stack, (runs_long(1),), settings=settings)
+    text = "phase 'explore': attempt 1 ran 25.0 of 26.7 min (94% of its limit)"
+
+    rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (rig.agent.warnings, notices_in(rig)) == ([text], [near_limit(text, 1, 1600.0)])
+
+
+def test_a_short_attempt_is_not_flagged(stack):
+    rig = a_wired_rig(stack, settings=LONG_SETTINGS)
+
+    rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (rig.agent.warnings, notices_in(rig)) == ([], [])

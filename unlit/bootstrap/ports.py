@@ -125,7 +125,7 @@ class HarnessPorts:
 @dataclass(frozen=True)
 class WorkflowPorts:
     """The adapters the workflow module's services run on, one object each: the very objects they hold. `journal` is
-    the one object that serves as the phase, step and checkpoint journal."""
+    the one object that serves as the phase, step and checkpoint journal and as `Notices`."""
 
     files: Files
     lock: RepositoryLock
