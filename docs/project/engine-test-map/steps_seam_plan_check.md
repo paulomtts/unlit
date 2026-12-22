@@ -1,6 +1,6 @@
 # Seam map: the `plan_check` step's recorded cases
 
-Source: card `b0619ec5`; the steps' seam recording, `tests/scenario/recordings/seams/steps.json`, made by `am` at
+Source: card `b0619ec5`; the steps' seam recording, `tests/recordings/seams/steps.json`, made by `am` at
 `74cc2a0` (format 1); its 41 cases whose `call` is `plan_check`. The `am` tests behind them are mapped in
 [test_plan_check.md](test_plan_check.md).
 

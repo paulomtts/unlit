@@ -2,7 +2,7 @@
 name: parity
 description: Audit that `unlit` and `am` part ways only where the record says so — the failure class where an `am` behaviour that no recording or `unlit` test proves has no map row to account for it, a deviation from `am` is not listed with the recording it differs from, or a doc or the roadmap says something the code does not do.
 principle: Every `am` behaviour is proved in `unlit`, left with a reason and the milestone that brings it, or listed as a deviation, and every doc says what the code does today.
-standards: [docs/project/engine-test-map/README.md, docs/project/engine-deviations.md, tests/scenario/TEST_MAP.md, tests/scenario/NOT_RECORDED.md]
+standards: [docs/project/engine-test-map/README.md, docs/project/engine-deviations.md]
 checks:
   - {id: PA1, name: unaccounted-behaviour, detection: judgment, scopes: [diff, unit], applies-to: 'docs/project/engine-test-map/**, docs/project/engine-deviations.md, docs/roadmap.html, docs/project/*.md', guard: 'card AUD.1.1 (42bb1425): every test-map row names a test that exists, tests/architecture/'}
   - {id: PA2, name: unlisted-deviation, detection: judgment, scopes: [diff, unit], applies-to: 'docs/project/engine-test-map/**, docs/project/engine-deviations.md, docs/roadmap.html, docs/project/*.md'}
@@ -21,8 +21,17 @@ where code lives and what it imports; test-quality asks whether a named test can
 AUD.2.1) asks whether the engine's state stays true. This axis asks whether the record (the maps, the deviations list,
 the docs and the roadmap) matches what `unlit` does and what `am` did.
 
-The recordings live in `tests/scenario/recordings/` and are never edited: a finding against one is fixed in the map,
-the deviations list or the code, never in the recording.
+The recordings live in `tests/recordings/` and are never edited: a finding against one is fixed in the map, the
+deviations list or the code, never in the recording.
+
+What stays of this axis: the engine test map, the deviations list, the docs and the roadmap. What is gone: the replay
+of the recordings, the scenario tier (`tests/scenario/`), deleted by milestone M11. Its `TEST_MAP.md` and
+`NOT_RECORDED.md` are read from git history:
+
+```
+git show "$(git log --diff-filter=D -1 --format=%h -- tests/scenario/TEST_MAP.md)~1:tests/scenario/TEST_MAP.md"
+git show "$(git log --diff-filter=D -1 --format=%h -- tests/scenario/NOT_RECORDED.md)~1:tests/scenario/NOT_RECORDED.md"
+```
 
 How to read a finding here: a suspected finding is confirmed by a stated procedure (a row or line quoted, and the test,
 recording, `am` source at commit `74cc2a0` or `git log` entry that contradicts it), never by impression. A suspicion
@@ -45,13 +54,13 @@ it does, its absence is not a finding of this axis. Left to you, everything but 
 - (b) a `left` row whose milestone is already done, per `docs/roadmap.html`;
 - (c) a `moved`, `reshaped` or `carried` row whose named test exists but proves something else, since the guard checks
   existence only;
-- (d) an `am` test file of brought-over code with no map file, or an `am` behaviour that neither a recording
-  (`tests/scenario/TEST_MAP.md`) nor a map row names.
+- (d) an `am` test file of brought-over code with no map file, or an `am` behaviour that neither a recording (the
+  deleted `tests/scenario/TEST_MAP.md`, read from git history as above) nor a map row names.
 
 **Look for:** the `## Tests` table of each map in `docs/project/engine-test-map/` (columns
 `am test | verdict | unlit test | note`), its `## Findings`, and the README's count table; the roadmap's `phases` for
-the milestones that are done; `tests/scenario/TEST_MAP.md` and `tests/scenario/NOT_RECORDED.md` for what the
-recordings cover.
+the milestones that are done; the deleted `tests/scenario/TEST_MAP.md` (and `NOT_RECORDED.md`), read from git history
+as above, for what the recordings cover.
 
 **Confirm by:** quoting the row, or naming the `am` test and showing that no map, recording or `unlit` test covers it.
 For (c), read the named test and say what it proves instead.
@@ -68,8 +77,8 @@ the `MigrationRequiredError` rows, "None, by design"); a note "as above" or "the
 ### PA2 unlisted-deviation
 
 `unlit` prints or does something other than `am` on purpose, and `docs/project/engine-deviations.md` has no section for
-it, or its section does not name what it differs from. Milestone 5's replay of the recordings then fails on a
-difference no one wrote down.
+it, or its section does not name what it differs from. A reader then cannot tell a deliberate difference from a
+regression.
 
 **Detection:** judgment
 
@@ -77,14 +86,15 @@ difference no one wrote down.
 
 **Look for:** a map finding that says `am` did otherwise and was changed ("`am` never did", "differs from the
 recording", "Flagged for the maintainer" on a behaviour change); a section of `docs/project/engine-deviations.md`
-missing one of its five bullets (**`am`.**, **`unlit`.**, **Differs from.**, **Commit.**, **Milestone 5.**); a
+written after M11 that is missing one of its four bullets (**`am`.**, **`unlit`.**, **Differs from.**, **Commit.**;
+the **Milestone 5.** bullet of older sections is history and its absence in a new section is not a finding); a
 **Differs from.** that names no recording and no `am` test and does not say that none pins it.
 
-**Confirm by:** naming the `am` behaviour (an `am` test, a recording in `tests/scenario/recordings/`, or `am` source at
-commit `74cc2a0`) and the `unlit` code or test that differs.
+**Confirm by:** naming the `am` behaviour (an `am` test, a recording in `tests/recordings/`, or `am` source at commit
+`74cc2a0`) and the `unlit` code or test that differs.
 
-**Severity:** high when the difference shows in an output a recording holds, since milestone 5's replay will fail on
-it; medium otherwise.
+**Severity:** high when the difference shows in an output a recording holds, since the recording is the only record of
+what `am` printed; medium otherwise.
 
 **Not a finding:** a difference in internal shape that no output shows and that the map marks "None, by design"
 (`test_db.md`, Finding 2: `open_db` has no `root`); a deviation listed with "No `am` test and no recording pins it"
@@ -125,6 +135,6 @@ Do not report these here; something else already holds them:
 - a map row naming a test that does not exist: card AUD.1.1's meta-test;
 - a `Findings` entry with no closing statement: card AUD.1.2's meta-test;
 - whether a named test can fail: test-quality, TQ1 no-failure-story;
-- the replay of the recordings itself: the scenario tier, `tests/scenario/`, which is frozen.
+- the replay of the recordings itself: gone with the scenario tier, deleted by milestone M11.
 
 PA1 and PA3 have a guard for one half each (cards AUD.1.1 and AUD.1.2); PA2 has none.

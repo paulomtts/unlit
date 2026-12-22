@@ -12,32 +12,28 @@ Abbreviations: `IS` is `tests/modules/runs/application/services/test_integration
 
 1. `WorkflowSteps`, `SubtaskWalker` and `RunRecords` reach `workflow`'s and `runstore`'s controllers through
    `WorkflowControllerSteps`, `WorkflowSubtaskWalker` and `RunstoreRunRecords`, in `unlit/bootstrap/`
-   ([test_bases.md](test_bases.md#findings) Finding 1). Closed by card `67fd98f3`:
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
-   integrates a milestone, resolver included, through them.
+   ([test_bases.md](test_bases.md#findings) Finding 1). Closed by card `67fd98f3`: a milestone, resolver included,
+   was integrated through them by the scenario test that proved it, which left with the scenario tier (milestone
+   M11, owner decision 12-09).
 2. Integrate over real git (the merge commits' order, the base and story branches untouched, `MERGE_HEAD` left in
    place, a person's commit kept on relaunch, the suite run in the integration worktree) is proved here over real `git`
    in a sandbox repository: `IS::test_integrate` reads the merge commits and the `MERGE_HEAD` git holds, and
    `IS::test_the_integrate_story_and_its_subtasks_are_stored_whole_and_the_merged_branches_are_untouched` the base and
    the story branches. That git answers as scripted is proved by `workflow`'s `test_merge_tip` table and the `git`-tier
-   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to
-   end, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_clean]` compares the
-   integration branch's merges and the untouched base,
-   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_red_suite]` the suite run in
-   the integration worktree, and
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_an_unfinished_integration_merge_is_left_for_a_person_whose_commit_a_relaunch_keeps`
-   the `MERGE_HEAD` a resolver that does not finish leaves and the person's commit a relaunch keeps. None, by design
-   (the paths are driven end to end).
-3. That the Integrate story, its subtasks and the resolver's phases land in a real store, with a `done` checkpoint, is
-   proved by
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
-   and `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[integrate_conflict_resolved]`. That a
-   run holding them rebuilds from its events (`am` checked `rebuild_from_events`) is proved by `unlit status`'s
-   comparison of the events with the stored run, clean for a finished and for an escalated resolver:
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_two_merged_bases_of_one_run_share_one_bases_story_and_the_run_replays_from_its_events`
-   and
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_an_unfinished_integration_merge_is_left_for_a_person_whose_commit_a_relaunch_keeps`.
-   None, by design (the comparison replays the run from its events).
+   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to end, the replays of
+   `integrate_clean` (the integration branch's merges and the untouched base) and `integrate_red_suite` (the suite run
+   in the integration worktree), which left with the scenario tier (milestone M11, owner decision 12-09), compared
+   them with their recordings; the recordings stay in `tests/recordings`. The `MERGE_HEAD` a resolver that does not
+   finish leaves and the person's commit a relaunch keeps were driven by the scenario test that proved them, which
+   left with the scenario tier (milestone M11, owner decision 12-09). None, by design (the end-to-end proof left with
+   the scenario tier, milestone M11, owner decision 12-09).
+3. That the Integrate story, its subtasks and the resolver's phases land in a real store, with a `done` checkpoint, was
+   proved by a scenario test and the replay of `integrate_conflict_resolved`, which left with the scenario tier
+   (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`. That a run holding them rebuilds
+   from its events (`am` checked `rebuild_from_events`) was proved by `unlit status`'s comparison of the events with
+   the stored run, clean for a finished and for an escalated resolver, in the scenario tests that proved it, which
+   left with the scenario tier (milestone M11, owner decision 12-09). None, by design (the end-to-end proof left with
+   the scenario tier, milestone M11, owner decision 12-09).
 4. A story whose tip did not exist surfaced as the workflow's `WorkflowStepError` from its merge, after earlier tips
    were merged, where bases refuses up front with `ref_exists`; carried from `am` (spec D3). `integrate` now looks
    every tip up first and escalates, naming each missing tip, with nothing merged

@@ -1,6 +1,6 @@
 # Seam map: the `worktree` step's recorded cases
 
-Source: card `175188b8`; the steps' seam recording, `tests/scenario/recordings/seams/steps.json`, made by `am` at
+Source: card `175188b8`; the steps' seam recording, `tests/recordings/seams/steps.json`, made by `am` at
 `74cc2a0` (format 1); its 48 cases whose `call` is `worktree`. The `am` tests behind them are mapped in
 [test_worktree.md](test_worktree.md).
 

@@ -1,6 +1,6 @@
 # Seam map: the `rollup` cases of the steps recording
 
-Source: card `6cd37fc7`; the steps' seam recording, `tests/scenario/recordings/seams/steps.json`, made by `am` at
+Source: card `6cd37fc7`; the steps' seam recording, `tests/recordings/seams/steps.json`, made by `am` at
 `74cc2a0` (format 1, seam `steps`). This page has no `am` test rows: one row per `rollup` case, in the recording's
 order.
 

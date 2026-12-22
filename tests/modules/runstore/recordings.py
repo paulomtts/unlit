@@ -1,7 +1,7 @@
 """The recordings of milestone 0 as the outside proof reads them: which reads are driven, the masks undone and redone,
 `am`'s name changed to `unlit`, and the recorded view each driven read is printed from.
 
-A recording is read from `tests/scenario/recordings/` and never written. A placeholder `PLACEHOLDER` does not name (a
+A recording is read from `tests/recordings/` and never written. A placeholder `PLACEHOLDER` does not name (a
 board stem, a backup stamp, a usage-limit clock, ...) is left as the text it is, on both sides of every comparison.
 """
 
@@ -20,7 +20,7 @@ from unlit.modules.runstore.domain.run_summary import RunSummary
 from unlit.modules.runstore.domain.runs_read import RunsEntry, RunsRead
 from unlit.modules.runstore.domain.status_read import EventCheck, StatusRead
 
-RECORDINGS = Path(__file__).parents[2] / "scenario" / "recordings"
+RECORDINGS = Path(__file__).parents[2] / "recordings"
 """The folder of the recordings; `seams/` below it is not read."""
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)

@@ -286,7 +286,7 @@ tiers:
       assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If
       it hands the adapter a stub in place of git, it is a unit test. If it asserts a business rule of a domain value
       rather than what the repository holds, it is a unit test. If it runs a command through `bootstrap/`, it is an
-      acceptance test. If an agent runs as well, it is a scenario test.
+      acceptance test.
     folder: git
     imports: {may: [parts.adapters, parts.domain]}
     docs:
@@ -317,33 +317,12 @@ tiers:
         command reports
       data: files written into `tmp_path` by the test; never the repository's own files
 
-  scenario:
-    proves: a whole run works through the real wiring, over real git and the real board, with a scripted stand-in for the agent
-    litmus: >-
-      Does it build the app with `bootstrap/`, run cards over a real git repository and the real board with a scripted
-      executable standing in for the agent, and assert what the run left behind (its events, its final statuses, the
-      board, the repository)? If yes, it is a scenario test. If it runs one command with no agent and asserts only the
-      envelope and the exit code, it is an acceptance test. If it repeats or lengthens the work to look for
-      contention or leaks, it is a soak test.
-    folder: scenario
-    imports: {may: [parts.bootstrap]}
-    docs:
-      subject: a run, through `bootstrap/`
-      may_touch: >-
-        the app built by `bootstrap/`; real `git` and the real board in `tmp_path`; a scripted stand-in executable for
-        the agent, started as a child process; nothing outside `tmp_path`
-      one_file_per: scenario family
-      cases_from: >-
-        a table of the run's setup (the cards, the stand-in's script) and what it must leave behind, a row for every
-        way a run ends
-      data: repositories, boards and scripts written into `tmp_path` by the test; never the repository's own files
-
   soak:
     proves: the code holds up under long or repeated use, with no contention and no leak
     litmus: >-
       Does it run the same work many times or for a long time, from several threads or processes at once, to look for
       a race, a lock held too long, or a resource that is not given back? If yes, it is a soak test. If one pass
-      proves what it asserts, it is a git, scenario or acceptance test.
+      proves what it asserts, it is a git or acceptance test.
     folder: soak
     imports: {may: [parts.adapters, parts.bootstrap]}
     docs:
