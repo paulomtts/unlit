@@ -27,7 +27,7 @@ SHOWS_THE_IDS = (
     "print(json.dumps({k: os.environ.get(k) for k in ('UNLIT_RUN_ID', 'UNLIT_CARD_ID', 'UNLIT_TEST_SENTINEL', 'PATH')}))\n"
 )
 
-NICED = {"PATH": os.environ.get("PATH", os.defpath)}
+NICED = PARENT
 
 SHOWS_THE_NICENESS = "import os\nprint(os.nice(0))\n"
 
