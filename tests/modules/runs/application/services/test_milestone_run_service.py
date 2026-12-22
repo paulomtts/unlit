@@ -74,7 +74,7 @@ from unlit.modules.runs.domain.models import Run
 EDITS = {"name": "task", "remove": ["validate_plan"]}
 
 
-class Parking:
+class Tripwire:
     """An agent registered with a stop: `paused` is set once the stop fires."""
 
     def __init__(self) -> None:
@@ -101,6 +101,22 @@ def ask(w: Wired, *commands: Command) -> None:
         assert isinstance(answer, ControlRequested), answer
 
 
+def signaling_a_comment_on(w: Wired, card: str, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """An event set when the board of `w` is about to take a comment on `card`, which a lane posts only after it
+    recorded what the comment tells."""
+    commented = threading.Event()
+    board = w.app.ports.runs.board
+    real = board.comment_add
+
+    def comment_add(card_id: str, *args: Any, **kwargs: Any) -> Any:
+        if card_id == card:
+            commented.set()
+        return real(card_id, *args, **kwargs)
+
+    monkeypatch.setattr(board, "comment_add", comment_add)
+    return commented
+
+
 def run_asked_at_the_start(w: Wired, *commands: Command) -> dict[str, Any]:
     """The report of a fresh run of `M` that `commands` were asked of after it was recorded and before any lane
     started."""
@@ -114,9 +130,17 @@ def run_asked_at_the_start(w: Wired, *commands: Command) -> dict[str, Any]:
 
 def run_asked_during_a_blocked_review(w: Wired, *commands: Command) -> dict[str, Any]:
     """The report of a fresh run of `M` that `commands` were asked of while the review of `a1`, which leaves a blocker,
-    ran."""
-    playing(w, {"review": [BLOCKED]}, {("a1", "review"): partial(ask, w, *commands)})
-    return run_milestone(w)
+    ran; the review ends only once the run's stop holds the last of them."""
+    steer = Steering(w)
+    tripwire = Tripwire()
+
+    def review() -> None:
+        steer.stop.register(tripwire)
+        ask(w, *commands)
+        assert tripwire.paused.wait(HANG_GUARD)
+
+    playing(w, {"review": [BLOCKED]}, {("a1", "review"): review})
+    return run_milestone(w, steer.supervisors)
 
 
 def run_asked_after_the_last_drive(w: Wired, *commands: Command) -> dict[str, Any]:
@@ -644,30 +668,35 @@ def test_the_lanes_share_the_callers_slots():
     )
 
 
-def test_a_lane_escalation_comments_its_subtask_and_the_run_end_names_the_parked():
+def test_a_lane_escalation_comments_its_subtask_and_its_sibling_runs_to_done(monkeypatch):
     w = two_stories()
-    steer = Steering(w)
-    b1_works, parking = threading.Event(), Parking()
+    b1_works = threading.Event()
+    a_commented = signaling_a_comment_on(w, w.ids["a1"], monkeypatch)
 
     def review() -> None:
         assert b1_works.wait(HANG_GUARD)
 
-    def implement() -> None:
-        steer.stop.register(parking)
-        b1_works.set()
-        assert parking.paused.wait(HANG_GUARD)
+    def b1_review() -> None:
+        assert a_commented.wait(HANG_GUARD)
 
-    playing(w, {"review": [BLOCKED]}, {("a1", "review"): review, ("b1", "implement"): implement})
+    playing(
+        w, {"review": [BLOCKED, Passes()]},
+        {("a1", "review"): review, ("b1", "implement"): b1_works.set, ("b1", "review"): b1_review},
+    )
 
-    report = run_milestone(w, steer.supervisors, max_concurrent=2)
+    report = run_milestone(w, max_concurrent=2)
 
     end = ended(w, report, total=3)
     escalation = escalated_on("a1")(w)
-    assert (report["escalated"], report["stopped"], posted(w)) == (
-        True, [{"story": w.ids["B"], "subtask": w.ids["b1"], "before_phase": "review"}],
-        [(escalation.card_id, escalation.body), (w.ids["M"], end)],
-    )
-    assert f"parked: [[{w.ids['b1']}]]" in end.splitlines()
+    comments = posted(w)
+    [b1_done] = [body for card, body in comments[:-1] if card == w.ids["b1"]]
+    assert (report["escalated"], "stopped" in report, sorted(launched(w))) == (True, False, ["a1", "b1"])
+    assert [phase for title, phase in phases(w) if title == "b1"] == list(TASK_PHASES)
+    assert comments[-1] == (w.ids["M"], end)
+    assert sorted(card for card, _ in comments[:-1]) == sorted([w.ids["a1"], w.ids["b1"]])
+    assert (escalation.card_id, escalation.body) in comments[:-1]
+    assert b1_done.splitlines()[:2] == [f"unlit · done · run {run_id(w)}", f"branch: {branch(w, 'b1')}"]
+    assert not [line for line in end.splitlines() if line.startswith("parked:")]
 
 
 def test_a_resume_reuses_the_recorded_settings_and_hands_each_open_checkpoint_on():

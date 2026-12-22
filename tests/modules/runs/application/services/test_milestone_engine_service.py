@@ -959,7 +959,7 @@ def test_a_clean_run_leaves_a_done_comment_per_subtask_and_a_run_end_comment():
 
 @pytest.mark.parametrize("lock", [pytest.param(None, id="posted"), pytest.param("refused", id="refused")])
 def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock):
-    w = two_stories()
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
     pre = of_m(w)
     calls: dict[tuple[str, str], Call] = {} if lock is None else {("a1", "review"): partial(board_lock_refused, w)}
     playing(w, {"review": [BLOCKED]}, calls)

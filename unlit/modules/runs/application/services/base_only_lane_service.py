@@ -50,7 +50,7 @@ class BaseOnlyLaneService:
         A stop already triggered raises `LaneStopped` with the `stopped` outcome before anything is built, and the stop
         is not triggered again. The base's resolver continues from `plan.checkpoints[base-<story id>]` when the plan
         holds one; no other checkpoint is handed on. A resolver a stop parked raises `LaneStopped` with the `stopped`
-        outcome, leaves the stop as it was and posts no comment. A failed base triggers the stop for the story, posts
+        outcome, leaves the stop as it was and posts no comment. A failed base leaves the stop as it was, posts
         the base-failed comment on the story card (the base's branch and the failure's detail), then raises
         `LaneEscalated` with `failed_phase="base"`, the failure's detail and the comment's warnings, a board refusal
         being one warning; a flush of that comment failing other than on the board raises `LaneEscalated` with no phase
@@ -77,7 +77,6 @@ class BaseOnlyLaneService:
         except BaseFailed as error:
             if error.stopped:
                 raise LaneStopped(recorder.stopped(None, None)) from error
-            stop.trigger(story.id)
             outcome = recorder.escalated(None, "base", error.detail)
             comment = compose_base_failed(
                 run_id=self._comments.run_id, story_id=story.id, base_branch=root_plan.branch, detail=error.detail,

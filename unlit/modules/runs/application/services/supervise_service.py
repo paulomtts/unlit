@@ -52,9 +52,11 @@ class SuperviseService:
         its lane answers, is forwarded to its dependents as `tip_<short id>`. A story missing from `plan.roots` raises
         `KeyError` before the graph runs and before any lane. A story that takes a slot (`takes_a_slot`) runs its lane
         under a slot on a worker thread; any other runs it on the loop with no slot. A lane's exceptions pass to the
-        graph unchanged: an escalation or a stop keeps every story behind it from starting, and a lane's
-        `BaseException` that is not an `Exception`, or a cancellation, propagates from here with nothing collected, after
-        `stop.abort()` and the return of every lane's thread.
+        graph unchanged: an escalated or stopped lane keeps only the stories that depend on it, directly or not, from
+        starting, and every other story still starts and runs. A pause, a cancel or an unexpected lane error fires the
+        run's stop, which ends the lanes that have not finished as `stopped`. A lane's `BaseException` that is not an
+        `Exception`, or a cancellation, propagates from here with nothing collected, after `stop.abort()` and the
+        return of every lane's thread.
 
         Every lane of one call shares one `finished` mapping, never shared with another call. The answer is
         `collect_outcomes` over the stories whose node answered, the graph's errors in the order raised, and `finished`.

@@ -321,7 +321,7 @@ def test_the_warnings_of_every_drive_ride_on_the_outcome_in_order():
     )
 
 
-def test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase():
+def test_an_escalated_drive_escalates_at_its_phase_and_leaves_the_stop_alone():
     w = a_board()
     agent = playing(w, {"review": [BLOCKED]})
     stop = StopSignal()
@@ -334,7 +334,7 @@ def test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase():
     assert lane.written() == [*STARTED, *walked("s1", "escalated"), (S, "escalated")]
     assert lane.stored() == {S: "escalated", "s1": "escalated", "s2": "pending"}
     assert launched(w, agent) == phases("s1")
-    assert (stop.triggered, stop.primary) == (True, w.ids[S])
+    assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
@@ -774,7 +774,7 @@ def test_a_failed_base_escalates_the_story_at_base(blockers, red, detail, cut):
     assert (cause.detail, cause.stopped) == (detail(lane), False)
     assert (lane.written(), launched(w, agent)) == ([(J, "escalated")], [])
     assert (worktree_of(lane, J).exists(), suites(w)) == (cut, [str(worktree_of(lane, J))] if cut else [])
-    assert (stop.triggered, stop.primary) == (True, w.ids[J])
+    assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
@@ -845,7 +845,7 @@ def test_an_escalation_after_the_base_keeps_the_base_on_its_outcome():
     )
     assert lane.written() == [("j1", "started"), (J, "started"), *walked("j1", "escalated"), (J, "escalated")]
     assert holds(w, lane.root(J).branch, lane.tip("b"), lane.tip("a"))
-    assert (stop.triggered, stop.primary) == (True, w.ids[J])
+    assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
