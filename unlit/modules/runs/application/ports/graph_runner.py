@@ -41,9 +41,10 @@ class GraphRunner(Protocol):
         `forward_as` is not `None`, named `forward_as` and valued that blocker's answer; a node with several blockers
         runs once, after all of them.
 
-        A work that raises an `Exception` adds it to `errors`; its dependents never start, nor theirs, and from then on
-        no node that has not started starts, even one whose blockers all answered, while nodes already running run to
-        their own end. The run returns once no node is running. A work that raises a `BaseException` that is neither an
+        A work that raises an `Exception` adds it to `errors`. A node never starts when one of its blockers, direct or
+        not, raised or never started, even when its other blockers answered; every other node starts when its blockers
+        answered, and nodes already running run to their own end. The run returns once no node is running and no node
+        can start. A work that raises a `BaseException` that is neither an
         `Exception` nor an `asyncio.CancelledError` ends the run at once: every other running node is cancelled, and
         that exception (the first, when several) propagates as the very object raised once each cancelled node has
         unwound, never waiting for a node to finish its work. Cancelling the caller cancels every running node the same
