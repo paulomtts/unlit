@@ -1,8 +1,10 @@
 """Use case: show what the resource governor knows of the machine."""
+from pathlib import Path
+
 import pytest
 
 from tests.modules.resources.application.host_files import HOST, write_host
-from tests.modules.resources.application.wired import controller
+from tests.modules.resources.application.wired import controller, governed_controller_in
 from unlit.modules.resources.contract import ResourcesRefused, ResourcesShown, ShowResources
 
 MACHINE = {
@@ -62,6 +64,14 @@ def test_the_facts_are_read_once():
     write_host(HOST, {"proc/meminfo": "MemTotal:       1048576 kB\n"})
 
     assert resources.show(ShowResources()) == first
+
+
+def test_the_temp_folder_checked_is_the_one_of_the_settings():
+    write_host(HOST, MACHINE | {"proc/mounts": "/dev/sda2 / ext4 rw 0 0\ntmpfs /run/user/1000 tmpfs rw 0 0\n"})
+
+    shown = governed_controller_in(Path("/run/user/1000/scratch")).show(ShowResources())
+
+    assert shown.view["facts"]["temp_on_tmpfs"] is True
 
 
 def test_the_pressure_is_read_at_each_call():
