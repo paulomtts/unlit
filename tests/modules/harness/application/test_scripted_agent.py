@@ -165,6 +165,14 @@ def test_an_exiting_launch_prints_its_output_and_writes_no_result() -> None:
     assert LOG.read_text(encoding="utf-8").splitlines()[-1] == "You've hit your session limit"
 
 
+def test_an_exiting_launch_answers_its_duration() -> None:
+    argv, _, result = _brief()
+
+    outcome = ScriptedAgent({"review": [Exits(0, "", 1500.0)]}).play(argv, CWD, LOG)
+
+    assert (outcome, result.exists()) == (Outcome(argv, 0, False, 1500.0, LOG), False)
+
+
 def test_a_timing_out_launch_prints_its_output_writes_no_result_and_answers_a_timeout() -> None:
     argv, _, result = _brief()
 
