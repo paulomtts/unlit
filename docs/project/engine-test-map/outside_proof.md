@@ -1,6 +1,6 @@
 # Outside proof: the recordings of milestone 0
 
-Source: card `f2717cab`; the recordings of milestone 0, `tests/scenario/recordings/*.json` (not `seams/`); design §7
+Source: card `f2717cab`; the recordings of milestone 0, `tests/recordings/*.json` (not `seams/`); design §7
 l. 172. The card names no `am` test file, so this page has no `am` test rows.
 
 The proof was two tests chained through the recorded view that `tests/modules/runstore/recordings.py` builds from what
