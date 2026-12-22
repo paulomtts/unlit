@@ -36,6 +36,7 @@ NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 TS = "2026-10-07T12:00:00Z"
 
 KINDS = get_args(EventKind)
+HEAD = 2 * len(KINDS)
 
 Planted = tuple[str, str, str, dict[str, object]]
 
@@ -341,7 +342,7 @@ def _window(after_seq, limit, tail, before_seq):
 @pytest.mark.parametrize("window, expected", [
     pytest.param(lambda reader, a: _forward_pages(reader, 3), lambda a: a, id="pages-without-gap-or-repeat"),
     pytest.param(lambda reader, a: list(reader.read_run(RUN_A, a[3].seq, 2, None, None).rows), lambda a: a[4:6], id="after-seq-mid"),
-    pytest.param(_window(20, None, None, None), lambda a: [], id="after-seq-at-head"),
+    pytest.param(_window(HEAD, None, None, None), lambda a: [], id="after-seq-at-head"),
     pytest.param(_window(999, None, None, None), lambda a: [], id="after-seq-beyond-head"),
     pytest.param(_window(None, 2, None, None), lambda a: a[:2], id="limit"),
 ])
