@@ -194,6 +194,7 @@ from unlit.modules.workflow.adapters.local_dispatch_files import LocalDispatchFi
 from unlit.modules.workflow.adapters.local_repo_doc_reader import LocalRepoDocReader
 from unlit.modules.workflow.adapters.local_suite_logs import LocalSuiteLogs
 from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFiles
+from unlit.modules.workflow.adapters.profile_project_caps import ProfileProjectCaps
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
 from unlit.modules.workflow.adapters.resources_step_slots import ResourcesStepSlots
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
@@ -270,6 +271,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
     workflow_ports, workflow = _workflow(
         files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board, resources=resources,
+        profile=profile,
     )
     runs_ports, runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
@@ -644,6 +646,7 @@ def _workflow(
     runstore: RunstoreController,
     board: BoardModuleBoard,
     resources: ResourcesController,
+    profile: ProfileController,
 ) -> tuple[WorkflowPorts, WorkflowController]:
     clock = edges.clock
     git = edges.git
@@ -661,6 +664,7 @@ def _workflow(
         scratch=TempScratch(),
         engine=PygentsEngine(),
         slots=ResourcesStepSlots(resources),
+        caps=ProfileProjectCaps(profile),
     )
 
     attempts = AttemptService(ports.dispatch_files)
@@ -710,6 +714,7 @@ def _workflow(
         checkpoints=checkpoints,
         steps=steps,
         clock=clock,
+        project_caps=ports.caps,
     )
     return ports, WorkflowController(
         walk,

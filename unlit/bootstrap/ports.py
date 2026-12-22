@@ -53,6 +53,7 @@ from unlit.modules.workflow.application.ports.agent_launcher import AgentLaunche
 from unlit.modules.workflow.application.ports.board import BoardPort
 from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
 from unlit.modules.workflow.application.ports.files import Files
+from unlit.modules.workflow.application.ports.project_caps import ProjectCaps
 from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
 from unlit.modules.workflow.application.ports.repo_doc_reader import RepoDocReader
 from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
@@ -141,7 +142,8 @@ class HarnessPorts:
 class WorkflowPorts:
     """The adapters the workflow module's services run on, one object each: the very objects they hold. `journal` is
     the one object that serves as the phase, step and checkpoint journal and as `Notices`; `slots` claims and releases
-    a step's governor slot through the app's resources controller."""
+    a step's governor slot through the app's resources controller; `caps` answers a folder's project ceilings from its
+    profile, through the app's profile controller, each folder read once for the app."""
 
     files: Files
     lock: RepositoryLock
@@ -156,6 +158,7 @@ class WorkflowPorts:
     scratch: Scratch
     engine: SubtaskEngine
     slots: StepSlots
+    caps: ProjectCaps
 
 
 @dataclass(frozen=True)

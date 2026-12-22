@@ -236,3 +236,53 @@ def test_a_pause_while_verify_waits_for_a_slot_parks_before_verify_and_the_resum
     found = summary(result)
     assert (found.status, found.resumed_at, [argv for argv, _, _ in w.fakes.commands.calls]) == (
         "done", "verify", [["uv", "run", "pytest", "-q"]])
+
+
+def details(w: Wired, phase: str) -> list[str | None]:
+    """The `detail` of every `phase_upsert` event of the phase `phase` in the run, in order."""
+    return [row.payload.get("detail") for row in events_after(w, 0) if row.kind == "phase_upsert" and row.payload["name"] == phase]
+
+
+def test_a_repository_with_gates_max_1_withholds_a_second_suite_of_this_process_naming_the_project_ceiling():
+    stop = StopSignal()
+    w = tasking(governed=fixed(4, 4), sleeper=StoppingSleeper(stop), files={REPO / "unlit.toml": "[resources]\ngates_max = 1\n"})
+    slots = w.app.ports.workflow.slots
+    hold = slots.claim("gate", None).hold
+    assert hold is not None
+
+    result, _ = walk(w, stop=stop)
+
+    slots.release(hold)
+    found = summary(result)
+    assert (found.status, found.before_phase, found.detail) == ("stopped", "verify", "stopped before verify")
+    assert (w.fakes.commands.calls, w.fakes.sleeper.sleeps) == ([], [5.0])
+    assert "waiting for a gate slot: 1 running, limit 4 (project ceiling)" in details(w, "verify")
+
+
+def test_a_repository_with_agents_max_1_withholds_a_second_agent_of_this_process():
+    stop = StopSignal()
+    w = tasking(governed=fixed(4, 4), sleeper=StoppingSleeper(stop), files={REPO / "unlit.toml": "[resources]\nagents_max = 1\n"})
+    slots = w.app.ports.workflow.slots
+    hold = slots.claim("agent", None).hold
+    assert hold is not None
+
+    result, _ = walk(w, stop=stop)
+
+    slots.release(hold)
+    found = summary(result)
+    assert (found.status, found.before_phase, found.detail) == ("stopped", "explore", "stopped before explore")
+    assert (roles(w), w.fakes.sleeper.sleeps) == ([], [5.0])
+    assert "waiting for a agent slot: 1 running, limit 4 (project ceiling)" in details(w, "explore")
+
+
+def test_a_repository_whose_profile_cannot_be_read_walks_with_no_ceiling_and_one_warning():
+    w = tasking(files={REPO / "unlit.toml": '[resources]\ngates_max = "two"\n'})
+
+    result, _ = walk(w)
+
+    found = summary(result)
+    assert found.status == "done"
+    assert [warning for warning in found.warnings if warning.startswith("resources: ")] == [
+        f"resources: {REPO / 'unlit.toml'} could not be read, no project ceiling applies: "
+        "resources.gates_max: must be an integer from 1 to 64"
+    ]
