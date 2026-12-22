@@ -267,7 +267,7 @@ def test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_reco
         REPO, None, milestone, mint_run_id(milestone, NOW),
         Run(
             id=mint_run_id(milestone, NOW), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX,
-            status="started", started_at=NOW, config=RunConfig(max_concurrent_stories=1), milestone_id=milestone,
+            status="started", started_at=NOW, config=RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1), milestone_id=milestone,
         ),
         ("main", PREFIX, 1),
         [
@@ -285,8 +285,8 @@ def test_a_fresh_run_records_the_suite_and_the_opt_out():
     default = fresh(w)
 
     assert (pre.run_record.config, default.run_record.config) == (
-        RunConfig(max_concurrent_stories=1, verify=["x"], allow_no_verification=True),
-        RunConfig(max_concurrent_stories=1),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, verify=["x"], allow_no_verification=True),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1),
     )
 
 
@@ -298,9 +298,9 @@ def test_a_fresh_run_records_the_launcher_and_its_warning():
     default = fresh(w)
 
     assert (fallback.run_record.config, isolated.run_record.config, default.run_record.config) == (
-        RunConfig(max_concurrent_stories=1, launcher="direct", isolation_warning=FALLBACK_WARNING),
-        RunConfig(max_concurrent_stories=1, launcher="bwrap"),
-        RunConfig(max_concurrent_stories=1),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, launcher="direct", isolation_warning=FALLBACK_WARNING),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, launcher="bwrap"),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1),
     )
 
 
