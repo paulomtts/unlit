@@ -11,10 +11,13 @@ from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
     Wired,
+    a_tip,
     added,
+    ancestry,
     blocked_into_a_cycle,
     events,
     git,
+    origin_probe,
     wired,
 )
 from unlit.modules.runs.application.logic.card_status import is_finished
@@ -97,10 +100,8 @@ def branch_of(w: Wired, title: str) -> str:
 
 
 def branched(w: Wired, title: str) -> str:
-    """The branch of the subtask `title`, made in `REPO` at `main`."""
-    branch = branch_of(w, title)
-    git(REPO, "branch", branch, "main")
-    return branch
+    """The branch of the subtask `title`, cut in `REPO` from `main` with one commit `main` does not hold."""
+    return a_tip(branch_of(w, title))
 
 
 def held(w: Wired, *claims: str) -> None:
@@ -197,8 +198,8 @@ def census_of(w: Wired, n: int) -> Census:
     """The story census of `Story <n>`, cut from the board as it is now."""
     ports = w.app.ports.runs
     return StoryCensusService(ports.steps).story_census(
-        ports.board.tree(w.ids[MILESTONE], repo_dir=REPO), ports.board.tree(card(w, n), repo_dir=REPO), root=REPO,
-        branch_prefix=PREFIX,
+        ports.board.tree(w.ids[MILESTONE], repo_dir=REPO), ports.board.tree(card(w, n), repo_dir=REPO),
+        ports.board.roots(repo_dir=REPO), root=REPO, branch_prefix=PREFIX,
     )
 
 
@@ -363,7 +364,7 @@ def test_a_finished_story_has_nothing_to_run_and_claims_only_its_cards(status, s
 
     assert (seeded["Story 1"], seeded["Story 1 subtask 2"]) == (status, subtask_status)
     assert (pre.levels, [each.id for each in pre.plan.stories], pre.keys, started) == (
-        [], [selected], [card_claim(w.ids[MILESTONE]), card_claim(selected)], REFRESH,
+        [], [selected], [card_claim(selected)], REFRESH,
     )
 
 
@@ -375,21 +376,21 @@ def test_an_out_of_play_story_plans_nothing_and_still_records_its_story(status):
     pre, started = preflighted(w, selected)
 
     assert (pre.plan, pre.levels, pre.tips, pre.keys, pre.run_record.config.story_id, started) == (
-        Census(MILESTONE, []), [], [], [card_claim(w.ids[MILESTONE]), card_claim(selected)], selected, REFRESH,
+        Census(MILESTONE, []), [], [], [card_claim(selected)], selected, REFRESH,
     )
 
 
 def test_the_keys_are_the_story_claims_and_never_the_integration_branch():
     w = a_chained_story()
-    milestone, subtasks = w.ids[MILESTONE], ("Story 1 subtask 1", "Story 1 subtask 2")
+    subtasks = ("Story 1 subtask 1", "Story 1 subtask 2")
 
     pre = preflight(w, card(w, 1))
 
     assert (
-        pre.keys, pre.keys == story_claims(milestone, pre.plan.stories[-1], PREFIX), f"branch:{PREFIX}-integrate" in pre.keys,
+        pre.keys, pre.keys == story_claims(pre.plan.stories[-1], PREFIX), f"branch:{PREFIX}-integrate" in pre.keys,
     ) == (
         [
-            f"card:{milestone}", f"card:{card(w, 1)}", *(f"card:{w.ids[title]}" for title in subtasks),
+            f"card:{card(w, 1)}", *(f"card:{w.ids[title]}" for title in subtasks),
             *(f"branch:{branch_of(w, title)}" for title in subtasks),
         ],
         True,
@@ -398,7 +399,7 @@ def test_the_keys_are_the_story_claims_and_never_the_integration_branch():
 
 
 @pytest.mark.parametrize("key_of", [
-    pytest.param(lambda w: card_claim(w.ids[MILESTONE]), id="the milestone card"),
+    pytest.param(lambda w: card_claim(card(w, 1)), id="the story card"),
     pytest.param(lambda w: card_claim(w.ids["Story 1 subtask 2"]), id="a subtask card"),
     pytest.param(lambda w: branch_claim(branch_of(w, "Story 1 subtask 1")), id="a subtask branch"),
 ])
@@ -420,6 +421,15 @@ def test_a_live_claim_on_a_sibling_storys_cards_does_not_refuse_the_story():
 
     assert (pre.run_id, started) == (mint_run_id(card(w, 1), NOW), REFRESH)
     refused(w, ClaimedError, card(w, 2), reads=STORE_READS + 1)
+
+
+def test_a_live_claim_on_the_milestone_card_alone_does_not_refuse_the_story():
+    w = a_board(story(1, subtasks=2), story(2))
+    held(w, card_claim(w.ids[MILESTONE]))
+
+    pre, started = preflighted(w, card(w, 1))
+
+    assert (card_claim(w.ids[MILESTONE]) in pre.keys, pre.run_id, started) == (False, mint_run_id(card(w, 1), NOW), REFRESH)
 
 
 def test_a_story_run_refreshes_git_once_after_every_refusal_then_builds_its_record():
@@ -484,7 +494,7 @@ def test_a_done_blockers_local_tip_roots_the_story_and_only_the_direct_blocker_i
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
-        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), *REFRESH],
+        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)), [lookup(tip), *REFRESH, origin_probe(), ancestry(tip)],
     )
 
 
@@ -500,7 +510,7 @@ def test_two_done_blockers_with_local_tips_root_the_story_on_its_merged_base():
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(earlier, []), (later, []), (selected, [earlier, later])],
         RootPlan("merged", base_branch_name(PREFIX, pre.plan.stories[-1]), (earlier, later)),
-        [lookup(tip_earlier), lookup(tip_later), *REFRESH],
+        [lookup(tip_earlier), lookup(tip_later), *REFRESH, origin_probe(), ancestry(tip_earlier), ancestry(tip_later)],
     )
 
 
@@ -535,7 +545,53 @@ def test_only_kept_blockers_count_toward_a_merged_base():
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
-        [(kept, []), (selected, [kept])], RootPlan("tip", tip, (kept,)), [lookup(tip), lookup(gone), *REFRESH],
+        [(kept, []), (selected, [kept])], RootPlan("tip", tip, (kept,)),
+        [lookup(tip), lookup(gone), *REFRESH, origin_probe(), ancestry(tip)],
+    )
+
+
+def an_origin() -> Path:
+    """A real bare `origin` of `REPO` under the sandbox, cloned from `REPO` as it is now and added as its remote, with
+    nothing fetched."""
+    origin = SANDBOX / "origin.git"
+    git(SANDBOX, "clone", "-q", "--bare", str(REPO), str(origin))
+    git(REPO, "remote", "add", "origin", str(origin))
+    return origin
+
+
+def merged_on_origin_only(tip: str) -> None:
+    """`tip` merged into `origin`'s `main` alone: `REPO`'s `main` and its `origin/main`, if any, are left as they
+    were."""
+    git(REPO, "checkout", "-q", "--detach", "main")
+    git(REPO, "merge", "-q", "--no-ff", "-m", f"merge {tip}", tip)
+    merge = git(REPO, "rev-parse", "HEAD").strip()
+    git(REPO, "checkout", "-q", "main")
+    git(REPO, "push", "-q", "origin", f"{merge}:refs/heads/main")
+    git(REPO, "update-ref", "-d", "refs/remotes/origin/main")
+
+
+def test_a_blocker_merged_on_origin_before_the_refresh_fetches_it_is_dropped():
+    w = a_board(story(1, status="done"), story(2, blocked_by=[1]))
+    selected = card(w, 2)
+    an_origin()
+    merged_on_origin_only(branched(w, "Story 1 subtask 1"))
+
+    pre = preflight(w, selected)
+
+    assert (edges(pre.plan), root_of(pre, selected)) == ([(selected, [])], RootPlan("base", "main", ()))
+
+
+def test_a_blocker_merged_into_the_local_base_only_is_kept_once_the_refresh_fetches_origin():
+    w = a_board(story(1, status="done"), story(2, blocked_by=[1]))
+    blocker, selected = card(w, 1), card(w, 2)
+    an_origin()
+    tip = branched(w, "Story 1 subtask 1")
+    git(REPO, "merge", "-q", "--no-ff", "-m", f"merge {tip}", tip)
+
+    pre = preflight(w, selected)
+
+    assert (edges(pre.plan), root_of(pre, selected)) == (
+        [(blocker, []), (selected, [blocker])], RootPlan("tip", tip, (blocker,)),
     )
 
 
@@ -594,13 +650,29 @@ def test_every_open_blocker_is_named_in_census_order_and_a_done_one_beside_them_
 
 
 def test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup():
-    w = a_board([CardSeed(ELSEWHERE)], story(5, milestone=ELSEWHERE), story(1, blocked_by=[5]))
+    w = a_board([CardSeed(ELSEWHERE)], story(5, status="done", milestone=ELSEWHERE), story(1, blocked_by=[5]))
     selected = card(w, 1)
 
     pre, started = preflighted(w, selected)
 
     assert (edges(pre.plan), root_of(pre, selected), started) == (
         [(selected, [])], RootPlan("base", "main", ()), REFRESH,
+    )
+
+
+def test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind():
+    w = a_board(
+        [CardSeed(ELSEWHERE)], story(5, milestone=ELSEWHERE), story(2, status="done"), story(1, blocked_by=[2, 5]),
+    )
+    blocker, selected = card(w, 5), card(w, 1)
+    branched(w, "Story 2 subtask 1")
+
+    error = refused(w, StoryBlockedError, selected, ran=[])
+
+    assert (error.story_id, error.blockers, str(error)) == (
+        selected,
+        (blocker,),
+        f'story "Story 1" ({selected}) is blocked by "Story 5" ({blocker}) — they are in another milestone; run them first',
     )
 
 

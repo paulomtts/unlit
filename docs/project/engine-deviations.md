@@ -1636,3 +1636,152 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
   run's entry and the run's default), `8fc5d45c` (a step's time limit).
 - **Milestone 5.** The replay need expect nothing.
+
+## A story run stacks on a blocker left open with every subtask done
+
+- **`am`.** `_story_plan` (`src/agent_manager/orchestrate.py`) judges a story run's blockers by their own status alone:
+  a blocker neither finished nor out of play is open and refuses the run with `StoryBlockedError`. A story whose every
+  subtask is done but whose card stayed `todo` or `in_progress` (its last subtask set `done` with `unlit update`, which
+  does not roll up, or a best-effort `mark_done` whose rollup was lost) blocks every story behind it, although the
+  stale-story re-roll a run makes before it drives would set it `done`: the refusal comes first.
+- **`unlit`.** A stale blocker (`stale_story_anchors`: not closed, no remaining subtask, a done subtask) counts as
+  `done` in `blocker_tips`: it is not open, and its last subtask's branch is its tip. When that tip is a local branch
+  that the ref the story is cut from does not already hold, the blocker is in the story run's plan, and the run's stale-story re-roll sets its
+  card `done` before any lane drives. A stale blocker whose tip is not local is refused with `StoryBlockedError` (`unlanded_stale_blockers`),
+  which says its last subtask's branch is not local: its card is not `done`, so a missing tip does not mean its work
+  has landed, and the owner sets the card `done` by hand or restores the branch. Only a `done` or `merged` blocker
+  keeps the rule that a missing tip means its work has landed. A canceled or archived story is out of play, stale or
+  not, and never a blocker.
+- **Differs from.** `am` has no test of a stale blocker. The pins are
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_blocker_whose_every_subtask_is_done_is_not_open_and_gives_its_tip`,
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_stale_blocker_whose_tip_is_not_local_is_refused_naming_its_branch_and_a_done_one_is_not`,
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_is_rolled_up_and_stacked_on`
+  and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_run_is_refused`.
+- **Commit.** `c4631d8d` (a stale blocker is stacked on), `2cbe7fd1` (refused when its last branch is not local),
+  `56844123` (the refusal names each missing branch).
+- **Milestone 5.** The replay need expect nothing: no recording runs a story behind a stale blocker.
+
+## A story run claims its story, and a milestone run claims every story
+
+- **`am`.** `story_claims` (`src/agent_manager/orchestrate.py:1561`) starts with `card:<milestone>`, so two story
+  runs of one milestone refuse each other with `ClaimedError` while either is live: the stories of one milestone
+  cannot run as separate runs. `milestone_claims` claims the milestone card, the remaining subtasks and the
+  integration branch, but no story card.
+- **`unlit`.** `story_claims` (`unlit/modules/runs/application/logic/claim_keys.py`) is the story card, the card of
+  each remaining subtask, then each of those subtasks' branches; never the milestone card. `milestone_claims` adds the
+  card of every story it plans, right after the milestone card. So two story runs of one milestone run side by side,
+  while a milestone run (or a board run, which claims each milestone's keys) and a story run of every story the
+  milestone run plans still refuse each other on the story card, even when that story has nothing left to run. Two
+  stories are not claimed: a `canceled` or `archived` story, which the milestone run does not plan, and whose story run
+  plans nothing; and a story added after the milestone run started, since claims are fixed at the preflight, which the
+  running milestone run does not integrate. Nothing else they share
+  needs the old key: each story has its own subtask branches and merged base, a story run never integrates, the start
+  flush posts a comment once under the board's write lock, and a `worktree add` holds the repository's `git` lock.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467`,
+  `::test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` and
+  `::test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431`, and the claims every
+  recorded milestone, board and story run holds. The story-run keys of
+  `::test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072`,
+  `::test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093`,
+  `::test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113`,
+  `::test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` (its param `milestone`),
+  `::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` and
+  `::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` hold the milestone card; they follow from
+  the same key change, and their rows in `engine-test-map/test_orchestrate.md` link here. The pins are
+  `tests/modules/runs/application/logic/test_claim_keys.py::test_milestone_claims_lists_the_milestone_every_story_the_remaining_subtasks_then_the_integration_branch`,
+  `::test_story_claims_lists_the_story_the_remaining_subtasks_then_their_branches_and_never_the_milestone`,
+  `::test_story_claims_of_a_closed_or_finished_story_are_the_story_card_only`,
+  `::test_two_stories_of_one_milestone_share_no_key_and_each_shares_its_card_with_the_milestone_run`,
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_live_claim_on_the_milestone_card_alone_does_not_refuse_the_story`,
+  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_two_story_runs_flushing_one_milestone_comment_at_once_post_it_once`
+  and
+  `tests/modules/workflow/application/services/test_worktree_service.py::test_two_story_runs_on_one_repository_add_their_worktrees_one_at_a_time_under_its_git_lock`.
+- **Commit.** `047e0848` (the keys, their tests and the replay's rewrite), `eaf0a5f6` (two story runs flush and add
+  worktrees side by side).
+- **Milestone 5.** The replay expects it as `story-cards-claimed` (`tests/scenario/replay_expected.py`): in a recorded
+  claim list that holds an integration branch, every live story of each milestone card listed follows that card, in
+  census order; in one that holds none, the milestone card is dropped; a status control block stays sorted. Of the
+  replayed scenarios it changes the 21 whose replay map row links here.
+
+## An open blocker in another milestone refuses the run
+
+- **`am`.** A story's `blocked_by` id outside its milestone is ignored everywhere a run plans: `topological_levels`
+  places the story as if it had no blocker, `blocker_tips` drops the id, and the story-run preflight never looks it
+  up. A story blocked by an open story of another milestone is dispatched at once, before its blocker is done.
+- **`unlit`.** `assert_no_open_outside_blockers` (`unlit/modules/runs/application/logic/outside_blockers.py`) reads
+  the board's root cards the preflight already holds. A story the run would dispatch whose direct blocker is a card
+  outside its milestone that still holds it back refuses the run with `StoryBlockedError`. Its message ends "they are
+  in another milestone; run them first" when every such blocker sits under a root card, else "they are outside this
+  milestone; run them first". A blocker is read as the board reads it: it no longer holds back when it is `done`,
+  `merged`, `canceled` or `archived`, or when it has children and each of them no longer holds back; an ancestor's
+  status is not read, so a `todo` card under a canceled milestone still holds back, as the board shows its dependent
+  `blocked`. The alternative, a blocker inheriting out of play from a canceled or archived ancestor as the census
+  does, was rejected: the run would start a story the board still shows blocked. An id naming no card of the board is
+  still ignored.
+- **Where it is judged.** A fresh or resumed milestone run, a fresh or resumed story run, the milestone and story dry
+  runs, and the board preflight and board dry run, each before any write. The board judges every open milestone up
+  front, so its preview and its run agree; a blocker under an open milestone the judged one waits for through
+  `blocked_by`, directly or through other open milestones, is not judged there, since the board runs that milestone
+  first and runs the judged one only once it ended `done`. A milestone that is not open is never waited for, so an
+  open story under a milestone marked `done` or `merged` by hand still refuses its dependents.
+- **Not built.** A board run does not order milestones by blocks between their stories: two milestones the board would
+  run side by side, one with a story blocked by an open story of the other, refuse the board run. Ordering board
+  milestones by story-level blocks is a design the owner has not asked for; until then, add a milestone-level block
+  (`unlit block <milestone> --by <milestone>`).
+- **Limit: a `done` outside blocker stacks nothing.** A `done` blocker inside the milestone is the base its dependent
+  stacks on; a `done` blocker outside it only lets the story run, and the story still starts from the run's base
+  branch, without the blocker's code unless that code is already in the base. This is no regression: `am` stacked
+  nothing either. The owner can set the blocker `merged` once its milestone's integrate branch is in the base, or
+  add a milestone-level block so the board stacks the dependent milestone on the blocker milestone's integrate
+  branch.
+- **Open.** A subtask blocked from outside its story's milestone, and a card run's own outside blockers, are not
+  judged.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_ignores_a_blocker_outside_the_milestone:9388`
+  (its outside blocker is open; test map row `deviation`). No recording has a blocker outside its milestone. The
+  `unlit` pins are `tests/modules/runs/application/logic/test_outside_blockers.py`,
+  `test_milestone_preflight_service.py::test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git`,
+  `test_story_preflight_service.py::test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_milestone_run_beside_it_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_closed_milestone_it_names_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_a_milestone_it_waits_for_through_another_is_not_refused` and
+  `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
+  `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
+- **Commit.** `ce05911a` (an open blocker in another milestone refuses the run), `f576d652` (the board judges outside
+  blockers up front), `4b352419` (the board waits only for open milestones; a blocker is read as the board reads it).
+- **Milestone 5.** The replay need expect nothing: no recording has a blocker outside its milestone.
+
+## A story run does not stack on a done blocker the base branch already holds
+
+- **`am`.** A story run keeps a `done` blocker whenever its tip is a local branch (`_restricted_stories` in
+  `src/agent_manager/orchestrate.py`, whose blockers `dag.stack_bases` in `src/agent_manager/dag.py` then stacks on):
+  the story is cut from that tip even when the blocker was merged into
+  `--base-branch` by hand and the base has moved on, so the story's merge conflicts with the base's later fixes.
+- **`unlit`.** `StoryCensusService.without_landed` asks `merge-base --is-ancestor refs/heads/<tip> <cut>` for each
+  kept blocker, where `<cut>` is the ref a story's worktree is cut from: `origin/<base>` when it resolves, else
+  `<base>`. A fresh story run asks after its git refresh, so it judges the refs the cut will use. A tip the cut already
+  holds drops the blocker, and the story is cut from the base branch. A tip the cut does not hold (a blocker merged
+  into the local base but not pushed included), or a check git cannot answer, keeps the blocker and the story still
+  stacks on its tip. A dry run fetches nothing and judges the refs as they are. A stale blocker the run would stack
+  on (the section "A story run stacks on a blocker left open with every subtask done") is judged the same way: one
+  whose tip the cut holds is dropped, so this story run does not re-roll its card, which stays as it is on the board.
+- **Limits.** A resumed story run judges in its preflight, before the engine's own refresh, and keeps that judgment
+  on purpose: judging again after a fetch could flip the decision while the story's first subtask branch already sits
+  on the blocker's tip. So a blocker merged on `origin` between the escalation and the resume, with no fetch between,
+  is still stacked on. `merge-base --is-ancestor` sees only a true merge: a blocker whose work reached the base by
+  squash or rebase is still stacked on; the owner then sets that blocker's card `merged`, which drops it. No test runs
+  a resumed story run with an `origin`.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193`
+  only for a tip inside the cut; no recording has one. The pins are
+  `tests/modules/runs/application/services/test_story_census_service.py::test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base`,
+  `test_a_merged_blocker_is_judged_against_origins_base_when_origin_has_it`,
+  `test_of_two_done_blockers_only_the_one_the_base_lacks_is_kept_and_the_story_roots_on_its_tip` (same file),
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_blocker_merged_on_origin_before_the_refresh_fetches_it_is_dropped`,
+  `test_a_blocker_merged_into_the_local_base_only_is_kept_once_the_refresh_fetches_origin` (same file) and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`
+  and `test_behind_a_blocker_left_in_progress_already_merged_into_the_base_the_story_roots_on_the_base_and_the_card_stays`
+  (same file).
+- **Commit.** `03176086` (a done blocker the base holds is dropped), `50fae21d` (judged against the ref the story is
+  cut from), `d2fe0aec` (judged after the story run's git refresh).
+- **Milestone 5.** The replay need expect nothing.

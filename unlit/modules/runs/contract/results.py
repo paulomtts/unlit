@@ -38,7 +38,8 @@ class StoryNotFound:
 
 @dataclass(frozen=True)
 class StoryBlocked:
-    """The story `story_id` has a direct blocker that is still open, the ids in `blockers`; nothing ran."""
+    """The story `story_id` has direct blockers, the ids in `blockers`, that are still open or not `done` with their
+    last subtask's branch not local; nothing ran."""
 
     story_id: str
     blockers: tuple[str, ...]
