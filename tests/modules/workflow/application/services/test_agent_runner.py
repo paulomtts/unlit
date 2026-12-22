@@ -8,11 +8,13 @@ from typing import Any
 
 import pytest
 
-from tests.fakes.edges import DATA
+from tests.fakes.edges import DATA, wired_app
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
+from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
+from unlit.bootstrap.app import App
 from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
@@ -26,6 +28,7 @@ from unlit.modules.workflow.application.logic.brief import (
 from unlit.modules.workflow.application.logic.dispatch import append_feedback, build_dispatch
 from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
+from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
 from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
 from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
@@ -49,6 +52,8 @@ from unlit.modules.workflow.domain.errors import (
     LaunchFailed,
     LimitWaitInterrupted,
     RoleBundleError,
+    SlotsRefused,
+    SlotWaitInterrupted,
     WalkCancelled,
 )
 from unlit.modules.workflow.domain.journal import AttemptRecord, AttemptStatus, PhaseRecord
@@ -296,8 +301,8 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
                 files: Mapping[Path, str] | None = None, settings: RunnerSettings = SETTINGS_AT, role: str = "explorer",
                 clock: FakeClock | None = None, sleeper: FakeSleeper | None = None, stop: StopSignal | None = None,
                 cancelled: Callable[[], bool] | None = None, source: Source | None = None,
-                notices: Notices | None = None) -> WiredRig:
-    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper)
+                notices: Notices | None = None, governed: str | None = None) -> WiredRig:
+    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper, governed=governed)
     ports = w.app.ports.workflow
     if source is not None:
         _recorded(w, source)
@@ -1308,3 +1313,141 @@ def test_a_short_attempt_is_not_flagged(stack):
     rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
 
     assert (rig.agent.warnings, notices_in(rig)) == ([], [])
+
+
+SLOT_WITHHELD = "waiting for a agent slot: 1 running, limit 1 (limit)"
+ONE_AGENT = replace(SETTINGS_AT, agents_max=1)
+
+
+def busy_agent(rig: WiredRig) -> tuple[App, int]:
+    """A second governed app over the rig's fakes (another controller on the same machine) holding one agent slot, with
+    the hold it was granted."""
+    other = wired_app(rig.w.fakes, governed=True)
+    answer = other.ports.workflow.slots.claim("agent", None)
+    assert answer.hold is not None
+    return other, answer.hold
+
+
+def agents_running(app: App) -> int:
+    """The agent slots running as a claim through `app` counts them under an agent limit of 1: the withheld claim's
+    count, or 0 when the claim is granted, whose slot is given back at once."""
+    answer = app.ports.workflow.slots.claim("agent", None)
+    if answer.hold is not None:
+        app.ports.workflow.slots.release(answer.hold)
+        return 0
+    return answer.running
+
+
+def asked() -> StopSignal:
+    """A stop already asked."""
+    stop = StopSignal()
+    stop.trigger(STORY)
+    return stop
+
+
+@pytest.mark.parametrize("stop", [pytest.param(None, id="no stop"), pytest.param(asked(), id="a stop already asked")])
+def test_a_launch_holds_an_agent_slot_and_gives_it_back(stack, stop):
+    during: list[int] = []
+    rig = a_wired_rig(stack, (Acts(lambda: during.append(agents_running(probe)), Garbles(VALID)),),
+                      governed=fixed(1, 1), stop=stop)
+    probe = wired_app(rig.w.fakes, governed=True)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, during, agents_running(probe), rig.w.fakes.sleeper.sleeps, phases_in(rig)) == (
+        PRODUCED, [1], 0, [], [("explore", S), ("explore", "done")])
+
+
+def test_a_withheld_launch_waits_and_the_phase_says_so(stack):
+    slept_at_launch: list[int] = []
+    rig = a_wired_rig(stack, (Acts(lambda: slept_at_launch.append(len(rig.w.fakes.sleeper.sleeps)), Garbles(VALID)),),
+                      governed=adaptive())
+    other, hold = busy_agent(rig)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    other.ports.workflow.slots.release(hold)
+    assert phase_records_in(rig) == [
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "started", NOW, None, SLOT_WITHHELD),
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "done", NOW, NOW + timedelta(seconds=45), None),
+    ]
+    assert (result, rig.w.fakes.sleeper.sleeps, slept_at_launch, attempts_in(rig)) == (
+        PRODUCED, [5.0] * 9, [9], [(1, S), (1, OK)])
+
+
+def test_a_stop_during_the_slot_wait_parks_the_phase(stack):
+    rig = a_wired_rig(stack, governed=fixed(1, 1), stop=asked())
+    other, hold = busy_agent(rig)
+
+    with pytest.raises(LimitWaitInterrupted) as caught:
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    other.ports.workflow.slots.release(hold)
+    assert (type(caught.value), caught.value.phase, launches_in(rig), rig.w.fakes.sleeper.sleeps) == (
+        SlotWaitInterrupted, "explore", 0, [])
+    assert ([(record.status, record.detail) for record in phase_records_in(rig)], attempts_in(rig)) == (
+        [(S, None), (S, SLOT_WITHHELD), (S, SLOT_INTERRUPTED_DETAIL)], [(1, S)])
+
+
+def test_a_usage_limit_wait_holds_no_slot(stack):
+    rig = a_wired_rig(stack, (limited(SESSION_LINE), Garbles(VALID)), settings=replace(WAITING, agents_max=1),
+                      governed=fixed(1, 1))
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, launches_in(rig), agents_running(wired_app(rig.w.fakes, governed=True))) == (PRODUCED, 2, 0)
+    assert phase_records_in(rig) == [
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "started", NOW, None, waiting_detail(UNTIL, "session")),
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "done", NOW, UNTIL, None),
+    ]
+
+
+def test_a_failed_launch_gives_the_slot_back(stack):
+    rig = a_wired_rig(stack, (cannot_start(OSError("the run directory went away")),), settings=ONE_AGENT,
+                      governed=fixed(1, 1))
+
+    with pytest.raises(LaunchFailed):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (phases_in(rig), last_detail_in(rig), agents_running(wired_app(rig.w.fakes, governed=True))) == (
+        [("explore", S), ("explore", "failed")], "LaunchFailed: OSError: the run directory went away", 0)
+
+
+@pytest.mark.parametrize("plays", [
+    pytest.param((Garbles(INVALID), Garbles(VALID)), id="a schema retry"),
+    pytest.param((EXITS_3, Garbles(VALID)), id="the free redispatch of a harness error"),
+])
+def test_each_attempt_claims_its_own_slot(stack, plays):
+    rig = a_wired_rig(stack, plays, settings=ONE_AGENT, governed=fixed(1, 1))
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, launches_in(rig), rig.w.fakes.sleeper.sleeps, [r.detail for r in phase_records_in(rig)]) == (
+        PRODUCED, 2, [], [None, None])
+
+
+def test_a_call_cancelled_during_the_slot_wait_holds_nothing(stack):
+    rig = a_wired_rig(stack, governed=fixed(1, 1), cancelled=lambda: bool(attempts_in(rig)))
+    other, hold = busy_agent(rig)
+
+    with pytest.raises(WalkCancelled):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    other.ports.workflow.slots.release(hold)
+    assert (phases_in(rig), attempts_in(rig), launches_in(rig), rig.w.fakes.sleeper.sleeps, agents_running(other)) == (
+        [("explore", S)], [(1, S)], 0, [], 0)
+
+
+def test_a_claim_the_governor_cannot_decide_fails_the_phase(stack):
+    rig = a_wired_rig(stack, governed=BROKEN)
+
+    with pytest.raises(SlotsRefused) as caught:
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (phases_in(rig), attempts_in(rig), launches_in(rig), last_detail_in(rig)) == (
+        [("explore", S), ("explore", "failed")], [(1, S)], 0, f"SlotsRefused: {caught.value}")
+    assert "gates_max" in str(caught.value)

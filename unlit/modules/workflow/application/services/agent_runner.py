@@ -52,6 +52,7 @@ from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, Ph
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.roles import RoleBundle
+from unlit.modules.workflow.domain.slots import Seat
 
 
 class AgentRunnerService:
@@ -113,6 +114,16 @@ class AgentRunnerService:
         the phase is recorded `done`; otherwise `failed` with the detail, and `AgentPhaseFailed` is raised carrying the
         outcome, the detail and any result the attempt made.
 
+        Each launch holds a governor slot of the class `agent` through the constructor's `slots`, at most
+        `settings.agents_max` of them in this process (`None` leaves the limit to the machine): the attempt's folder,
+        prompt and `started` record are made before the claim, its classification, gates, end record and near-limit
+        flag after the slot is given back. While the slot is withheld the phase is recorded `started` with the waiting
+        detail `slot_waiting_detail` gives, once per distinct text, and again with no detail when it is granted; a free
+        slot records nothing more, sleeps nothing and asks no stop. A stop asked for during that wait records the phase
+        `started` with `SLOT_INTERRUPTED_DETAIL` and raises `SlotWaitInterrupted`, a `LimitWaitInterrupted`, with
+        nothing launched and the attempt's last record `started`. The slot is given back when the launch ends or
+        raises. A usage-limit wait runs between attempts and holds no slot.
+
         Each brief carries `phase.instructions` and the engine notes of `phase.notes`; each attempt's timeout is the
         run's entry for the phase, else `phase.limit`, else the run's `harness_timeout`, else the default. A note name
         that is no engine note fails the phase as any other exception after `started` does. A launched attempt that did
@@ -121,9 +132,10 @@ class AgentRunnerService:
         its duration and its timeout, under the card's story and card, the phase and the attempt's number; a store that
         refuses the notice changes nothing else.
 
-        After `started`: `JournalBusy` and `LimitWaitInterrupted` propagate with nothing more recorded; any other
-        `Exception` records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a
-        `BaseException` that is not an `Exception` propagates with nothing more recorded.
+        After `started`: `JournalBusy` and `LimitWaitInterrupted` (`SlotWaitInterrupted` included) propagate with
+        nothing more recorded; any other `Exception` (`SlotsRefused` from a claim the governor cannot decide included,
+        with nothing launched) records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never
+        redispatched; a `BaseException` that is not an `Exception` propagates with nothing more recorded.
 
         Once `cancelled` (the constructor's) answers `True`, no attempt folder is opened, nothing is launched and
         nothing is recorded: `WalkCancelled` is raised instead, wherever the call is.
@@ -145,7 +157,7 @@ class AgentRunnerService:
         unknown_waits = 0
         try:
             while True:
-                n, verdict = self._attempt(phase, context, rendered, tuple(feedback), target, role, cwd)
+                n, verdict = self._attempt(phase, context, rendered, tuple(feedback), target, role, cwd, started_at)
                 if verdict.status == "ok":
                     self._record_phase(phase.name, "done", started_at, self._clock.now(), None)
                     return verdict.result
@@ -238,6 +250,7 @@ class AgentRunnerService:
         target: Target,
         role: RoleBundle,
         cwd: Path,
+        started_at: datetime,
     ) -> tuple[int, Verdict]:
         self._check_cancelled()
         n, folder = self._attempts.open_attempt(self._settings.run_folder / self._settings.card_id, phase.name)
@@ -260,7 +273,15 @@ class AgentRunnerService:
             phase.name,
             AttemptRecord(n, dispatch, "started", None, None, prompt_path, dispatch.result_path, stdout_path),
         )
-        end = self._launcher.launch(dispatch, mode=self._settings.launcher_mode, stdout_path=stdout_path)
+        seat = Seat(story_id=self._settings.story_id, card_id=self._settings.card_id, phase=phase.name, attempt=n)
+        with self._slots.holding(
+            "agent",
+            seat,
+            ceiling=self._settings.agents_max,
+            stop=self._stop,
+            waiting=lambda detail: self._record_phase(phase.name, "started", started_at, None, detail),
+        ):
+            end = self._launcher.launch(dispatch, mode=self._settings.launcher_mode, stdout_path=stdout_path)
         verdict = self._attempts.classify(end, None if phase.result is None else dispatch.result_path, phase.result)
         if verdict.status == "ok":
             verdict = self._judge(phase, context, verdict)

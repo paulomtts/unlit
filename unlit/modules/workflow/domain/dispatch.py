@@ -88,7 +88,8 @@ class RunnerSettings:
     `None` when the run has none; `harness_timeouts` overrides it per phase name. `max_limit_wait_hours` is the
     longest wait for a usage-limit reset, in hours; 0 never waits. `limit_margin` is the seconds waited past a stated
     reset, `unknown_reset_backoff` the seconds waited when no reset is stated, and `poll_interval` the longest sleep
-    slice of a wait, in seconds.
+    slice of a wait, in seconds. `agents_max` is the most agent slots this runner's process may hold at once; `None`
+    leaves the limit to the machine's governor.
     """
 
     story_id: str
@@ -102,6 +103,7 @@ class RunnerSettings:
     limit_margin: float = LIMIT_MARGIN
     unknown_reset_backoff: float = UNKNOWN_RESET_BACKOFF
     poll_interval: float = LIMIT_POLL
+    agents_max: int | None = None
 
 
 @dataclass(frozen=True)

@@ -20,6 +20,7 @@ from tests.fakes.fake_id_source import FakeIdSource
 from tests.fakes.fake_process_launcher import FakeProcessLauncher
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Play, ScriptedAgent
+from tests.modules.workflow.application.services.governed_host import write_machine
 from unlit.bootstrap.app import App, HarnessRepositoryLock
 from unlit.kernel.logic.project_digest import project_digest
 from unlit.kernel.stop import StopSignal
@@ -97,6 +98,7 @@ def wired(
     now: datetime = NOW,
     sleeper: FakeSleeper | None = None,
     busy: Iterable[Path | str] = (),
+    governed: str | None = None,
 ) -> Wired:
     """The program as `wired_app` builds it over new edge fakes, with `REPO` made and this state:
 
@@ -105,7 +107,9 @@ def wired(
     `commands` its answers and `unresolvable` the programs it does not resolve; `plays` script the `ScriptedAgent` the
     launcher plays; the clock reads `now`; `sleeper`, when given, is the edges' `FakeSleeper` as it is (not bound to
     the clock), otherwise `fake_edges`' own. The real git lock of each repository in `busy` is held, for the test, by a
-    second holder that is not this process's lock (as another process holds it), until `released()`. Given `cards`
+    second holder that is not this process's lock (as another process holds it), until `released()`. With `governed`,
+    the host files of a calm machine and `governed` as its machine file are written by `write_machine` and the resource
+    governor is on; without it the governor is off. Given `cards`
     are put, in order, with their ids, on the board of a project registered at `REPO`, through the real `init`
     and `add` and `workflow_board.set_status`; ids drawn later are fresh and never equal a given one. With no cards no
     project is registered.
@@ -130,7 +134,9 @@ def wired(
         **({} if sleeper is None else {"sleeper": sleeper}),
     )
     REPO.mkdir(parents=True, exist_ok=True)
-    app = wired_app(fakes)
+    if governed is not None:
+        write_machine(governed)
+    app = wired_app(fakes, governed=governed is not None)
     _boarded(app, cards)
     _written(files, folders, links)
     for repo in busy:
