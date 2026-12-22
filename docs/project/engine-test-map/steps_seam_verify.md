@@ -1,6 +1,6 @@
 # Seam map: verify's recorded cases
 
-Source: cards `b17113d5` and `4ecbfcef`; the steps' seam recording, `tests/scenario/recordings/seams/steps.json`, made by `am` at
+Source: cards `b17113d5` and `4ecbfcef`; the steps' seam recording, `tests/recordings/seams/steps.json`, made by `am` at
 `74cc2a0` (format 1); milestone design l. 133-136. The card names no `am` test file, so this page has no `am` test
 rows: one row per recorded `verify` case, in the recording's order.
 

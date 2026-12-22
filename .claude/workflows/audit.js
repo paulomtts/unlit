@@ -250,7 +250,7 @@ const auditPrompt = dimension =>
   '- Take severity from the check\'s **Severity:** line: high, medium or low.\n' +
   `- Never edit a file in ${root}: \`git -C ${root} status --porcelain\` prints nothing after you. A Confirm-by step ` +
   'that edits a file to run a test does it in your own worktree and undoes it there.\n' +
-  '- A finding in tests/scenario/ is reported, never fixed.\n' +
+  '- A finding against a recording in tests/recordings/ is reported, never fixed.\n' +
   '- Fix nothing: in fix, say what a fix would do.\n' +
   '- Set check to the check id, and start each id with it, e.g. "TQ1: ...". Ids are unique.'
 

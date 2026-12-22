@@ -30,6 +30,8 @@ escalation and no card finished by hand.
 | 7 | `brd` and `am` are as they were | Met. Their binaries are unchanged, the milestone's cards are unknown to `brd`, no `~/.claude` setting or plugin file changed, and no `am` run ran in this repository during the run |
 | 8 | Every `unlit` defect met is written down | Met. The run met none |
 
+The scenario tier of criterion 4 was deleted by milestone M11 on 2026-12-22; the result above stands as the record of the run.
+
 ## Not proved
 
 - An escalation under a real `claude`, a usage-limit wait, a `--card` rerun after a failure, `reset` and `cancel`.

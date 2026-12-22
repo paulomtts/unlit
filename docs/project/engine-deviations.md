@@ -1,9 +1,12 @@
 # Deviations of `unlit` from `am`
 
 Each section is a place where `unlit` deliberately prints or does something other than `am` (`agent-manager`, commit
-`74cc2a0`), because `am` has a defect the maintainer chose to fix. The recordings of milestone 0 stay as `am` made them;
-milestone 5's replay of them must expect each difference below. A deviation that changes a recorded value also changes
-the `unlit` test that pinned the old value, and that edit is the deviation, not a weakened test.
+`74cc2a0`), because `am` has a defect the maintainer chose to fix. The recordings of milestone 0 stay as `am` made them,
+in `tests/recordings/`; milestone 5's replay of them expected each difference below. That replay, the scenario tier
+(`tests/scenario/`), left with milestone M11 on 2026-12-22, so each section's **Milestone 5.** bullet and
+`tests/scenario/` paths are history, and a section written from now on has the first four bullets (**`am`.**,
+**`unlit`.**, **Differs from.**, **Commit.**). A deviation that changes a recorded value also changes the `unlit` test
+that pinned the old value, and that edit is the deviation, not a weakened test.
 
 ## The writer's busy timeout is 250 ms
 

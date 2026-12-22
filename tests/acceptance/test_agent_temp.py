@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 from unlit.bootstrap.app import build_app
 from unlit.bootstrap.settings import Settings
 
-STAND_IN = Path(__file__).parents[1] / "scenario" / "fake_claude.py"
+STAND_IN = Path(__file__).parent / "fake_claude.py"
 
 RECORDING_CLAUDE = """#!{python}
 import json, os, sys
