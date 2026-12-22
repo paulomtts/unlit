@@ -1347,3 +1347,19 @@ def test_a_resumed_lane_re_applies_the_mark_of_a_subtask_an_earlier_run_finished
     assert finished == {w.ids[S]: outcome(w, "done", completed=["s2"], warnings=(s1_repaired(w),))}
     assert w.statuses()["s1"] == "done"
     assert warning_events(lane) == [("mark_repaired", w.ids[S], w.ids["s1"])]
+
+
+def test_a_story_row_failing_after_the_repair_runs_no_second_repair():
+    w = a_board()
+    playing(w)
+
+    with held_lane(w, clock=CallingClock(partial(board_lock_refused, w))) as lane:
+        refusing("UPDATE ON stories WHEN NEW.status = 'done'")(w)
+        with pytest.raises(LaneEscalated) as caught:
+            lane.run(StopSignal(), {})
+
+    assert caught.value.outcome.detail == "IntegrityError: the store is gone"
+    assert caught.value.outcome.warnings == (
+        not_posted(lane, "s1", "done"), not_marked("mark_in_progress"), not_marked("mark_done"),
+        not_posted(lane, "s2", "done"), repair_refused(lane),
+    )
