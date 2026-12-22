@@ -48,6 +48,20 @@ def gates_running(app: App) -> int:
     return answer.running
 
 
+def released_holds(app: App, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The holds given back through `app`'s own slots port from now on, in order; each is still given back."""
+    released: list[int] = []
+    slots = app.ports.workflow.slots
+    release = slots.release
+
+    def recorded(hold: int) -> None:
+        released.append(hold)
+        release(hold)
+
+    monkeypatch.setattr(slots, "release", recorded)
+    return released
+
+
 def asked() -> StopSignal:
     """A stop already asked."""
     stop = StopSignal()
@@ -139,6 +153,68 @@ def test_the_block_raising_still_gives_the_slot_back(failure):
         raise failure
 
     assert raised.value is failure
+    assert gates_running(app) == 0
+
+
+@pytest.mark.parametrize("failure", [
+    pytest.param(RuntimeError("the journal lost its lease"), id="an error"),
+    pytest.param(KeyboardInterrupt(), id="an interrupt"),
+])
+def test_the_wait_record_raising_after_a_grant_gives_the_slot_back_once(failure, monkeypatch):
+    fakes, app = governed(adaptive())
+    other, hold = busy_gate(fakes)
+    released = released_holds(app, monkeypatch)
+    told: list[str | None] = []
+    ran: list[bool] = []
+
+    def waiting(detail: str | None) -> None:
+        told.append(detail)
+        if detail is None:
+            raise failure
+
+    with (
+        pytest.raises(type(failure)) as raised,
+        service(app, fakes).holding(
+            "gate", SEAT, ceiling=None, stop=None, waiting=waiting,
+        ),
+    ):
+        ran.append(True)
+
+    assert raised.value is failure
+    assert (ran, told) == ([], [WITHHELD, None])
+    assert len(released) == 1
+    other.ports.workflow.slots.release(hold)
+    assert gates_running(app) == 0
+
+
+@pytest.mark.parametrize("failure", [
+    pytest.param(RuntimeError("the journal lost its lease"), id="an error"),
+    pytest.param(KeyboardInterrupt(), id="an interrupt"),
+])
+def test_a_limit_notice_raising_after_a_grant_gives_the_slot_back_once(failure, monkeypatch):
+    fakes, app = governed(adaptive())
+    released = released_holds(app, monkeypatch)
+    notices: list[str] = []
+
+    def record_notice(kind: str, *args: object, **kwargs: object) -> None:
+        notices.append(kind)
+        raise failure
+
+    monkeypatch.setattr(app.ports.workflow.journal, "record_notice", record_notice)
+    ran: list[bool] = []
+
+    with (
+        pytest.raises(type(failure)) as raised,
+        service(app, fakes).holding(
+            "gate", SEAT, ceiling=None, stop=None, waiting=lambda detail: None,
+        ),
+    ):
+        ran.append(True)
+
+    assert raised.value is failure
+    assert ran == []
+    assert notices == ["governor_limit"]
+    assert len(released) == 1
     assert gates_running(app) == 0
 
 
