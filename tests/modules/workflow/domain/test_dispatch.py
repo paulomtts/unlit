@@ -132,7 +132,7 @@ def test_adopted_is_a_frozen_plain_value():
 def test_the_runner_settings_limit_defaults():
     assert ((SETTINGS.max_limit_wait_hours, SETTINGS.limit_margin, SETTINGS.unknown_reset_backoff, SETTINGS.poll_interval),
             (MAX_LIMIT_WAITS, LIMIT_MARGIN, UNKNOWN_RESET_BACKOFF, UNKNOWN_RESET_RETRIES, LIMIT_POLL)) == (
-        (0.0, 60.0, 900.0, 5.0), (6, 60.0, 900.0, 4, 5.0))
+        (0.0, 60.0, 3600.0, 5.0), (5, 60.0, 3600.0, 5, 5.0))
 
 
 STARTED = datetime(2026, 12, 2, 2, 7, tzinfo=UTC)

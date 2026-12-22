@@ -956,7 +956,7 @@ def test_the_limit_wait_is_recorded_on_the_phase(stack):
                  {"settings": replace(SETTINGS_AT, max_limit_wait_hours=1.6)},
                  (PRODUCED, 2, 5460.0, UNTIL), id="a cap above the wait still waits"),
     pytest.param(explore(passing), (limited(UNKNOWN_LINE), Garbles(VALID)), {"settings": WAITING},
-                 (PRODUCED, 2, 900.0, NOW + timedelta(seconds=900)), id="an unknown reset backs off a fixed time"),
+                 (PRODUCED, 2, 3600.0, NOW + timedelta(seconds=3600)), id="an unknown reset backs off a fixed time"),
     pytest.param(explore(passing), (limited(SESSION_LINE), Garbles(VALID)), {"settings": WAITING, "late": True},
                  (PRODUCED, 2, 0, NOW + timedelta(hours=2)),
                  id="a reset already past dispatches again without sleeping"),
@@ -983,13 +983,13 @@ def test_limit_waits(stack, phase, plays, given, then):
                   " (--max-limit-wait 0)", 1, 0),
                  id="by default a limit hit escalates at once"),
     pytest.param((limited(UNKNOWN_LINE),), {"settings": WAITING},
-                 (f"usage limit hit (session, reset time unknown): {UNKNOWN_LINE}; the limit was still hit after 4 waits",
-                  5, 3600.0),
+                 (f"usage limit hit (session, reset time unknown): {UNKNOWN_LINE}; the limit was still hit after 5 waits",
+                  6, 18000.0),
                  id="an unknown reset that keeps coming back escalates"),
     pytest.param((limited(SESSION_LINE),), {"settings": WAITING, "late": True},
                  (f"usage limit hit (session, resets at {SESSION_RESET.isoformat()}): {SESSION_LINE}; the limit was still"
-                  " hit after 6 waits", 7, 0),
-                 id="a limit hit after six waits escalates"),
+                  " hit after 5 waits", 6, 0),
+                 id="a limit hit after five waits escalates"),
 ])
 def test_a_limit_hit_escalates(stack, plays, given, then):
     rig = a_wired_rig(stack, plays, settings=given["settings"], clock=past_the_reset() if given.get("late") else None)

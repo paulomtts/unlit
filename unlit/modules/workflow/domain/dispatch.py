@@ -16,16 +16,16 @@ RESULT_NAME = "result.json"
 DEFAULT_TIMEOUT = 1800.0
 """Seconds one attempt gets unless told otherwise."""
 
-MAX_LIMIT_WAITS = 6
+MAX_LIMIT_WAITS = 5
 """Usage-limit waits one phase call accepts before escalating."""
 
 LIMIT_MARGIN = 60.0
 """Seconds past a stated reset the phase waits before dispatching again."""
 
-UNKNOWN_RESET_BACKOFF = 900.0
+UNKNOWN_RESET_BACKOFF = 3600.0
 """Seconds waited when a limit hit names no reset time."""
 
-UNKNOWN_RESET_RETRIES = 4
+UNKNOWN_RESET_RETRIES = 5
 """Waits a phase call spends on limit hits with no reset time."""
 
 LIMIT_POLL = 5.0
