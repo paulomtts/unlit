@@ -16,6 +16,7 @@ def resources_view(
     running: Mapping[str, int],
     ceilings: Ceilings,
     costs: Costs,
+    gate_nice: int,
     load: HostLoad,
     facts: HostFacts,
 ) -> dict[str, object]:
@@ -23,8 +24,9 @@ def resources_view(
     `reading.state`); `sampled_at` (`None` when there is no `reading` or no `reading.newest`, else that sample's `at`
     in UTC as `SAMPLED_AT_FORMAT`, the fraction of a second dropped); `limits` (`{"agent", "gate"}`: the ceilings when
     `reading` is `None`, or when `reading.newest` is `None` and `load` is not readable, else the limits of `reading`);
-    `running` (the `"agent"` and `"gate"` counts of `running`); `ceilings`, `costs`, `pressure` (the fields of `load`,
-    `None` kept) and `facts`, each by its field names. The same arguments always give an equal dict."""
+    `running` (the `"agent"` and `"gate"` counts of `running`); `ceilings` and `costs`, each by its field names;
+    `gate_nice` as given (the niceness of a verification command); `pressure` (the fields of `load`, `None` kept) and
+    `facts`, each by its field names. The same arguments always give an equal dict."""
     newest = reading.newest if reading is not None else None
     return {
         "mode": mode,
@@ -34,6 +36,7 @@ def resources_view(
         "running": {"agent": running["agent"], "gate": running["gate"]},
         "ceilings": asdict(ceilings),
         "costs": asdict(costs),
+        "gate_nice": gate_nice,
         "pressure": asdict(load),
         "facts": asdict(facts),
     }

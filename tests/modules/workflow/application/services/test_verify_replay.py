@@ -126,7 +126,8 @@ def test_each_run_suite_case_answers_what_am_recorded(case: Case):
         script, runs = _script(step)
         runner = FakeCommandRunner(script, directories=directories)
         try:
-            answers.append({"returned": plain(VerifyService(runner, logs).run_suite(**build(expand(step["args"], MASKS))))})
+            answers.append({"returned": plain(VerifyService(runner, logs, w.app.ports.workflow.journal).run_suite(
+                **build(expand(step["args"], MASKS))))})
         except (ValueError, VerifyError, OSError) as error:
             answers.append({"raised": _raised(error)})
         if step.get("runner", {}).get("record"):

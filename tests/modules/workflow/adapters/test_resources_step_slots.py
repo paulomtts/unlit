@@ -6,6 +6,9 @@ from unlit.modules.resources.contract import (
     ClaimSlot,
     LimitChanged,
     ReleaseSlot,
+    ResourcesRefused,
+    ResourcesShown,
+    ShowResources,
     SlotGranted,
     SlotRefused,
     SlotReleased,
@@ -23,7 +26,7 @@ REFUSAL = "/cfg/machine.toml: resources.gates_max: must be an integer"
 
 @dataclass
 class StubResources:
-    """The resources controller's two calls: each records the command it is given and answers `answer`."""
+    """The resources controller's three calls: each records the command it is given and answers `answer`."""
 
     answer: object
     received: list[object] = field(default_factory=list)
@@ -33,6 +36,10 @@ class StubResources:
         return self.answer
 
     def release(self, cmd: ReleaseSlot) -> object:
+        self.received.append(cmd)
+        return self.answer
+
+    def show(self, cmd: ShowResources) -> object:
         self.received.append(cmd)
         return self.answer
 
@@ -109,3 +116,17 @@ def test_a_release_is_passed_on_and_answers_nothing(answer, hold):
 
     assert ResourcesStepSlots(resources).release(hold) is None
     assert resources.received == [ReleaseSlot(hold)]
+
+
+@pytest.mark.parametrize("answer, nice", [
+    pytest.param(ResourcesShown({"mode": "fixed", "costs": {}, "gate_nice": 10, "pressure": {}}), 10, id="the view's niceness"),
+    pytest.param(ResourcesShown({"mode": "off"}), None, id="the governor off"),
+    pytest.param(ResourcesRefused("MachineConfigError", REFUSAL), None, id="a refused show"),
+    pytest.param(ResourcesShown({"gate_nice": True}), None, id="a boolean is no niceness"),
+    pytest.param(ResourcesShown({"gate_nice": "10"}), None, id="a text is no niceness"),
+])
+def test_the_machines_niceness_is_read_from_the_view(answer, nice):
+    resources = StubResources(answer)
+
+    assert ResourcesStepSlots(resources).gate_nice() == nice
+    assert resources.received == [ShowResources()]

@@ -1,6 +1,7 @@
 """The launcher's seam recording, replayed against the launchers, `ChildProcesses.kill_tree` and the probe runner: every
 case but the probes and the resolves, and the check that every recorded case has a replay."""
 
+import dataclasses
 import fcntl
 import os
 import re
@@ -51,7 +52,7 @@ class StandInProcess:
 
 class StandInChildProcesses:
     """Stands in for `ChildProcesses`; nothing is started. `start` records the argv and returns a `StandInProcess`,
-    `wait` answers `exit_code` (`None` is a timeout), `kill_tree` records the process."""
+    `wait` answers `exit_code` (`None` is a timeout), `kill_tree` records the process, `usage` answers `None`."""
 
     def __init__(self, exit_code: int | None) -> None:
         self.exit_code = exit_code
@@ -67,6 +68,9 @@ class StandInChildProcesses:
 
     def kill_tree(self, process: StandInProcess) -> None:
         self.killed.append(process)
+
+    def usage(self, process: StandInProcess) -> None:
+        return None
 
 
 class OwnGroupProcess:
@@ -125,6 +129,10 @@ def _lock_is_free(lock: Path) -> bool:
     return True
 
 
+def _without_usage(outcome: Outcome) -> Outcome:
+    return dataclasses.replace(outcome, usage=None)
+
+
 def _expected_outcome(case: Case, folder: Path) -> Outcome:
     returned = expand(case.returned, case, folder)
     return Outcome(
@@ -160,7 +168,7 @@ def test_a_direct_run_answers_what_am_recorded(tmp_path, case: Case):
         )
 
     if case.raised is None:
-        assert run() == _expected_outcome(case, folder)
+        assert _without_usage(run()) == _expected_outcome(case, folder)
     else:
         message = expand(case.raised["message"], case, folder)
         with pytest.raises(ERRORS[case.raised["type"]], match=f"^{re.escape(message)}$") as raised:

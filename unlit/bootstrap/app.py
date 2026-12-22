@@ -673,7 +673,7 @@ def _workflow(
     sleeper = edges.sleeper
     slot_wait = SlotWaitService(ports.slots, ports.journal, sleeper)
     runner = edges.commands
-    verify = VerifyService(runner, ports.logs)
+    verify = VerifyService(runner, ports.logs, ports.journal)
     checks = CheckService(runner, ports.logs, ports.files, git)
     worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
     merge_gate = MergeGateService(git, ports.files)

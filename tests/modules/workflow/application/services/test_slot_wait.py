@@ -168,3 +168,20 @@ def test_a_claim_that_cannot_be_decided_fails_before_any_wait(config, kind, erro
         ran.append(True)
 
     assert (ran, told, fakes.sleeper.sleeps) == ([], [], [])
+
+
+@pytest.mark.parametrize("config, nice", [
+    pytest.param(fixed(2, 1) + "gate_nice = 7\n", 7, id="a niceness above 0"),
+    pytest.param(fixed(2, 1) + "gate_nice = 0\n", None, id="a niceness of 0 lowers nothing"),
+    pytest.param(BROKEN, None, id="a machine file that cannot be read"),
+])
+def test_the_machines_niceness_is_answered_only_when_it_lowers_priority(config, nice):
+    fakes, app = governed(config)
+
+    assert service(app, fakes).gate_nice() == nice
+
+
+def test_with_the_governor_off_the_machine_sets_no_niceness():
+    fakes = fake_edges()
+
+    assert service(wired_app(fakes), fakes).gate_nice() is None

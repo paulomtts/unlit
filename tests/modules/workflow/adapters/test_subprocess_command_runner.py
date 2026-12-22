@@ -1,8 +1,10 @@
 import asyncio
+import dataclasses
 import inspect
 import json
 import os
 import select
+import shutil
 import signal
 import sys
 import threading
@@ -11,6 +13,7 @@ import pytest
 
 from unlit.infra.child_processes import ChildProcesses
 from unlit.infra.files import LocalFiles
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.workflow.adapters.subprocess_command_runner import VERIFY_TIMEOUT, SubprocessCommandRunner
 from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.domain.command_result import CommandResult
@@ -26,6 +29,14 @@ SHOWS_THE_IDS = (
     "print(json.dumps({k: os.environ.get(k) for k in ('UNLIT_RUN_ID', 'UNLIT_CARD_ID', 'UNLIT_TEST_SENTINEL', 'PATH')}))\n"
 )
 
+NICED = PARENT
+
+SHOWS_THE_NICENESS = "import os\nprint(os.nice(0))\n"
+
+OWN = f"{os.nice(0)}\n"
+
+RAISED = f"{min(19, os.nice(0) + 10)}\n"
+
 GRANDCHILD = "import os, sys, time\nos.write(os.open(sys.argv[1], os.O_WRONLY), b'r')\ntime.sleep(30)\n"
 
 HANGING_WITH_A_GRANDCHILD = (
@@ -40,6 +51,14 @@ EXITING_UNDER_A_GRANDCHILD = (
     f"subprocess.Popen([sys.executable, '-c', {GRANDCHILD!r}, sys.argv[1]])\n"
 )
 
+BURNING = (
+    "block = bytearray(32 * 1024 * 1024)\n"
+    "total = sum(range(200000))\n"
+    "print(len(block), total)\n"
+)
+
+HANGING = "import time\nprint('ready', flush=True)\ntime.sleep(30)\n"
+
 
 def _python(code: str, *args: str) -> list[str]:
     return [sys.executable, "-c", code, *args]
@@ -49,14 +68,41 @@ def _runner(parent: dict[str, str] = PARENT, timeout: float = VERIFY_TIMEOUT) ->
     return SubprocessCommandRunner(ChildProcesses(), parent, LocalFiles(), timeout)
 
 
+def _without_usage(result: CommandResult) -> CommandResult:
+    return dataclasses.replace(result, usage=None)
+
+
 def test_the_exit_code_and_both_streams_are_returned(tmp_path):
     code = "import sys\nprint('out')\nsys.stderr.write('err\\n')\nraise SystemExit(3)\n"
-    assert _runner().run(_python(code), str(tmp_path), None) == CommandResult(3, "out\n", "err\n")
+    assert _without_usage(_runner().run(_python(code), str(tmp_path), None)) == CommandResult(3, "out\n", "err\n")
+
+
+def test_a_command_reports_its_resource_use(tmp_path):
+    runner = SubprocessCommandRunner(ChildProcesses(), PARENT, LocalFiles(), monotonic=iter([10.0, 12.5]).__next__)
+    result = runner.run(_python(BURNING), str(tmp_path), None)
+    assert _without_usage(result) == CommandResult(0, f"{32 * 1024 * 1024} {sum(range(200000))}\n", "")
+    assert isinstance(result.usage, ResourceUse)
+    assert result.usage.wall_seconds == 2.5
+    assert result.usage.cpu_seconds >= 0
+    assert result.usage.peak_rss_kb > 0
+
+
+def test_a_timed_out_command_keeps_no_usage_it_does_not_have(tmp_path):
+    runner = SubprocessCommandRunner(
+        ChildProcesses(), PARENT, LocalFiles(), timeout=1.0, monotonic=iter([10.0, 11.5]).__next__
+    )
+    result = runner.run(_python(HANGING), str(tmp_path), None)
+    assert _without_usage(result) == CommandResult.timed_out(1.0, "ready\n", "")
+    assert isinstance(result.usage, ResourceUse)
+    assert result.usage.wall_seconds == 1.5
+    assert result.usage.cpu_seconds >= 0
+    assert result.usage.peak_rss_kb > 0
+    assert CommandResult.timed_out(1.0, "ready\n", "").usage is None
 
 
 def test_the_command_runs_in_its_cwd(tmp_path):
     result = _runner().run(_python("import os\nprint(os.getcwd())\n"), str(tmp_path), None)
-    assert result == CommandResult(0, f"{LocalFiles().real_path(tmp_path)}\n", "")
+    assert _without_usage(result) == CommandResult(0, f"{LocalFiles().real_path(tmp_path)}\n", "")
 
 
 def test_stdin_is_at_eof(tmp_path):
@@ -69,37 +115,68 @@ def test_the_command_runs_in_a_session_of_its_own(tmp_path):
 
 def test_undecodable_output_is_replaced(tmp_path):
     result = _runner().run(_python("import sys\nsys.stdout.buffer.write(b'ok \\xff done\\n')\n"), str(tmp_path), None)
-    assert result == CommandResult(0, "ok � done\n", "")
+    assert _without_usage(result) == CommandResult(0, "ok � done\n", "")
 
 
 def test_crlf_output_reads_as_newlines(tmp_path):
     result = _runner().run(_python("import sys\nsys.stdout.buffer.write(b'one\\r\\ntwo\\rthree\\n')\n"), str(tmp_path), None)
-    assert result == CommandResult(0, "one\ntwo\nthree\n", "")
+    assert _without_usage(result) == CommandResult(0, "one\ntwo\nthree\n", "")
 
 
 def test_a_signal_kill_is_a_negative_code(tmp_path):
     result = _runner().run(_python("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"), str(tmp_path), None)
-    assert result == CommandResult(-signal.SIGKILL, "", "")
+    assert _without_usage(result) == CommandResult(-signal.SIGKILL, "", "")
 
 
 def test_shell_metacharacters_are_argv_words(tmp_path):
     marker = tmp_path / "shell-ran.txt"
     argv = _python("import sys\nprint(sys.argv[1:])\n", ";", "touch", str(marker))
     result = _runner().run(argv, str(tmp_path), None)
-    assert result == CommandResult(0, f"[';', 'touch', '{marker}']\n", "")
+    assert _without_usage(result) == CommandResult(0, f"[';', 'touch', '{marker}']\n", "")
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("nice", [0, 10])
 @pytest.mark.parametrize("make, error", [
     pytest.param(lambda folder: ([str(folder / "no-such-tool")], str(folder)), FileNotFoundError, id="a missing executable"),
     pytest.param(lambda folder: ([str(folder / "plain.sh")], str(folder)), PermissionError, id="a file without the execute bit"),
     pytest.param(lambda folder: ([sys.executable, "-c", "pass"], str(folder / "absent")), FileNotFoundError, id="a missing cwd"),
 ])
-def test_a_command_that_cannot_start_raises(tmp_path, make, error):
+def test_a_command_that_cannot_start_raises(tmp_path, make, error, nice):
     (tmp_path / "plain.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     argv, cwd = make(tmp_path)
     with pytest.raises(error):
-        _runner().run(argv, cwd, None)
+        _runner().run(argv, cwd, None, nice=nice)
+
+
+def test_a_missing_bare_program_still_raises_under_nice(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        _runner(NICED).run(["no-such-tool-for-unlit"], str(tmp_path), None, nice=10)
+
+
+def test_a_command_runs_under_nice_and_is_reported_as_written(tmp_path):
+    assert shutil.which("nice", path=NICED["PATH"]) is not None
+    result = _runner(NICED).run(_python(SHOWS_THE_NICENESS), str(tmp_path), None, nice=10)
+    assert _without_usage(result) == CommandResult(0, RAISED, "")
+
+
+def test_without_nice_on_the_path_the_command_runs_as_it_is(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = _runner({"PATH": str(empty)}).run(_python(SHOWS_THE_NICENESS), str(tmp_path), None, nice=10)
+    assert _without_usage(result) == CommandResult(0, OWN, "")
+
+
+def test_a_niceness_of_zero_runs_the_command_as_it_is(tmp_path):
+    result = _runner(NICED).run(_python(SHOWS_THE_NICENESS), str(tmp_path), None, nice=0)
+    assert _without_usage(result) == CommandResult(0, OWN, "")
+
+
+def test_an_overlay_path_without_nice_still_starts_the_command(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = _runner(NICED).run(_python(SHOWS_THE_NICENESS), str(tmp_path), {"PATH": str(empty)}, nice=10)
+    assert _without_usage(result) == CommandResult(0, RAISED, "")
 
 
 STALE = {"UNLIT_RUN_ID": "stale", "UNLIT_CARD_ID": "stale"}
@@ -121,7 +198,7 @@ STALE = {"UNLIT_RUN_ID": "stale", "UNLIT_CARD_ID": "stale"}
 ])
 def test_the_child_environment(tmp_path, parent, overlay, seen):
     result = _runner(parent).run(_python(SHOWS_THE_IDS), str(tmp_path), overlay)
-    assert result == CommandResult(0, json.dumps(seen) + "\n", "")
+    assert _without_usage(result) == CommandResult(0, json.dumps(seen) + "\n", "")
 
 
 def test_the_parent_environment_is_never_changed(tmp_path):
@@ -162,7 +239,7 @@ def test_a_timeout_kills_what_the_command_started(tmp_path, code, stdout):
         seen = _ready_then_closed(reader)
     finally:
         os.close(reader)
-    assert result == CommandResult.timed_out(2.0, stdout, "")
+    assert _without_usage(result) == CommandResult.timed_out(2.0, stdout, "")
     assert seen == (b"r", b"")
 
 
@@ -270,4 +347,4 @@ def test_a_descendant_that_left_the_group_and_holds_the_streams_does_not_block_t
         if sleeper is not None:
             os.kill(sleeper, signal.SIGKILL)
 
-    assert results == [CommandResult.timed_out(2.0, "before\n", "")]
+    assert [_without_usage(result) for result in results] == [CommandResult.timed_out(2.0, "before\n", "")]

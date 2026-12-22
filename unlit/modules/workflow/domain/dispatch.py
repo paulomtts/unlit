@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from unlit.kernel.limits import LimitHit
+from unlit.kernel.usage import ResourceUse
 
 RESULT_NAME = "result.json"
 """The result file in every attempt folder."""
@@ -124,13 +125,14 @@ class ProcessEnd:
     """How one harness process ended.
 
     `exit_code` is `None` when the process reported none; `duration` is in seconds; `limit` is the usage-limit hit its
-    log reported, already read, or `None`.
+    log reported, already read, or `None`; `usage` is what the process used when it could be measured, else `None`.
     """
 
     exit_code: int | None
     timed_out: bool
     duration: float
     limit: LimitHit | None
+    usage: ResourceUse | None = None
 
 
 class ResultModel(Protocol):
