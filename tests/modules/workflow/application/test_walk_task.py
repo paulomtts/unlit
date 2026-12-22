@@ -286,3 +286,12 @@ def test_a_repository_whose_profile_cannot_be_read_walks_with_no_ceiling_and_one
         f"resources: {REPO / 'unlit.toml'} could not be read, no project ceiling applies: "
         "resources.gates_max: must be an integer from 1 to 64"
     ]
+
+
+def test_a_repository_with_gate_nice_runs_its_suite_at_that_niceness():
+    w = tasking(files={REPO / "unlit.toml": "[resources]\ngate_nice = 12\n"})
+
+    result, _ = walk(w)
+
+    ran = [(argv, nice) for (argv, _, _), nice in zip(w.fakes.commands.calls, w.fakes.commands.niceness, strict=True)]
+    assert (summary(result).status, ran) == ("done", [(["uv", "run", "pytest", "-q"], 12)])

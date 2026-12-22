@@ -16,7 +16,13 @@ from unlit.modules.workflow.domain.errors import EngineError, JournalBusy, SlotW
 from unlit.modules.workflow.domain.journal import PhaseRecord, PhaseStatus
 from unlit.modules.workflow.domain.phases import Step
 from unlit.modules.workflow.domain.slots import Seat
-from unlit.modules.workflow.domain.step_run import LOG_DIR_PARAMETER, RUN_ID_PARAMETER, StepOutcome, StepSettings
+from unlit.modules.workflow.domain.step_run import (
+    LOG_DIR_PARAMETER,
+    NICE_PARAMETER,
+    RUN_ID_PARAMETER,
+    StepOutcome,
+    StepSettings,
+)
 from unlit.modules.workflow.domain.subtask_summary import SubtaskStatus, SubtaskSummary
 
 
@@ -49,10 +55,11 @@ class StepRunnerService:
 
         The phase is recorded `started` first (an error of that write propagates and the step is not called). The
         step's arguments are bound by name from `table` overlaid by `phase.args`; a step that declares `log_dir` gets a
-        new attempt folder `<run folder>/<card>/<phase>.<n>` when there is a run, and a step that declares `run_id` gets
-        the run's id; these win over `table` and `args`, and with no run the key is dropped so the step's default
-        applies. No folder is made for a step that does not declare `log_dir`. A callable is named by its `__name__`,
-        or its `repr` when it has none.
+        new attempt folder `<run folder>/<card>/<phase>.<n>` when there is a run, a step that declares `run_id` gets
+        the run's id, and a step that declares `nice` gets `settings.gate_nice`, else the machine's niceness from
+        `slots.gate_nice()`, asked only for such a step and once per call; these win over `table` and `args`, and with
+        no run (or no niceness) the key is dropped so the step's default applies. No folder is made for a step that does
+        not declare `log_dir`. A callable is named by its `__name__`, or its `repr` when it has none.
 
         A phase marked `heavy` calls its step only while it holds a `gate` slot through the constructor's `slots`, at
         most `settings.gates_max` of them in this process (`None`: the machine's limit alone); its arguments and its
@@ -125,6 +132,7 @@ class StepRunnerService:
         kwargs = with_engine_value(phase.run, kwargs, LOG_DIR_PARAMETER, self._attempt_folder(phase))
         run = self._settings.run
         kwargs = with_engine_value(phase.run, kwargs, RUN_ID_PARAMETER, None if run is None else run.run_id)
+        kwargs = with_engine_value(phase.run, kwargs, NICE_PARAMETER, self._nice(phase))
         result = self._call(phase, kwargs, started_at)
         if not isinstance(result, Mapping):
             raise EngineError(
@@ -158,6 +166,13 @@ class StepRunnerService:
         if run is None or LOG_DIR_PARAMETER not in inspect.signature(phase.run).parameters:
             return None
         return self._attempts.open_attempt(run.folder / self._settings.subtask.card_id, phase.name)[1]
+
+    def _nice(self, phase: Step) -> int | None:
+        if NICE_PARAMETER not in inspect.signature(phase.run).parameters:
+            return None
+        if self._settings.gate_nice is not None:
+            return self._settings.gate_nice
+        return self._slots.gate_nice()
 
     def _record(
         self, phase: Step, status: PhaseStatus, started_at: datetime, ended_at: datetime | None, detail: str | None

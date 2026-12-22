@@ -97,10 +97,11 @@ class WalkService:
         wait for a `gate` slot and the walk parks before that step; with no stop that wait is never ended by one. The
         walk's agent launches claim their `agent` slots with at most the `agents_max` of the profile of `cmd.repo_dir`
         held by this process, and its heavy steps their `gate` slots with at most its `gates_max`; one not set is no
-        project ceiling. The profile is read once per repository and process; one that cannot be read caps nothing
-        and adds one warning, after any resume warning. The saved agent's name is freed before the walk. The summary's
-        warnings are the engine's, then every warning the walk's agent runner collected, then, for a `task` walk with `cmd.task_edits` whose
-        workflow has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. The engine's `EngineError` and
+        project ceiling. A step that declares `nice` runs at the profile's `gate_nice` when it sets one. The profile is
+        read once per repository and process; one that cannot be read caps nothing and adds one warning, after any
+        resume warning. The saved agent's name is freed before the walk. The summary's warnings are the engine's, then
+        every warning the walk's agent runner collected, then, for a `task` walk with `cmd.task_edits` whose workflow
+        has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. The engine's `EngineError` and
         `JournalBusy` propagate.
         """
         workflow, flow_plan = self._workflow(cmd)
@@ -227,7 +228,10 @@ class WalkService:
             warnings=warnings,
             adopt=adopt,
             checkpoints=self._checkpoints(cmd.run),
-            steps=self._steps(StepSettings(cmd.story_id, cmd.subtask, cmd.run, gates_max=caps.gates_max), cmd.stop),
+            steps=self._steps(
+                StepSettings(cmd.story_id, cmd.subtask, cmd.run, gates_max=caps.gates_max, gate_nice=caps.gate_nice),
+                cmd.stop,
+            ),
             render=render_prompt,
             turn_allowance=turn_allowance(settings),
             cut_ref=partial(self._worktree.cut_ref, str(cmd.repo_dir)),

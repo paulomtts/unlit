@@ -75,7 +75,7 @@ def stack() -> Iterator[ExitStack]:
 
 
 def a_rig(stack, *, run=True, folders=(), files=None, cancelled=None, commands=(), governed=None, stop=None,
-          gates_max=None, sleeper=None):
+          gates_max=None, sleeper=None, gate_nice=None):
     w = wired(now=FIXED, folders=[WT], commands=commands, governed=governed, sleeper=sleeper)
     place = stack.enter_context(running(w, RUN_ID))
     for each in folders:
@@ -87,7 +87,7 @@ def a_rig(stack, *, run=True, folders=(), files=None, cancelled=None, commands=(
     clock = FakeClock(FIXED)
     runner = StepRunnerService(journal=ports.journal, attempts=AttemptService(ports.dispatch_files),
                                gates=GateEvaluationService(), clock=clock,
-                               settings=StepSettings(STORY_ID, SUBTASK, place if run else None, gates_max),
+                               settings=StepSettings(STORY_ID, SUBTASK, place if run else None, gates_max, gate_nice),
                                slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper),
                                cancelled=cancelled, stop=stop)
     return Rig(runner, w, clock, place)
@@ -743,3 +743,76 @@ def test_a_heavy_step_whose_claim_cannot_be_decided_fails_unrun(stack):
     assert (outcome.ok, outcome.detail.startswith("SlotsRefused: "), "gates_max" in outcome.detail, called) == (
         False, True, True, [])
     assert phase_rows(rig)[-1][:2] == ("verify", "failed")
+
+
+NICE_MACHINE = fixed(2, 1) + "gate_nice = 7\n"
+
+
+def nice_step(seen):
+    def nice_step(nice=0):
+        seen.append(nice)
+        return {}
+
+    return nice_step
+
+
+def test_a_suite_step_gets_the_repositorys_niceness(stack):
+    rig = a_rig(stack, commands=GREEN, gate_nice=10)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [10])
+
+
+def test_a_suite_step_with_no_niceness_runs_at_its_default(stack):
+    rig = a_rig(stack, commands=GREEN)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [0])
+
+
+def test_a_suite_step_with_no_repository_value_gets_the_machines_niceness(stack):
+    rig = a_rig(stack, commands=GREEN, governed=NICE_MACHINE)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [7])
+
+
+@pytest.mark.parametrize("gate_nice", [15, 0])
+def test_the_repositorys_niceness_wins_over_the_machines(stack, gate_nice):
+    rig = a_rig(stack, commands=GREEN, governed=NICE_MACHINE, gate_nice=gate_nice)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [gate_nice])
+
+
+def test_a_broken_machine_file_runs_the_suite_at_its_default_niceness(stack):
+    rig = a_rig(stack, commands=GREEN, governed=BROKEN)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [0])
+
+
+@pytest.mark.parametrize("gate_nice, seen", [
+    pytest.param(10, [10], id="the engine's value"),
+    pytest.param(None, [0], id="no value leaves the step's default"),
+])
+def test_the_engines_niceness_wins_over_args_and_the_table(stack, gate_nice, seen):
+    found = []
+    outcome = a_rig(stack, gate_nice=gate_nice).runner.run(Step("verify", nice_step(found), args={"nice": 3}), {"nice": 4})
+    assert (outcome.ok, found) == (True, seen)
+
+
+def test_a_step_that_does_not_declare_nice_is_called_without_it(stack):
+    seen = []
+
+    def step(**kwargs):
+        seen.append(kwargs)
+        return {}
+
+    outcome = a_rig(stack, governed=NICE_MACHINE, gate_nice=15).runner.run(Step("verify", step), {"nice": 3})
+    assert (outcome.ok, seen) == (True, [{}])
