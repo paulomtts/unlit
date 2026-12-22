@@ -96,13 +96,15 @@ def test_read_load(loadavg, cpu, memory, io, meminfo, load, readable):
     pytest.param("some avg60=0.40 avg300=1.05 total=1\n", "some", "avg10", None, id="a line with no avg10 is None"),
     pytest.param("some avg10=0.12 avg60=0.40 avg300=1.05 total=1\n", "full", "avg10", None, id="a missing line is None"),
     pytest.param("some avg10=abc", "some", "avg10", None, id="garbage is None"),
-    pytest.param("some avg10=²", "some", "avg10", None, id="a digit that is not decimal is None"),
+    pytest.param("some avg10=\u00b2", "some", "avg10", None, id="a digit that is not decimal is None"),
     pytest.param("some avg10=nan", "some", "avg10", None, id="nan is None"),
     pytest.param(None, "some", "avg10", None, id="none is None"),
     pytest.param("some avg100=1.00 avg60=0.40\n", "some", "avg10", None, id="a longer key is not the window"),
     pytest.param("some avg10=-1.00\n", "some", "avg10", None, id="a sign is None"),
     pytest.param("some avg10=1e3\n", "some", "avg10", None, id="an exponent is None"),
     pytest.param("some avg10=.5\n", "some", "avg10", None, id="a leading dot is None"),
+    pytest.param("some avg10=5.\n", "some", "avg10", None, id="a trailing dot is None"),
+    pytest.param("some avg10=1.2.3\n", "some", "avg10", None, id="two dots is None"),
 ])
 def test_pressure(text, line, window, value):
     assert pressure(text, line, window) == value
