@@ -14,3 +14,11 @@ class MachineConfigError(Exception):
         `"<path>: <message>"` when its key is empty."""
         key, message = self.problems[0]
         return f"{path}: {key}: {message}" if key else f"{path}: {message}"
+
+
+class SlotLocksUnavailable(Exception):
+    """The slot files cannot be locked: `text` is the text of the `OSError` that said so, and `str(error)` is `text`."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text

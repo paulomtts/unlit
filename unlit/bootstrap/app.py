@@ -50,6 +50,7 @@ from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.cli.commands import workflow as workflow_commands
+from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
 from unlit.infra.sql.client import SqliteClient
 from unlit.kernel.identifiers import IdSource
@@ -96,11 +97,16 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.resources.adapters.flock_sample_ring import FlockSampleRing
+from unlit.modules.resources.adapters.flock_slot_files import FlockSlotFiles
 from unlit.modules.resources.adapters.folder_host_reader import FolderHostReader
 from unlit.modules.resources.adapters.runstore_step_costs import RunstoreStepCosts
 from unlit.modules.resources.adapters.toml_machine_file import TomlMachineFile
 from unlit.modules.resources.application.controller import ResourcesController
+from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RECORDS
+from unlit.modules.resources.application.services.governor_service import GovernorService
 from unlit.modules.resources.application.services.machine_service import MachineService
+from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.application.controller import RunsController
@@ -265,7 +271,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
-    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore)
+    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
     cli = _cli()
 
     return App(
@@ -325,17 +331,23 @@ def _projects(
 
 
 def _resources(
-    *, settings: Settings, files: LocalFiles, runstore: RunstoreController
+    *, settings: Settings, files: LocalFiles, runstore: RunstoreController, clock: Clock
 ) -> tuple[ResourcesPorts, ResourcesController]:
     ports = ResourcesPorts(
         reader=FolderHostReader(files, settings.host_root),
         machine_file=TomlMachineFile(files, settings.config_dir),
         step_costs=RunstoreStepCosts(runstore),
+        slots=FlockSlotFiles(settings.data_dir / "governor" / "slots", FlockFiles()),
     )
 
-    return ports, ResourcesController(
-        MachineService(ports.reader, ports.machine_file, settings.resources, str(settings.temp_dir), ports.step_costs)
+    machine_service = MachineService(
+        ports.reader, ports.machine_file, settings.resources, str(settings.temp_dir), ports.step_costs
     )
+    ring = partial(FlockSampleRing, settings.data_dir / "governor" / "samples.ring", FlockFiles(), RING_RECORDS * RECORD.size)
+    sampler = SamplerService(ring, machine_service, ports.slots, clock)
+    governor_service = GovernorService(machine_service, ports.slots, sampler, clock, governed=settings.resources)
+
+    return ports, ResourcesController(machine_service, governor_service)
 
 
 def _board(

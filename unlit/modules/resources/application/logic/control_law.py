@@ -90,7 +90,9 @@ def _at_least(value: float | None, threshold: float) -> bool:
     return value is not None and value >= threshold
 
 
-def _reserve(facts: HostFacts) -> int:
+def reserve(facts: HostFacts) -> int:
+    """The memory in MiB kept free beside the cost of one more step on the machine `facts`:
+    `max(RESERVE_MIN_MB, facts.ram_mb // RESERVE_SHARE)`."""
     return max(RESERVE_MIN_MB, facts.ram_mb // RESERVE_SHARE)
 
 
@@ -103,7 +105,7 @@ def is_calm(sample: Sample, kind: SlotKind, facts: HostFacts, costs: Costs) -> b
     load = sample.load
     if not load.readable:
         return False
-    memory = load.mem_available_mb is None or load.mem_available_mb >= _reserve(facts) + costs.of(kind)
+    memory = load.mem_available_mb is None or load.mem_available_mb >= reserve(facts) + costs.of(kind)
     per_core = load.cpu_some10 is not None or load.load1 is None or load.load1 / facts.cores < LOAD_CALM
     return (
         _below(load.mem_some10, MEMORY_SOME_CALM)
@@ -137,7 +139,7 @@ def high_reason(sample: Sample, earlier: Sequence[Sample], kind: SlotKind, facts
     growth = _swap_growth(sample, earlier)
     rows: tuple[tuple[str, bool, tuple[SlotKind, ...]], ...] = (
         ("memory pressure", _at_least(load.mem_some10, MEMORY_SOME_HIGH) or _at_least(load.mem_full10, MEMORY_FULL_HIGH), KINDS),
-        ("low memory", load.mem_available_mb is not None and load.mem_available_mb < _reserve(facts), KINDS),
+        ("low memory", load.mem_available_mb is not None and load.mem_available_mb < reserve(facts), KINDS),
         ("swapping", growth is not None and growth >= SWAP_HIGH_MB, KINDS),
         ("io pressure", _at_least(load.io_some10, IO_HIGH), ("gate",)),
         ("cpu pressure", _at_least(load.cpu_some10, CPU_HIGH), ("gate",)),
