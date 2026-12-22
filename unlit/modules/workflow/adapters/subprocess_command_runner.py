@@ -56,22 +56,36 @@ class SubprocessCommandRunner:
             return self._files.is_file(Path(program))
         return self._files.is_file(Path(cwd) / program)
 
-    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None) -> CommandResult:
+    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None, nice: int = 0) -> CommandResult:
         """Run `argv` in `cwd` with no shell, under the parent environment less any inherited `UNLIT_RUN_ID` and
-        `UNLIT_CARD_ID`, with `env` laid over it, and return its `CommandResult`. A command still running after the
-        timeout is killed with everything it started and answered with `CommandResult.timed_out`. `FileNotFoundError`,
-        `PermissionError` or `NotADirectoryError` propagates when it cannot be started. Called inside a bridge call, the
-        command is attached to the call's `LaunchHandle`: cancelling the call kills the command and everything it
-        started, and a command started after the cancel is killed at once; it then answers the signal's exit code."""
+        `UNLIT_CARD_ID`, with `env` laid over it, and return its `CommandResult`. With `nice` above 0, `nice` found on
+        the environment's `PATH` (else `os.defpath`) and the command's program found as it will be started (a name on
+        the child's `PATH`, a path as a file under `cwd`), the child is that `nice`, by its absolute path, with
+        `-n <nice>` before `argv`; otherwise it is `argv` as given. The result never names `nice`. A command still
+        running after the timeout is killed with everything it started and answered with `CommandResult.timed_out`.
+        `FileNotFoundError`, `PermissionError` or `NotADirectoryError` propagates when it cannot be started. Called
+        inside a bridge call, the command is attached to the call's `LaunchHandle`: cancelling the call kills the
+        command and everything it started, and a command started after the cancel is killed at once; it then answers
+        the signal's exit code."""
         handle = ThreadBridge.current_handle()
 
         def attach(process: subprocess.Popen[str]) -> None:
             if handle is not None:
                 handle.attach(_TreeKill(self._processes, process))
 
+        child = self._environment.with_overlay(env)
         code, stdout, stderr = self._processes.run_captured(
-            argv, cwd=Path(cwd), env=self._environment.with_overlay(env), timeout=self._timeout, on_spawn=attach
+            self._niced(argv, cwd, child, nice), cwd=Path(cwd), env=child, timeout=self._timeout, on_spawn=attach
         )
         if code is None:
             return CommandResult.timed_out(self._timeout, stdout, stderr)
         return CommandResult(code, stdout, stderr)
+
+    def _niced(self, argv: list[str], cwd: str, child: Mapping[str, str], nice: int) -> list[str]:
+        if nice <= 0 or not argv:
+            return argv
+        program = shutil.which("nice", path=self._path)
+        command = argv[0] if "/" not in argv[0] else str(Path(cwd) / argv[0])
+        if program is None or shutil.which(command, path=child.get("PATH", os.defpath)) is None:
+            return argv
+        return [program, "-n", str(nice), *argv]

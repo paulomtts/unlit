@@ -3,6 +3,7 @@ import inspect
 import json
 import os
 import select
+import shutil
 import signal
 import sys
 import threading
@@ -25,6 +26,14 @@ SHOWS_THE_IDS = (
     "import json, os\n"
     "print(json.dumps({k: os.environ.get(k) for k in ('UNLIT_RUN_ID', 'UNLIT_CARD_ID', 'UNLIT_TEST_SENTINEL', 'PATH')}))\n"
 )
+
+NICED = {"PATH": os.environ.get("PATH", os.defpath)}
+
+SHOWS_THE_NICENESS = "import os\nprint(os.nice(0))\n"
+
+OWN = f"{os.nice(0)}\n"
+
+RAISED = f"{min(19, os.nice(0) + 10)}\n"
 
 GRANDCHILD = "import os, sys, time\nos.write(os.open(sys.argv[1], os.O_WRONLY), b'r')\ntime.sleep(30)\n"
 
@@ -90,16 +99,47 @@ def test_shell_metacharacters_are_argv_words(tmp_path):
     assert not marker.exists()
 
 
+@pytest.mark.parametrize("nice", [0, 10])
 @pytest.mark.parametrize("make, error", [
     pytest.param(lambda folder: ([str(folder / "no-such-tool")], str(folder)), FileNotFoundError, id="a missing executable"),
     pytest.param(lambda folder: ([str(folder / "plain.sh")], str(folder)), PermissionError, id="a file without the execute bit"),
     pytest.param(lambda folder: ([sys.executable, "-c", "pass"], str(folder / "absent")), FileNotFoundError, id="a missing cwd"),
 ])
-def test_a_command_that_cannot_start_raises(tmp_path, make, error):
+def test_a_command_that_cannot_start_raises(tmp_path, make, error, nice):
     (tmp_path / "plain.sh").write_text("#!/bin/sh\n", encoding="utf-8")
     argv, cwd = make(tmp_path)
     with pytest.raises(error):
-        _runner().run(argv, cwd, None)
+        _runner().run(argv, cwd, None, nice=nice)
+
+
+def test_a_missing_bare_program_still_raises_under_nice(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        _runner(NICED).run(["no-such-tool-for-unlit"], str(tmp_path), None, nice=10)
+
+
+def test_a_command_runs_under_nice_and_is_reported_as_written(tmp_path):
+    assert shutil.which("nice", path=NICED["PATH"]) is not None
+    result = _runner(NICED).run(_python(SHOWS_THE_NICENESS), str(tmp_path), None, nice=10)
+    assert result == CommandResult(0, RAISED, "")
+
+
+def test_without_nice_on_the_path_the_command_runs_as_it_is(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = _runner({"PATH": str(empty)}).run(_python(SHOWS_THE_NICENESS), str(tmp_path), None, nice=10)
+    assert result == CommandResult(0, OWN, "")
+
+
+def test_a_niceness_of_zero_runs_the_command_as_it_is(tmp_path):
+    result = _runner(NICED).run(_python(SHOWS_THE_NICENESS), str(tmp_path), None, nice=0)
+    assert result == CommandResult(0, OWN, "")
+
+
+def test_an_overlay_path_without_nice_still_starts_the_command(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = _runner(NICED).run(_python(SHOWS_THE_NICENESS), str(tmp_path), {"PATH": str(empty)}, nice=10)
+    assert result == CommandResult(0, RAISED, "")
 
 
 STALE = {"UNLIT_RUN_ID": "stale", "UNLIT_CARD_ID": "stale"}
