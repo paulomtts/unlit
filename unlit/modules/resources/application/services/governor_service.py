@@ -71,10 +71,11 @@ class GovernorService:
         `machine.config()` before anything else is read, and answers `resources_view` of the config's mode, the
         reading, the slots running of each class (counted without the gate lock over its ceiling, so possibly one too
         many while a claim runs, never one too few), the ceilings of that config on `machine.facts()`,
-        `machine.costs()`, the config's `gate_nice`, `machine.load()` and those facts. The reading is `None` in `fixed` mode, where no
-        ring is read or made, and `read_limits` of `SamplerService.read()` at the clock's now in `adaptive` mode. Appends no
-        sample, keeps no slot, takes no gate lock and leaves the changes a later claim reports as they were. Raises
-        `SlotLocksUnavailable` when the slots cannot be counted or the ring cannot be made or read."""
+        `machine.costs()`, the config's `gate_nice`, `machine.load()` and those facts. The reading is `None` in `fixed`
+        mode, where no ring is read or made, and `read_limits` of `SamplerService.read()` at the clock's now in
+        `adaptive` mode. Appends no sample, keeps no slot, takes no gate lock and leaves the changes a later claim
+        reports as they were. Raises `SlotLocksUnavailable` when the slots cannot be counted or the ring cannot be made
+        or read."""
         if not self._governed:
             return {"mode": "off"}
         config = self._machine.config()
