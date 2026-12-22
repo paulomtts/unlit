@@ -123,7 +123,7 @@ def subtask_row(status):
 
 
 def verify_step(rig):
-    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs)
+    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs, rig.w.app.ports.workflow.journal)
     return Step("verify", suite.run_suite, gates=(verification_passed_gate,))
 
 
@@ -164,7 +164,7 @@ class CountingSleeper(FakeSleeper):
 
 
 def heavy_verify_step(rig):
-    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs)
+    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs, rig.w.app.ports.workflow.journal)
     return Step("verify", suite.run_suite, gates=(verification_passed_gate,), heavy=True)
 
 

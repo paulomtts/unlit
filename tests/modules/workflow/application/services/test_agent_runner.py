@@ -11,12 +11,13 @@ import pytest
 from tests.fakes.edges import DATA, wired_app
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_sleeper import FakeSleeper
-from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
+from tests.fakes.scripted_agent import Acts, Ends, Exits, Garbles, Outcome, Play, TimesOut
 from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
 from unlit.bootstrap.app import App
 from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.stop import StopSignal
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
 from unlit.modules.workflow.application.logic.brief import (
     FEEDBACK_HEADING,
@@ -1465,3 +1466,57 @@ def test_the_runner_s_agent_ceiling_withholds_a_launch_the_machine_would_grant(s
     slots.release(answer.hold)
     assert (launches_in(rig), [record.detail for record in phase_records_in(rig)]) == (
         0, [None, "waiting for a agent slot: 1 running, limit 4 (project ceiling)", SLOT_INTERRUPTED_DETAIL])
+
+
+USAGE = ResourceUse(120.0, 800_000, 600.0)
+AGENT_COST = {"class": "agent", "wall_seconds": 600.0, "cpu_seconds": 120.0, "peak_rss_kb": 800_000}
+
+
+def measured_end(n: int, usage: ResourceUse | None, *, timed_out: bool = False) -> Ends:
+    """Attempt `n` of `explore` ends after 600 seconds as exit 0, or timed out with no exit code, having used `usage`."""
+    return Ends(Outcome(["claude"], None if timed_out else 0, timed_out, 600.0, attempt_at(n) / STDOUT_NAME, usage))
+
+
+def measured(n: int, usage: ResourceUse | None, text: str = VALID) -> Acts:
+    """Attempt `n` of `explore` writes `text` as its result, then ends as `measured_end(n, usage)`."""
+
+    def write() -> None:
+        result_at(n).write_text(text, encoding="utf-8")
+
+    return Acts(write, measured_end(n, usage))
+
+
+def costs_in(rig: WiredRig) -> list[tuple[str, int, dict[str, object]]]:
+    return [(row.phase, row.attempt, row.payload) for row in _events(rig, "step_cost")]
+
+
+@pytest.mark.parametrize("play, status", [
+    pytest.param(measured(1, USAGE), "returned", id="an ok attempt"),
+    pytest.param(measured_end(1, USAGE, timed_out=True), HE, id="a timed-out attempt"),
+])
+def test_an_attempt_with_a_usage_records_its_cost(stack, play, status):
+    rig = a_wired_rig(stack, (play,), settings=LONG_SETTINGS)
+
+    outcome = ran_in(rig, explore(passing, retry=None))
+
+    assert (outcome[0], costs_in(rig)) == (status, [("explore", 1, AGENT_COST)])
+
+
+def test_an_attempt_with_no_usage_records_none(stack):
+    rig = a_wired_rig(stack, settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (result, costs_in(rig)) == (PRODUCED, [])
+
+
+def test_each_retried_attempt_records_its_own_cost(stack):
+    second = ResourceUse(30.0, 400_000, 600.0)
+    rig = a_wired_rig(stack, (measured(1, USAGE, INVALID), measured(2, second)), settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, attempts_in(rig), costs_in(rig)) == (
+        PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)],
+        [("explore", 1, AGENT_COST),
+         ("explore", 2, {"class": "agent", "wall_seconds": 600.0, "cpu_seconds": 30.0, "peak_rss_kb": 400_000})])

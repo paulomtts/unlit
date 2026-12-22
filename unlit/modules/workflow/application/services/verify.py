@@ -1,16 +1,20 @@
 from pathlib import Path, PurePath
 
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.workflow.application.logic.command_plan import id_overlay, plan_commands, plan_explore_commands
+from unlit.modules.workflow.application.logic.step_cost import cost_payload, suite_use
 from unlit.modules.workflow.application.logic.suite_report import display, failure_detail, green_row, log_section, red_row
 from unlit.modules.workflow.application.ports.command_runner import CommandRunner
+from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.ports.suite_logs import SuiteLogs
 from unlit.modules.workflow.domain.errors import VerifyError
 
 
 class VerifyService:
-    def __init__(self, runner: CommandRunner, logs: SuiteLogs) -> None:
+    def __init__(self, runner: CommandRunner, logs: SuiteLogs, notices: Notices) -> None:
         self._runner = runner
         self._logs = logs
+        self._notices = notices
 
     def _worktree(self, worktree: object) -> str:
         if not isinstance(worktree, (str, PurePath)):
@@ -45,7 +49,9 @@ class VerifyService:
         that ran appends its section to each. `verified` holds a green row per command that exited 0 and, when one
         did not, its red row last, with `passed` `False` and `detail` saying why; else `passed` is `True` and `detail`
         is `""`. A command that cannot be started raises `VerifyError` naming it and its argv, the sections already
-        appended kept.
+        appended kept. Once the last command that ran has returned, green or red, one `step_cost` notice with
+        `cost_payload("gate", suite_use(<the usage of each command that ran>))` and `card_id=card` is recorded through the
+        constructor's `notices` when that use is not `None`; a suite that raises records none.
         """
         text = self._worktree(worktree)
         planned = plan_commands(commands)
@@ -56,12 +62,14 @@ class VerifyService:
         if log_dir is not None:
             self._logs.start(log_dir)
         verified: list[dict[str, object]] = []
+        uses: list[ResourceUse | None] = []
         for command, argv in planned:
             shown = display(command, argv)
             try:
                 result = self._runner.run(argv, text, overlay or None, nice=nice)
             except (FileNotFoundError, PermissionError, NotADirectoryError) as error:
                 raise VerifyError(f"could not run {shown}: {error}", argv=argv) from error
+            uses.append(result.usage)
             if log_dir is not None:
                 self._logs.append(
                     log_dir,
@@ -70,9 +78,16 @@ class VerifyService:
                 )
             if result.exit_code != 0:
                 verified.append(red_row(command, result))
+                self._record_cost(uses, card)
                 return {"passed": False, "verified": verified, "detail": failure_detail(shown, result)}
             verified.append(green_row(command, result))
+        self._record_cost(uses, card)
         return {"passed": True, "verified": verified, "detail": ""}
+
+    def _record_cost(self, uses: list[ResourceUse | None], card: str | None) -> None:
+        total = suite_use(uses)
+        if total is not None:
+            self._notices.record_notice("step_cost", cost_payload("gate", total), card_id=card)
 
     def run_commands(
         self,
