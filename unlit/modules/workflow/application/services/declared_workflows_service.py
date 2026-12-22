@@ -150,7 +150,8 @@ class DeclaredWorkflowsService:
         `run_commands` (whose `step_commands` a declaration sets as a list of texts) and the gate `review_commits`, which
         no bundled workflow uses; with `checked`, also the step `run_check`, the gates `no_findings`,
         `protected_untouched`, `fix_committed`, the predicate `check_is_clean` and the result `fix` of `task(max_fixes)`.
-        Each call returns a new `Registry` with new tables; two calls with the same `checked` compare equal."""
+        The entries `run_suite` and `run_commands` are heavy and no other is. Each call returns a new `Registry` with new
+        tables; two calls with the same `checked` compare equal."""
         steps = {
             "ensure_worktree": StepEntry(self._worktree.ensure, {"fast_forward": (True, False)}),
             "set_card_status": StepEntry(self._rollup.set_status, {"status": ("in_progress", "done")}),
@@ -159,8 +160,8 @@ class DeclaredWorkflowsService:
             "commit_documents": StepEntry(self._docs_commit.commit_documents),
             "commit_plan": StepEntry(self._docs_commit.commit_plan),
             "commit_spec": StepEntry(self._docs_commit.commit_spec),
-            "run_suite": StepEntry(self._verify.run_suite),
-            "run_commands": StepEntry(self._verify.run_commands, texts=("step_commands",)),
+            "run_suite": StepEntry(self._verify.run_suite, heavy=True),
+            "run_commands": StepEntry(self._verify.run_commands, texts=("step_commands",), heavy=True),
         }
         gates = {**GATES, "merge_completed": self._merge_gate.merge_completed_gate}
         predicates = dict(PREDICATES)
