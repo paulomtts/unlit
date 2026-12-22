@@ -326,6 +326,47 @@ def test_a_resume_keeps_the_recorded_limit_wait():
     assert pre.run_record.config.max_limit_wait_hours == 2.0
 
 
+def test_a_resume_with_a_new_bound_plans_with_it():
+    w = a_chained_milestone()
+    loaded = an_escalated_run(w, max_limit_wait_hours=0.0)
+
+    pre = accepted(w, partial(resumed, resumed_max_concurrent=4, resumed_max_limit_wait_hours=8.0))
+
+    assert (
+        pre.max_concurrent, pre.run_record.config.max_concurrent_stories, pre.run_record.config.max_limit_wait_hours,
+        pre.resumed, (loaded.config.max_concurrent_stories, loaded.config.max_limit_wait_hours),
+    ) == (4, 4, 8.0, loaded, (3, 0.0))
+
+
+def test_a_resumed_story_run_takes_a_new_limit_wait():
+    w = a_board(story(1))
+    an_escalated_run(w, story_id=w.ids["Story 1"])
+
+    pre = resumed(w, resumed_max_limit_wait_hours=8.0)
+
+    assert (pre.run_record.config, pre.max_concurrent) == (
+        RunConfig(max_concurrent_stories=3, story_id=w.ids["Story 1"], max_limit_wait_hours=8.0), 3,
+    )
+
+
+def test_a_resume_with_a_harness_override_and_a_new_bound_records_both():
+    w = a_chained_milestone()
+    loaded = an_escalated_run(w, harness_timeout=600.0)
+
+    pre = resumed(w, harness_override=(None, {"implement": 1200.0}), resumed_max_concurrent=5)
+
+    config = pre.run_record.config
+    assert (config.harness_timeout, config.harness_timeouts, config.max_concurrent_stories, pre.max_concurrent,
+            pre.resumed) == (None, {"implement": 1200.0}, 5, 5, loaded)
+
+
+def test_a_fresh_run_ignores_a_resume_s_bounds():
+    pre = fresh(a_chained_milestone(), max_concurrent=2, resumed_max_concurrent=4, resumed_max_limit_wait_hours=8.0)
+
+    assert (pre.max_concurrent, pre.run_record.config.max_concurrent_stories,
+            pre.run_record.config.max_limit_wait_hours) == (2, 2, 0.0)
+
+
 def test_a_fresh_run_records_its_checker():
     w = a_chained_milestone()
 

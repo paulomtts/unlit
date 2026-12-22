@@ -40,13 +40,17 @@ class MilestoneRunService:
         checks: CheckConfig | None = None,
         task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
+        resumed_max_concurrent: int | None = None,
+        resumed_max_limit_wait_hours: float | None = None,
     ) -> dict[str, Any]:
         """Run the milestone `milestone` of the repository at `root` in one event loop of its own, and answer the report.
 
         A fresh run (`resume_run_id` is `None`) is refused first, before any event loop starts, the board is read, git
         runs or the clock is read: `ValueError("max_concurrent must be at least 1, got <n>")` for a `max_concurrent`
         below 1, then `ValueError("a fresh milestone run needs a milestone, a base branch and a branch prefix")` when
-        any of the three is `None`. A resume skips both checks: its bound, base and prefix are the recorded run's.
+        any of the three is `None`. A resume skips both checks: its base and prefix are the recorded run's, and its bound and limit wait the
+        recorded ones unless `resumed_max_concurrent` or `resumed_max_limit_wait_hours` is given; both are read only on
+        a resume (`resume_run_id` given) and ignored on a fresh run.
         Otherwise it answers what `run_async` answers for the same arguments with no `slots`, and raises what it
         raises; called inside a running event loop, a run that passes both checks raises `RuntimeError`.
         """
@@ -71,6 +75,8 @@ class MilestoneRunService:
             checks=checks,
             task_edits=task_edits,
             harness_override=harness_override,
+            resumed_max_concurrent=resumed_max_concurrent,
+            resumed_max_limit_wait_hours=resumed_max_limit_wait_hours,
         ))
 
     async def run_async(
@@ -92,6 +98,8 @@ class MilestoneRunService:
         checks: CheckConfig | None = None,
         task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
+        resumed_max_concurrent: int | None = None,
+        resumed_max_limit_wait_hours: float | None = None,
         slots: asyncio.Semaphore | None = None,
     ) -> dict[str, Any]:
         """Run the milestone `milestone` of the repository at `root` in the caller's event loop, and answer the report.
@@ -99,8 +107,10 @@ class MilestoneRunService:
         The arguments are not checked: a caller that skips `run` checks them itself. Every argument but `slots` reaches
         the milestone preflight unchanged, and its refusals propagate unchanged, nothing held, recorded or driven. The
         run is then recorded under its lease and driven by the engine with the given suite and opt-out: its lanes are
-        bounded by `slots` when given, several runs sharing one semaphore that way, else by `max_concurrent` (the
-        recorded bound on a resume), and the run row records `max_concurrent` whether or not `slots` is given. The
+        bounded by `slots` when given, several runs sharing one semaphore that way, else by `max_concurrent` (on a
+        resume, `resumed_max_concurrent` when given, else the recorded bound), and the run row records that bound
+        whether or not `slots` is given. `resumed_max_concurrent` and `resumed_max_limit_wait_hours` are read only on a
+        resume, each replacing the recorded value in the run row, and are ignored on a fresh run. The
         report is the engine's, unchanged; the engine's refusals and exceptions propagate unchanged, and the lease is
         released on every exit.
 
@@ -125,6 +135,8 @@ class MilestoneRunService:
             checks=checks,
             task_edits=task_edits,
             harness_override=harness_override,
+            resumed_max_concurrent=resumed_max_concurrent,
+            resumed_max_limit_wait_hours=resumed_max_limit_wait_hours,
         )
         with ExitStack() as stack:
             async with self._starting:
