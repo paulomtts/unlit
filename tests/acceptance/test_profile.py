@@ -136,8 +136,9 @@ def test_explaining_every_key_lists_the_keys(client):
     document = json.loads(result.stdout)
     assert (result.exit_code, document["ok"]) == (0, True)
     assert document["data"]["keys"] and all(key["name"] for key in document["data"]["keys"])
-    assert [key["name"] for key in document["data"]["keys"]][-5:] == [
-        "check.protected", "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify",
+    assert [key["name"] for key in document["data"]["keys"]][-8:] == [
+        "check.protected", "resources.agents_max", "resources.gates_max", "resources.gate_nice",
+        "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify",
         "workflow.<flow>.step",
     ]
 

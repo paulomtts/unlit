@@ -153,10 +153,11 @@ def test_table_of_tables(value, held):
     assert TableOfTables().holds(value) is held
 
 
-def test_the_settings_are_these_sixteen_in_order():
+def test_the_settings_are_these_nineteen_in_order():
     assert [s.name for s in SETTINGS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
+        "resources.agents_max", "resources.gates_max", "resources.gate_nice",
         "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify", "workflow.<flow>.step",
     ]
 
@@ -185,6 +186,9 @@ def test_a_setting_without_a_default_says_what_is_shown_instead():
         "run.base_branch": "the repository's default branch",
         "harness.timeout": "the engine's default",
         "harness.timeouts.<phase>": "unset",
+        "resources.agents_max": "the machine's limit",
+        "resources.gates_max": "the machine's limit",
+        "resources.gate_nice": "the machine's value",
     }
 
 

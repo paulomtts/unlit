@@ -19,6 +19,7 @@ from unlit.modules.workflow.application.logic.resume import (
 )
 from unlit.modules.workflow.application.logic.subtask_context import subtask_context
 from unlit.modules.workflow.application.ports.files import Files
+from unlit.modules.workflow.application.ports.project_caps import ProjectCaps
 from unlit.modules.workflow.application.ports.repo_doc_reader import RepoDocReader
 from unlit.modules.workflow.application.ports.subtask_engine import SubtaskEngine
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
@@ -56,8 +57,9 @@ class WalkService:
         repo_docs: RepoDocReader,
         agent_runner: Callable[[RunnerSettings, StopSignal], AgentRunnerService],
         checkpoints: Callable[[RunPlace], CheckpointService],
-        steps: Callable[[StepSettings], StepRunnerService],
+        steps: Callable[[StepSettings, StopSignal | None], StepRunnerService],
         clock: Clock,
+        project_caps: ProjectCaps,
     ) -> None:
         self._engine = engine
         self._workflows = workflows
@@ -68,6 +70,7 @@ class WalkService:
         self._checkpoints = checkpoints
         self._steps = steps
         self._clock = clock
+        self._project_caps = project_caps
 
     def walk(self, cmd: WalkSubtask) -> SubtaskSummary:
         """Walk the subtask `cmd` names through its workflow and return the engine's summary, `resumed_at` set.
@@ -90,7 +93,12 @@ class WalkService:
         and the walk starts over; the check never raises. A kept resume continues from the saved agent with its floor
         and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk. An
         agent phase's launcher timeout is the run's `harness_timeouts` entry for it, else its `limit`, else the run's
-        `harness_timeout`, else the default. Either way the saved agent's name is freed before the walk. The summary's
+        `harness_timeout`, else the default. The walk's step runner is given `cmd.stop`, so a stop ends a heavy step's
+        wait for a `gate` slot and the walk parks before that step; with no stop that wait is never ended by one. The
+        walk's agent launches claim their `agent` slots with at most the `agents_max` of the profile of `cmd.repo_dir`
+        held by this process, and its heavy steps their `gate` slots with at most its `gates_max`; one not set is no
+        project ceiling. The profile is read once per repository and process; one that cannot be read caps nothing
+        and adds one warning, after any resume warning. The saved agent's name is freed before the walk. The summary's
         warnings are the engine's, then every warning the walk's agent runner collected, then, for a `task` walk with `cmd.task_edits` whose
         workflow has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. The engine's `EngineError` and
         `JournalBusy` propagate.
@@ -193,6 +201,9 @@ class WalkService:
 
     def _deps(self, cmd: WalkSubtask, workflow: Workflow, warnings: list[str], adopt: Adoption | None) -> RunDeps:
         agents = cmd.agents
+        caps, warning = self._project_caps.caps(cmd.repo_dir)
+        if warning is not None:
+            warnings.append(warning)
         settings = RunnerSettings(
             story_id=cmd.story_id,
             card_id=cmd.subtask.card_id,
@@ -202,6 +213,7 @@ class WalkService:
             harness_timeout=agents.harness_timeout,
             harness_timeouts=agents.harness_timeouts,
             max_limit_wait_hours=agents.max_limit_wait_hours,
+            agents_max=caps.agents_max,
         )
         runner = self._agent_runner(settings, cmd.stop if cmd.stop is not None else StopSignal())
         return RunDeps(
@@ -215,7 +227,7 @@ class WalkService:
             warnings=warnings,
             adopt=adopt,
             checkpoints=self._checkpoints(cmd.run),
-            steps=self._steps(StepSettings(cmd.story_id, cmd.subtask, cmd.run)),
+            steps=self._steps(StepSettings(cmd.story_id, cmd.subtask, cmd.run, gates_max=caps.gates_max), cmd.stop),
             render=render_prompt,
             turn_allowance=turn_allowance(settings),
             cut_ref=partial(self._worktree.cut_ref, str(cmd.repo_dir)),

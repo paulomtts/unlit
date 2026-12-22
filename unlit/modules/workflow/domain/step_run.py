@@ -27,12 +27,14 @@ class RunPlace:
 
 @dataclass(frozen=True)
 class StepSettings:
-    """What a step runner is bound to: the story, the subtask, and the run, `None` when the walk has no run (then a
-    step gets neither an attempt folder nor a run id)."""
+    """What a step runner is bound to: the story, the subtask, the run, `None` when the walk has no run (then a step
+    gets neither an attempt folder nor a run id), and `gates_max`, the most `gate` slots the step runner's process may
+    hold at once, `None` leaving the limit to the machine's governor."""
 
     story_id: str
     subtask: SubtaskFacts
     run: RunPlace | None
+    gates_max: int | None = None
 
 
 @dataclass(frozen=True)

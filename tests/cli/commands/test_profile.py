@@ -33,6 +33,9 @@ _EDITED = replace(_DEFAULTS, flows=(("task", {"name": "task", "remove": ["valida
 @pytest.mark.parametrize("result, shown", [
     pytest.param(Checked(_DEFAULTS, False), '"found": false', id="defaults say no file was found"),
     pytest.param(Checked(_DEFAULTS, True), '"max_concurrent": 4', id="a checked profile shows its values"),
+    pytest.param(Checked(replace(_DEFAULTS, gates_max=2), True),
+                 '"resources": {"agents_max": null, "gates_max": 2, "gate_nice": null}',
+                 id="a profile with gates_max set shows its resources table"),
     pytest.param(Invalid((Problem("run.colour", "is not a key of the profile"),)), '"key": "run.colour"',
                  id="an invalid profile shows each bad key"),
     pytest.param(Invalid((Problem("a", "x"), Problem("b", "y"))), '"type": "ProfileInvalid"',
@@ -49,6 +52,11 @@ def test_check(client, result, shown):
 ])
 def test_explain(client, result, shown):
     assert shown in client(Mock(explain=lambda cmd: result))(["profile", "explain"]).output
+
+
+def test_check_of_a_profile_with_no_resources_prints_no_resources_table(client):
+    output = client(Mock(check=lambda cmd: Checked(_DEFAULTS, True)))(["profile", "check"]).output
+    assert '"resources"' not in output
 
 
 @pytest.mark.parametrize("result, shown", [

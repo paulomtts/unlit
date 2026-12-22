@@ -40,7 +40,8 @@ class Step:
 
     A step may run more than once for one walk (a resume re-runs a step whose completion was not checkpointed); it must
     be idempotent. When a gate fails it, the walk goes back to `on_fail` while its `max_loops` lasts; only a gate's
-    verdict loops, a step that raises never does.
+    verdict loops, a step that raises never does. `heavy` says whether the step runs a suite and so holds a `gate` slot
+    while it runs; it takes no part in `Workflow.digest`.
     """
 
     name: str
@@ -51,6 +52,7 @@ class Step:
     when: Callable[..., bool] | None = None
     skip_to: str | None = None
     on_fail: Goto | None = None
+    heavy: bool = False
 
     def loop_back(self, loop: int) -> Goto | None:
         """Where a gate failure at `loop` goes: `on_fail` while `loop` is below its `max_loops`, else `None`."""
