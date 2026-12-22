@@ -9,8 +9,17 @@ from uuid import UUID
 import pytest
 
 from tests.fakes.edges import DATA, HERE, REPO, SANDBOX
-from tests.fakes.scripted_agent import Garbles
-from tests.modules.runs.application.wired import VERIFIED_PROFILE, CardSeed, RunSeed, Wired, a_repository, wired
+from tests.fakes.scripted_agent import Garbles, Passes
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    TASK_PHASES,
+    VERIFIED_PROFILE,
+    CardSeed,
+    RunSeed,
+    Wired,
+    a_repository,
+    wired,
+)
 from tests.modules.runs.builders import a_checkpoint, a_milestone_run, a_story_run, a_subtask_run
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.contract import (
@@ -317,3 +326,70 @@ def test_a_misshapen_resume_records_nothing_and_launches_nothing(cards, story_ru
     stored = w.run(RUN_ID)
     assert (answer, w.agent.launches, sorted({len(bodies) for bodies in w.posts().values()}), stored and stored.status,
             stored) == (then, [], [0], "escalated", before)
+
+
+STUCK_CARDS = [
+    CardSeed("M"), CardSeed("A", parent="M"), CardSeed("A subtask 1", parent="A"), CardSeed("B", parent="M"),
+    CardSeed("B subtask 1", parent="B"), CardSeed("C", parent="M", blocked_by=["A"]),
+    CardSeed("C subtask 1", parent="C"),
+]
+"""A milestone `M` with the stories `A`, `B` and `C`, in that order, each of one subtask, `C` blocked by `A`."""
+STUCK_M, STUCK_A, STUCK_B, STUCK_C = (str(SPREAD_UUIDS[n]) for n in (1, 2, 4, 6))
+"""The ids `SPREAD_UUIDS` gives `M` and its stories in `STUCK_CARDS`; every card has its own short id, so no card
+finds another card's plan by it."""
+STUCK_RUN = "20260101T000000Z-00000002"
+"""The id of the run of `STUCK_M` at `NOW`."""
+STUCK_LANES = {
+    REPO / ".claude/worktrees/t/task-a-subtask-1-00000004": "A",
+    REPO / ".claude/worktrees/t/task-b-subtask-1-00000006": "B",
+    REPO / ".claude/worktrees/t/task-c-subtask-1-00000008": "C",
+    INTEGRATE_WORKTREE: "integrate",
+}
+"""Each worktree a run of `STUCK_M` cuts, with the story whose lane runs in it, or `integrate`."""
+
+
+def a_stuck_story_run() -> Wired:
+    """The run of `STUCK_M`, settled and started as `started` does, ended `escalated` at the first `implement`, story
+    `A`'s, which garbled its result while every later launch passed; the agent's plays are then cleared, so every
+    launch after it passes."""
+    w = wired(
+        cards=STUCK_CARDS, repository=a_repository(profile=VERIFIED_PROFILE),
+        plays={"implement": [Garbles("not json"), Passes()]}, directories=[str(path) for path in STUCK_LANES],
+        uuids=SPREAD_UUIDS,
+    )
+    settled = w.runs.settle(
+        SettleRun(REPO, milestone=STUCK_M, branch_prefix=PREFIX, base_branch="main", isolation="none")
+    )
+    assert isinstance(settled, RunSettled), settled
+    result = w.runs.run(StartRun(
+        RunMilestone(STUCK_M, PREFIX), settled.root, settled.base_branch, commands=settled.settings.verify,
+        launcher=settled.launcher,
+    ))
+    assert isinstance(result, RunReported), result
+    assert (result.report["run_id"], result.report.get("story"), result.report.get("failed_phase")) == (
+        STUCK_RUN, STUCK_A, "implement",
+    ), result.report
+    w.agent.plays = {}
+    return w
+
+
+def test_a_resume_finishes_the_stuck_story_and_its_dependents():
+    w = a_stuck_story_run()
+    before = len(w.agent.launches)
+
+    answer = w.runs.resume(ResumeRun(STUCK_RUN, REPO))
+
+    run = w.run(STUCK_RUN)
+    report = answer.data if isinstance(answer, RunResumed) else {}
+    statuses = w.statuses()
+    lanes = [(STUCK_LANES.get(launch.cwd, str(launch.cwd)), launch.phase) for launch in w.agent.launches[before:]]
+    assert (
+        type(answer), report.get("done"), report.get("resumed"), report.get("integrated", {}).get("merged"),
+        run and run.status, run and {story.card_id: story.status for story in run.stories},
+        {title: statuses[title] for title in ("A", "B", "C")}, [lane for lane in lanes if lane[0] != "integrate"],
+    ) == (
+        RunResumed, True, True, [STUCK_A, STUCK_B, STUCK_C],
+        "done", {STUCK_A: "done", STUCK_B: "done", STUCK_C: "done", "integrate": "done"},
+        {"A": "done", "B": "done", "C": "done"},
+        [("A", "implement"), ("A", "review"), *(("C", phase) for phase in TASK_PHASES)],
+    )

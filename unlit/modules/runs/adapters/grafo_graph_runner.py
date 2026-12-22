@@ -45,14 +45,16 @@ class GrafoGraphRunner:
             executor = grafo.TreeExecutor(roots=[built[node.id] for node in nodes if node.id in reachable])
             await _until_killed(executor.run(), killed, fatal, running)
             succeeded = frozenset(node_id for node_id, node in built.items() if node.output is not None)
-            return GraphRun(succeeded, tuple(executor.errors))
+            return GraphRun(succeeded, tuple(gates.errors))
         finally:
             logger.setLevel(level)
 
 
 class _Gates:
-    """Holds each node's work back until every blocker returned. Once a work raises an `Exception`, every node still
-    held answers `None` without running. A blocker that names no node raises `KeyError`."""
+    """Holds each node's work back until every blocker returned. A work's `Exception` is caught and appended to
+    `errors`, in the order raised, and that node answers `None`; the node and every node behind it, directly or not,
+    are kept as failed or withheld. A withheld node answers `None` without running; other nodes keep waiting for their
+    blockers. A blocker that names no node raises `KeyError`."""
 
     def __init__(self, nodes: Sequence[GraphNode]) -> None:
         self._nodes = {node.id: node for node in nodes}
@@ -62,7 +64,8 @@ class _Gates:
                 self._dependents[blocker].append(node.id)
         self._turns = {node.id: asyncio.Event() for node in nodes}
         self._answers: dict[str, str | None] = {}
-        self._failed = False
+        self._withheld: set[str] = set()
+        self.errors: list[Exception] = []
 
     def reachable(self) -> set[str]:
         """The ids of the nodes whose every blocker can return: none of a cycle, none behind one."""
@@ -81,7 +84,7 @@ class _Gates:
         async def work(**_: object) -> str | None:
             if node.blockers:
                 await self._turns[node.id].wait()
-                if self._failed:
+                if node.id in self._withheld:
                     return None
             forwarded = {
                 name: self._answers[blocker]
@@ -90,11 +93,10 @@ class _Gates:
             }
             try:
                 answer = await node.work(**forwarded)
-            except Exception:
-                self._failed = True
-                for turn in self._turns.values():
-                    turn.set()
-                raise
+            except Exception as error:
+                self.errors.append(error)
+                self._withhold(node.id)
+                return None
             self._answers[node.id] = answer
             for dependent in self._dependents[node.id]:
                 if all(blocker in self._answers for blocker in self._nodes[dependent].blockers):
@@ -102,6 +104,16 @@ class _Gates:
             return answer
 
         return work
+
+    def _withhold(self, failed: str) -> None:
+        pending = [failed]
+        while pending:
+            node_id = pending.pop()
+            if node_id in self._withheld:
+                continue
+            self._withheld.add(node_id)
+            self._turns[node_id].set()
+            pending.extend(self._dependents[node_id])
 
 
 def _attended(
