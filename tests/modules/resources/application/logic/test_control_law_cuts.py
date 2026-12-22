@@ -179,6 +179,7 @@ def test_a_gap_of_more_than_two_minutes_holds_the_limit_and_restarts_the_window(
     assert (gap.agent, read(*series(*[AGENTS_FULL] * 4)).agent) == (1, 2)
     assert raises(after) == [(8, "agent", 1, 2)]
     assert read(*timed(*three, (120.0, AGENTS_FULL))).agent == 2
+    assert read(*timed(*three, (121.0, calm), *[(15.0, calm)] * 4)).agent == 1
     held = read(*timed(*FOUR_BY_FOUR, (121.0, partial(high, running=(4, 4)))))
     assert (held.agent, held.gate, cuts(held)) == (4, 4, [])
     next_high = read(*timed(*FOUR_BY_FOUR, (121.0, partial(high, running=(4, 4))), (15.0, partial(high, running=(4, 4)))))
@@ -193,6 +194,7 @@ def test_a_clock_set_back_holds_the_limit_for_one_window():
     assert [read(*eight[:count]).agent for count in range(1, 8)] == [1] * 7
     assert raises(reading) == [(8, "agent", 1, 2)]
     assert read(*eight[:4]).newest == eight[3]
+    assert read(*timed(*[(15.0, AGENTS_FULL)] * 3, (0.0, AGENTS_FULL))).agent == 2
     set_back = read(*timed(*FOUR_BY_FOUR, (-45.0, partial(high, running=(4, 4)))))
     assert (set_back.agent, set_back.gate, cuts(set_back)) == (4, 4, [])
 
