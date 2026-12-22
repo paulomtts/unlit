@@ -7,6 +7,9 @@ from unlit.modules.resources.contract import (
     LimitChanged,
     ReleaseSlot,
     ReleaseSlotResult,
+    ResourcesShown,
+    ShowResources,
+    ShowResourcesResult,
     SlotGranted,
     SlotKind,
     SlotRefused,
@@ -24,6 +27,8 @@ class _Resources(Protocol):
 
     def release(self, cmd: ReleaseSlot) -> ReleaseSlotResult: ...
 
+    def show(self, cmd: ShowResources) -> ShowResourcesResult: ...
+
 
 def _payloads(changes: tuple[LimitChanged, ...]) -> tuple[Mapping[str, object], ...]:
     return tuple(
@@ -33,7 +38,8 @@ def _payloads(changes: tuple[LimitChanged, ...]) -> tuple[Mapping[str, object], 
 
 
 class ResourcesStepSlots(StepSlots):
-    """Claims and releases slots through the resources module's controller, one command per call."""
+    """Claims and releases slots, and reads the machine's niceness for verification commands, through the resources
+    module's controller, one command per call."""
 
     def __init__(self, resources: _Resources) -> None:
         self._resources = resources
@@ -57,3 +63,13 @@ class ResourcesStepSlots(StepSlots):
     def release(self, hold: int) -> None:
         """Send one `ReleaseSlot(hold)`, whatever the hold, and answer nothing whether it was released or unknown."""
         self._resources.release(ReleaseSlot(hold=hold))
+
+    def gate_nice(self) -> int | None:
+        """Send one `ShowResources()`: a shown view's `"gate_nice"` when it is an `int` and not a `bool`; `None` for a
+        view without it (the governor off), any other value, or a refused show."""
+        match self._resources.show(ShowResources()):
+            case ResourcesShown(view=view):
+                value = view.get("gate_nice")
+                if isinstance(value, int) and not isinstance(value, bool):
+                    return value
+        return None

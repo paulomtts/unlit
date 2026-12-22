@@ -12,12 +12,18 @@ from unlit.modules.workflow.domain.slots import Seat
 
 
 class SlotWaitService:
-    """Holds a governor slot around a step's work, waiting for it while it is withheld; starts no thread."""
+    """Holds a governor slot around a step's work, waiting for it while it is withheld; starts no thread. Also answers
+    the machine's niceness for verification commands, from its slots."""
 
     def __init__(self, slots: StepSlots, notices: Notices, sleeper: Sleeper) -> None:
         self._slots = slots
         self._notices = notices
         self._sleeper = sleeper
+
+    def gate_nice(self) -> int | None:
+        """The slots' `gate_nice()` when it is above 0, else `None`: a niceness of 0 or less lowers nothing."""
+        nice = self._slots.gate_nice()
+        return nice if nice is not None and nice > 0 else None
 
     @contextmanager
     def holding(
