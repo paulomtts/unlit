@@ -9,9 +9,29 @@ DRAIN_TIMEOUT = 2.0
 """Seconds `run_captured` waits for the streams of a killed child to end before it stops reading."""
 
 
+class _MeasuredPopen(subprocess.Popen[Any]):
+    """A `Popen` reaped with `os.wait4`: `usage` is `(cpu_seconds, peak_rss_kb)` once a wait has reaped it, else `None`.
+
+    A non-blocking wait that finds it running keeps nothing. When the process was already reaped elsewhere
+    (`ChildProcessError`), its exit status is 0, as with `Popen`, and nothing is kept.
+    """
+
+    usage: tuple[float, int] | None = None
+
+    def _try_wait(self, wait_flags: int) -> tuple[int, int]:
+        try:
+            pid, status, used = os.wait4(self.pid, wait_flags)
+        except ChildProcessError:
+            return self.pid, 0
+        if pid != 0:
+            self.usage = (used.ru_utime + used.ru_stime, used.ru_maxrss)
+        return pid, status
+
+
 class ChildProcesses:
     """Child processes of this one: each started as the leader of a session of its own, waited on with a timeout, and
-    killed together with every process it started."""
+    killed together with every process it started. A child of `start`, `run_captured` or `run_measured` that a wait
+    reaps keeps what it used, read with `usage`."""
 
     def __init__(self, drain_timeout: float = DRAIN_TIMEOUT) -> None:
         self._drain_timeout = drain_timeout
@@ -31,11 +51,12 @@ class ChildProcesses:
         existing content is truncated. The child's environment is exactly `env`, or this process's own when `env` is
         `None`. The child also inherits the descriptors `pass_fds`. This process's own handles on the log and on stdin
         are closed before it returns. A missing executable raises `FileNotFoundError`, after the (empty) log is
-        created.
+        created. When a wait (`wait`, `communicate` or `kill_tree`) reaps the process, what it used can be read with
+        `usage`.
         """
         stdout_path.parent.mkdir(parents=True, exist_ok=True)
         with stdout_path.open("wb") as log, open(os.devnull, "rb") as devnull:
-            return subprocess.Popen(
+            return _MeasuredPopen(
                 argv,
                 cwd=cwd,
                 env=None if env is None else dict(env),
@@ -73,6 +94,17 @@ class ChildProcesses:
             process.kill()
         process.wait()
 
+    def usage(self, process: object) -> tuple[float, int] | None:
+        """`(cpu_seconds, peak_rss_kb)` of `process` as the wait that reaped it reported them: the user plus system CPU
+        seconds of it and of every descendant it waited for, and the peak resident memory, in KiB, of the largest single
+        one of them.
+
+        `None` when no wait recorded one: a process not started by `start`, `run_captured` or `run_measured` (any other
+        object included), one not yet reaped, one reaped only by `poll()` or by garbage collection, or one already
+        reaped elsewhere.
+        """
+        return process.usage if isinstance(process, _MeasuredPopen) else None
+
     def run_silently(self, argv: list[str], *, timeout: float) -> int:
         """Run `argv` to its end in `/`, as the leader of a new session, with no shell and stdin, stdout and stderr all
         on the null device, and return its exit code, negative when a signal ended it.
@@ -104,8 +136,22 @@ class ChildProcesses:
         timeout: float,
         on_spawn: Callable[[subprocess.Popen[str]], None] | None = None,
     ) -> tuple[int | None, str, str]:
+        """`(exit_code, stdout, stderr)`: the first three values `run_measured` answers for the same arguments, with
+        the same streams, decoding, timeout, exceptions and `on_spawn`."""
+        exit_code, stdout, stderr, _ = self.run_measured(argv, cwd=cwd, env=env, timeout=timeout, on_spawn=on_spawn)
+        return exit_code, stdout, stderr
+
+    def run_measured(
+        self,
+        argv: list[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str],
+        timeout: float,
+        on_spawn: Callable[[subprocess.Popen[str]], None] | None = None,
+    ) -> tuple[int | None, str, str, tuple[float, int] | None]:
         """Run `argv` in `cwd` as the leader of a new session, with no shell, exactly `env` as its environment and stdin
-        on the null device, and return `(exit_code, stdout, stderr)`; the exit code is negative when a signal ended it.
+        on the null device, and return `(exit_code, stdout, stderr, usage)`; the exit code is negative when a signal ended it.
 
         Both streams are read to their end as UTF-8, undecodable bytes replaced by U+FFFD, `\\r\\n` and a lone `\\r`
         read as `\\n`. When `timeout` seconds pass before the child ends and both streams close, the child is killed
@@ -116,8 +162,11 @@ class ChildProcesses:
         other exception while waiting kills the group and
         propagates. A missing executable, a non-executable file or a missing `cwd` raise the `OSError` of starting it,
         and leave no process. `on_spawn`, when given, is called with the started process before any wait.
+
+        `usage` is what `usage(process)` answers once the child is reaped, on the timeout path after it is killed: a
+        `(cpu_seconds, peak_rss_kb)` pair, or `None` when no wait recorded one.
         """
-        with subprocess.Popen(
+        with _MeasuredPopen(
             argv,
             cwd=cwd,
             env=dict(env),
@@ -135,11 +184,11 @@ class ChildProcesses:
             except subprocess.TimeoutExpired:
                 self.kill_tree(process)
                 stdout, stderr = self._drain(process)
-                return None, stdout, stderr
+                return None, stdout, stderr, self.usage(process)
             except BaseException:
                 self.kill_tree(process)
                 raise
-            return process.returncode, stdout, stderr
+            return process.returncode, stdout, stderr, self.usage(process)
 
     def _drain(self, process: subprocess.Popen[str]) -> tuple[str, str]:
         try:

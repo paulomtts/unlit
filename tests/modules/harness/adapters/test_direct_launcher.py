@@ -2,6 +2,7 @@ import inspect
 import os
 import re
 import signal
+import subprocess
 import sys
 import typing
 from collections.abc import Callable
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from unlit.infra.child_processes import ChildProcesses
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
 from unlit.modules.harness.domain.launcher import LauncherFn
 
@@ -40,6 +42,24 @@ CHILD_WITH_A_GRANDCHILD = (
     f"subprocess.Popen([sys.executable, '-c', {GRANDCHILD!r}, sys.argv[1]])\n"
     "time.sleep(30)\n"
 )
+
+SPIN = "import time\nwhile time.process_time() < 0.2:\n    pass\n"
+
+TOUCH_64_MIB_THEN_SPIN = (
+    "import time\n"
+    "block = bytearray(64 * 1024 * 1024)\n"
+    "for at in range(0, len(block), 4096):\n"
+    "    block[at] = 1\n"
+    "while time.process_time() < 0.2:\n"
+    "    pass\n"
+)
+
+WAIT_FOR_A_SPINNING_GRANDCHILD = (
+    "import subprocess, sys\n"
+    f"subprocess.run([sys.executable, '-c', {SPIN!r}], check=True)\n"
+)
+
+BOTH_STREAMS = "import sys; print('to stdout'); sys.stderr.write('to stderr\\n')"
 
 
 class Ticks:
@@ -407,3 +427,88 @@ def test_a_wait_that_raises_kills_the_tree_and_propagates(tmp_path, error):
         )
 
     assert len(processes.killed) == 1
+
+
+def test_a_finished_process_reports_its_cpu_seconds_and_peak_memory(tmp_path):
+    outcome = _launcher(Ticks(100.0, 107.5)).run_direct(
+        _python(TOUCH_64_MIB_THEN_SPIN), cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log"
+    )
+
+    assert (outcome.exit_code, isinstance(outcome.usage, ResourceUse)) == (0, True)
+    assert outcome.usage.cpu_seconds >= 0.1
+    assert outcome.usage.peak_rss_kb >= 60000
+    assert outcome.usage.wall_seconds == outcome.duration == 7.5
+
+
+def test_a_process_killed_at_its_timeout_still_has_an_outcome(tmp_path):
+    fifo = _fifo(tmp_path)
+    spawned: list = []
+
+    outcome = _launcher(Ticks(5.0, 5.25)).run_direct(
+        _python(PRINT_THEN_SIGNAL_THEN_SLEEP, str(fifo)),
+        cwd=tmp_path, timeout=0.1, stdout_path=tmp_path / "stdout.log", on_spawn=_read_the_ready_byte(fifo, spawned),
+    )
+
+    assert (outcome.timed_out, outcome.exit_code, spawned[0].returncode) == (True, None, -signal.SIGKILL)
+    assert outcome.usage is None or isinstance(outcome.usage, ResourceUse)
+
+
+def test_the_usage_counts_a_grandchild_the_child_waited_for(tmp_path):
+    outcome = _launcher().run_direct(
+        _python(WAIT_FOR_A_SPINNING_GRANDCHILD), cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log"
+    )
+
+    assert (outcome.exit_code, outcome.usage is not None) == (0, True)
+    assert outcome.usage.cpu_seconds >= 0.1
+
+
+def test_a_process_reaped_without_the_hook_has_no_usage(tmp_path):
+    processes = ChildProcesses()
+    plain = subprocess.Popen(_python("pass"), stdout=subprocess.DEVNULL)
+    plain.wait()
+    polled = processes.start(_python("pass"), cwd=tmp_path, stdout_path=tmp_path / "polled.log")
+    os.waitid(os.P_PID, polled.pid, os.WEXITED | os.WNOWAIT)
+    polled.poll()
+    running = processes.start(_python("import time; time.sleep(30)"), cwd=tmp_path, stdout_path=tmp_path / "running.log")
+    try:
+        assert [processes.usage(each) for each in (plain, polled, running, RecordingProcess(1))] == [None] * 4
+        assert polled.returncode == 0
+    finally:
+        processes.kill_tree(running)
+
+
+def test_a_child_reaped_elsewhere_exits_zero_with_no_usage(tmp_path):
+    processes = ChildProcesses()
+    previous = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    try:
+        process = processes.start(_python("raise SystemExit(3)"), cwd=tmp_path, stdout_path=tmp_path / "stdout.log")
+        exit_code = process.wait()
+    finally:
+        signal.signal(signal.SIGCHLD, previous)
+
+    assert (exit_code, processes.usage(process)) == (0, None)
+
+
+def test_run_measured_reports_the_usage_with_the_captured_streams(tmp_path):
+    processes = ChildProcesses()
+
+    exit_code, stdout, stderr, usage = processes.run_measured(_python(BOTH_STREAMS), cwd=tmp_path, env={}, timeout=30.0)
+
+    assert (exit_code, stdout, stderr) == (0, "to stdout\n", "to stderr\n")
+    assert usage is not None and usage[0] >= 0.0 and usage[1] > 0
+    assert processes.run_captured(_python(BOTH_STREAMS), cwd=tmp_path, env={}, timeout=30.0) == (
+        0, "to stdout\n", "to stderr\n",
+    )
+
+
+def test_run_measured_still_reports_a_usage_after_a_timeout(tmp_path):
+    fifo = _fifo(tmp_path)
+    spawned: list = []
+
+    exit_code, stdout, _, usage = ChildProcesses().run_measured(
+        _python(PRINT_THEN_SIGNAL_THEN_SLEEP, str(fifo)), cwd=tmp_path, env={}, timeout=0.1,
+        on_spawn=_read_the_ready_byte(fifo, spawned),
+    )
+
+    assert (exit_code, stdout, spawned[0].returncode) == (None, "before the sleep\n", -signal.SIGKILL)
+    assert isinstance(usage, tuple)
