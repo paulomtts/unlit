@@ -697,7 +697,7 @@ def _workflow(
     def steps(settings: StepSettings) -> StepRunnerService:
         return StepRunnerService(
             journal=ports.journal, attempts=attempts, gates=gates, clock=clock, settings=settings,
-            cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled,
         )
 
     walk = WalkService(

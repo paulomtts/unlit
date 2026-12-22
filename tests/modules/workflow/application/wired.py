@@ -253,7 +253,8 @@ def walk_service(w: Wired) -> WalkService:
     """The walk service as `bootstrap/` builds it, over `w`'s workflow ports, its edge fakes and `declared_parts(w)`:
     it walks a subtask in a run held by `running(w)` as `w.workflow` does, but raises what the controller turns into
     results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled;
-    its agent runners hold their slots through a `SlotWaitService` over `w`'s slots port, journal and sleeper."""
+    its agent runners and its step runners hold their slots through one `SlotWaitService` over `w`'s slots port,
+    journal and sleeper."""
     ports, fakes = w.app.ports.workflow, w.fakes
     parts = declared_parts(w)
     attempts = AttemptService(ports.dispatch_files)
@@ -273,7 +274,9 @@ def walk_service(w: Wired) -> WalkService:
         )
 
     def steps(settings: StepSettings) -> StepRunnerService:
-        return StepRunnerService(journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings)
+        return StepRunnerService(
+            journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings, slots=slot_wait
+        )
 
     return WalkService(
         engine=ports.engine, workflows=parts.service, worktree=parts.worktree, files=ports.files,
