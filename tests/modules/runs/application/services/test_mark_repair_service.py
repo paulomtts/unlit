@@ -30,12 +30,15 @@ def the_run(w: Wired, last: str = "started") -> Run:
     return a_run([a_story_run(w.ids["1"], [a_subtask_run(w.ids["11"], "done"), a_subtask_run(w.ids["12"], last)])])
 
 
-def warnings_of(w: Wired) -> list[tuple[str, str | None, str]]:
+def warnings_of(w: Wired) -> list[tuple[str, str | None, str | None, str]]:
     with w.app.run_store.connect() as connection:
         rows = connection.execute(
-            "SELECT card_id, payload FROM events WHERE kind = 'warning' ORDER BY seq",
+            "SELECT story_id, card_id, payload FROM events WHERE kind = 'warning' ORDER BY seq",
         ).fetchall()
-    return [(json.loads(row["payload"])["code"], row["card_id"], json.loads(row["payload"])["text"]) for row in rows]
+    return [
+        (json.loads(row["payload"])["code"], row["story_id"], row["card_id"], json.loads(row["payload"])["text"])
+        for row in rows
+    ]
 
 
 def a_board(cards: list[CardSeed], run_of: Callable[[Wired], Run]) -> Wired:
@@ -63,7 +66,7 @@ def test_a_missed_done_mark_is_written_rolled_up_and_recorded():
 
     warning = f"re-applied the mark 'done' on {w.ids['12']}: the board said 'in_progress'"
     assert (answered, w.statuses(), warnings_of(w)) == (
-        [warning], {"1": "done", "11": "done", "12": "done"}, [("mark_repaired", w.ids["12"], warning)],
+        [warning], {"1": "done", "11": "done", "12": "done"}, [("mark_repaired", w.ids["1"], w.ids["12"], warning)],
     )
 
 
@@ -76,7 +79,7 @@ def test_a_second_repair_writes_nothing():
         first = repair.repair(w.ids["1"], [w.ids["11"], w.ids["12"]], REPO, run_id=run_id)
         second = repair.repair(w.ids["1"], [w.ids["11"], w.ids["12"]], REPO, run_id=run_id)
 
-    assert (len(first), second, w.statuses(), [code for code, _, _ in warnings_of(w)]) == (
+    assert (len(first), second, w.statuses(), [code for code, _, _, _ in warnings_of(w)]) == (
         1, [], {"1": "done", "11": "done", "12": "done"}, ["mark_repaired"],
     )
 
@@ -90,7 +93,7 @@ def test_a_board_that_refuses_again_is_a_warning():
         answered = repair.repair(w.ids["A16"], [w.ids["S"]], REPO, run_id=run_id)
 
     warning = f"could not re-apply the mark 'done' on {w.ids['S']}: exceeded maximum ancestry depth"
-    assert (answered, warnings_of(w)) == ([warning], [("mark_not_repaired", w.ids["S"], warning)])
+    assert (answered, warnings_of(w)) == ([warning], [("mark_not_repaired", w.ids["A16"], w.ids["S"], warning)])
 
 
 def test_a_repair_with_no_run_held_still_writes_and_warns():
