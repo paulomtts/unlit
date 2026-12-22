@@ -429,6 +429,26 @@ def test_an_escalation_leaves_the_running_lane_to_finish_and_its_dependent_pendi
     assert (stop.triggered, stop.primary) == (False, None)
 
 
+def test_a_lane_waiting_for_a_slot_when_a_sibling_escalates_gets_the_slot_and_runs():
+    w = a_board(a_milestone("M", {"F": ["f1"], "N": ["n1"]}))
+    slots = CountingSlots(1)
+    stop = StopSignal()
+
+    def f1() -> None:
+        assert slots.someone_waits.wait(HANG_GUARD)
+
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds={"f1": f1}, plays={"f1": BLOCKED}, slots=slots)
+
+        outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3, slots=slots))
+
+    assert outcomes == [lane_blocked(w, "F", "f1"), lane_done(w, "N", "n1")]
+    assert playing.driven == ["f1", "n1"]
+    assert stored(w, lanes) == {"F": "escalated", "f1": "escalated", "N": "done", "n1": "done"}
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert (slots.acquired, slots.held, slots.waiting) == (2, 0, 0)
+
+
 @pytest.mark.parametrize("answer, primary, requested", [
     pytest.param(lambda stop: stop.trigger(GHOST), GHOST, None, id="a lane error"),
     pytest.param(lambda stop: stop.request("pause"), None, "pause", id="a pause"),
