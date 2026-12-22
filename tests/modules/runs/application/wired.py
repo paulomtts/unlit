@@ -41,6 +41,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
     IntegrationFactory,
     MilestoneEngineService,
@@ -232,7 +233,7 @@ class Wired:
         bases = BasesService(ports.steps, ports.walker(run), ports.records)
         return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
-            StoryRecorderService, poster,
+            StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
         )
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:

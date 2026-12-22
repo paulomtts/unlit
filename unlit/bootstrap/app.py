@@ -114,6 +114,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
@@ -717,7 +718,7 @@ def _runs(
         bases = BasesService(ports.steps, ports.walker(run), ports.records)
         lane = LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), drivers(run),
-            StoryRecorderService, poster,
+            StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
         )
         return SuperviseService(ports.graph, lane)
 
