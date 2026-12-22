@@ -212,3 +212,10 @@ def test_a_new_ring_on_an_existing_file_keeps_its_bytes(tmp_path: Path):
 
     assert ring(path).read() == _with(1, 2)
 
+
+def test_a_new_ring_on_an_empty_file_makes_it_zeros(tmp_path: Path):
+    path = _path(tmp_path)
+    path.parent.mkdir()
+    path.touch()
+
+    assert ring(path).read() == bytes(SIZE)
