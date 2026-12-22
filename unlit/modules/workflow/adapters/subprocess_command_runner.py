@@ -27,7 +27,8 @@ class _TreeKill:
 
 class SubprocessCommandRunner:
     """Runs a verification command as a real child process in a session of its own, under a copy of `environment` (the
-    parent environment every child is given), for at most `timeout` seconds, and measures its wall seconds with `monotonic`."""
+    parent environment every child is given), for at most `timeout` seconds, and measures its wall seconds with
+    `monotonic`."""
 
     def __init__(
         self,
