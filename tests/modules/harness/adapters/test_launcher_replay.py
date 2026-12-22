@@ -238,7 +238,7 @@ def test_an_isolated_run_answers_what_am_recorded(tmp_path, case: Case):
 
     if case.raised is None:
         expected = _expected_outcome(case, folder)
-        assert (_without_usage(run()), processes.started) == (expected, [expected.argv])
+        assert (run(), processes.started) == (expected, [expected.argv])
         assert len(processes.killed) == (1 if expected.timed_out else 0)
     else:
         with pytest.raises(ValueError, match=f"^{re.escape(case.raised['message'])}$") as raised:
