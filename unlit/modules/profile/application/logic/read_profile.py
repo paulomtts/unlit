@@ -21,17 +21,18 @@ _Flow = tuple[str, Mapping[str, object]]
 
 
 def read_profile(document: Mapping[str, object]) -> Profile:
-    """The profile `document` states, every key it leaves out taking its default. Refuses with `ProfileInvalid`, naming
+    """The profile `document` states, every key it leaves out taking its default, the three keys of resources being
+    `None` when left out. Refuses with `ProfileInvalid`, naming
     every problem at once, when the document holds a key the profile does not have, a table that is not one, a value its
     setting does not accept, a time limit under a name that is not a phase, a flow under a name that is not a flow name
     or is the engine's own workflow, a flow that writes both steps and remove, or a step's prompt that is not a path or
     not a relative path with no '..' part. The problems come in this order: the unknown top-level keys, in the
-    document's order; then, for each of the tables run, verify, harness, docs, check in that order, that it is not a
-    table or its unknown keys, in the document's order; then that workflow is not a table, or, for each flow in the
+    document's order; then, for each of the tables run, verify, harness, docs, check, resources in that order, that it
+    is not a table or its unknown keys, in the document's order; then that workflow is not a table, or, for each flow in the
     document's order, that its name is refused, that it is not a table or its unknown keys, a table refused being
-    neither read nor reported further; then the values, in the order of the keys of the profile, those of
-    harness.timeouts being first the names that are not phases and then the values of the phases, both in the
-    document's order; then, flow by flow in the document's order, the values of steps, remove, verify and step, that
+    neither read nor reported further; then the values, in the order of the keys of the profile, so those of resources
+    after check.protected, those of harness.timeouts being first the names that are not phases and then the values of the
+    phases, both in the document's order; then, flow by flow in the document's order, the values of steps, remove, verify and step, that
     steps and remove are both written, and the prompts of its step tables in their order. Each flow is handed on as
     `{"name": <flow>}` followed by the keys the file wrote, each the value it held; nothing of a step table but its
     prompt is judged."""
@@ -40,6 +41,7 @@ def read_profile(document: Mapping[str, object]) -> Profile:
     harness, harness_table = _table(document, "harness")
     docs, docs_table = _table(document, "docs")
     check, check_table = _table(document, "check")
+    resources, resources_table = _table(document, "resources")
     flows, flows_table = _workflow(document)
     version, version_problems = _value(document, "version")
     base_branch, base_branch_problems = _value(run, "run.base_branch")
@@ -53,13 +55,16 @@ def read_profile(document: Mapping[str, object]) -> Profile:
     checkers, checkers_problems = _value(check, "check.commands")
     max_fixes, max_fixes_problems = _value(check, "check.max_fixes")
     protected, protected_problems = _value(check, "check.protected")
+    agents_max, agents_max_problems = _value(resources, "resources.agents_max")
+    gates_max, gates_max_problems = _value(resources, "resources.gates_max")
+    gate_nice, gate_nice_problems = _value(resources, "resources.gate_nice")
     read = tuple(_flow(name, table) for name, table in flows)
     problems = (
         *_unknown(document, _TOP, ""), *run_table, *verify_table, *harness_table, *docs_table, *check_table,
-        *flows_table,
+        *resources_table, *flows_table,
         *version_problems, *base_branch_problems, *max_concurrent_problems, *isolation_problems, *commands_problems,
         *timeout_problems, *timeouts_problems, *specs_problems, *plans_problems, *checkers_problems,
-        *max_fixes_problems, *protected_problems,
+        *max_fixes_problems, *protected_problems, *agents_max_problems, *gates_max_problems, *gate_nice_problems,
         *(problem for _, flow_problems in read for problem in flow_problems),
     )
     if problems:
@@ -68,6 +73,7 @@ def read_profile(document: Mapping[str, object]) -> Profile:
         version=version, base_branch=base_branch, max_concurrent=max_concurrent, isolation=isolation,
         verify_commands=tuple(commands), harness_timeout=timeout, harness_timeouts=timeouts, specs_dir=specs, plans_dir=plans,
         check_commands=tuple(checkers), check_max_fixes=max_fixes, check_protected=tuple(protected),
+        agents_max=agents_max, gates_max=gates_max, gate_nice=gate_nice,
         flows=tuple(flow for flow, _ in read),
     )
 
