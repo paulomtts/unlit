@@ -1,6 +1,7 @@
 """Unit: the adapter half of verify's seam replay. The `run_command` cases run through `SubprocessCommandRunner`, and
 every real command the `run_suite` replay answers from `RUNS` is run for real, to prove `RUNS` says what it gives."""
 
+import dataclasses
 import os
 import shlex
 import sys
@@ -46,5 +47,7 @@ def test_each_recorded_command_runs_as_the_suite_replay_says(command: str, run: 
     runner = SubprocessCommandRunner(ChildProcesses(), STALE_PARENT, LocalFiles())
     result = runner.run([expand(word, masks) for word in shlex.split(command)], str(cwd), run.overlay)
     written = {str(path): path.read_text(encoding="utf-8") for path in folder.rglob("*") if path.is_file()}
-    assert result == CommandResult(run.exit_code, expand(run.stdout, masks), expand(run.stderr, masks))
+    assert dataclasses.replace(result, usage=None) == CommandResult(
+        run.exit_code, expand(run.stdout, masks), expand(run.stderr, masks)
+    )
     assert written == expand(run.writes, masks)
