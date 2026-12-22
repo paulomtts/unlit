@@ -211,7 +211,8 @@ def test_a_task_run_goes_to_the_task_resume_and_a_milestone_run_to_the_milestone
     pytest.param(a_task_resume, {"verify": ["x"]}, {"commands": ("",)}, ([""], False),
                  [KEPT_OLD, "verification: replaced in run record: ['x']"], id="task-empty-string"),
     pytest.param(a_milestone_resume, {"verify": ["x"]}, {"commands": ("",)}, ([""], False),
-                 ["verification: replaced in run record: ['x']"], id="milestone-empty-string"),
+                 ["re-applied the mark 'in_progress' on {C}: the board said 'todo'",
+                  "verification: replaced in run record: ['x']"], id="milestone-empty-string"),
     pytest.param(a_task_resume, {}, {"allow_no_verification": True}, ([], True), [], id="task-opt-out-widens"),
     pytest.param(a_milestone_resume, {}, {"allow_no_verification": True}, ([], True), [],
                  id="milestone-opt-out-widens"),
@@ -227,7 +228,9 @@ def test_the_recorded_suite_and_opt_out_are_used_and_a_passed_one_replaces_them(
     payload = resumed(w, **given)
 
     config = stored(w).config
-    assert ((config.verify, config.allow_no_verification), payload["warnings"]) == (recorded_suite, warnings)
+    assert ((config.verify, config.allow_no_verification), payload["warnings"]) == (
+        recorded_suite, [warning.replace("{C}", w.ids["C"]) for warning in warnings],
+    )
 
 
 def test_the_trailing_warnings_follow_a_milestone_report_s_own():

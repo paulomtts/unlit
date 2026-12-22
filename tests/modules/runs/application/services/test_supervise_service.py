@@ -383,44 +383,77 @@ def test_an_escalation_in_one_sharing_call_leaves_the_other_its_slots():
     assert x_outcomes == [lane_blocked(w, "X", "x1")]
     assert y_outcomes == [lane_done(w, "A", "a1"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1")]
     assert (stored(w, x_lanes)["X"], stored(w, y_lanes)["C"]) == ("escalated", "done")
-    assert (x_stop.primary, y_stop.triggered, y_stop.primary) == (w.ids["X"], False, None)
+    assert (x_stop.triggered, x_stop.primary, y_stop.triggered, y_stop.primary) == (False, None, False, None)
     assert (slots.peak, slots.held) == (2, 0)
 
 
-def test_an_escalation_parks_the_running_lane_and_its_dependent_stays_pending():
+def signaling_a_comment_on(w: Wired, card: str, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """An event set when the board of `w` is about to take its first comment on `card`, which a lane posts only after
+    it recorded what the comment tells."""
+    commented = threading.Event()
+    board = w.app.ports.runs.board
+    real = board.comment_add
+
+    def comment_add(card_id: str, *args: Any, **kwargs: Any) -> Any:
+        if card_id == card:
+            commented.set()
+        return real(card_id, *args, **kwargs)
+
+    monkeypatch.setattr(board, "comment_add", comment_add)
+    return commented
+
+
+def test_an_escalation_leaves_the_running_lane_to_finish_and_its_dependent_pending(monkeypatch):
     w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1", "b2"], "C": ["c1"]}, blocked_by={"C": ["A"]}))
     b_running = threading.Event()
-    agent = Parking()
+    a_commented = signaling_a_comment_on(w, w.ids["a1"], monkeypatch)
     stop = StopSignal()
 
-    def b1() -> None:
-        stop.register(agent)
-        b_running.set()
-        assert agent.paused.wait(HANG_GUARD)
-
     with recorded(w, "M") as lanes:
-        playing = agents(w, lanes, holds={"a1": waits(b_running), "b1": b1}, plays={"a1": BLOCKED})
+        playing = agents(
+            w, lanes, holds={"a1": waits(b_running), "b1": b_running.set, "b2": waits(a_commented)},
+            plays={"a1": BLOCKED},
+        )
 
         outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3))
 
     assert outcomes == [
         lane_blocked(w, "A", "a1"),
-        LaneOutcome(kind="stopped", story=w.ids["B"], level=0, subtask=w.ids["b1"], before_phase="mark_in_progress"),
+        lane_done(w, "B", "b1", "b2"),
         LaneOutcome(kind="pending", story=w.ids["C"], level=1),
     ]
-    assert sorted(playing.driven) == ["a1", "b1"]
+    assert sorted(playing.driven) == ["a1", "b1", "b2"]
     assert stored(w, lanes) == {
-        "A": "escalated", "a1": "escalated", "B": "stopped", "b1": "stopped", "b2": "pending", "C": "pending",
-        "c1": "pending",
+        "A": "escalated", "a1": "escalated", "B": "done", "b1": "done", "b2": "done", "C": "pending", "c1": "pending",
     }
-    assert (stop.triggered, stop.primary) == (True, w.ids["A"])
+    assert (stop.triggered, stop.primary) == (False, None)
 
 
-@pytest.mark.parametrize("answer, plays, primary, requested", [
-    pytest.param(lambda stop: None, {"f1": BLOCKED}, "F", None, id="an escalation"),
-    pytest.param(lambda stop: stop.request("pause"), {}, None, "pause", id="a pause"),
+def test_a_lane_waiting_for_a_slot_when_a_sibling_escalates_gets_the_slot_and_runs():
+    w = a_board(a_milestone("M", {"F": ["f1"], "N": ["n1"]}))
+    slots = CountingSlots(1)
+    stop = StopSignal()
+
+    def f1() -> None:
+        assert slots.someone_waits.wait(HANG_GUARD)
+
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds={"f1": f1}, plays={"f1": BLOCKED}, slots=slots)
+
+        outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3, slots=slots))
+
+    assert outcomes == [lane_blocked(w, "F", "f1"), lane_done(w, "N", "n1")]
+    assert playing.driven == ["f1", "n1"]
+    assert stored(w, lanes) == {"F": "escalated", "f1": "escalated", "N": "done", "n1": "done"}
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert (slots.acquired, slots.held, slots.waiting) == (2, 0, 0)
+
+
+@pytest.mark.parametrize("answer, primary, requested", [
+    pytest.param(lambda stop: stop.trigger(GHOST), GHOST, None, id="a lane error"),
+    pytest.param(lambda stop: stop.request("pause"), None, "pause", id="a pause"),
 ])
-def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, plays, primary, requested):
+def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, primary, requested):
     w = a_board(a_milestone("M", {"F": ["f1"], "N": ["n1"], "Q": ["q1"]}))
     slots = CountingSlots(2)
     second_running = threading.Event()
@@ -438,22 +471,25 @@ def test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped(answer, play
         assert agent.paused.wait(HANG_GUARD)
 
     with recorded(w, "M") as lanes:
-        playing = agents(w, lanes, holds={"f1": f1, "n1": n1}, plays=plays, slots=slots)
+        playing = agents(w, lanes, holds={"f1": f1, "n1": n1}, slots=slots)
 
         outcomes = asyncio.run(lanes.supervise(stop, max_concurrent=3, slots=slots))
 
     parked = [
-        LaneOutcome(kind="stopped", story=w.ids[story], level=0, subtask=w.ids[subtask], before_phase="mark_in_progress")
+        LaneOutcome(
+            kind="stopped", story=w.ids[story], level=0, subtask=w.ids[subtask], before_phase="mark_in_progress",
+            warnings=(f"re-applied the mark 'in_progress' on {w.ids[subtask]}: the board said 'todo'",),
+        )
         for story, subtask in (("F", "f1"), ("N", "n1"))
     ]
     assert outcomes == [
-        parked[0] if primary is None else lane_blocked(w, "F", "f1"),
+        parked[0],
         parked[1],
         LaneOutcome(kind="stopped", story=w.ids["Q"], level=0, subtask=w.ids["q1"], before_phase=None),
     ]
     assert sorted(playing.driven) == ["f1", "n1"]
     assert (stored(w, lanes)["Q"], stored(w, lanes)["q1"]) == ("stopped", "pending")
-    assert (stop.triggered, stop.primary, stop.requested) == (True, primary and w.ids[primary], requested)
+    assert (stop.triggered, stop.primary, stop.requested) == (True, primary, requested)
     assert (slots.acquired, slots.held, slots.waiting) == (2, 0, 0)
 
 
@@ -700,7 +736,7 @@ def test_a_failed_blocker_leaves_the_stories_behind_it_pending_and_builds_no_bas
     assert playing.driven == ["a1"]
     assert (branch_exists(lanes.plan.tips[w.ids["A"]]), branch_exists(base)) == (True, False)
     assert not worktree_for(REPO, base).exists()
-    assert stop.primary == w.ids["A"]
+    assert (stop.triggered, stop.primary) == (False, None)
 
 
 def test_a_merged_story_runs_after_every_blocker_and_its_dependent_after_it():

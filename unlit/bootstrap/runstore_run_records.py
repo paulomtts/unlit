@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Protocol, cast
@@ -40,6 +40,7 @@ from unlit.modules.runstore.contract import (
     LocateRepoResult,
     ReadRefused,
     RecordAttempt,
+    RecordNotice,
     RecordRefused,
     RecordRowResult,
     RecordRun,
@@ -99,6 +100,8 @@ class _Runstore(Protocol):
 
     def record_attempt(self, cmd: RecordAttempt) -> RecordRowResult: ...
 
+    def record_notice(self, cmd: RecordNotice) -> RecordRowResult: ...
+
     def show_checkpoint(self, cmd: ShowCheckpoint) -> ShowCheckpointResult: ...
 
     def load_run(self, cmd: LoadRun) -> LoadRunResult: ...
@@ -118,7 +121,8 @@ class _Runstore(Protocol):
 class RunstoreRunRecords:
     """`RunRecords` over the `runstore` module's controller, called in-process. The records are those of the repository
     the last `locate` answered; a call that needs a repository before any `locate` raises
-    `RecordsRefusedError("RepoDirError", ...)` with nothing sent. `LeaseLostError` crosses unchanged."""
+    `RecordsRefusedError("RepoDirError", ...)` with nothing sent. A store refusal of `record_notice` is dropped; every
+    other write's raises `RecordsRefusedError`. `LeaseLostError` crosses unchanged."""
 
     def __init__(self, runstore: _Runstore) -> None:
         self._runstore = runstore
@@ -203,6 +207,11 @@ class RunstoreRunRecords:
         _written(self._runstore.record_attempt(
             RecordAttempt(story_id, subtask_id, phase_name, attempt.model_dump(mode="json"))
         ))
+
+    def record_notice(
+        self, kind: str, payload: Mapping[str, object], *, story_id: str | None = None, card_id: str | None = None,
+    ) -> None:
+        self._runstore.record_notice(RecordNotice(kind, dict(payload), story_id, card_id))
 
     def load_run(self, run_id: str) -> Run | None:
         match self._runstore.load_run(LoadRun(self._located(), run_id)):
