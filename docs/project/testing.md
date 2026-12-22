@@ -12,7 +12,7 @@ How the system is tested: which kind of test each part admits, where a test is p
   - [[#3.3 rendering]]
   - [[#3.4 git]]
   - [[#3.5 acceptance]]
-  - [[#3.6 scenario]]
+  - [[#3.6 scenario (deleted)]]
   - [[#3.7 soak]]
   - [[#3.8 guard]]
 - [[#4. Examples]]
@@ -39,7 +39,6 @@ How the system is tested: which kind of test each part admits, where a test is p
 | rendering | `cli/` | what the terminal output shows for each `Result`; never a business outcome | a fake controller, injected; the real controller's class only as a type, never called |
 | git | the adapters that drive git | the code that drives git does to a real repository what it should: worktrees, branches, merges, commits | real `git`, only in a repository the test builds in `tmp_path`; nothing else outside the process |
 | acceptance | a command, through `bootstrap/` | a whole command works through the real wiring: arguments in, output and exit code out | the app built by `bootstrap/`; a temporary folder for every path a command reads or writes |
-| scenario | a run, through `bootstrap/` | a whole run works through the real wiring, over real git and the real board, with a scripted stand-in for the agent | the app built by `bootstrap/`; real `git` and the real board in `tmp_path`; a scripted stand-in executable for the agent, started as a child process; nothing outside `tmp_path` |
 | soak | an adapter or the wiring, under repetition | the code holds up under long or repeated use, with no contention and no leak | real threads and child processes, and real files, git and board in `tmp_path`; nothing outside `tmp_path` |
 | guard | the source tree | a rule of the architecture holds | `tests/architecture/` |
 
@@ -54,8 +53,7 @@ How the system is tested: which kind of test each part admits, where a test is p
 
 The commands that run the tiers appear here and nowhere else.
 
-- unit, integration, rendering, acceptance, git, guard: `uv run pytest -q -n 4`, which runs the suite on four `pytest-xdist` workers; it does not collect `tests/scenario/` or `tests/soak/`
-- scenario: `uv run pytest tests/scenario -q`, its own CI job, on pull requests into `main`
+- unit, integration, rendering, acceptance, git, guard: `uv run pytest -q -n 4`, which runs the suite on four `pytest-xdist` workers; it does not collect `tests/soak/`
 - soak: `uv run pytest tests/soak -q`
 
 The suite has a time budget: the gate command above stays under 300 s on the maintainer's machine, so it can gate every card. Measured on 2026-12-16, with every test over real code and fakes only at the edges, and the temporary folder in memory (a `tmpfs`; with it on disk, SQLite's writes make the suite many times slower): 15387 tests in 288 s, run on four `pytest-xdist` workers (`-n 4`). If the budget is missed, the levers, in order: fewer `git` processes per runs test (seed refs with `git update-ref` in the template repository); a disk or database fake at the `infra/` client where a profile shows the cost; more `pytest-xdist` workers than four, where the machine has the cores.
@@ -86,22 +84,21 @@ A test imports only what the part its folder mirrors may import (architecture.md
 ### 3.4 git
 
 > [!TIP]
-> **Litmus test.** Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If it hands the adapter a stub in place of git, it is a unit test. If it asserts a business rule of a domain value rather than what the repository holds, it is a unit test. If it runs a command through `bootstrap/`, it is an acceptance test. If an agent runs as well, it is a scenario test.
+> **Litmus test.** Does it run the real `git` in a repository it builds in a temporary folder, call one adapter that drives git, and assert what the repository holds afterwards (branches, worktrees, commits, files)? If yes, it is a git test. If it hands the adapter a stub in place of git, it is a unit test. If it asserts a business rule of a domain value rather than what the repository holds, it is a unit test. If it runs a command through `bootstrap/`, it is an acceptance test.
 
 ### 3.5 acceptance
 
 > [!TIP]
 > **Litmus test.** Does it build the app with `bootstrap/`, run one command with its arguments, and assert the parsed output and the exit code? If yes, it is an acceptance test. If it injects a fake controller, it is a rendering test. If it calls a controller directly, it is an integration test.
 
-### 3.6 scenario
+### 3.6 scenario (deleted)
 
-> [!TIP]
-> **Litmus test.** Does it build the app with `bootstrap/`, run cards over a real git repository and the real board with a scripted executable standing in for the agent, and assert what the run left behind (its events, its final statuses, the board, the repository)? If yes, it is a scenario test. If it runs one command with no agent and asserts only the envelope and the exit code, it is an acceptance test. If it repeats or lengthens the work to look for contention or leaks, it is a soak test.
+The scenario tier, `tests/scenario/`, replayed the recordings of the pinned `am` engine through the real wiring, with a scripted stand-in for the agent. Milestone M11 deleted it, with its CI job `scenario` and its pytest and `xarch` settings, on 2026-12-22. The `am` recordings stay as data in `tests/recordings/`, as `am` made them, and are never edited; the runstore, seam and git tests read them. The stand-in agent, `fake_claude.py`, and its tests live in `tests/acceptance/`, beside the acceptance tests that start it. The other sections keep their numbers.
 
 ### 3.7 soak
 
 > [!TIP]
-> **Litmus test.** Does it run the same work many times or for a long time, from several threads or processes at once, to look for a race, a lock held too long, or a resource that is not given back? If yes, it is a soak test. If one pass proves what it asserts, it is a git, scenario or acceptance test.
+> **Litmus test.** Does it run the same work many times or for a long time, from several threads or processes at once, to look for a race, a lock held too long, or a resource that is not given back? If yes, it is a soak test. If one pass proves what it asserts, it is a git or acceptance test.
 
 ### 3.8 guard
 
@@ -185,7 +182,6 @@ def test_the_architecture_holds():
 | rendering | command or page | a table of the `Result` and what is shown, a row for every variant it shows |
 | git | adapter that drives git | a table of the repository's starting state, the call and what the repository holds afterwards, a row for every success and every failure git reports |
 | acceptance | command group | a table of arguments and the expected envelope and exit code, a row for every success and every failure the command reports |
-| scenario | scenario family | a table of the run's setup (the cards, the stand-in's script) and what it must leave behind, a row for every way a run ends |
 | soak | resource under test | a table of the number of workers and repetitions and the invariant that must hold at the end (no lost write, one winner, nothing left behind) |
 | guard | project, since one test runs every guard | the guards of section 9 |
 
@@ -270,7 +266,6 @@ A test builds the state it needs, so the reader sees all of it: in an integratio
 | rendering | none: the `result` column is what the fake controller returns |
 | git | repositories built by the test in `tmp_path`, and the module's domain values built by the test to hand to the adapter; never the repository's own files |
 | acceptance | files written into `tmp_path` by the test; never the repository's own files |
-| scenario | repositories, boards and scripts written into `tmp_path` by the test; never the repository's own files |
 | soak | built by the test in `tmp_path`; never shared with another test |
 | guard | none |
 
