@@ -167,6 +167,10 @@ def test_a_release_frees_the_file_for_the_next_claim(tmp_path: Path):
     assert (first.release(hold), first.release(999), first.held("agent")) == (False, False, 0)
     assert (_is_held(agent / "1.lock"), second.held("agent")) == (True, 1)
 
+    renewed, _ = first.claim("agent", 4, _yes)
+    assert (renewed is not None and renewed > 0, renewed != hold, first.release(hold)) == (True, True, False)
+    assert (first.held("agent"), _is_held(agent / "2.lock")) == (1, True)
+
 
 def test_a_gate_lock_held_elsewhere_means_try_again(tmp_path: Path):
     agent = tmp_path / "slots" / "agent"
