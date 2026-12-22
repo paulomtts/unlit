@@ -22,7 +22,9 @@ others: `xarch` holds where a test lives and what it imports; domain-correctness
 engine's state stays true; parity asks whether `unlit` does what `am` did. This axis asks whether each test proves
 something, once, at the right tier, over real code.
 
-`tests/scenario/` is frozen: it is never edited, so a finding there is reported, not fixed.
+The recordings in `tests/recordings/` are `am`'s and are never edited, so a finding against a recording is reported,
+not fixed; a finding against a test that reads one is fixed in the test. The scenario tier (`tests/scenario/`) was
+deleted by milestone M11.
 
 How to read a finding here: a suspected finding is confirmed by a stated procedure (a test read or run, a production
 change made and undone, a stand-in traced to the port it fills), never by impression. A suspicion that a test or a map row
@@ -153,7 +155,7 @@ commit body, `fake-only`), never kept alive by a new fake.
 
 **Not a finding:** the edge fakes and `Mock(spec=Reexec)`; the `claude` stand-ins of `tests/acceptance/`; the
 controller a `tests/cli/` test injects (the rendering tier's stand-in); a unit test of an adapter that stubs another
-module's controller or its own `infra/` client; `tests/scenario/` and `tests/soak/`.
+module's controller or its own `infra/` client; `tests/soak/`.
 
 **Example:** `examples.md`, section TQ4 fake-not-an-edge.
 
