@@ -23,8 +23,8 @@ class FlockSlotFiles(SlotFiles):
     threads at once. A child forked from this process holds none of its slots and knows none of its holds."""
 
     def __init__(self, folder: Path, flocks: FlockFiles) -> None:
-        """Takes no lock, opens nothing and creates no folder; registers the process's at-fork hook once, however many
-        instances are built."""
+        """Takes no lock, opens nothing and creates no folder; the instance is watched by the process's one at-fork
+        hook."""
         self._folder = folder
         self._flocks = flocks
         self._lock = threading.Lock()
@@ -153,19 +153,15 @@ def _highest(folder: Path) -> int:
 
 
 _INSTANCES: "weakref.WeakSet[FlockSlotFiles]" = weakref.WeakSet()
-_WATCHING = threading.Lock()
-_hooked = False
 
 
 def _watch(files: FlockSlotFiles) -> None:
-    global _hooked
-    with _WATCHING:
-        if not _hooked:
-            os.register_at_fork(after_in_child=_after_fork_in_child)
-            _hooked = True
-        _INSTANCES.add(files)
+    _INSTANCES.add(files)
 
 
 def _after_fork_in_child() -> None:
     for files in list(_INSTANCES):
         files.leave_inherited_holds()
+
+
+os.register_at_fork(after_in_child=_after_fork_in_child)
