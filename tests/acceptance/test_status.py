@@ -1,10 +1,18 @@
+import dataclasses
 import json
 import re
 import sqlite3
+import subprocess
+import sys
+import textwrap
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
+
+from unlit.bootstrap.app import build_app
+from unlit.bootstrap.settings import Settings
 
 
 def _repo(tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -134,3 +142,78 @@ def test_status_help_is_am_s_with_unlit(client):
     own, root = _flat(client(["status", "--help"]).stdout), _flat(client(["--help"]).stdout)
     assert [phrase for phrase in HELP if phrase not in own] == []
     assert (re.search(r"\bstatus\b", root) is not None, re.search(r"\bam\b|agent-manager", own + " " + root)) == (True, None)
+
+
+RUN_ID = "20261222T090000Z-00000000"
+HANG_GUARD = 30.0
+"""How long a test waits on a pipe or a child before it calls the test broken; never compared with a duration."""
+
+_HOLDER = textwrap.dedent(
+    """
+    import sys
+    from pathlib import Path
+    from unlit.bootstrap.app import build_app
+    from unlit.bootstrap.settings import Settings
+    from unlit.modules.runstore.contract import HoldRun, RecordRun, ReleaseRun, RunHeld
+    app = build_app(Settings.from_env({"XDG_DATA_HOME": sys.argv[1]}))
+    repo, run_id, stays = Path(sys.argv[2]), sys.argv[3], sys.argv[4] == "live"
+    held = app.runstore.hold_run(HoldRun(repo, run_id))
+    assert isinstance(held, RunHeld)
+    app.runstore.record_run(RecordRun({
+        "id": run_id, "workflow": "task", "repo_dir": str(repo), "base_branch": "main", "branch_prefix": "m8",
+        "status": "started", "started_at": "2026-12-22T09:00:00Z",
+    }))
+    if not stays:
+        app.runstore.release_run(ReleaseRun(held.token))
+    print("held", flush=True)
+    sys.stdin.read()
+    if stays:
+        app.runstore.release_run(ReleaseRun(held.token))
+    """
+)
+
+FIXED_MACHINE = 'version = 1\n[resources]\nmode = "fixed"\nagents_max = 3\ngates_max = 2\n'
+
+
+def _governed(tmp: Path) -> Settings:
+    """Settings over `tmp` with the governor on, its machine file in `tmp / "config"` and its host root `tmp / "host"`."""
+    (tmp / "config").mkdir()
+    (tmp / "config" / "config.toml").write_text(FIXED_MACHINE, encoding="utf-8")
+    (tmp / "host").mkdir()
+    (tmp / "repo").mkdir()
+    return dataclasses.replace(
+        Settings.from_env({"XDG_DATA_HOME": str(tmp / "data")}),
+        resources=True, config_dir=tmp / "config", host_root=tmp / "host",
+    )
+
+
+def _status_while_held(tmp: Path, mode: str) -> tuple[int, dict]:
+    """The exit code and envelope of `status RUN_ID --repo-dir tmp/repo` while a child process holds (`live`) or has
+    held and released (`released`) the run's lease."""
+    app = build_app(_governed(tmp))
+    child = subprocess.Popen(
+        [sys.executable, "-c", _HOLDER, str(tmp / "data"), str(tmp / "repo"), RUN_ID, mode],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    try:
+        assert child.stdout is not None
+        assert child.stdout.readline() == "held\n"
+        result = CliRunner().invoke(app.cli, ["status", RUN_ID, "--repo-dir", str(tmp / "repo")], obj=app)
+    finally:
+        child.communicate(timeout=HANG_GUARD)
+    return result.exit_code, json.loads(result.stdout)
+
+
+def test_status_of_a_live_run_names_limits_and_running(tmp_path):
+    code, envelope = _status_while_held(tmp_path, "live")
+    data = envelope["data"]
+    resources = data["resources"]
+    assert (code, data["control"]["lease"]["live"]) == (0, True)
+    assert (resources["mode"], resources["limits"], resources["running"]) == (
+        "fixed", {"agent": 3, "gate": 2}, {"agent": 0, "gate": 0},
+    )
+
+
+def test_status_of_a_released_run_has_no_resources(tmp_path):
+    code, envelope = _status_while_held(tmp_path, "released")
+    assert (code, envelope["ok"], "resources" in envelope["data"]) == (0, True, False)
