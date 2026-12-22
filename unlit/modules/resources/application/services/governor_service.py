@@ -5,6 +5,7 @@ from dataclasses import asdict
 from unlit.kernel.time import Clock
 from unlit.modules.resources.application.logic.ceilings import ceilings
 from unlit.modules.resources.application.logic.control_law import read_limits, reserve
+from unlit.modules.resources.application.logic.resources_view import resources_view
 from unlit.modules.resources.application.ports.slot_files import SlotFiles
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
@@ -64,6 +65,29 @@ class GovernorService:
         if config.mode == "fixed":
             return self._take(cmd, tops.of(cmd.kind), False, ())
         return self._adaptive(cmd, tops, facts)
+
+    def view(self) -> dict[str, object]:
+        """`{"mode": "off"}` when the governor is off, reading nothing. Otherwise raises the `MachineConfigError` of
+        `machine.config()` before anything else is read, and answers `resources_view` of the config's mode, the
+        reading, the slots running of each class (counted without the gate lock over its ceiling, so possibly one too
+        many while a claim runs, never one too few), the ceilings of that config on `machine.facts()`,
+        `machine.costs()`, `machine.load()` and those facts. The reading is `None` in `fixed` mode, where no ring is
+        read or made, and `read_limits` of `SamplerService.read()` at the clock's now in `adaptive` mode. Appends no
+        sample, keeps no slot, takes no gate lock and leaves the changes a later claim reports as they were. Raises
+        `SlotLocksUnavailable` when the slots cannot be counted or the ring cannot be made or read."""
+        if not self._governed:
+            return {"mode": "off"}
+        config = self._machine.config()
+        facts = self._machine.facts()
+        tops = ceilings(config, facts)
+        costs = self._machine.costs()
+        load = self._machine.load()
+        running = {"agent": self._slots.running("agent", tops.agent), "gate": self._slots.running("gate", tops.gate)}
+        reading = None
+        if config.mode == "adaptive":
+            now = self._clock.now().timestamp()
+            reading = read_limits(self._sampler.read(), now=now, ceilings=tops, facts=facts, costs=costs)
+        return resources_view(config.mode, reading, running, tops, costs, load, facts)
 
     def release(self, cmd: ReleaseSlot) -> SlotReleased | SlotUnknown:
         """`SlotReleased()` when the slot of `cmd.hold`, or the in-process hold `cmd.hold`, is given up, and

@@ -12,7 +12,7 @@ from unlit.modules.resources.contract import (
     SlotRefused,
     SlotReleased,
 )
-from unlit.modules.resources.domain.errors import MachineConfigError
+from unlit.modules.resources.domain.errors import MachineConfigError, SlotLocksUnavailable
 
 
 class ResourcesController:
@@ -22,9 +22,11 @@ class ResourcesController:
 
     def show(self, cmd: ShowResources) -> ShowResourcesResult:
         try:
-            return ResourcesShown(self._service.view())
+            return ResourcesShown(self._governor.view())
         except MachineConfigError as error:
             return ResourcesRefused("MachineConfigError", error.at(self._service.config_path))
+        except SlotLocksUnavailable as error:
+            return ResourcesRefused("SlotLocksUnavailable", error.text)
 
     def claim(self, cmd: ClaimSlot) -> ClaimSlotResult:
         try:

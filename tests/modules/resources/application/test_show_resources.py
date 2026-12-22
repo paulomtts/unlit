@@ -3,11 +3,15 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.resources.application.host_files import BROKEN, CONFIG, HOST, write_config, write_host
+from tests.fakes.edges import DATA, FakeEdges, fake_edges, wired_app
+from tests.modules.resources.application.host_files import BROKEN, CONFIG, HOST, fixed, write_config, write_host
 from tests.modules.resources.application.run_events import RUNS_DB, newer_runs_db, write_step_costs
 from tests.modules.resources.application.wired import controller, governed_controller_in
 from unlit.modules.resources.application.controller import ResourcesController
-from unlit.modules.resources.contract import ResourcesRefused, ResourcesShown, ShowResources
+from unlit.modules.resources.application.logic.control_law import STALE_SECONDS
+from unlit.modules.resources.application.logic.ring_codec import read_ring
+from unlit.modules.resources.application.services.sampler_service import SAMPLE_SECONDS
+from unlit.modules.resources.contract import ClaimSlot, ResourcesRefused, ResourcesShown, ShowResources
 
 MACHINE = {
     "sys/devices/system/cpu/online": "0-15\n",
@@ -40,7 +44,17 @@ BUSIER = {
 
 SIXTEEN_CORES = {"cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": False, "temp_on_tmpfs": False}
 
+UNKNOWN_MACHINE = {"cores": 4, "ram_mb": 8192, "swap_mb": 0, "rotational": False, "temp_on_tmpfs": False}
+
 DEFAULT_COSTS = {"agent_mb": 1024, "gate_mb": 2048}
+
+
+def fresh(mode: str, facts: dict[str, object], ceilings: dict[str, int], costs: dict[str, int] = DEFAULT_COSTS) -> dict[str, object]:
+    """The whole view of a sandbox with no sample, no slot held and no readable load: `empty` in `adaptive` mode and
+    `fixed` in `fixed` mode, the limits at the ceilings."""
+    state = "empty" if mode == "adaptive" else "fixed"
+    return {"mode": mode, "state": state, "sampled_at": None, "limits": ceilings, "running": {"agent": 0, "gate": 0},
+            "ceilings": ceilings, "costs": costs, "pressure": UNREAD_LOAD, "facts": facts}
 
 
 def step(kind: str, peak_mb: int, *, cpu_seconds: float = 1.0, wall_seconds: float = 2.0) -> dict[str, object]:
@@ -69,22 +83,18 @@ COSTS_OF_TWO_PROJECTS = [
 @pytest.mark.parametrize("given, when, then", [
     pytest.param({"governed": False, "files": MACHINE}, ShowResources(), ResourcesShown({"mode": "off"}),
                  id="the governor off shows only the mode"),
-    pytest.param({"governed": True, "files": MACHINE}, ShowResources(), ResourcesShown({"mode": "adaptive", "facts": {
-        "cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": False, "temp_on_tmpfs": False}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 8, "gate": 4}, "costs": DEFAULT_COSTS}),
+    pytest.param({"governed": True, "files": MACHINE}, ShowResources(),
+                 ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4})),
                  id="a machine of sixteen cores and 64 GiB"),
-    pytest.param({"governed": True, "files": {}}, ShowResources(), ResourcesShown({"mode": "adaptive", "facts": {
-        "cores": 4, "ram_mb": 8192, "swap_mb": 0, "rotational": False, "temp_on_tmpfs": False}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 2, "gate": 1}, "costs": DEFAULT_COSTS}),
+    pytest.param({"governed": True, "files": {}}, ShowResources(),
+                 ResourcesShown(fresh("adaptive", UNKNOWN_MACHINE, {"agent": 2, "gate": 1})),
                  id="no proc at all gives the unknown machine"),
-    pytest.param({"governed": True, "files": SPINNING_AND_TMPFS}, ShowResources(), ResourcesShown({"mode": "adaptive", "facts": {
-        "cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": True, "temp_on_tmpfs": True}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 8, "gate": 2}, "costs": DEFAULT_COSTS}),
+    pytest.param({"governed": True, "files": SPINNING_AND_TMPFS}, ShowResources(), ResourcesShown(fresh("adaptive", {
+        "cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": True, "temp_on_tmpfs": True}, {"agent": 8, "gate": 2})),
                  id="a spinning disk and the temp folder on tmpfs"),
     pytest.param({"governed": True, "files": MACHINE,
                   "config": 'version = 1\n[resources]\nmode = "fixed"\nagents_max = 3\ngates_max = 12\n'},
-                 ShowResources(), ResourcesShown({"mode": "fixed", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                                  "ceilings": {"agent": 3, "gate": 12}, "costs": DEFAULT_COSTS}),
+                 ShowResources(), ResourcesShown(fresh("fixed", SIXTEEN_CORES, {"agent": 3, "gate": 12})),
                  id="fixed with numbers in the machine file"),
     pytest.param({"governed": True, "files": MACHINE, "config": BROKEN}, ShowResources(),
                  ResourcesRefused("MachineConfigError",
@@ -94,24 +104,20 @@ COSTS_OF_TWO_PROJECTS = [
                  ResourcesShown({"mode": "off"}),
                  id="the governor off reads no machine file"),
     pytest.param({"governed": True, "files": MACHINE, "config": "version = 1\n"}, ShowResources(),
-                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                 "ceilings": {"agent": 8, "gate": 4}, "costs": DEFAULT_COSTS}),
+                 ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4})),
                  id="a machine file of only the version is the defaults"),
     pytest.param({"governed": True, "files": MACHINE, "seed": lambda resources: write_step_costs(resources, COSTS_OF_TWO_PROJECTS)},
                  ShowResources(),
-                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                 "ceilings": {"agent": 8, "gate": 4}, "costs": {"agent_mb": 500, "gate_mb": 5000}}),
+                 ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4}, {"agent_mb": 500, "gate_mb": 5000})),
                  id="the costs come from the recorded steps of every project"),
     pytest.param({"governed": True, "files": MACHINE,
                   "seed": lambda resources: write_step_costs(
                       resources, [(1, "r1", step("gate", 600))] * 5 + [(1, "r1", step("agent", 9000))])},
                  ShowResources(),
-                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                 "ceilings": {"agent": 8, "gate": 4}, "costs": {"agent_mb": 1024, "gate_mb": 600}}),
+                 ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4}, {"agent_mb": 1024, "gate_mb": 600})),
                  id="a class with too few steps keeps its default"),
     pytest.param({"governed": True, "files": MACHINE, "seed": lambda resources: newer_runs_db()}, ShowResources(),
-                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                 "ceilings": {"agent": 8, "gate": 4}, "costs": DEFAULT_COSTS}),
+                 ResourcesShown(fresh("adaptive", SIXTEEN_CORES, {"agent": 8, "gate": 4})),
                  id="a refusing store gives the default costs"),
     pytest.param({"governed": False, "files": MACHINE, "seed": lambda resources: newer_runs_db()}, ShowResources(),
                  ResourcesShown({"mode": "off"}),
@@ -187,9 +193,7 @@ def test_an_unreadable_host_file_is_an_unknown_fact_and_no_refusal():
     shown = controller(governed=True).show(ShowResources())
 
     assert not isinstance(shown, ResourcesRefused)
-    assert shown == ResourcesShown({"mode": "adaptive", "facts": {
-        "cores": 4, "ram_mb": 8192, "swap_mb": 0, "rotational": False, "temp_on_tmpfs": False}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 2, "gate": 1}, "costs": DEFAULT_COSTS})
+    assert shown == ResourcesShown(fresh("adaptive", UNKNOWN_MACHINE, {"agent": 2, "gate": 1}))
 
 
 def test_a_machine_file_that_is_not_toml_refuses():
@@ -224,3 +228,122 @@ def test_a_machine_file_changed_after_a_good_show_is_not_read_again():
     write_config(BROKEN)
 
     assert resources.show(ShowResources()) == first
+
+
+RING = DATA / "unlit" / "governor" / "samples.ring"
+SLOTS = DATA / "unlit" / "governor" / "slots"
+GATE = ClaimSlot("gate")
+_PSI = "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+CALM = {
+    "sys/devices/system/cpu/online": "0-3\n",
+    "proc/meminfo": "MemTotal: 16777216 kB\nMemAvailable: 8388608 kB\nSwapTotal: 4194304 kB\nSwapFree: 4194304 kB\n",
+    "proc/loadavg": "0.50 0.40 0.30 1/200 300\n",
+    "proc/pressure/cpu": _PSI,
+    "proc/pressure/memory": _PSI,
+    "proc/pressure/io": _PSI,
+}
+CALM_FACTS = {"cores": 4, "ram_mb": 16384, "swap_mb": 4096, "rotational": False, "temp_on_tmpfs": False}
+CALM_PRESSURE = {
+    "load1": 0.5, "cpu_some10": 0.0, "mem_some10": 0.0, "mem_some60": 0.0, "mem_full10": 0.0, "io_some10": 0.0,
+    "mem_available_mb": 8192, "swap_used_mb": 0,
+}
+TWO_GATES = 'version = 1\n[resources]\nmode = "adaptive"\nagents_max = 4\ngates_max = 2\n'
+
+
+def governed(config: str = TWO_GATES) -> tuple[FakeEdges, ResourcesController]:
+    """New edge fakes and the governed controller over them, on the calm host of four CPUs and 16 GiB and `config`."""
+    write_host(HOST, CALM)
+    write_config(config)
+    fakes = fake_edges()
+    return fakes, wired_app(fakes, governed=True).resources
+
+
+def two_gates_held(fakes: FakeEdges, resources: ResourcesController) -> None:
+    """Gate claims 15 s apart until the replayed gate limit is 2 and two gate slots are held: samples 1 to 4."""
+    resources.claim(GATE)
+    for _ in range(3):
+        fakes.clock.advance(SAMPLE_SECONDS)
+        resources.claim(GATE)
+
+
+def one_agent_held(fakes: FakeEdges, resources: ResourcesController) -> None:
+    """One agent slot held by a claim."""
+    resources.claim(ClaimSlot("agent"))
+
+
+def gone_stale(fakes: FakeEdges, resources: ResourcesController) -> None:
+    """One agent held, its claim's sample the only one, then the clock a second past `STALE_SECONDS` after it."""
+    one_agent_held(fakes, resources)
+    fakes.clock.advance(STALE_SECONDS + 1)
+
+
+def seqs() -> list[int]:
+    """The `seq` of every sample of the ring, none when it is missing."""
+    return [sample.seq for sample in read_ring(RING.read_bytes()).samples] if RING.exists() else []
+
+
+def calm_view(state: str, sampled_at: str | None, limits: dict[str, int], running: dict[str, int],
+              ceilings: dict[str, int], mode: str = "adaptive") -> dict[str, object]:
+    """The whole view on the calm host, its costs the defaults."""
+    return {"mode": mode, "state": state, "sampled_at": sampled_at, "limits": limits, "running": running,
+            "ceilings": ceilings, "costs": DEFAULT_COSTS, "pressure": CALM_PRESSURE, "facts": CALM_FACTS}
+
+
+@pytest.mark.parametrize("given, when, then, ring", [
+    pytest.param({"config": TWO_GATES, "seed": two_gates_held}, ShowResources(),
+                 ResourcesShown(calm_view("live", "2026-01-01T00:00:45Z", {"agent": 1, "gate": 2}, {"agent": 0, "gate": 2},
+                                          {"agent": 4, "gate": 2})), ([1, 2, 3, 4], True),
+                 id="two gates held of a limit of two"),
+    pytest.param({"config": TWO_GATES, "seed": gone_stale}, ShowResources(),
+                 ResourcesShown(calm_view("stale", "2026-01-01T00:00:00Z", {"agent": 1, "gate": 1}, {"agent": 1, "gate": 0},
+                                          {"agent": 4, "gate": 2})), ([1], True),
+                 id="a stale ring says so"),
+    pytest.param({"config": fixed(3, 2), "seed": one_agent_held}, ShowResources(),
+                 ResourcesShown(calm_view("fixed", None, {"agent": 3, "gate": 2}, {"agent": 1, "gate": 0},
+                                          {"agent": 3, "gate": 2}, mode="fixed")), ([], False),
+                 id="fixed mode shows the ceilings as the limits"),
+])
+def test_show_the_governors_live_numbers(given, when, then, ring):
+    fakes, resources = governed(given["config"])
+    given["seed"](fakes, resources)
+
+    assert resources.show(when) == then
+    assert (seqs(), RING.exists()) == ring
+
+
+def test_showing_writes_no_sample_and_holds_no_slot():
+    fakes, resources = governed()
+    two_gates_held(fakes, resources)
+    fakes.clock.advance(SAMPLE_SECONDS)
+    ring, slots = RING.read_bytes(), sorted(path.name for path in SLOTS.iterdir())
+
+    first, second = resources.show(ShowResources()), resources.show(ShowResources())
+
+    assert (RING.read_bytes(), sorted(path.name for path in SLOTS.iterdir())) == (ring, slots)
+    assert first == second
+    assert first.view["running"] == {"agent": 0, "gate": 2}
+
+
+def test_a_ring_that_cannot_be_opened_refuses_the_show():
+    RING.mkdir(parents=True)
+    _, resources = governed()
+
+    shown = resources.show(ShowResources())
+
+    assert isinstance(shown, ResourcesRefused)
+    assert shown.kind == "SlotLocksUnavailable"
+    assert shown.message != ""
+
+
+def test_a_show_does_not_eat_the_changes_a_claim_reports():
+    fakes, resources = governed()
+    two_gates_held(fakes, resources)
+    shown_first = wired_app(fakes, governed=True).resources
+
+    shown_first.show(ShowResources())
+    after_show = shown_first.claim(GATE)
+    without_show = wired_app(fakes, governed=True).resources.claim(GATE)
+
+    assert [(change.kind, change.old, change.new, change.reason) for change in after_show.changes] == [
+        ("agent", None, 1, "start"), ("gate", None, 1, "start"), ("gate", 1, 2, "calm")]
+    assert after_show.changes == without_show.changes

@@ -15,7 +15,7 @@ SAMPLE_SECONDS = 15.0
 
 class SamplerService:
     def __init__(self, ring: Callable[[], SampleRing], machine: MachineService, slots: SlotFiles, clock: Clock) -> None:
-        """Calls `ring` at the first `refresh` that gets that far, never before, and keeps the ring it answers."""
+        """Calls `ring` at the first `refresh` or `read` that gets that far, never before, and keeps the ring it answers."""
         self._make_ring = ring
         self._ring: SampleRing | None = None
         self._machine = machine
@@ -37,6 +37,15 @@ class SamplerService:
             if _due(read_ring(ring.read()), now):
                 self._append(ring, now)
             return read_ring(ring.read())
+        except OSError as error:
+            raise SlotLocksUnavailable(str(error)) from error
+
+    def read(self) -> RingRead:
+        """The ring as it reads now, with no sample appended whether one is due or not. Raises only
+        `SlotLocksUnavailable`, with the error's text, when the ring cannot be created or read."""
+        try:
+            self._ring = self._ring or self._make_ring()
+            return read_ring(self._ring.read())
         except OSError as error:
             raise SlotLocksUnavailable(str(error)) from error
 
