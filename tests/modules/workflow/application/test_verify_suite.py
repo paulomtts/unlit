@@ -4,7 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.modules.workflow.application.wired import REPO, WT, wired
+from tests.fakes.edges import DATA, wired_app
+from tests.fakes.fake_command_runner import FakeCommandRunner
+from tests.fakes.fake_sleeper import FakeSleeper
+from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
+from tests.modules.workflow.application.wired import REPO, WT, Wired, wired
 from unlit.modules.workflow.contract import (
     StepRefused,
     SuiteFailed,
@@ -14,9 +18,11 @@ from unlit.modules.workflow.contract import (
     VerifySuite,
 )
 from unlit.modules.workflow.domain.command_result import CommandResult
+from unlit.modules.workflow.domain.errors import SlotsRefused
 
 CWD = str(WT)
 MISSING = REPO / "missing"
+GATE_SLOTS = DATA / "unlit" / "governor" / "slots" / "gate"
 GREEN = CommandResult(0, "1 passed\n", "")
 RED = CommandResult(1, "", "1 failed\n")
 CALLER_EMPTY = (
@@ -60,3 +66,103 @@ def test_verify_suite(given, when, then, ran):
     result = w.workflow.verify_suite(when)
 
     assert (result, [(argv, cwd) for argv, cwd, _env in w.fakes.commands.calls]) == (then, ran)
+
+
+UNSTARTABLE = FileNotFoundError(2, "No such file or directory", "nope")
+
+
+class CountingSleeper(FakeSleeper):
+    """A sleeper that notes, at each pause, how many calls `commands` had received; the test sets `clock` and
+    `commands` once `wired` has built them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.commands = FakeCommandRunner()
+        self.ran: list[int] = []
+
+    def sleep(self, seconds: float) -> None:
+        super().sleep(seconds)
+        self.ran.append(len(self.commands.calls))
+
+
+def gates_free(w: Wired) -> bool:
+    """Whether a gate claim through `w`'s own app is granted now; a granted slot is given back at once."""
+    slots = w.app.ports.workflow.slots
+    answer = slots.claim("gate", None)
+    if answer.hold is None:
+        return False
+    slots.release(answer.hold)
+    return True
+
+
+def ran(w: Wired) -> list[tuple[list[str], str]]:
+    return [(argv, cwd) for argv, cwd, _env in w.fakes.commands.calls]
+
+
+GOVERNED_ROWS = [
+    pytest.param([(["ruff"], GREEN), (["pytest"], GREEN)], VerifySuite(WT, ("ruff check", "pytest"), False),
+                 SuiteVerified(), [(["ruff", "check"], CWD), (["pytest"], CWD)],
+                 id="the suite takes a gate slot and gives it back"),
+    pytest.param([(["ruff"], GREEN), (["pytest"], RED)], VerifySuite(WT, ("ruff check", "pytest"), False),
+                 SuiteFailed("verification failed: pytest — exit 1 — 1 failed"), [(["ruff", "check"], CWD), (["pytest"], CWD)],
+                 id="a red suite gives the slot back"),
+    pytest.param([], VerifySuite(MISSING, ("pytest",), False),
+                 StepRefused(f"verify.run_suite needs an existing absolute worktree directory, got {MISSING!r}"),
+                 [], id="a missing worktree is refused and gives the slot back"),
+]
+
+
+@pytest.mark.parametrize("given, when, then, commands", GOVERNED_ROWS)
+def test_a_governed_suite_holds_a_gate_slot_and_gives_it_back(given, when, then, commands):
+    w = wired(commands=given, folders=[WT], governed=fixed(2, 1))
+
+    result = w.workflow.verify_suite(when)
+
+    assert (result, ran(w)) == (then, commands)
+    assert ((GATE_SLOTS / "1.lock").exists(), gates_free(w), w.fakes.sleeper.sleeps) == (True, True, [])
+
+
+def test_a_command_that_cannot_start_gives_the_slot_back():
+    w = wired(commands=[(["nope"], UNSTARTABLE)], folders=[WT], governed=fixed(2, 1))
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("nope",), False))
+
+    assert result == SuiteUnrunnable(
+        "could not run nope: [Errno 2] No such file or directory: 'nope' (argv=['nope'])")
+    assert ((GATE_SLOTS / "1.lock").exists(), gates_free(w)) == (True, True)
+
+
+@pytest.mark.parametrize("allowed, then", [
+    pytest.param(True, SuiteVerified(), id="allowed"),
+    pytest.param(False, SuiteMissing(CALLER_EMPTY), id="not allowed"),
+])
+def test_an_empty_suite_takes_no_slot(allowed, then):
+    w = wired(folders=[WT], governed=fixed(2, 1))
+
+    result = w.workflow.verify_suite(VerifySuite(WT, (), allowed))
+
+    assert (result, ran(w), GATE_SLOTS.exists()) == (then, [], False)
+
+
+def test_a_suite_that_finds_the_slots_full_waits_for_the_limit_to_rise():
+    sleeper = CountingSleeper()
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=adaptive(), sleeper=sleeper)
+    sleeper.clock, sleeper.commands = w.fakes.clock, w.fakes.commands
+    other = wired_app(w.fakes, governed=True)
+    hold = other.ports.workflow.slots.claim("gate", None).hold
+    assert hold is not None
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
+
+    other.ports.workflow.slots.release(hold)
+    assert (result, ran(w)) == (SuiteVerified(), [(["pytest"], CWD)])
+    assert (sleeper.sleeps, sleeper.ran) == ([5.0] * 9, [0] * 9)
+
+
+def test_a_broken_machine_file_refuses_the_suite():
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=BROKEN)
+
+    with pytest.raises(SlotsRefused):
+        w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
+
+    assert ran(w) == []
