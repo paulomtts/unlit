@@ -71,6 +71,7 @@ def test_four_calm_records_with_the_class_full_raise_it_by_one():
     assert read(*series(*[partial(calm, running=(1, 0))] * 3)).agent == 1
     assert raises(read(*series(*[AGENTS_FULL] * 8))) == [(4, "agent", 1, 2), (8, "agent", 2, 3)]
     assert read(*series(*[AGENTS_FULL] * 12)).agent == 4
+    assert read(*series(*[partial(calm, running=(1, 0))] * 8)).agent == 2
 
 
 def test_calm_records_nobody_filled_raise_nothing():
