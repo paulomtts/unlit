@@ -24,6 +24,7 @@ from unlit.modules.workflow.domain.errors import (
     Escalated,
     JournalBusy,
     LimitWaitInterrupted,
+    SlotWaitInterrupted,
     WorkflowError,
 )
 from unlit.modules.workflow.domain.phases import AgentPhase, Goto, Step, Workflow
@@ -832,6 +833,17 @@ def test_an_interrupted_limit_wait_runs_the_same_turn_again():
         ("spec", 0), ("validate_spec", 0), ("spec", 1), ("spec", 1), ("validate_spec", 1), ("plan", 0),
     ]
     assert agent.context_pool.get("spec").content == {"draft": 2}
+
+
+def test_a_step_whose_slot_wait_was_interrupted_is_queued_again():
+    workflow = Workflow(a_name(), (Step("a", noop, heavy=True), Step("b", noop)))
+    steps = StubSteps(answers={"a": [SlotWaitInterrupted("a"), StepOutcome(ok=True, result={"a": 1})]})
+    deps = a_run(workflow, steps=steps)
+
+    agent = walk(deps)
+
+    assert loops(steps) == [("a", 0), ("a", 0), ("b", 0)]
+    assert (agent.context_pool.get("a").content, deps.warnings) == ({"a": 1}, [])
 
 
 def test_an_adopted_result_is_pooled_without_dispatching():
