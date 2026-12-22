@@ -1658,6 +1658,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_is_rolled_up_and_stacked_on`
   and
   `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_run_is_refused`.
+- **Commit.** `c4631d8d` (a stale blocker is stacked on), `2cbe7fd1` (refused when its last branch is not local),
+  `56844123` (the refusal names each missing branch).
 - **Milestone 5.** The replay need expect nothing: no recording runs a story behind a stale blocker.
 
 ## A story run claims its story, and a milestone run claims every story
@@ -1679,7 +1681,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** `am`'s `tests/test_orchestrate.py::test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467`,
   `::test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` and
   `::test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431`, and the claims every
-  recorded milestone, board and story run holds. The pins are
+  recorded milestone, board and story run holds. The story-run keys of
+  `::test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072`,
+  `::test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093`,
+  `::test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113`,
+  `::test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` (its param `milestone`),
+  `::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` and
+  `::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` hold the milestone card; they follow from
+  the same key change, and their rows in `engine-test-map/test_orchestrate.md` link here. The pins are
   `tests/modules/runs/application/logic/test_claim_keys.py::test_milestone_claims_lists_the_milestone_every_story_the_remaining_subtasks_then_the_integration_branch`,
   `::test_story_claims_lists_the_story_the_remaining_subtasks_then_their_branches_and_never_the_milestone`,
   `::test_story_claims_of_a_closed_or_finished_story_are_the_story_card_only`,
@@ -1739,7 +1748,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_a_milestone_it_waits_for_through_another_is_not_refused` and
   `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
   `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
-- **Commit.** Branch `fix/plan-cross-milestone-blocks`.
+- **Commit.** `ce05911a` (an open blocker in another milestone refuses the run), `f576d652` (the board judges outside
+  blockers up front), `4b352419` (the board waits only for open milestones; a blocker is read as the board reads it).
+- **Milestone 5.** The replay need expect nothing: no recording has a blocker outside its milestone.
 
 ## A story run does not stack on a done blocker the base branch already holds
 

@@ -17,6 +17,8 @@ footnote. The maintainer reads the map to land each milestone.
   - `left`: nothing in this milestone proves it. The note gives the reason and, if it has one, the milestone that
     brings it.
   - `added`: an `unlit` test with no `am` test behind it.
+  - `deviation`: `unlit` behaves otherwise than the `am` test or recording on purpose; the `unlit` test proves
+    `unlit`'s behaviour, and the note links the section of `engine-deviations.md` that says why. It counts as mapped.
 - **Growth.** Milestone 1 wrote the rows below. Each of milestones 2 to 5 adds one file for each `am` test file it
   brings over, plus its own section like the next one.
 
