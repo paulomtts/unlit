@@ -3314,7 +3314,6 @@ def test_a_lease_event_takes_a_run_seq_but_is_no_node_line(tmp_path):
     assert _lines(tmp_path) == [line]
 
 
-
 WARNING = {"code": "x", "text": "t"}
 
 
@@ -3375,6 +3374,7 @@ def test_a_kind_that_is_not_a_notice_is_refused(tmp_path, kind):
 
     assert writers == []
     assert (line.seq, [event.kind for event in _events(tmp_path)]) == (1, ["run_upsert"])
+
 
 def test_a_take_refused_by_a_live_lease_records_one_claim_conflict(tmp_path):
     made: list[_RecordingLeases] = []
