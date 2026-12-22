@@ -63,6 +63,7 @@ def _not_costs() -> RunstoreController:
         ("r1", "step_cost", _payload(6.0, peak_rss_kb=1.5)),
         ("r1", "step_cost", _payload(7.0, cpu_seconds=float("nan"))),
         ("r1", "step_cost", _payload(8.0, wall_seconds=float("inf"))),
+        ("r1", "step_cost", _payload(8.5).replace('"cpu_seconds": 0.5', '"cpu_seconds": 1e999')),
         ("r1", "step_cost", "{not json"),
         ("r1", "step_cost", _payload(9.0)),
     )
