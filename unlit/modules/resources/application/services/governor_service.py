@@ -1,12 +1,18 @@
 import contextlib
+import threading
+from dataclasses import asdict
 
 from unlit.kernel.time import Clock
 from unlit.modules.resources.application.logic.ceilings import ceilings
+from unlit.modules.resources.application.logic.control_law import read_limits, reserve
 from unlit.modules.resources.application.ports.slot_files import SlotFiles
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.resources.contract import ClaimSlot, LimitChanged, ReleaseSlot, SlotGranted, SlotReleased, SlotUnknown, SlotWithheld
 from unlit.modules.resources.domain.errors import MachineConfigError, SlotLocksUnavailable
+from unlit.modules.resources.domain.host import HostFacts
+from unlit.modules.resources.domain.limits import Ceilings, Costs, LimitChange, Reading, SlotKind
+from unlit.modules.resources.domain.sample import RingRead, Sample
 
 NO_SLOT = 0
 """The hold of a claim granted while the governor is off: no slot was taken."""
@@ -22,23 +28,32 @@ class GovernorService:
         self._sampler = sampler
         self._clock = clock
         self._governed = governed
+        self._lock = threading.Lock()
+        self._reported = 0
+        self._told: set[str] = set()
 
     def claim(self, cmd: ClaimSlot) -> SlotGranted | SlotWithheld:
-        """`SlotGranted(0)` when the governor is off, reading and locking nothing. Otherwise the limit is the class's
-        ceiling under `machine.config()` on `machine.facts()`, and in `adaptive` mode the machine is first sampled
-        (`SamplerService.refresh`). A slot is kept when the slots held machine-wide in the class are fewer than the
-        limit and this process holds fewer than `cmd.ceiling` of them (any number when it is `None`):
-        `SlotGranted(hold)`. Else `SlotWithheld(limit, running, reason)` with `reason` `"busy"` and `running` -1 when
-        another claim holds the class's gate lock, `"limit"` when the class is at its limit, `"project ceiling"` when
-        only the project ceiling forbids it. Raises the `MachineConfigError` of `machine.config()` before any file is
-        touched, and `SlotLocksUnavailable` when the slots or the ring cannot be locked."""
+        """`SlotGranted(0)` when the governor is off, reading and locking nothing. Otherwise raises the
+        `MachineConfigError` of `machine.config()` before any file is touched. The limit is the class's ceiling in
+        `fixed` mode; in `adaptive` mode the machine is first sampled (`SamplerService.refresh`) and the limit is
+        `read_limits` of the ring at the clock's now, or the ceiling when no sample counts and the load cannot be read.
+        A slot is kept when, under the class's gate lock, fewer slots than the limit are held machine-wide, the
+        admission check passes (none held, or the newest counted sample's available memory unknown or at least
+        `reserve(facts)` plus the class's cost) and this process holds fewer than `cmd.ceiling` (any number for `None`):
+        `SlotGranted(hold)`. Else `SlotWithheld(limit, running, reason)`, the reason the first that holds of `"busy"`
+        (the gate lock held elsewhere; `running` -1), `"limit"`, `"memory"`, `"project ceiling"`. A limit below the
+        steps running withholds new claims only. In `adaptive` mode `changes` hold, in the ring's order, each change of
+        the replay with a `seq` above the highest this service reported (from the start again when the ring's highest
+        `seq` is below it), then, once per service, a `"no load reading"` change to the ceiling; `fixed` gives none.
+        Raises `SlotLocksUnavailable` when the slots or the ring cannot be locked."""
         if not self._governed:
             return SlotGranted(NO_SLOT)
         config = self._machine.config()
-        limit = ceilings(config, self._machine.facts()).of(cmd.kind)
-        if config.mode == "adaptive":
-            self._sampler.refresh()
-        return self._take(cmd, limit, False, ())
+        facts = self._machine.facts()
+        tops = ceilings(config, facts)
+        if config.mode == "fixed":
+            return self._take(cmd, tops.of(cmd.kind), False, ())
+        return self._adaptive(cmd, tops, facts)
 
     def release(self, cmd: ReleaseSlot) -> SlotReleased | SlotUnknown:
         """`SlotReleased()` when the slot of `cmd.hold` is given up, and `SlotUnknown(cmd.hold)`, changing nothing, for
@@ -48,6 +63,17 @@ class GovernorService:
         released = self._slots.release(cmd.hold)
         self._sample_quietly()
         return SlotReleased() if released else SlotUnknown(cmd.hold)
+
+    def _adaptive(self, cmd: ClaimSlot, tops: Ceilings, facts: HostFacts) -> SlotGranted | SlotWithheld:
+        costs = self._machine.costs()
+        ring = self._sampler.refresh()
+        reading = read_limits(ring, now=self._clock.now().timestamp(), ceilings=tops, facts=facts, costs=costs)
+        changes = self._news(ring, reading, facts, tops, costs)
+        limit = reading.of(cmd.kind)
+        if reading.newest is None and not self._machine.load().readable:
+            limit = tops.of(cmd.kind)
+            changes += self._once("no load reading", "no load reading", cmd.kind, facts, tops, costs)
+        return self._take(cmd, limit, _short(reading.newest, cmd.kind, facts, costs), changes)
 
     def _take(self, cmd: ClaimSlot, limit: int, short: bool, changes: tuple[LimitChanged, ...]) -> SlotGranted | SlotWithheld:
         ceiling = cmd.ceiling
@@ -63,9 +89,42 @@ class GovernorService:
         reason = "limit" if running >= limit else "memory" if short and running >= 1 else "project ceiling"
         return SlotWithheld(limit, running, reason, changes)
 
+    def _news(self, ring: RingRead, reading: Reading, facts: HostFacts, tops: Ceilings, costs: Costs) -> tuple[LimitChanged, ...]:
+        top = ring.samples[-1].seq if ring.samples else 0
+        with self._lock:
+            if top < self._reported:
+                self._reported = 0
+            fresh = [change for change in reading.changes if change.seq > self._reported]
+            self._reported = max([self._reported, *(change.seq for change in fresh)])
+        return tuple(_event(change, facts, tops, costs) for change in fresh)
+
+    def _once(self, key: str, reason: str, kind: SlotKind, facts: HostFacts, tops: Ceilings, costs: Costs) -> tuple[LimitChanged, ...]:
+        with self._lock:
+            if key in self._told:
+                return ()
+            self._told.add(key)
+        return (LimitChanged(kind, None, tops.of(kind), reason, _base(kind, facts, tops, costs)),)
+
     def _sample_quietly(self) -> None:
         if not self._governed:
             return
         with contextlib.suppress(MachineConfigError, SlotLocksUnavailable):
             if self._machine.config().mode == "adaptive":
                 self._sampler.refresh()
+
+
+def _short(newest: Sample | None, kind: SlotKind, facts: HostFacts, costs: Costs) -> bool:
+    if newest is None or newest.load.mem_available_mb is None:
+        return False
+    return newest.load.mem_available_mb < reserve(facts) + costs.of(kind)
+
+
+def _event(change: LimitChange, facts: HostFacts, tops: Ceilings, costs: Costs) -> LimitChanged:
+    sample = change.sample
+    running = {"agent": sample.agents_running, "gate": sample.gates_running}
+    inputs = {"seq": sample.seq, **asdict(sample.load), "running": running, **_base(change.kind, facts, tops, costs)}
+    return LimitChanged(change.kind, change.old, change.new, change.reason, inputs)
+
+
+def _base(kind: SlotKind, facts: HostFacts, tops: Ceilings, costs: Costs) -> dict[str, object]:
+    return {"cores": facts.cores, "ceiling": tops.of(kind), "cost_mb": costs.of(kind)}
