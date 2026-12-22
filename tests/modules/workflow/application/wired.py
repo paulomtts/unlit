@@ -39,6 +39,7 @@ from unlit.modules.workflow.application.services.merge_gate_service import Merge
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
@@ -245,17 +246,19 @@ def declared_workflows(w: Wired) -> DeclaredWorkflowsService:
 def walk_service(w: Wired) -> WalkService:
     """The walk service as `bootstrap/` builds it, over `w`'s workflow ports, its edge fakes and `declared_parts(w)`:
     it walks a subtask in a run held by `running(w)` as `w.workflow` does, but raises what the controller turns into
-    results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled."""
+    results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled;
+    its agent runners hold their slots through a `SlotWaitService` over `w`'s slots port, journal and sleeper."""
     ports, fakes = w.app.ports.workflow, w.fakes
     parts = declared_parts(w)
     attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
+    slot_wait = SlotWaitService(ports.slots, ports.journal, fakes.sleeper)
 
     def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates,
             clock=fakes.clock, settings=settings, sleeper=fakes.sleeper, stop=stop, recorded=ports.recorded,
-            notices=ports.journal,
+            notices=ports.journal, slots=slot_wait,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:

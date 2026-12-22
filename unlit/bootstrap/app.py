@@ -214,6 +214,7 @@ from unlit.modules.workflow.application.services.merge_gate_service import Merge
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
@@ -665,6 +666,7 @@ def _workflow(
     attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
     sleeper = edges.sleeper
+    slot_wait = SlotWaitService(ports.slots, ports.journal, sleeper)
     runner = edges.commands
     verify = VerifyService(runner, ports.logs)
     checks = CheckService(runner, ports.logs, ports.files, git)
@@ -686,7 +688,7 @@ def _workflow(
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
             settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, notices=ports.journal,
-            cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:

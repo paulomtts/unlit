@@ -31,6 +31,7 @@ from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.domain.dispatch import (
     LIMIT_POLL,
     STDOUT_NAME,
@@ -314,7 +315,8 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
                                attempts=AttemptService(touched), gates=GateEvaluationService(), clock=clock,
                                settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal() if stop is None else stop,
                                recorded=ports.recorded, cancelled=cancelled,
-                               notices=ports.journal if notices is None else notices)
+                               notices=ports.journal if notices is None else notices,
+                               slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper))
     return WiredRig(agent, w, touched, ports.roles.load(role), clock)
 
 

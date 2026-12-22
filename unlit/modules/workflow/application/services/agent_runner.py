@@ -38,6 +38,7 @@ from unlit.modules.workflow.application.ports.sleeper import Sleeper
 from unlit.modules.workflow.application.ports.stop_check import StopCheck
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, Adopted, RunnerSettings, Target, Verdict
 from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
@@ -74,6 +75,7 @@ class AgentRunnerService:
         stop: StopCheck,
         recorded: RecordedRuns,
         notices: Notices,
+        slots: SlotWaitService,
         cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._roles = roles
@@ -87,6 +89,7 @@ class AgentRunnerService:
         self._stop = stop
         self._recorded = recorded
         self._notices = notices
+        self._slots = slots
         self._cancelled = cancelled
         self.warnings: list[str] = []
 
