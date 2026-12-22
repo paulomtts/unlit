@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -40,6 +41,25 @@ class Costs:
     def of(self, kind: SlotKind) -> int:
         """The cost of the class `kind`: `agent_mb` for `"agent"`, `gate_mb` for `"gate"`."""
         return self.agent_mb if kind == "agent" else self.gate_mb
+
+
+DEFAULT_COST_MB: Mapping[SlotKind, int] = {"agent": 1024, "gate": 2048}
+"""The cost in MiB of one step of each class while fewer than `COST_MINIMUM` of its steps are measured."""
+
+COST_WINDOW = 50
+"""How many of the newest measured steps of a class its cost is judged on."""
+
+COST_MINIMUM = 5
+"""The fewest measured steps of a class that replace its default cost."""
+
+
+@dataclass(frozen=True)
+class StepUse:
+    """What one measured step used: its wall and CPU seconds and its peak resident memory in KiB, each above 0."""
+
+    wall_seconds: float
+    cpu_seconds: float
+    peak_rss_kb: int
 
 
 @dataclass(frozen=True)

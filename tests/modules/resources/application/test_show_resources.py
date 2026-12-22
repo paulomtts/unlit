@@ -5,7 +5,9 @@ import pytest
 
 from tests.fakes.edges import SANDBOX
 from tests.modules.resources.application.host_files import HOST, write_host
+from tests.modules.resources.application.run_events import RUNS_DB, newer_runs_db, write_step_costs
 from tests.modules.resources.application.wired import controller, governed_controller_in
+from unlit.modules.resources.application.controller import ResourcesController
 from unlit.modules.resources.contract import ResourcesRefused, ResourcesShown, ShowResources
 
 MACHINE = {
@@ -44,6 +46,31 @@ BROKEN = 'version = 1\n[resources]\ngates_max = "two"\n'
 
 SIXTEEN_CORES = {"cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": False, "temp_on_tmpfs": False}
 
+DEFAULT_COSTS = {"agent_mb": 1024, "gate_mb": 2048}
+
+
+def step(kind: str, peak_mb: int, *, cpu_seconds: float = 1.0, wall_seconds: float = 2.0) -> dict[str, object]:
+    """The payload of a `step_cost` event of the class `kind` whose peak is `peak_mb` MiB."""
+    return {"class": kind, "wall_seconds": wall_seconds, "cpu_seconds": cpu_seconds, "peak_rss_kb": peak_mb * 1024}
+
+
+def no_seed(resources: ResourcesController) -> None:
+    """Leave the run database as it is."""
+
+
+COSTS_OF_TWO_PROJECTS = [
+    (1, "r1", step("gate", 1000)),
+    (1, "r1", step("gate", 2000)),
+    (1, "r1", step("gate", 3000)),
+    (2, "r2", step("gate", 4000)),
+    (2, "r2", step("gate", 1250, cpu_seconds=400.0, wall_seconds=100.0)),
+    (1, "r1", step("agent", 500)),
+    (1, "r1", step("agent", 100)),
+    (2, "r2", step("agent", 200)),
+    (2, "r2", step("agent", 300)),
+    (2, "r2", step("agent", 400)),
+]
+
 
 def write_config(text: str | None) -> None:
     """Write `text` as the machine file, making its folder; `None` writes nothing."""
@@ -57,20 +84,20 @@ def write_config(text: str | None) -> None:
                  id="the governor off shows only the mode"),
     pytest.param({"governed": True, "files": MACHINE}, ShowResources(), ResourcesShown({"mode": "adaptive", "facts": {
         "cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": False, "temp_on_tmpfs": False}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 8, "gate": 4}}),
+        "ceilings": {"agent": 8, "gate": 4}, "costs": DEFAULT_COSTS}),
                  id="a machine of sixteen cores and 64 GiB"),
     pytest.param({"governed": True, "files": {}}, ShowResources(), ResourcesShown({"mode": "adaptive", "facts": {
         "cores": 4, "ram_mb": 8192, "swap_mb": 0, "rotational": False, "temp_on_tmpfs": False}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 2, "gate": 1}}),
+        "ceilings": {"agent": 2, "gate": 1}, "costs": DEFAULT_COSTS}),
                  id="no proc at all gives the unknown machine"),
     pytest.param({"governed": True, "files": SPINNING_AND_TMPFS}, ShowResources(), ResourcesShown({"mode": "adaptive", "facts": {
         "cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": True, "temp_on_tmpfs": True}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 8, "gate": 2}}),
+        "ceilings": {"agent": 8, "gate": 2}, "costs": DEFAULT_COSTS}),
                  id="a spinning disk and the temp folder on tmpfs"),
     pytest.param({"governed": True, "files": MACHINE,
                   "config": 'version = 1\n[resources]\nmode = "fixed"\nagents_max = 3\ngates_max = 12\n'},
                  ShowResources(), ResourcesShown({"mode": "fixed", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                                  "ceilings": {"agent": 3, "gate": 12}}),
+                                                  "ceilings": {"agent": 3, "gate": 12}, "costs": DEFAULT_COSTS}),
                  id="fixed with numbers in the machine file"),
     pytest.param({"governed": True, "files": MACHINE, "config": BROKEN}, ShowResources(),
                  ResourcesRefused("MachineConfigError",
@@ -81,14 +108,54 @@ def write_config(text: str | None) -> None:
                  id="the governor off reads no machine file"),
     pytest.param({"governed": True, "files": MACHINE, "config": "version = 1\n"}, ShowResources(),
                  ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
-                                 "ceilings": {"agent": 8, "gate": 4}}),
+                                 "ceilings": {"agent": 8, "gate": 4}, "costs": DEFAULT_COSTS}),
                  id="a machine file of only the version is the defaults"),
+    pytest.param({"governed": True, "files": MACHINE, "seed": lambda resources: write_step_costs(resources, COSTS_OF_TWO_PROJECTS)},
+                 ShowResources(),
+                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
+                                 "ceilings": {"agent": 8, "gate": 4}, "costs": {"agent_mb": 500, "gate_mb": 5000}}),
+                 id="the costs come from the recorded steps of every project"),
+    pytest.param({"governed": True, "files": MACHINE,
+                  "seed": lambda resources: write_step_costs(
+                      resources, [(1, "r1", step("gate", 600))] * 5 + [(1, "r1", step("agent", 9000))])},
+                 ShowResources(),
+                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
+                                 "ceilings": {"agent": 8, "gate": 4}, "costs": {"agent_mb": 1024, "gate_mb": 600}}),
+                 id="a class with too few steps keeps its default"),
+    pytest.param({"governed": True, "files": MACHINE, "seed": lambda resources: newer_runs_db()}, ShowResources(),
+                 ResourcesShown({"mode": "adaptive", "facts": SIXTEEN_CORES, "pressure": UNREAD_LOAD,
+                                 "ceilings": {"agent": 8, "gate": 4}, "costs": DEFAULT_COSTS}),
+                 id="a refusing store gives the default costs"),
+    pytest.param({"governed": False, "files": MACHINE, "seed": lambda resources: newer_runs_db()}, ShowResources(),
+                 ResourcesShown({"mode": "off"}),
+                 id="the governor off asks no store"),
 ])
 def test_show_resources(given, when, then):
     write_host(HOST, given["files"])
     write_config(given.get("config"))
+    resources = controller(governed=given["governed"])
+    given.get("seed", no_seed)(resources)
 
-    assert controller(governed=given["governed"]).show(when) == then
+    assert resources.show(when) == then
+
+
+def test_no_run_database_gives_the_default_costs_and_makes_none():
+    write_host(HOST, MACHINE)
+
+    shown = controller(governed=True).show(ShowResources())
+
+    assert (shown.view["costs"], RUNS_DB.exists()) == (DEFAULT_COSTS, False)
+
+
+def test_the_costs_are_read_at_each_show():
+    write_host(HOST, MACHINE)
+    resources = controller(governed=True)
+    write_step_costs(resources, [(1, "r1", step("gate", 3000))] * 4)
+    first = resources.show(ShowResources()).view["costs"]
+
+    write_step_costs(resources, [(1, "r1", step("gate", 3000))])
+
+    assert (first, resources.show(ShowResources()).view["costs"]) == (DEFAULT_COSTS, {"agent_mb": 1024, "gate_mb": 3000})
 
 
 def test_the_facts_are_read_once():
@@ -135,7 +202,7 @@ def test_an_unreadable_host_file_is_an_unknown_fact_and_no_refusal():
     assert not isinstance(shown, ResourcesRefused)
     assert shown == ResourcesShown({"mode": "adaptive", "facts": {
         "cores": 4, "ram_mb": 8192, "swap_mb": 0, "rotational": False, "temp_on_tmpfs": False}, "pressure": UNREAD_LOAD,
-        "ceilings": {"agent": 2, "gate": 1}})
+        "ceilings": {"agent": 2, "gate": 1}, "costs": DEFAULT_COSTS})
 
 
 def test_a_machine_file_that_is_not_toml_refuses():
