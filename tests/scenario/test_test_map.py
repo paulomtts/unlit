@@ -1,6 +1,7 @@
 """The test map against the pinned `am`'s inventory, the committed recordings and `NOT_RECORDED.md`, read without `am`."""
 
 import ast
+from pathlib import Path
 
 import pytest
 
@@ -10,7 +11,7 @@ from tests.scenario.recorder import SCENARIOS
 from tests.scenario.recording import RECORDINGS_DIR, load
 from tests.scenario.seam_recording import SEAMS_DIR
 
-SCENARIO_DIR = RECORDINGS_DIR.parent
+SCENARIO_DIR = Path(__file__).parent
 """The folder of the scenario tests, the map and `NOT_RECORDED.md`."""
 
 

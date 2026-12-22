@@ -1,11 +1,12 @@
 """Every committed seam recording, read without `am`: well formed, canonical, of a registered seam, masked, and passing."""
 
 import re
+from pathlib import Path
 
 import pytest
 
 from tests.scenario.pin_inventory import LAUNCHER_NOT_RECORDED, STEPS_IN_PART, STEPS_NOT_RECORDED
-from tests.scenario.recording import RECORDINGS_DIR, dump, load
+from tests.scenario.recording import dump, load
 from tests.scenario.seam_recorder import SEAMS, launcher_failures
 from tests.scenario.seam_recording import SEAMS_DIR, problems
 from tests.scenario.steps_cases import steps_failures
@@ -13,7 +14,7 @@ from tests.scenario.steps_cases import steps_failures
 SEAM_RECORDINGS = sorted(SEAMS_DIR.glob("*.json"))
 """The committed seam recordings, by file name."""
 
-NOT_RECORDED = RECORDINGS_DIR.parent / "NOT_RECORDED.md"
+NOT_RECORDED = Path(__file__).parent / "NOT_RECORDED.md"
 """The list of what cannot be recorded, with the reason for each."""
 
 RAW_VALUES = [

@@ -1,7 +1,7 @@
-"""The steps' seam recording (`tests/scenario/recordings/seams/steps.json`) as its replays read it: every case, in its
+"""The steps' seam recording (`tests/recordings/seams/steps.json`) as its replays read it: every case, in its
 order, and the `<case>` placeholder undone.
 
-The recording is read from `tests/scenario/` and never written.
+The recording is read from `tests/recordings/` and never written.
 """
 
 import json
@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-RECORDING = Path(__file__).parents[2] / "scenario" / "recordings" / "seams" / "steps.json"
+RECORDING = Path(__file__).parents[2] / "recordings" / "seams" / "steps.json"
 """The steps' seam recording, as `am` made it."""
 
 

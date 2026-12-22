@@ -15,7 +15,7 @@ FORMAT = 2
 PIN_COMMIT = "74cc2a0"
 """The start of the commit of `am` every recording is made against."""
 
-RECORDINGS_DIR = Path(__file__).with_name("recordings")
+RECORDINGS_DIR = Path(__file__).parents[1] / "recordings"
 """The folder holding one `<scenario>.json` per recorded scenario."""
 
 EVENT_KINDS = frozenset(

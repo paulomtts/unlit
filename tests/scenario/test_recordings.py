@@ -2,6 +2,7 @@
 
 import copy
 import re
+from pathlib import Path
 
 import pytest
 
@@ -11,7 +12,7 @@ from tests.scenario.recording import RECORDINGS_DIR, dump, load, problems
 RECORDINGS = sorted(RECORDINGS_DIR.glob("*.json"))
 """The committed recordings, by file name."""
 
-NOT_RECORDED = RECORDINGS_DIR.parent / "NOT_RECORDED.md"
+NOT_RECORDED = Path(__file__).parent / "NOT_RECORDED.md"
 """The list of scenarios that cannot be recorded, with the reason for each; absent when there is none."""
 
 RAW_VALUES = [
