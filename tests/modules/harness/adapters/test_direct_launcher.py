@@ -450,7 +450,7 @@ def test_a_process_killed_at_its_timeout_still_has_an_outcome(tmp_path):
     )
 
     assert (outcome.timed_out, outcome.exit_code, spawned[0].returncode) == (True, None, -signal.SIGKILL)
-    assert outcome.usage is None or isinstance(outcome.usage, ResourceUse)
+    assert (isinstance(outcome.usage, ResourceUse), outcome.usage.wall_seconds) == (True, 0.25)
 
 
 def test_the_usage_counts_a_grandchild_the_child_waited_for(tmp_path):
