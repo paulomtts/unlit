@@ -59,6 +59,21 @@ class EngineError(RuntimeError):
         super().__init__(f"{prefix}: {reason}" if prefix else reason)
 
 
+class SlotWaitInterrupted(LimitWaitInterrupted):
+    """A stop was requested while a step waited for a governor slot: the phase `phase` is neither failed nor done. The
+    text is `phase '<phase>': the slot wait was interrupted by a stop`."""
+
+    def __init__(self, phase: str) -> None:
+        self.phase = phase
+        RuntimeError.__init__(self, f"phase {phase!r}: the slot wait was interrupted by a stop")
+
+
+class SlotsRefused(EngineError):
+    """The governor could not decide a step's claim for a slot, so the step must fail rather than run ungoverned.
+    `reason` is the governor's message, which names the machine file and the key at fault; `phase`, `function`,
+    `parameter` and the text are an `EngineError`'s, so with no coordinate the text is exactly `reason`."""
+
+
 class AnswerMissing(EngineError):
     """An input of a phase reads the answer of a step that the walk has not pooled: a step it skipped, one that failed
     without blocking, or one that only another walk runs. `phase`, `parameter` and the message are an `EngineError`'s."""

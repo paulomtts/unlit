@@ -21,6 +21,8 @@ from unlit.modules.workflow.domain.errors import (
     RecordedRunUnreadable,
     RepositoryLockTimeoutError,
     RoleBundleError,
+    SlotsRefused,
+    SlotWaitInterrupted,
     UntaggedDocumentsError,
     VerifyError,
     WorkflowDeclarationError,
@@ -63,6 +65,27 @@ def test_an_engine_error_keeps_its_reason_and_coordinates():
     assert isinstance(error, RuntimeError)
     bare = EngineError("bad")
     assert (bare.reason, bare.phase, bare.function, bare.parameter) == ("bad", None, None, None)
+
+
+def test_an_interrupted_slot_wait_is_an_interrupted_limit_wait_that_names_its_phase():
+    error = SlotWaitInterrupted("implement")
+
+    assert error.phase == "implement"
+    assert str(error) == "phase 'implement': the slot wait was interrupted by a stop"
+    assert isinstance(error, LimitWaitInterrupted)
+
+
+@pytest.mark.parametrize("coordinates, message", [
+    pytest.param({}, "x: y: z", id="the refusal alone"),
+    pytest.param({"phase": "implement"}, "phase 'implement': x: y: z", id="with the phase"),
+])
+def test_refused_slots_are_an_engine_error_whose_text_is_the_refusal(coordinates, message):
+    error = SlotsRefused("x: y: z", **coordinates)
+
+    assert isinstance(error, EngineError)
+    assert error.reason == "x: y: z"
+    assert error.phase == coordinates.get("phase")
+    assert str(error) == message
 
 
 def test_a_workflow_error_names_the_phase():
