@@ -1,9 +1,18 @@
 import os
+import signal
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from tests.modules.resources.adapters.slot_children import hold_a_slot, report_the_parents_hold
 from unlit.infra.file_lock import FlockFiles
+from unlit.infra.process_fork import fork_session
 from unlit.modules.resources.adapters.flock_slot_files import FlockSlotFiles
 from unlit.modules.resources.domain.errors import SlotLocksUnavailable
 
@@ -42,6 +51,48 @@ def _names(folder: Path) -> set[str]:
 
 def _locks(folder: Path) -> dict[str, bool]:
     return {name: _is_held(folder / name) for name in _names(folder)}
+
+
+@dataclass
+class _Child:
+    pid: int
+    ready: int
+    log: Path
+    reaped: bool = False
+
+    def kill(self) -> None:
+        if not self.reaped:
+            os.kill(self.pid, signal.SIGKILL)
+            os.waitpid(self.pid, 0)
+            self.reaped = True
+
+    def lives(self) -> bool:
+        pid, _ = os.waitpid(self.pid, os.WNOHANG)
+        self.reaped = pid != 0
+        return pid == 0
+
+
+@contextmanager
+def _child(tmp_path: Path, body: Callable[[int, int, int], None]) -> Iterator[_Child]:
+    log = tmp_path / "child.log"
+    log.touch()
+    ready_r, ready_w = os.pipe()
+    hold_r, hold_w = os.pipe()
+    open_ends = {ready_r, ready_w, hold_r, hold_w}
+    child: _Child | None = None
+    try:
+        pid, go, _ = fork_session(lambda: body(ready_w, hold_r, hold_w), log)
+        child = _Child(pid, ready_r, log)
+        for fd in (ready_w, hold_r):
+            open_ends.discard(fd)
+            os.close(fd)
+        go()
+        yield child
+    finally:
+        for fd in open_ends:
+            os.close(fd)
+        if child is not None:
+            child.kill()
 
 
 def test_a_claim_takes_the_lowest_free_file(tmp_path: Path):
@@ -173,3 +224,57 @@ def test_a_folder_that_cannot_hold_locks_raises_slot_locks_unavailable(tmp_path:
     with pytest.raises(SlotLocksUnavailable) as counted:
         files.running("agent", 4)
     assert counted.value.text == str(expected.value)
+
+
+def test_a_second_process_holds_a_slot_this_one_counts(tmp_path: Path):
+    with _child(tmp_path, partial(hold_a_slot, tmp_path / "slots")) as child:
+        assert os.read(child.ready, 1) == b"r", child.log.read_text()
+        files = _files(tmp_path)
+        assert (files.claim("agent", 4, _below(1)), files.running("agent", 4)) == ((None, 1), 1)
+
+
+def test_a_dead_holder_frees_its_slot(tmp_path: Path):
+    with _child(tmp_path, partial(hold_a_slot, tmp_path / "slots")) as child:
+        assert os.read(child.ready, 1) == b"r", child.log.read_text()
+        child.kill()
+        hold, running = _files(tmp_path).claim("agent", 4, _below(1))
+        assert (hold is not None, running) == (True, 0)
+
+
+def test_a_forked_child_neither_keeps_nor_frees_its_parents_slot(tmp_path: Path):
+    files = _files(tmp_path)
+    hold, _ = files.claim("agent", 4, _yes)
+    assert hold is not None
+    with _child(tmp_path, partial(report_the_parents_hold, files, hold)) as child:
+        assert os.read(child.ready, 2) == bytes([0, 0]), child.log.read_text()
+        assert _files(tmp_path).running("agent", 4) == 1
+
+        assert files.release(hold) is True
+        again, running = _files(tmp_path).claim("agent", 4, _below(1))
+        assert (again is not None, running, child.lives()) == (True, 0, True)
+
+
+def test_a_started_program_does_not_inherit_a_slot(tmp_path: Path):
+    files = _files(tmp_path)
+    hold, _ = files.claim("agent", 4, _yes)
+    program = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, close_fds=False)
+    try:
+        assert files.release(hold) is True
+        assert program.poll() is None
+        again, running = _files(tmp_path).claim("agent", 4, _below(1))
+        assert (again is not None, running) == (True, 0)
+    finally:
+        assert program.stdin is not None
+        program.stdin.close()
+        program.wait()
+
+
+def test_a_counting_reader_takes_no_slot(tmp_path: Path):
+    reader = _files(tmp_path)
+    assert (reader.running("agent", 4), (tmp_path / "slots").exists()) == (0, False)
+
+    with _child(tmp_path, partial(hold_a_slot, tmp_path / "slots")) as child:
+        assert os.read(child.ready, 1) == b"r", child.log.read_text()
+        assert (reader.running("agent", 4), reader.held("agent")) == (1, 0)
+        hold, running = _files(tmp_path).claim("agent", 4, _below(2))
+        assert (hold is not None, running, _is_held(tmp_path / "slots" / "agent" / "2.lock")) == (True, 1, True)
