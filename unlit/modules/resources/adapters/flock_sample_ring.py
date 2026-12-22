@@ -3,9 +3,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from unlit.infra.file_lock import FlockFiles
+from unlit.modules.resources.application.ports.sample_ring import SampleRing
 
 
-class FlockSampleRing:
+class FlockSampleRing(SampleRing):
     """The bytes of the sample ring in the file at `path`, `size` bytes long: changed by one process at a time under
     an exclusive `flock` taken without waiting, read by anyone without a lock. Every descriptor it opens is closed on
     `exec`, and the lock is held only inside `append`."""

@@ -1,6 +1,3 @@
-from dataclasses import asdict
-
-from unlit.modules.resources.application.logic.ceilings import ceilings
 from unlit.modules.resources.application.logic.host_text import is_rotational, on_tmpfs, read_facts, read_load
 from unlit.modules.resources.application.logic.machine_config import read_machine_config
 from unlit.modules.resources.application.logic.step_cost import class_cost
@@ -72,20 +69,3 @@ class MachineService:
             agent_mb=class_cost(recent("agent"), DEFAULT_COST_MB["agent"]),
             gate_mb=class_cost(recent("gate"), DEFAULT_COST_MB["gate"]),
         )
-
-    def view(self) -> dict[str, object]:
-        """`{"mode": "off"}` when the governor is off, reading nothing; otherwise `{"mode": ..., "facts": {...},
-        "pressure": {...}, "ceilings": {"agent": ..., "gate": ...}, "costs": {"agent_mb": ..., "gate_mb": ...}}` with
-        the mode of `config()`, the fields of `facts()` and of `load()`, the ceilings of that config on those facts and
-        the fields of `costs()`. Raises the `MachineConfigError` of `config()`, before any cost is read."""
-        if not self._governed:
-            return {"mode": "off"}
-        config = self.config()
-        facts = self.facts()
-        return {
-            "mode": config.mode,
-            "facts": asdict(facts),
-            "pressure": asdict(self.load()),
-            "ceilings": asdict(ceilings(config, facts)),
-            "costs": asdict(self.costs()),
-        }
