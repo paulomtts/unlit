@@ -97,6 +97,8 @@ from unlit.modules.projects.adapters.local_document_backups import LocalDocument
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.modules.resources.adapters.folder_host_reader import FolderHostReader
+from unlit.modules.resources.adapters.runstore_step_costs import RunstoreStepCosts
+from unlit.modules.resources.adapters.toml_machine_file import TomlMachineFile
 from unlit.modules.resources.application.controller import ResourcesController
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
@@ -262,7 +264,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
     )
-    resources_ports, resources = _resources(settings=settings, files=files)
+    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore)
     cli = _cli()
 
     return App(
@@ -321,10 +323,18 @@ def _projects(
     return ports, ProjectsController(project_service)
 
 
-def _resources(*, settings: Settings, files: LocalFiles) -> tuple[ResourcesPorts, ResourcesController]:
-    ports = ResourcesPorts(reader=FolderHostReader(files, settings.host_root))
+def _resources(
+    *, settings: Settings, files: LocalFiles, runstore: RunstoreController
+) -> tuple[ResourcesPorts, ResourcesController]:
+    ports = ResourcesPorts(
+        reader=FolderHostReader(files, settings.host_root),
+        machine_file=TomlMachineFile(files, settings.config_dir),
+        step_costs=RunstoreStepCosts(runstore),
+    )
 
-    return ports, ResourcesController(MachineService(ports.reader, settings.resources, str(settings.temp_dir)))
+    return ports, ResourcesController(
+        MachineService(ports.reader, ports.machine_file, settings.resources, str(settings.temp_dir), ports.step_costs)
+    )
 
 
 def _board(
