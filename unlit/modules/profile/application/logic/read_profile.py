@@ -22,20 +22,19 @@ _Flow = tuple[str, Mapping[str, object]]
 
 def read_profile(document: Mapping[str, object]) -> Profile:
     """The profile `document` states, every key it leaves out taking its default, the three keys of resources being
-    `None` when left out. Refuses with `ProfileInvalid`, naming
-    every problem at once, when the document holds a key the profile does not have, a table that is not one, a value its
-    setting does not accept, a time limit under a name that is not a phase, a flow under a name that is not a flow name
-    or is the engine's own workflow, a flow that writes both steps and remove, or a step's prompt that is not a path or
-    not a relative path with no '..' part. The problems come in this order: the unknown top-level keys, in the
-    document's order; then, for each of the tables run, verify, harness, docs, check, resources in that order, that it
-    is not a table or its unknown keys, in the document's order; then that workflow is not a table, or, for each flow in the
-    document's order, that its name is refused, that it is not a table or its unknown keys, a table refused being
-    neither read nor reported further; then the values, in the order of the keys of the profile, so those of resources
-    after check.protected, those of harness.timeouts being first the names that are not phases and then the values of the
-    phases, both in the document's order; then, flow by flow in the document's order, the values of steps, remove, verify and step, that
-    steps and remove are both written, and the prompts of its step tables in their order. Each flow is handed on as
-    `{"name": <flow>}` followed by the keys the file wrote, each the value it held; nothing of a step table but its
-    prompt is judged."""
+    `None` when left out. Refuses with `ProfileInvalid`, naming every problem at once, when the document holds a key the
+    profile does not have, a table that is not one, a value its setting does not accept, a time limit under a name that
+    is not a phase, a flow under a name that is not a flow name or is the engine's own workflow, a flow that writes both
+    steps and remove, or a step's prompt that is not a path or not a relative path with no '..' part. The problems come
+    in this order: the unknown top-level keys, in the document's order; then, for each of the tables run, verify,
+    harness, docs, check, resources in that order, that it is not a table or its unknown keys, in the document's order;
+    then that workflow is not a table, or, for each flow in the document's order, that its name is refused, that it is
+    not a table or its unknown keys, a table refused being neither read nor reported further; then the values, in the
+    order of the keys of the profile, so those of resources after check.protected, those of harness.timeouts being first
+    the names that are not phases and then the values of the phases, both in the document's order; then, flow by flow in
+    the document's order, the values of steps, remove, verify and step, that steps and remove are both written, and the
+    prompts of its step tables in their order. Each flow is handed on as `{"name": <flow>}` followed by the keys the
+    file wrote, each the value it held; nothing of a step table but its prompt is judged."""
     run, run_table = _table(document, "run")
     verify, verify_table = _table(document, "verify")
     harness, harness_table = _table(document, "harness")
