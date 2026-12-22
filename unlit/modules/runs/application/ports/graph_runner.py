@@ -47,8 +47,8 @@ class GraphRunner(Protocol):
         can start. A work that raises a `BaseException` that is neither an `Exception` nor an `asyncio.CancelledError`
         ends the run at once: every other running node is cancelled, and that exception (the first, when several)
         propagates as the very object raised once each cancelled node has unwound, never waiting for a node to finish
-        its work. Cancelling the caller cancels every running node the same
-        way and the `CancelledError` propagates. No node is cancelled for running long. An empty `nodes` runs nothing.
+        its work. Cancelling the caller cancels every running node the same way and the `CancelledError` propagates. No
+        node is cancelled for running long. An empty `nodes` runs nothing.
         A blocker id that names no node raises `KeyError` before any work is awaited; duplicate ids and cycles are the
         caller's to avoid. Nothing is written to any log.
         """
