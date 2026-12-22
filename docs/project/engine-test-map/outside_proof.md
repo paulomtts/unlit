@@ -5,7 +5,7 @@ l. 172. The card names no `am` test file, so this page has no `am` test rows.
 
 The proof was two tests chained through the recorded view that `tests/modules/runstore/recordings.py` builds from what
 `am` printed. `P1` was deleted on 2026-12-10, when the owner retired the replay of `am` (milestone M09 removes the
-fakes it read through); `L1` stays until the scenario tier and its recordings are deleted:
+fakes it read through); `L1` stays because the recordings stay in `tests/recordings/` as data, and this page stays as the record of the proof:
 
 - `L1` is `tests/modules/runstore/adapters/test_recording_loads.py::test_a_recordings_events_load_into_the_recorded_view`.
   The recording's events are inserted into a fresh `runs.db` through `DbEvents.insert`, every run's projection is
