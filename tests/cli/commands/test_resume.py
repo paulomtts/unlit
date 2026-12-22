@@ -50,6 +50,14 @@ HARNESS_HELP = (
     " overrides one agent phase. Replaces both recorded values and is recorded; without it the run keeps the timeouts"
     " it was started with."
 )
+MAX_CONCURRENT_HELP = (
+    "How many stories run at once from here on, for a milestone run. Replaces the recorded value and is recorded;"
+    " without it the run keeps the value it was started with."
+)
+MAX_LIMIT_WAIT_HELP = (
+    "Hours a phase may wait for a harness usage limit to reset before it escalates. Replaces the recorded value and is"
+    " recorded; without it the run keeps the value it was started with."
+)
 
 
 @pytest.mark.parametrize("answer, args, code, printed", [
@@ -91,7 +99,19 @@ def test_resume_renders_the_controllers_answer(client, answer, args, code, print
                  id="opt-out"),
     pytest.param(["resume", "r1", "--isolation", "none"], ResumeRun("r1", Path("."), isolation="none"),
                  id="isolation-none"),
-    pytest.param(["resume", "r1"], ResumeRun("r1", Path("."), isolation=None, harness_timeouts=()), id="no-isolation"),
+    pytest.param(["resume", "r1"],
+                 ResumeRun("r1", Path("."), isolation=None, harness_timeouts=(), max_concurrent=None,
+                           max_limit_wait_hours=None),
+                 id="no-isolation"),
+    pytest.param(["resume", "r1", "--max-concurrent", "4", "--max-limit-wait", "8"],
+                 ResumeRun("r1", Path("."), max_concurrent=4, max_limit_wait_hours=8.0),
+                 id="max-concurrent-and-limit-wait"),
+    pytest.param(["resume", "r1", "--max-limit-wait", "0"], ResumeRun("r1", Path("."), max_limit_wait_hours=0.0),
+                 id="limit-wait-zero-is-given"),
+    pytest.param(["resume", "r1", "--max-limit-wait", "1.5"], ResumeRun("r1", Path("."), max_limit_wait_hours=1.5),
+                 id="limit-wait-fraction"),
+    pytest.param(["resume", "r1", "--max-concurrent", "0"], ResumeRun("r1", Path("."), max_concurrent=0),
+                 id="max-concurrent-zero-reaches-the-controller"),
 ])
 def test_the_options_reach_the_command(client, args, sent):
     runs = Mock(resume=Mock(side_effect=_done))
@@ -108,6 +128,9 @@ def test_the_options_reach_the_command(client, args, sent):
     pytest.param(["resume", "r1", "--isolation", "auto"], id="isolation-auto"),
     pytest.param(["resume", "r1", "--isolation", "bogus"], id="isolation-bogus"),
     pytest.param(["resume", "r1", "--engine", "pygents"], id="engine-flag"),
+    pytest.param(["resume", "r1", "--max-concurrent", "two"], id="max-concurrent-two"),
+    pytest.param(["resume", "r1", "--max-limit-wait", "-1"], id="max-limit-wait-negative"),
+    pytest.param(["resume", "r1", "--max-limit-wait", "soon"], id="max-limit-wait-word"),
 ])
 def test_a_usage_error_calls_nothing(client, args):
     runs = Mock()
@@ -165,6 +188,8 @@ def test_the_flag_options_reach_the_command(client, args, verify_json, sent):
                                 "run r1 cannot dispatch phase 'resolve'; its agent phases are: explore, spec, review"),
                  id="undispatchable"),
     pytest.param(RunFlagRefused("--verify-from-env", "UNLIT_VERIFY_JSON is not a JSON list of strings"), id="from-env"),
+    pytest.param(RunFlagRefused("'--max-concurrent'", "--max-concurrent must be at least 1, got 0"),
+                 id="max-concurrent-below-one"),
 ])
 def test_a_flag_refusal_is_a_usage_error_naming_the_option(client, refusal):
     runs = Mock(resume=Mock(return_value=refusal))
@@ -237,3 +262,26 @@ def test_an_isolation_other_than_none_is_a_usage_error_in_ams_words(client, valu
 
 def test_the_resume_isolation_option_shows_none_in_the_help(client):
     assert "--isolation <none> Omitted, the run's recorded launcher" in _plain(client()(["resume", "--help"]).output)
+
+
+def test_a_max_concurrent_that_is_not_a_whole_number_is_refused_in_typers_words(client):
+    runs = Mock()
+
+    result = client(runs=runs)(["resume", "r1", "--max-concurrent", "two"])
+
+    assert (
+        result.exit_code, runs.resume.called, '"ok"' in result.stdout,
+        "Invalid value for '--max-concurrent': 'two' is not a valid int." in _plain(result.output),
+    ) == (2, False, False, True)
+
+
+def test_the_resume_help_shows_the_concurrency_and_the_limit_wait(client):
+    shown = _plain(client()(["resume", "--help"]).output)
+    flags = (
+        "RUN_ID", "--repo-dir", "--allow-no-verification", "--verify", "--isolation", "--harness-timeout", "--pretty",
+        "--max-concurrent", "<int>", "--max-limit-wait",
+    )
+
+    assert (MAX_CONCURRENT_HELP in shown, MAX_LIMIT_WAIT_HELP in shown, [flag in shown for flag in flags]) == (
+        True, True, [True] * 10,
+    )
