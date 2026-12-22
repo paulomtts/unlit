@@ -1,24 +1,48 @@
 from dataclasses import asdict
 
-from unlit.modules.resources.application.logic.host_text import read_facts
+from unlit.modules.resources.application.logic.host_text import is_rotational, on_tmpfs, read_facts, read_load
 from unlit.modules.resources.application.ports.host_reader import HostReader
-from unlit.modules.resources.domain.host import HostFacts
+from unlit.modules.resources.domain.host import HostFacts, HostLoad
 
 CPU_LIST = "/sys/devices/system/cpu/online"
 MEMINFO = "/proc/meminfo"
+BLOCK = "/sys/block"
+MOUNTS = "/proc/mounts"
+LOADAVG = "/proc/loadavg"
+PRESSURE = "/proc/pressure"
 
 
 class MachineService:
-    def __init__(self, reader: HostReader, governed: bool) -> None:
+    def __init__(self, reader: HostReader, governed: bool, temp_dir: str) -> None:
         self._reader = reader
         self._governed = governed
+        self._temp_dir = temp_dir
         self._facts: HostFacts | None = None
 
+    def facts(self) -> HostFacts:
+        """The machine's facts: its CPUs and memory, whether a disk of `/sys/block` spins and whether `temp_dir` is on
+        tmpfs by `/proc/mounts`; read from the host on the first call only, the same value on every later call. A file
+        that cannot be read is an unknown fact, never an error."""
+        if self._facts is None:
+            read = self._reader.read
+            flags = {name: read(f"{BLOCK}/{name}/queue/rotational") for name in self._reader.names(BLOCK)}
+            self._facts = read_facts(
+                read(CPU_LIST),
+                read(MEMINFO),
+                rotational=is_rotational(flags),
+                temp_on_tmpfs=on_tmpfs(read(MOUNTS), self._temp_dir),
+            )
+        return self._facts
+
+    def load(self) -> HostLoad:
+        """The machine's load, read from `/proc/loadavg`, `/proc/pressure/{cpu,memory,io}` and `/proc/meminfo` at
+        every call; a file that cannot be read gives `None` values, never an error."""
+        read = self._reader.read
+        return read_load(read(LOADAVG), read(f"{PRESSURE}/cpu"), read(f"{PRESSURE}/memory"), read(f"{PRESSURE}/io"), read(MEMINFO))
+
     def view(self) -> dict[str, object]:
-        """`{"mode": "off"}` when the governor is off, reading nothing; otherwise `{"mode": "adaptive", "facts": {...}}`
-        with the machine's facts, read from the host on the first call only and the same on every later call."""
+        """`{"mode": "off"}` when the governor is off, reading nothing; otherwise
+        `{"mode": "adaptive", "facts": {...}, "pressure": {...}}` with the fields of `facts()` and of `load()`."""
         if not self._governed:
             return {"mode": "off"}
-        if self._facts is None:
-            self._facts = read_facts(self._reader.read(CPU_LIST), self._reader.read(MEMINFO))
-        return {"mode": "adaptive", "facts": asdict(self._facts)}
+        return {"mode": "adaptive", "facts": asdict(self.facts()), "pressure": asdict(self.load())}

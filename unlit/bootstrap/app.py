@@ -322,7 +322,7 @@ def _projects(
 def _resources(*, settings: Settings, files: LocalFiles) -> tuple[ResourcesPorts, ResourcesController]:
     ports = ResourcesPorts(reader=FolderHostReader(files, settings.host_root))
 
-    return ports, ResourcesController(MachineService(ports.reader, settings.resources))
+    return ports, ResourcesController(MachineService(ports.reader, settings.resources, str(settings.temp_dir)))
 
 
 def _board(
