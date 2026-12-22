@@ -21,9 +21,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **Differs from.** The recording `store_busy_exit_3` (its envelope and cleanup messages say '1 attempt(s)') and `am`'s
   pin of the 30 s write wait; the `unlit` pin is `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`.
 - **Commit.** `78fa7bf`.
-- **Milestone 5.** The replay runs `store_busy_exit_3`'s own checks only (replay map Findings 6): its stderr's
-  heartbeat lines are not reproducible. Were its form compared, it would expect 'through 5 attempt(s)' where the
-  recording says '1 attempt(s)'.
+- **Milestone 5.** The replay ran `store_busy_exit_3`'s own checks only (replay map Findings 6), until the replay
+  left with the scenario tier (milestone M11, owner decision 12-09): its stderr's heartbeat lines are not reproducible.
+  Were its form compared, it would expect 'through 5 attempt(s)' where the recording says '1 attempt(s)'.
 
 ## Every datetime prints as ISO 8601 with a `T`
 
@@ -49,7 +49,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **`unlit`.** `LocalRunTree.highest_attempt` counts the folders `recorded_attempts` lists and creates nothing; a plain
   file stops the count. Nothing in `unlit` calls it outside tests.
 - **Differs from.** `am`'s pin of the plain file counted and of the run folder made. No recording holds an output that
-  depends on it (searched `tests/scenario/recordings/*.json`; no command reaches the function).
+  depends on it (searched `tests/recordings/*.json`; no command reaches the function).
 - **Commit.** `6e3be04`.
 - **Milestone 5.** The replay need expect nothing.
 
@@ -89,7 +89,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   fails, so the next job starts clean.
 - **Differs from.** `am` has no test of it; the `unlit` pin is
   `tests/modules/runstore/adapters/test_runs_database.py::test_immediate_rolls_back_when_the_commit_itself_fails`. No
-  recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`).
+  recording holds an output that depends on it (searched `tests/recordings/*.json`).
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
 
@@ -101,7 +101,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   token and keeps beating; only a `LeaseLostError` ends the thread.
 - **Differs from.** A log line only; the `unlit` pin is
   `tests/modules/runstore/adapters/test_live_control.py::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`.
-  No recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`; the `missed a
+  No recording holds an output that depends on it (searched `tests/recordings/*.json`; the `missed a
   heartbeat` message of `store_busy_exit_3` is a `StoreBusyError`, which this does not change).
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
@@ -116,7 +116,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **Differs from.** The `unlit` pin is
   `tests/modules/runstore/adapters/test_live_control.py::test_controls_touch_the_database_off_the_event_loop_thread`.
   The order of the steps is unchanged, so no recording holds an output that depends on it (searched
-  `tests/scenario/recordings/*.json`).
+  `tests/recordings/*.json`).
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
 
@@ -127,7 +127,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every event of a run gets
   the same tree.
 - **Differs from.** `am`'s callers pass only `NODE_KINDS` lines, so no recording holds an output that depends on it
-  (searched `tests/scenario/recordings/*.json`); the `unlit` pins are
+  (searched `tests/recordings/*.json`); the `unlit` pins are
   `tests/modules/runstore/adapters/test_run_replay.py::test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
   `::test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`.
 - **Commit.** `300f085`.
@@ -141,7 +141,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state.
 - **Differs from.** The `unlit` pin is
   `tests/modules/runstore/adapters/test_db_run_store.py::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`.
-  No recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`): a recorded read never
+  No recording holds an output that depends on it (searched `tests/recordings/*.json`): a recorded read never
   raced a commit.
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
@@ -319,7 +319,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   the bare message, and the depth guard carries no argv. An in-process board has no command line and no exit code.
 - **Differs from.** The cases `rollup.a_nonexistent_card_raises_board_error`, `rollup.an_empty_card_id_raises_board_error`,
   `rollup.a_failed_rollup_releases_the_board_lock` and `rollup.the_walk_is_capped_at_sixteen_ancestors` of the steps
-  seam recording (`tests/scenario/recordings/seams/steps.json`). The `unlit` pins are
+  seam recording (`tests/recordings/seams/steps.json`). The `unlit` pins are
   `tests/modules/workflow/domain/test_errors.py::test_a_board_error_carries_its_message_and_error_type_and_no_command_line`
   and `tests/modules/workflow/application/services/test_rollup_replay.py::test_each_rollup_case_answers_what_am_recorded`.
 - **Commit.** `4be87e2`.
@@ -529,7 +529,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_restored_turn_in_flight_is_the_one_parked_before`
   and `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_turn_to_run_is_an_engine_error`.
 - **Commit.** `680a5be`.
-- **Milestone 5.** The replay need expect nothing: no recording under `tests/scenario/recordings/` holds a `"parked"`
+- **Milestone 5.** The replay need expect nothing: no recording under `tests/recordings/` holds a `"parked"`
   row.
 
 ## The checkpoint's wall clock is injected
@@ -788,15 +788,16 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   there and skips `spec`, `validate_spec`, `plan`, `validate_plan` and `mark_validated`; its done comment names the
   found plan's path, absolute, and no spec, as `am`'s own comment does for a plan `plan_check` found. `am` re-planned.
   The events, heads and comment differ over the whole of run L, which no rewrite of the recording expresses, so the
-  replay runs `contract_resume` against `unlit` and its own checks
-  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_resume]`) and the replay map leaves its form.
+  replay ran `contract_resume` against `unlit` and its own checks until the replay left with the scenario tier
+  (milestone M11, owner decision 12-09), and the replay map leaves its form.
   Three more scenarios hold the same case, each a relaunched or resumed card that finds its own validated plan in its
   reused worktree and skips `spec` to `validate_plan`, where `am` re-planned and its done comment names a spec:
   `milestone_review_fail_relaunch` (b1, `milestone_review_fail_relaunch.json:93`), `milestone_parked_continues` (b1,
   `milestone_parked_continues.json:62`) and `parallel_relaunch_after_escalation` (b2,
   `parallel_relaunch_after_escalation.json:102`). Their launches, sequence numbers and the sha ranks of `git log` shift
-  with the skipped phases, so the replay runs each against `unlit` and its own checks
-  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[<name>]`) and the replay map leaves their form.
+  with the skipped phases, so the replay ran each against `unlit` and its own checks
+  until the replay left with the scenario tier (milestone M11, owner decision 12-09), and the replay map leaves their
+  form.
 
 ## `resume`'s refusals name `unlit status`
 
@@ -987,13 +988,15 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   The backup's `size_bytes` is not expected: the store records absolute paths, so the size of `runs.db` follows the
   length of the replay's temporary folder (`253952`, `262144` and `270336` bytes in three folders), where the recording
   holds `am.db`'s `258048` unmasked. `contract_backup` is therefore not compared with its recording; its own checks
-  run against `unlit` (`replay_subject.CHECKED_ONLY`).
+  ran against `unlit` (`replay_subject.CHECKED_ONLY`) until the replay left with the scenario tier (milestone M11,
+  owner decision 12-09).
 
 ## The follower's hello carries `unlit`'s version under the key `am`
 
 - **`am`.** `watch --follow`'s first line is `{"event": "watch", "schema": 2, "am": "<am's version>", ...}`.
-- **`unlit`.** The key stays `am`, part of the frozen stream shape (`tests/scenario/feed_contract.py:41`); its value is
-  `unlit`'s installed version, which `bootstrap/` hands to `WatchService`.
+- **`unlit`.** The key stays `am`, part of the frozen stream shape (line 41 of
+  `git show c5930d8b~1:tests/scenario/feed_contract.py`); its value is `unlit`'s installed version, which `bootstrap/`
+  hands to `WatchService`.
 - **Differs from.** `feed_cursor_above_head.json:3578`, `feed_replaced_larger.json:3230`, `feed_snapshot_race.json:2379`,
   and the hellos of `feed_cursor_at_head`, `feed_from_now`, `feed_replaced_smaller`, `feed_since_seq_resume` (two),
   `detached_board_pause_resume` and `detached_milestone_pause_resume`, which hold `am`'s `0.2.0` unmasked. The `unlit`
@@ -1018,15 +1021,20 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   (`contract_run`'s `--verify-from-env` refusals).
 - **Differs from.** Every `--help` command of `contract_am`, `contract_run`, `contract_status`, `contract_runs`,
   `contract_events`, `contract_logs`, `contract_watch`, `contract_pause`, `contract_cancel`,
-  `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
-  `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
-  `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
+  `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay pinned every one of
+  these help texts whole, and a scenario test pinned the help of `contract_backup` and `contract_resume`, whose form the
+  replay did not compare (replay map Findings 1 and 2). Since the replay left with the scenario tier (milestone M11,
+  owner decision 12-09), nothing pins these help texts whole; only fragments are checked, among them the root help's
+  `check` row (`tests/acceptance/test_composition.py::test_the_root_help_lists_check`), `backup`'s help
+  (`tests/acceptance/test_backup.py::test_backup_help_speaks_as_unlit`) and `resume`'s options
+  (`tests/cli/commands/test_resume.py`).
 - **Commit.** `8c48462` (phase 01, the root help); each command's help since; milestone M05.2 for the root help's
   `check` row.
-- **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
-  (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
-  box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
-  help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check requires.
+- **Milestone 5.** Until milestone M11, the replay expected the pinned help of `tests/scenario/replay_help.py` for
+  each help command (`help-text`; a change to any help failed the replay until the pin and this section were updated),
+  and a usage error's box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check ran
+  over every help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check
+  requires.
 
 ## A released run's context writes into no other run
 
@@ -1053,7 +1061,6 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **Not killed.** A git command and a verification command that runs outside a walk (a merged base's, Integrate's final
   suite) run to their end, the latter for at most its timeout, and the run holds its lease until then.
 - **Differs from.** No recording: no scenario interrupts a run. The `unlit` pins are
-  `tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`,
   `tests/modules/runs/application/services/test_supervise_service.py::test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads`,
   `::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread`,
   `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_controlled_work_that_is_abandoned_is_aborted_and_waited_for`,
@@ -1167,7 +1174,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   being no refusal; a board run and a board preview judge every open milestone in level order, the first misshapen one
   the refusal, a finished milestone never judged. Through the controller the refusal is `RunRefused` or
   `ResumeRefused` with the type `CardShapeError`, exit 3, and the data folder is left as it was.
-- **Differs from.** The recording `contract_run` (`tests/scenario/recordings/contract_run.json`): its row
+- **Differs from.** The recording `contract_run` (`tests/recordings/contract_run.json`): its row
   `dry-run-creates-nothing` previews the contract milestone, whose one story holds four subtasks with no edge between
   them; it was recorded with the plan and exit 0, and `unlit` answers it with the refusal and exit 3, still creating
   nothing. No recorded milestone, story or board run has such a board. The pins are
@@ -1179,9 +1186,8 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/runs/application/services/test_dry_run_service.py::test_a_story_preview_refuses_a_misshapen_story_before_any_lookup`,
   `::test_a_milestone_preview_refuses_a_misshapen_milestone_reading_and_writing_nothing`,
   `::test_a_milestone_preview_names_every_misshapen_story_in_one_refusal` and `::test_a_cycle_wins_over_a_misshapen_story`,
-  `tests/acceptance/test_engine_commands.py::test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing`
-  and `::test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next`,
-  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]`, and the rows
+  `tests/acceptance/test_engine_commands.py::test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing`,
+  `::test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next`, and the rows
   `a misshapen story`, `a misshapen milestone`, `a misshapen board milestone` of
   `tests/modules/runs/application/test_run.py::test_run` and
   `tests/modules/runs/application/test_resume.py::test_a_misshapen_resume_records_nothing_and_launches_nothing`.
@@ -1276,8 +1282,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/workflow/application/test_walk_task.py::test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from`,
   the rows `a local base that left origin is not the new base`, `a stale branch on a base only origin holds is recreated
   on it` and `a base only origin holds is stamped against it` of
-  `tests/modules/workflow/application/services/test_docs_backfill_service.py`, and
-  `tests/scenario/test_bootstrap_stale_base_review.py`.
+  `tests/modules/workflow/application/services/test_docs_backfill_service.py`.
 
 ## An agent phase declared without a timeout passes the launcher check
 
@@ -1527,14 +1532,14 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **`unlit`.** The root `--help` lists `workflow` (`The flows of the repository profile, phase by phase.`) between
   `profile` and `issue`; its one command, `unlit workflow show`, prints a flow phase by phase.
 - **Differs from.** The recording `contract_am`, whose root `--help` (`contract_am.json:141`) is `am`'s own, listing
-  `am`'s commands (ending `backup`, `export`) with no `profile`, `issue` or `workflow` row. The replay already expects
-  `unlit`'s root help in its place, pinned whole by `tests/scenario/replay_help.py` (see "Help and usage text is
-  `unlit`'s own"); the `workflow` row, `│ workflow  The flows of the repository profile, phase by phase.`, is one more
-  row of that pinned text, between `profile` and `issue`, checked by
-  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]`. No `am` test pins it.
+  `am`'s commands (ending `backup`, `export`) with no `profile`, `issue` or `workflow` row. The replay expected
+  `unlit`'s root help in its place, pinned whole (see "Help and usage text is `unlit`'s own"), with the `workflow` row,
+  `│ workflow  The flows of the repository profile, phase by phase.`, between `profile` and `issue`. Since the replay
+  left with the scenario tier (milestone M11, owner decision 12-09), nothing pins the `workflow` row. No `am` test pins
+  it.
 - **Commit.** `15765e1b` (`unlit workflow show`, which adds the command).
-- **Milestone 5.** The replay expects the pinned root help of `tests/scenario/replay_help.py` (`help-text`), with the
-  `workflow` row.
+- **Milestone 5.** Until milestone M11, the replay expected the pinned root help of `tests/scenario/replay_help.py`
+  (`help-text`), with the `workflow` row.
 
 ## A built-in step adapts to the flow it is in
 
