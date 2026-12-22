@@ -360,7 +360,9 @@ def bounds(w: Wired) -> tuple[int, float] | None:
         id="max-limit-wait 8 on a card run",
     ),
 ])
-def test_a_resume_records_the_bounds_it_is_given(given: Callable[[], Wired], when: ResumeRun, kept: tuple[type, tuple[int, float]]):
+def test_a_resume_records_the_bounds_it_is_given(
+    given: Callable[[], Wired], when: ResumeRun, kept: tuple[type, tuple[int, float]],
+):
     w = given()
 
     answer = w.runs.resume(when)

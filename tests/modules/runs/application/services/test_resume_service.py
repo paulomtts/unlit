@@ -350,7 +350,6 @@ def test_a_bare_default_is_never_refused():
     assert (config.harness_timeout, config.harness_timeouts) == (900.0, {})
 
 
-
 @pytest.mark.parametrize("build, drives", [
     pytest.param(a_task_resume, "one card", id="card"),
     pytest.param(lambda **settings: a_milestone_resume(story_id=S, **settings), "one story", id="story"),
