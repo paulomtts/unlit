@@ -1,0 +1,16 @@
+class MachineConfigError(Exception):
+    """The machine file cannot be used: `problems` holds each problem as `(key, message)`, never empty, in the order
+    found; `key` is the dotted path of the key in the file, `""` for a problem of the whole file."""
+
+    def __init__(self, problems: tuple[tuple[str, str], ...]) -> None:
+        """Raises `ValueError` when `problems` is empty."""
+        if not problems:
+            raise ValueError("a machine config error needs at least one problem")
+        super().__init__(problems)
+        self.problems = problems
+
+    def at(self, path: str) -> str:
+        """The refusal text for the file at `path` from the first problem: `"<path>: <key>: <message>"`, or
+        `"<path>: <message>"` when its key is empty."""
+        key, message = self.problems[0]
+        return f"{path}: {key}: {message}" if key else f"{path}: {message}"
