@@ -51,6 +51,7 @@ def test_run_suite_takes_explore_before_the_keyword_only_options():
         ("log_dir", "KEYWORD_ONLY", None),
         ("run_id", "KEYWORD_ONLY", None),
         ("card", "KEYWORD_ONLY", None),
+        ("nice", "KEYWORD_ONLY", 0),
     ]
 
 
@@ -105,6 +106,7 @@ def test_a_path_worktree_with_surrounding_spaces_is_stripped_then_checked():
     result = verify(w).run_suite(["a"], Path(f"  {WT} "))
     assert w.fakes.commands.calls == [(["a"], WT, None)]
     assert result["passed"] is True
+    assert w.fakes.commands.niceness == [0]
 
 
 class LogsRemovedAtSecond:
@@ -121,11 +123,11 @@ class LogsRemovedAtSecond:
     def resolves(self, program: str, cwd: str) -> bool:
         return self.runner.resolves(program, cwd)
 
-    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None) -> CommandResult:
+    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None, nice: int = 0) -> CommandResult:
         if argv == ["second"]:
             self.removed = logged()
             shutil.rmtree(LOGS)
-        return self.runner.run(argv, cwd, env)
+        return self.runner.run(argv, cwd, env, nice)
 
 
 def test_a_log_dir_that_disappears_between_two_commands_raises_and_keeps_the_first_section():
@@ -170,7 +172,7 @@ def test_run_commands_never_runs_explores_commands():
 
     answer = verify(w).run_commands(["uv run lint"], WT)
 
-    assert parameters == ["self", "step_commands", "worktree", "log_dir", "run_id", "card"]
+    assert parameters == ["self", "step_commands", "worktree", "log_dir", "run_id", "card", "nice"]
     assert w.fakes.commands.resolved == []
     assert [call[0] for call in w.fakes.commands.calls] == [["uv", "run", "lint"]]
     assert answer == {"ok": True, "feedback": ""}
@@ -201,3 +203,26 @@ def test_run_commands_raises_verify_error_for_a_program_that_cannot_start():
 
     assert raised.value.argv == ["nosuch", "--flag"]
     assert raised.value.__cause__ is missing
+
+
+def test_the_suite_passes_the_niceness_to_every_command():
+    w = program(logs=True)
+
+    result = verify(w).run_suite(["uv run pytest", "uv run lint"], WT, log_dir=LOGS, nice=10)
+
+    runner = w.fakes.commands
+    assert (runner.niceness, [call[0] for call in runner.calls]) == (
+        [10, 10], [["uv", "run", "pytest"], ["uv", "run", "lint"]])
+    assert [row["command"] for row in result["verified"]] == ["uv run pytest", "uv run lint"]
+    assert logged() == {
+        LOGS / "stderr.log": "==> uv run pytest (exit 0)\n==> uv run lint (exit 0)\n",
+        LOGS / "stdout.log": "==> uv run pytest (exit 0)\nfine\n==> uv run lint (exit 0)\nfine\n",
+    }
+
+
+def test_run_commands_passes_the_niceness_through():
+    w = program()
+
+    answer = verify(w).run_commands(["uv run lint"], WT, nice=7)
+
+    assert (answer, w.fakes.commands.niceness) == ({"ok": True, "feedback": ""}, [7])

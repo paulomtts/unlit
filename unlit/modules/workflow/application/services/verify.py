@@ -29,6 +29,7 @@ class VerifyService:
         log_dir: Path | None = None,
         run_id: str | None = None,
         card: str | None = None,
+        nice: int = 0,
     ) -> dict[str, object]:
         """Run the card's `commands`, then the Explore phase's commands, in `worktree`, in order, stopping at the first
         that exits non-zero, and report `{"passed", "verified", "detail"}` (exactly those keys, in that order).
@@ -37,7 +38,8 @@ class VerifyService:
         once stripped, raises `ValueError`; a malformed `commands`, Explore entry or id raises the planner's
         `ValueError`. An Explore command whose program does not resolve from the worktree is skipped, as a blank one
         is; the card's own commands are never checked. Every command gets `UNLIT_RUN_ID` and `UNLIT_CARD_ID` for the
-        ids that are present, and no overlay when none is.
+        ids that are present, and no overlay when none is. Every command is run with `nice` (`0`, the default, runs it as
+        it is); the logs, the rows and `detail` name each command as written.
 
         With `log_dir`, both logs are started before the first command (their `OSError` propagates) and each command
         that ran appends its section to each. `verified` holds a green row per command that exited 0 and, when one
@@ -57,7 +59,7 @@ class VerifyService:
         for command, argv in planned:
             shown = display(command, argv)
             try:
-                result = self._runner.run(argv, text, overlay or None)
+                result = self._runner.run(argv, text, overlay or None, nice=nice)
             except (FileNotFoundError, PermissionError, NotADirectoryError) as error:
                 raise VerifyError(f"could not run {shown}: {error}", argv=argv) from error
             if log_dir is not None:
@@ -80,14 +82,15 @@ class VerifyService:
         log_dir: Path | None = None,
         run_id: str | None = None,
         card: str | None = None,
+        nice: int = 0,
     ) -> dict[str, object]:
         """Run `step_commands` in `worktree` exactly as `run_suite` runs the card's commands, and never an Explore
         command, then answer `{"ok", "feedback"}` (exactly those keys, in that order).
 
         `ok` is whether every command exited 0, `True` when there was none to run; `feedback` is `""` then, else
         `run_suite`'s `detail` for the command that failed, the commands after it not run. A list or a tuple of commands
-        is accepted. The logs under `log_dir`, the `UNLIT_RUN_ID` and `UNLIT_CARD_ID` overlay and the refusals are
-        `run_suite`'s: a bad `worktree` or a malformed `step_commands` is a `ValueError` before anything runs, and a
-        command that cannot be started is `VerifyError`."""
-        report = self.run_suite(step_commands, worktree, None, log_dir=log_dir, run_id=run_id, card=card)
+        is accepted. The logs under `log_dir`, the `UNLIT_RUN_ID` and `UNLIT_CARD_ID` overlay, the `nice` of every
+        command and the refusals are `run_suite`'s: a bad `worktree` or a malformed `step_commands` is a `ValueError`
+        before anything runs, and a command that cannot be started is `VerifyError`."""
+        report = self.run_suite(step_commands, worktree, None, log_dir=log_dir, run_id=run_id, card=card, nice=nice)
         return {"ok": report["passed"], "feedback": report["detail"]}
