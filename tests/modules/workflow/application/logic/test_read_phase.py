@@ -505,3 +505,22 @@ def test_an_unknown_argument_lists_the_texts_too():
 def test_an_args_argument_beside_texts_is_judged_as_today():
     phase, problems = read_phase({**RUN, "args": {"shell": ["bash"]}}, TEXTS_REGISTRY, key="")
     assert (phase, pairs(problems)) == (None, (("args.shell", 'must be one of "bash", "sh"'),))
+
+
+def test_a_step_of_a_heavy_entry_is_heavy():
+    registry = dataclasses.replace(REGISTRY, steps={**REGISTRY.steps, "suite": StepEntry(run, heavy=True)})
+
+    heavy, heavy_problems = read_phase({"name": "verify", "step": "suite"}, registry, key="")
+    light, light_problems = read_phase({"name": "plan_check", "step": "plain"}, registry, key="")
+
+    assert (heavy_problems, light_problems) == ((), ())
+    assert heavy == Step("verify", run, heavy=True)
+    assert (heavy.heavy, light.heavy) == (True, False)
+
+
+def test_heavy_is_not_a_key_of_a_step():
+    registry = dataclasses.replace(REGISTRY, steps={**REGISTRY.steps, "suite": StepEntry(run, heavy=True)})
+
+    for step in ("suite", "plain"):
+        phase, problems = read_phase({"name": "verify", "step": step, "heavy": step == "plain"}, registry, key="")
+        assert (phase, pairs(problems)) == (None, (("heavy", "is not a key of a step"),))

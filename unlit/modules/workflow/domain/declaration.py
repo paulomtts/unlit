@@ -40,11 +40,13 @@ class DeclarationProblem:
 class StepEntry:
     """The code of a named step, and for each argument a declaration may set, the values it may take; with no `args`, a
     fresh empty mapping. `texts` names the arguments a declaration may set to a list of one or more strings, none blank;
-    `()` when none."""
+    `()` when none. `heavy` says whether a step of this entry runs a suite and so holds a `gate` slot; `False` when not
+    given."""
 
     run: Callable[..., Any]
     args: Mapping[str, tuple[object, ...]] = field(default_factory=dict)
     texts: tuple[str, ...] = ()
+    heavy: bool = False
 
 
 @dataclass(frozen=True)
