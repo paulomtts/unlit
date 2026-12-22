@@ -114,6 +114,31 @@ def test_resume_flags_refuse_a_bad_flag(verify, from_env, verify_json, harness_t
     assert (caught.value.option, probed(w)) == (option, [])
 
 
+@pytest.mark.parametrize("max_concurrent, max_limit_wait_hours, refusal", [
+    pytest.param(0, None, ("'--max-concurrent'", "--max-concurrent must be at least 1, got 0"), id="zero stories"),
+    pytest.param(-2, None, ("'--max-concurrent'", "--max-concurrent must be at least 1, got -2"), id="negative stories"),
+    pytest.param(None, -1.0, ("'--max-limit-wait'", "--max-limit-wait must be 0 or more, got -1.0"), id="a negative wait"),
+    pytest.param(
+        None, float("nan"), ("'--max-limit-wait'", "--max-limit-wait must be 0 or more, got nan"),
+        id="a wait that is not a number",
+    ),
+    pytest.param(None, float("inf"), ("'--max-limit-wait'", "--max-limit-wait must be 0 or more, got inf"), id="an infinite wait"),
+    pytest.param(0, -1.0, ("'--max-concurrent'", "--max-concurrent must be at least 1, got 0"), id="the concurrency first"),
+    pytest.param(4, 0.0, None, id="both fine"),
+    pytest.param(None, None, None, id="none given"),
+])
+def test_resume_bounds(max_concurrent, max_limit_wait_hours, refusal):
+    w = wired_over()
+
+    with pytest.raises(RunFlagError) if refusal else contextlib.nullcontext() as caught:
+        answer = w.flags().resume_bounds(max_concurrent, max_limit_wait_hours)
+
+    if refusal:
+        assert ((caught.value.option, caught.value.message), probed(w)) == (refusal, [])
+    else:
+        assert (answer, probed(w)) == (None, [])
+
+
 @pytest.mark.parametrize("when, option", [
     pytest.param(SettleRun(NOWHERE, milestone="m", branch_prefix="p", verify_from_env=True), "--verify-from-env",
                  id="from-env"),

@@ -226,7 +226,10 @@ class RunsController:
         `ResumeRefused` with the refusal's kind and message.
 
         The flags are checked first (the suite, then the `--harness-timeout` values against every agent phase a run can
-        dispatch), before anything is located or read. The kinds are the store's own (`RepoDirError`,
+        dispatch, then the `--max-concurrent` and `--max-limit-wait` values), before anything is located or read; a
+        `--max-concurrent` for a run that drives one card or one story is refused once the run is loaded, before
+        anything is held or written. A given `max_concurrent` or `max_limit_wait_hours` replaces the recorded value in
+        the resumed run's row; one not given keeps the recorded value. The kinds are the store's own (`RepoDirError`,
         `StoreBusyError`, ...) with its message alone, and otherwise the refusing error's class name with its text:
         `UnknownRunError`, `NotResumableError`, `RunIsLiveError`, `ClaimedError`, `CheckpointMismatchError`,
         `BoardError`, `RepositoryBusyError`, `WorkflowStepError`, `SubtaskWalkError`, and every other `ValueError`
@@ -238,6 +241,7 @@ class RunsController:
                 cmd.verify, from_env=cmd.verify_from_env, verify_json=cmd.verify_json,
                 harness_timeouts=cmd.harness_timeouts,
             )
+            self._flags.resume_bounds(cmd.max_concurrent, cmd.max_limit_wait_hours)
             return RunResumed(self._resume.resume(
                 cmd.run_id,
                 cmd.repo_dir,
@@ -245,6 +249,8 @@ class RunsController:
                 allow_no_verification=cmd.allow_no_verification,
                 isolation=cmd.isolation,
                 harness_override=override,
+                max_concurrent=cmd.max_concurrent,
+                max_limit_wait_hours=cmd.max_limit_wait_hours,
             ))
         except RunFlagError as error:
             return RunFlagRefused(error.option, error.message)
