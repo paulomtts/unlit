@@ -1,3 +1,4 @@
+import math
 from collections.abc import Sequence
 
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
@@ -17,9 +18,9 @@ from unlit.modules.runs.domain.settings import AgentPhases, SettingFlags
 
 
 class RunFlagsService:
-    """Checks the flags `run` and `resume` are given before any run is touched, and settles what a new run starts
-    with from `run`'s: its settings, the launcher its isolation gives and the branch it starts from. Construction does
-    nothing."""
+    """Checks the flags `run` and `resume` are given before any run is touched, a resume's bounds included, and
+    settles what a new run starts with from `run`'s: its settings, the launcher its isolation gives and the branch it
+    starts from. Construction does nothing."""
 
     def __init__(
         self,
@@ -49,6 +50,20 @@ class RunFlagsService:
         if not harness_timeouts:
             return commands, None
         return commands, (default, per_phase)
+
+    def resume_bounds(self, max_concurrent: int | None, max_limit_wait_hours: float | None) -> None:
+        """Check a resume's `--max-concurrent` and `--max-limit-wait` values before anything is read. In this order,
+        the first refusal winning: a `max_concurrent` below 1 raises `RunFlagError` with the option
+        `'--max-concurrent'` and the text `--max-concurrent must be at least 1, got <n>`; a `max_limit_wait_hours`
+        below 0, NaN or infinite raises `RunFlagError` with the option `'--max-limit-wait'` and the text
+        `--max-limit-wait must be 0 or more, got <hours>`. `None` is not given and is never refused. Reads no record
+        and no profile and runs no probe."""
+        if max_concurrent is not None and max_concurrent < 1:
+            raise RunFlagError("'--max-concurrent'", f"--max-concurrent must be at least 1, got {max_concurrent}")
+        if max_limit_wait_hours is not None and not (0 <= max_limit_wait_hours < math.inf):
+            raise RunFlagError(
+                "'--max-limit-wait'", f"--max-limit-wait must be 0 or more, got {max_limit_wait_hours}",
+            )
 
     def settle(self, cmd: SettleRun) -> RunSettled:
         """The located repository, the settings a new run of `cmd`'s target starts with, the branch it starts from and

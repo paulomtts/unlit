@@ -102,7 +102,7 @@ def test_the_reset_command_is_frozen_and_compares_by_value():
 
 RESUME_FIELDS = [
     "run_id", "repo_dir", "verify", "allow_no_verification", "isolation", "harness_timeouts", "verify_from_env",
-    "verify_json",
+    "verify_json", "max_concurrent", "max_limit_wait_hours",
 ]
 
 
@@ -115,7 +115,8 @@ def test_the_resume_command_is_frozen_and_compares_by_value():
     assert [each.name for each in dataclasses.fields(ResumeRun)] == RESUME_FIELDS
     assert [
         (resume.verify, resume.allow_no_verification, resume.isolation, resume.harness_timeouts, resume.verify_from_env,
-         resume.verify_json) == ((), False, None, (), False, None),
+         resume.verify_json, resume.max_concurrent, resume.max_limit_wait_hours) == ((), False, None, (), False, None,
+                                                                                    None, None),
         resume == ResumeRun("r1", Path(".")),
         resume != ResumeRun("r2", Path(".")),
         resume != ResumeRun("r1", Path("."), verify=("x",)),
@@ -124,8 +125,10 @@ def test_the_resume_command_is_frozen_and_compares_by_value():
         resume != ResumeRun("r1", Path("."), harness_timeouts=("600",)),
         resume != ResumeRun("r1", Path("."), verify_from_env=True),
         resume != ResumeRun("r1", Path("."), verify_json="[]"),
+        resume != ResumeRun("r1", Path("."), max_concurrent=4),
+        resume != ResumeRun("r1", Path("."), max_limit_wait_hours=8.0),
         resume != ResetRun("r1", Path(".")),
-    ] == [True] * 10
+    ] == [True] * 12
 
 
 def test_the_verify_json_never_shows_in_the_resume_command_s_repr():

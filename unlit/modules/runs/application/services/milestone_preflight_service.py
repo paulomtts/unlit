@@ -10,6 +10,7 @@ from unlit.modules.runs.application.logic.flatten_milestone import flatten_miles
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride, with_harness_override
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.logic.plan_levels import plan_levels
+from unlit.modules.runs.application.logic.resume_settings import with_resume_settings
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.story_tips import story_tips
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -67,36 +68,42 @@ class MilestonePreflightService:
         checks: CheckConfig | None = None,
         task_edits: Mapping[str, object] | None = None,
         harness_override: HarnessOverride | None = None,
+        resumed_max_concurrent: int | None = None,
+        resumed_max_limit_wait_hours: float | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
 
-        A fresh run (`resume_run_id` is `None`) needs `milestone`, `base_branch` and `branch_prefix`. A resume reads
-        the run `resume_run_id` and takes its base, prefix and bound from it, whatever was passed, and reads no
-        `milestone`. In this order, an earlier refusal winning and each leaving no git refresh, nothing written and the
-        clock unread: `ValueError` for a relative `root` or a fresh run missing an input, naming the missing ones; on a
-        resume, `UnknownRunError` or `NotResumableError` for a run it may not continue; `BoardError` from the board;
-        `MilestoneNotFoundError` for a fresh needle naming no milestone or several, `NotResumableError` for a resumed
-        run whose milestone is not on the board; for a resumed story run, `NotResumableError` when its story is no
-        longer a child of the milestone; `CensusOrderError` or `DependencyCycleError` for a cycle; `CardShapeError`,
-        with `assert_card_shape`'s text, for a misshapen story: a fresh run and a resumed milestone run judge every
-        story of the milestone, a resumed story run its own story alone, a misshapen sibling being no refusal;
-        `StoryBlockedError` for a story it would run whose blocker outside its milestone is open, as
-        `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a blocker reopened since; for a
-        resumed story run, the read-only git of `StoryCensusService.story_plan` (each done or stale blocker's tip
-        lookup, `StoryBlockedError` for a stale blocker whose tip is not a local branch, the `origin/<base_branch>`
-        lookup and one ancestry check per kept blocker, a merged tip dropping its blocker), a `WorkflowStepError` of a
-        lookup propagating with nothing written; then `ClaimedError`, the clock read once, when another run's live
-        lease claims one of the run's keys (a resume's own claims are never a conflict).
+        A fresh run (`resume_run_id` is `None`) needs `milestone`, `base_branch` and `branch_prefix`. A resume reads the
+        run `resume_run_id` and takes its base and prefix from it, whatever was passed, and its bound from it unless
+        `resumed_max_concurrent` is given, and reads no `milestone`. In this order, an earlier refusal winning and each
+        leaving no git refresh, nothing written and the clock unread: `ValueError` for a relative `root` or a fresh run
+        missing an input, naming the missing ones; on a resume, `UnknownRunError` or `NotResumableError` for a run it
+        may not continue; `BoardError` from the board; `MilestoneNotFoundError` for a fresh needle naming no milestone
+        or several, `NotResumableError` for a resumed run whose milestone is not on the board; for a resumed story run,
+        `NotResumableError` when its story is no longer a child of the milestone; `CensusOrderError` or
+        `DependencyCycleError` for a cycle; `CardShapeError`, with `assert_card_shape`'s text, for a misshapen story: a
+        fresh run and a resumed milestone run judge every story of the milestone, a resumed story run its own story
+        alone, a misshapen sibling being no refusal; `StoryBlockedError` for a story it would run whose blocker outside
+        its milestone is open, as `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a
+        blocker reopened since; for a resumed story run, the read-only git of `StoryCensusService.story_plan` (each done
+        or stale blocker's tip lookup, `StoryBlockedError` for a stale blocker whose tip is not a local branch, the
+        `origin/<base_branch>` lookup and one ancestry check per kept blocker, a merged tip dropping its blocker), a
+        `WorkflowStepError` of a lookup propagating with nothing written; then `ClaimedError`, the clock read once, when
+        another run's live lease claims one of the run's keys (a resume's own claims are never a conflict).
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
         `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit
         wait, checker (`None` when `checks` is not given) and task edits (a `dict` equal to `task_edits`, `None` when
-        it is not given); `harness_override` is not read. A resume refreshes no git here and reads no clock: its
-        record is the loaded run with `harness_override` applied, `started`, stamped with its milestone's id, the given
-        suite and opt-out, and the given launcher and warning only when `launcher` is not `None`;
-        `max_limit_wait_hours`, `checks` and `task_edits` are not read on a resume, the loaded run's limit wait, checker
-        and task edits are kept. `resumed` is the loaded run, unchanged.
+        it is not given); `harness_override`, `resumed_max_concurrent` and `resumed_max_limit_wait_hours` are not
+        read. A resume refreshes no git here and reads no clock: its record is the loaded run with
+        `resumed_max_concurrent` and `resumed_max_limit_wait_hours` applied (each given one replaces the recorded
+        concurrency or limit wait, a `None` keeping it), then `harness_override` applied, `started`, stamped with its
+        milestone's id, the given suite and opt-out, and the given launcher and warning only when `launcher` is not
+        `None`; `max_concurrent`, `max_limit_wait_hours`, `checks` and `task_edits` are not read on a resume, the
+        loaded run's checker and task edits are kept. On a resume `max_concurrent` (the engine's lane bound) is the
+        record's `max_concurrent_stories`: `resumed_max_concurrent` when given, else the recorded one. `resumed` is
+        the loaded run, unchanged.
         """
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
@@ -110,9 +117,12 @@ class MilestonePreflightService:
                 raise ValueError(f"a fresh milestone preflight needs {', '.join(missing)}")
         else:
             resumed = self._resume.resumable_milestone_run(resume_run_id, root)
+            applied = with_resume_settings(
+                resumed, max_concurrent=resumed_max_concurrent, max_limit_wait_hours=resumed_max_limit_wait_hours,
+            )
             base_branch = resumed.base_branch
             branch_prefix = resumed.branch_prefix
-            max_concurrent = resumed.config.max_concurrent_stories
+            max_concurrent = applied.config.max_concurrent_stories
         roots = self._board.roots(repo_dir=root)
         milestone_card = find_milestone(roots, milestone) if resumed is None else find_run_milestone(roots, resumed)
         tree = self._board.tree(milestone_card.id, repo_dir=root)
@@ -150,7 +160,7 @@ class MilestonePreflightService:
             )
         else:
             run_id = resumed.id
-            overridden = with_harness_override(resumed, harness_override)
+            overridden = with_harness_override(applied, harness_override)
             config: dict[str, object] = {"verify": list(commands), "allow_no_verification": allow_no_verification}
             if launcher is not None:
                 config.update(launcher=launcher, isolation_warning=isolation_warning)
