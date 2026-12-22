@@ -166,6 +166,14 @@ def test_a_none_answer_writes_nothing(tmp_path: Path):
     assert (samples.append(lambda data: None), path.read_bytes()) == (True, _with(1))
 
 
+def test_a_none_answer_leaves_a_file_of_the_wrong_size_as_it_is(tmp_path: Path):
+    path = _path(tmp_path)
+    samples = ring(path)
+    os.truncate(path, 100)
+
+    assert (samples.append(lambda data: None), path.read_bytes()) == (True, bytes(100))
+
+
 def test_a_failing_edit_writes_nothing_and_releases_the_lock(tmp_path: Path):
     path = _path(tmp_path)
     samples = ring(path)
@@ -203,3 +211,4 @@ def test_a_new_ring_on_an_existing_file_keeps_its_bytes(tmp_path: Path):
     samples.append(_put(2))
 
     assert ring(path).read() == _with(1, 2)
+
