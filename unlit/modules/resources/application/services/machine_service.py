@@ -1,8 +1,12 @@
 from dataclasses import asdict
 
+from unlit.modules.resources.application.logic.ceilings import ceilings
 from unlit.modules.resources.application.logic.host_text import is_rotational, on_tmpfs, read_facts, read_load
+from unlit.modules.resources.application.logic.machine_config import read_machine_config
 from unlit.modules.resources.application.ports.host_reader import HostReader
+from unlit.modules.resources.application.ports.machine_file import MachineFile
 from unlit.modules.resources.domain.host import HostFacts, HostLoad
+from unlit.modules.resources.domain.limits import MachineConfig
 
 CPU_LIST = "/sys/devices/system/cpu/online"
 MEMINFO = "/proc/meminfo"
@@ -13,11 +17,26 @@ PRESSURE = "/proc/pressure"
 
 
 class MachineService:
-    def __init__(self, reader: HostReader, governed: bool, temp_dir: str) -> None:
+    def __init__(self, reader: HostReader, machine_file: MachineFile, governed: bool, temp_dir: str) -> None:
         self._reader = reader
+        self._machine_file = machine_file
         self._governed = governed
         self._temp_dir = temp_dir
         self._facts: HostFacts | None = None
+        self._config: MachineConfig | None = None
+
+    @property
+    def config_path(self) -> str:
+        """The path of the machine file as text, `""` when there is no config folder."""
+        return self._machine_file.path
+
+    def config(self) -> MachineConfig:
+        """The settings of the machine file, `MachineConfig()` when there is none; read at the first call that
+        succeeds, the same value on every later call. Raises `MachineConfigError` when the file cannot be read, is not
+        TOML or breaks a rule; nothing is kept then, and the next call reads the file again."""
+        if self._config is None:
+            self._config = read_machine_config(self._machine_file.document())
+        return self._config
 
     def facts(self) -> HostFacts:
         """The machine's facts: its CPUs and memory, whether a disk of `/sys/block` spins and whether `temp_dir` is on
@@ -42,7 +61,16 @@ class MachineService:
 
     def view(self) -> dict[str, object]:
         """`{"mode": "off"}` when the governor is off, reading nothing; otherwise
-        `{"mode": "adaptive", "facts": {...}, "pressure": {...}}` with the fields of `facts()` and of `load()`."""
+        `{"mode": ..., "facts": {...}, "pressure": {...}, "ceilings": {"agent": ..., "gate": ...}}` with the mode of
+        `config()`, the fields of `facts()` and of `load()`, and the ceilings of that config on those facts. Raises
+        the `MachineConfigError` of `config()`."""
         if not self._governed:
             return {"mode": "off"}
-        return {"mode": "adaptive", "facts": asdict(self.facts()), "pressure": asdict(self.load())}
+        config = self.config()
+        facts = self.facts()
+        return {
+            "mode": config.mode,
+            "facts": asdict(facts),
+            "pressure": asdict(self.load()),
+            "ceilings": asdict(ceilings(config, facts)),
+        }
