@@ -71,8 +71,8 @@ class GovernorService:
         `machine.config()` before anything else is read, and answers `resources_view` of the config's mode, the
         reading, the slots running of each class (counted without the gate lock over its ceiling, so possibly one too
         many while a claim runs, never one too few), the ceilings of that config on `machine.facts()`,
-        `machine.costs()`, `machine.load()` and those facts. The reading is `None` in `fixed` mode, where no ring is
-        read or made, and `read_limits` of `SamplerService.read()` at the clock's now in `adaptive` mode. Appends no
+        `machine.costs()`, the config's `gate_nice`, `machine.load()` and those facts. The reading is `None` in `fixed` mode, where no
+        ring is read or made, and `read_limits` of `SamplerService.read()` at the clock's now in `adaptive` mode. Appends no
         sample, keeps no slot, takes no gate lock and leaves the changes a later claim reports as they were. Raises
         `SlotLocksUnavailable` when the slots cannot be counted or the ring cannot be made or read."""
         if not self._governed:
@@ -87,7 +87,7 @@ class GovernorService:
         if config.mode == "adaptive":
             now = self._clock.now().timestamp()
             reading = read_limits(self._sampler.read(), now=now, ceilings=tops, facts=facts, costs=costs)
-        return resources_view(config.mode, reading, running, tops, costs, load, facts)
+        return resources_view(config.mode, reading, running, tops, costs, config.gate_nice, load, facts)
 
     def release(self, cmd: ReleaseSlot) -> SlotReleased | SlotUnknown:
         """`SlotReleased()` when the slot of `cmd.hold`, or the in-process hold `cmd.hold`, is given up, and
