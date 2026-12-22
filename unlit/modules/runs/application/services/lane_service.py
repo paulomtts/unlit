@@ -18,6 +18,7 @@ from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
@@ -41,8 +42,10 @@ class LaneService:
     A story the plan holds no pending entry for runs no lane of its own: it answers its tip, or, when it must still
     build its merged base alone, is handed to `base_only`. Every row the lane writes and every outcome it builds go
     through one recorder per call, built by `recorders` over `records`. Every comment the lane leaves goes through
-    `comments`, the run's poster, after the outcome it reports is recorded. The lane is synchronous and takes no
-    concurrency slot: the caller holds one around `run` when the lane runs work. Construction does nothing.
+    `comments`, the run's poster, after the outcome it reports is recorded. A lane with a pending entry ends, however it
+    ends, by writing again through `marks` the marks its board missed for every subtask of its story, their warnings
+    last on its outcome. The lane is synchronous and takes no concurrency slot: the caller holds one around `run` when
+    the lane runs work. Construction does nothing.
     """
 
     def __init__(
@@ -54,6 +57,7 @@ class LaneService:
         driver: SubtaskDriver,
         recorders: RecorderFactory,
         comments: RunCommentService,
+        marks: MarkRepairService,
     ) -> None:
         self._records = records
         self._board = board
@@ -62,6 +66,7 @@ class LaneService:
         self._driver = driver
         self._recorders = recorders
         self._comments = comments
+        self._marks = marks
 
     def run(
         self,
@@ -110,7 +115,18 @@ class LaneService:
         row of the subtask in hand `escalated` when there is one; no comment is posted for it. A subtask is in hand until
         it is recorded `done`: after that its row is never rewritten. A `LaneEscalated` or
         `LaneStopped` is never wrapped; a `BaseException` that is not an `Exception` propagates untouched, nothing more
-        written or posted and the stop left as it was. Every lane exception raised for an error is chained from it.
+        written or posted, no repair run and the stop left as it was. Every lane exception raised for an error is
+        chained from it.
+
+        A lane with a pending entry ends with exactly one repair through `marks` of every subtask of the planned story,
+        remaining or not, in order, under the poster's run id, once every subtask row the lane writes is written and its
+        last comment posted. A lane that drove every remaining subtask runs it before the story is recorded `done`, its
+        warnings kept after every other. A raised `LaneEscalated` or `LaneStopped` runs it before it leaves, after its
+        rows and its comment, and only its outcome changes: its `warnings` grow by the repair's, its kind, message and
+        cause kept. A repair that raises an `Exception` is one more warning, `could not repair the marks of story
+        <story id>: <type name>: <message>`, the lane ending as it would have, the stop not triggered and the repair not
+        run again.
+
         Every outcome carries the subtasks completed and the warnings kept before it, in order, and the story's planned
         level. Only a lane that drove every remaining subtask writes `finished[story.id]`, the `done` outcome, and
         answers the planned tip; every other key of `finished` is left as it was.
@@ -129,36 +145,51 @@ class LaneService:
         story_row, subtask_rows = plan.rows[story.id]
         recorder = self._recorders(self._records, story.id, planned.level, story_row, subtask_rows)
         remaining = remaining_subtasks(planned.story)
+        ids = [subtask.id for subtask in planned.story.subtasks]
         current: SubtaskPlan | None = None
+        repaired = False
         try:
-            if root_plan.kind == "merged":
-                self._build_base(
-                    recorder, story.id, root_plan, tips, remaining, plan=plan, repo_dir=repo_dir, commands=suite,
-                    allow_no_verification=allow_no_verification, stop=stop,
-                )
-            for position, subtask in enumerate(remaining):
-                current = subtask
-                done = self._run_subtask(
-                    recorder, story.id, subtask, position == 0, plan=plan, repo_dir=repo_dir, commands=suite,
-                    allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop,
-                )
-                current = None
-                recorder.add_warnings(self._comments.post(done, repo_dir))
-            outcome = recorder.done()
-        except (LaneEscalated, LaneStopped):
+            try:
+                if root_plan.kind == "merged":
+                    self._build_base(
+                        recorder, story.id, root_plan, tips, remaining, plan=plan, repo_dir=repo_dir, commands=suite,
+                        allow_no_verification=allow_no_verification, stop=stop,
+                    )
+                for position, subtask in enumerate(remaining):
+                    current = subtask
+                    done = self._run_subtask(
+                        recorder, story.id, subtask, position == 0, plan=plan, repo_dir=repo_dir, commands=suite,
+                        allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop,
+                    )
+                    current = None
+                    recorder.add_warnings(self._comments.post(done, repo_dir))
+                repaired = True
+                recorder.add_warnings(self._repair(story.id, ids, repo_dir))
+                outcome = recorder.done()
+            except (LaneEscalated, LaneStopped):
+                raise
+            except Exception as error:
+                stop.trigger(story.id)
+                raise LaneEscalated(
+                    recorder.escalated(
+                        None if current is None else current.id,
+                        None,
+                        f"{type(error).__name__}: {error}",
+                        subtask_row=None if current is None else "planned",
+                    )
+                ) from error
+        except (LaneEscalated, LaneStopped) as ended:
+            if not repaired:
+                ended.outcome = _warned(ended.outcome, self._repair(story.id, ids, repo_dir))
             raise
-        except Exception as error:
-            stop.trigger(story.id)
-            raise LaneEscalated(
-                recorder.escalated(
-                    None if current is None else current.id,
-                    None,
-                    f"{type(error).__name__}: {error}",
-                    subtask_row=None if current is None else "planned",
-                )
-            ) from error
         finished[story.id] = outcome
         return planned.tip
+
+    def _repair(self, story_id: str, subtask_ids: Sequence[str], repo_dir: Path) -> list[str]:
+        try:
+            return self._marks.repair(story_id, subtask_ids, repo_dir, run_id=self._comments.run_id)
+        except Exception as error:
+            return [f"could not repair the marks of story {story_id}: {type(error).__name__}: {error}"]
 
     def _build_base(
         self,

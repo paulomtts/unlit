@@ -281,7 +281,7 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
         ("stopped", [{"story": w.ids[A], "subtask": w.ids[A1], "before_phase": parked}]),
         ("completed", []),
         ("pending", []),
-        ("warnings", []),
+        ("warnings", [f"re-applied the mark 'in_progress' on {w.ids[A1]}: the board said 'todo'"]),
     ]
     posts = w.posts()
     assert (stored(w).status, w.agent.launches, posts[A1], posts["M"], posts[A2]) == (
