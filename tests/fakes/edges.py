@@ -125,7 +125,15 @@ def fake_edges(*, now: datetime = NOW, real_git: bool = False, **fakes: Any) -> 
     return FakeEdges(**(defaults | fakes))
 
 
-def wired_app(fakes: FakeEdges | None = None, *, author: str | None = "alice") -> App:
+def wired_app(fakes: FakeEdges | None = None, *, author: str | None = "alice", governed: bool = False) -> App:
     """The program as `build_app` wires it, over `fakes` (a new `fake_edges()` when none is given), with every file it
-    writes, its SQLite included, under `DATA / "unlit"`."""
-    return build_app(Settings(data_dir=DATA / "unlit", author=author), (fakes or fake_edges()).edges())
+    writes, its SQLite included, under `DATA / "unlit"`, its config folder `SANDBOX / "config"` and its host root
+    `SANDBOX / "host"`, neither made. The resource governor is off unless `governed` is `True`."""
+    settings = Settings(
+        data_dir=DATA / "unlit",
+        author=author,
+        resources=governed,
+        config_dir=SANDBOX / "config",
+        host_root=SANDBOX / "host",
+    )
+    return build_app(settings, (fakes or fake_edges()).edges())
