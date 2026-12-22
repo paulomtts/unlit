@@ -16,7 +16,33 @@ from pathlib import Path
 
 import pytest
 
-from tests.scenario import fake_claude
+from tests.acceptance import fake_claude
+
+HANG_GUARD = 30.0
+"""Seconds a wait in these tests may block before it is taken as a hang; it ends a hang, it measures nothing."""
+
+
+def _appears(path):
+    """`True` as soon as `path` exists; `False` if it still does not after `HANG_GUARD` seconds.
+
+    No thread it starts is left running when it returns.
+    """
+    seen, stop = threading.Event(), threading.Event()
+
+    def watch():
+        while not stop.is_set():
+            if path.exists():
+                seen.set()
+                return
+            stop.wait(0.01)
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    try:
+        return seen.wait(HANG_GUARD)
+    finally:
+        stop.set()
+        watcher.join()
 
 
 def test_the_stand_in_imports_only_the_standard_library():
@@ -870,10 +896,7 @@ def test_a_hold_waits_until_its_release_appears(tmp_path, monkeypatch):
     saw_marker = threading.Event()
 
     def release_once_held():
-        deadline = time.monotonic() + 30.0
-        while not marker.exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        if marker.exists():
+        if _appears(marker):
             saw_marker.set()
         (folder / f"{HOLD_SHORT}.release").write_text("", encoding="utf-8")
 
@@ -1841,12 +1864,42 @@ def _arm_targeted(monkeypatch, tmp_path, value):
     return folder
 
 
-def _wait_for(path, timeout=30.0):
-    """Whether `path` appeared within `timeout` seconds."""
-    deadline = time.monotonic() + timeout
-    while not path.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    return path.exists()
+def test_appears_is_true_for_a_path_that_exists(tmp_path):
+    present = tmp_path / "present"
+    present.write_text("", encoding="utf-8")
+
+    assert _appears(present) is True
+
+
+def test_appears_is_false_when_the_path_never_appears(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "HANG_GUARD", 0.05)
+
+    assert _appears(tmp_path / "never") is False
+
+
+def test_appears_is_true_once_another_thread_writes_the_path(tmp_path):
+    late = tmp_path / "late"
+    writer = threading.Thread(target=late.write_text, args=("",), kwargs={"encoding": "utf-8"})
+    writer.start()
+    try:
+        assert _appears(late) is True
+    finally:
+        writer.join(HANG_GUARD)
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_appears_leaves_no_watcher_running(tmp_path, monkeypatch, exists):
+    monkeypatch.setattr(sys.modules[__name__], "HANG_GUARD", 0.05)
+    path = tmp_path / "watched"
+    if exists:
+        path.write_text("", encoding="utf-8")
+    before = set(threading.enumerate())
+
+    _appears(path)
+
+    assert set(threading.enumerate()) - before == set()
+
+
 
 
 def _start_fake(prompt_path, cwd):
@@ -1883,7 +1936,7 @@ def test_a_targeted_hold_waits_only_for_its_pair(tmp_path, monkeypatch):
     prompt_path = _brief(tmp_path, "plan", "planner", f"\n## plan_path\n{PLAN_RELATIVE}\n", PLAN_SCHEMA, result_path)
     process = _start_fake(prompt_path, workdir)
     try:
-        reached = _wait_for(folder / f"{HOLD_SHORT}.plan.held")
+        reached = _appears(folder / f"{HOLD_SHORT}.plan.held")
         held_pid = int((folder / f"{HOLD_SHORT}.plan.held").read_text(encoding="utf-8")) if reached else None
         time.sleep(0.3)
         still_waiting = process.poll() is None and not result_path.exists()
@@ -1917,7 +1970,7 @@ def test_two_targeted_holds_in_two_phases(tmp_path, monkeypatch):
     plan.start()
     implement.start()
     try:
-        both_held = _wait_for(folder / f"{HOLD_SHORT}.plan.held") and _wait_for(folder / f"{OTHER_SHORT}.implement.held")
+        both_held = _appears(folder / f"{HOLD_SHORT}.plan.held") and _appears(folder / f"{OTHER_SHORT}.implement.held")
         (folder / f"{HOLD_SHORT}.plan.release").write_text("", encoding="utf-8")
         plan.join(timeout=30)
         after_first = (plan.is_alive(), implement.is_alive())
