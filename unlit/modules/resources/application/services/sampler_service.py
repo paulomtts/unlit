@@ -31,18 +31,14 @@ class SamplerService:
         unreadable load write nothing. Raises only `SlotLocksUnavailable` (with the error's text, when the ring cannot
         be created, read or locked or the slots cannot be counted); called only once `machine.config()` succeeded."""
         try:
-            ring = self._opened()
+            self._ring = self._ring or self._make_ring()
+            ring = self._ring
             now = self._clock.now().timestamp()
             if _due(read_ring(ring.read()), now):
                 self._append(ring, now)
             return read_ring(ring.read())
         except OSError as error:
             raise SlotLocksUnavailable(str(error)) from error
-
-    def _opened(self) -> SampleRing:
-        if self._ring is None:
-            self._ring = self._make_ring()
-        return self._ring
 
     def _append(self, ring: SampleRing, now: float) -> None:
         load = self._machine.load()

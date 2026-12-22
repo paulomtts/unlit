@@ -10,22 +10,13 @@ from unlit.modules.resources.contract import ClaimSlot, LimitChanged, ReleaseSlo
 from unlit.modules.resources.domain.sample import Sample
 
 GOVERNOR = DATA / "unlit" / "governor"
-"""The governor's folder under the data folder of `wired_app()`."""
-
 RING = GOVERNOR / "samples.ring"
-"""The machine's sample ring."""
-
 SLOTS = GOVERNOR / "slots"
-"""The folder of the slot files."""
-
 AGENT = ClaimSlot("agent")
-"""A claim of one `agent` slot with no project ceiling."""
-
 _PSI = "some avg10={} avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
 
 
 def _meminfo(available_kb: int) -> str:
-    """A `/proc/meminfo` of 16 GiB with `available_kb` available and 4 GiB of swap, none in use."""
     return f"MemTotal: 16777216 kB\nMemAvailable: {available_kb} kB\nSwapTotal: 4194304 kB\nSwapFree: 4194304 kB\n"
 
 
@@ -37,22 +28,15 @@ CALM = {
     "proc/pressure/memory": _PSI.format("0.00"),
     "proc/pressure/io": _PSI.format("0.00"),
 }
-"""A calm machine of 4 cores and 16 GiB, 8 GiB available."""
-
 MEMORY_PRESSURE = CALM | {"proc/pressure/memory": _PSI.format("14.50")}
-"""The calm machine with the memory PSI `some avg10` at 14.5."""
-
 LOW_MEMORY = CALM | {"proc/meminfo": _meminfo(2048000)}
-"""The calm machine with 2000 MB available: above the reserve, below the reserve plus one agent."""
 
 
 def adaptive(agents: int = 4) -> str:
-    """A machine file of `adaptive` mode whose ceilings are `agents` agents and 4 gates."""
     return f'version = 1\n[resources]\nmode = "adaptive"\nagents_max = {agents}\ngates_max = 4\n'
 
 
 def governed(host: Mapping[str, str] | None = CALM, config: str = adaptive()) -> tuple[FakeEdges, ResourcesController]:
-    """Write `host` (none for `None`) and the machine file `config`; new edge fakes and the governed controller."""
     write_host(HOST, host or {})
     write_config(config)
     fakes = fake_edges()
@@ -60,40 +44,32 @@ def governed(host: Mapping[str, str] | None = CALM, config: str = adaptive()) ->
 
 
 def later(fakes: FakeEdges, resources: ResourcesController, seconds: float = SAMPLE_SECONDS):
-    """Advance the clock by `seconds` and answer the claim of an `agent` slot, as a waiting step asks again."""
     fakes.clock.advance(seconds)
     return resources.claim(AGENT)
 
 
 def samples() -> tuple[Sample, ...]:
-    """The samples of the ring file, `()` when it does not exist."""
     return read_ring(RING.read_bytes()).samples if RING.exists() else ()
 
 
 STARTS = [("agent", None, 1, "start"), ("gate", None, 1, "start")]
-"""The changes of a first counted sample, as `brief` lists them."""
 
 
 def held_and_asking(fakes: FakeEdges, resources: ResourcesController, times: int) -> list:
-    """One `agent` step holds from now and a second claims now and `times` more times, each `SAMPLE_SECONDS` later:
-    with `times` 3 it is granted at the fourth sample, so two steps hold (holds 1 and 2) at limit 2."""
     return [resources.claim(AGENT), resources.claim(AGENT), *(later(fakes, resources) for _ in range(times))]
 
 
 def cut_to_one(fakes: FakeEdges, resources: ResourcesController) -> list:
-    """Every result of `held_and_asking(fakes, resources, 3)` and of one more claim under memory pressure, at limit 1."""
     results = held_and_asking(fakes, resources, 3)
     write_host(HOST, MEMORY_PRESSURE)
     return [*results, later(fakes, resources)]
 
 
 def brief(result) -> list[tuple[str, int | None, int, str]]:
-    """Each change of the claim result `result` as `(kind, old, new, reason)`."""
     return [(change.kind, change.old, change.new, change.reason) for change in result.changes]
 
 
 def told(results: list) -> list[tuple[str, object, str]]:
-    """Every change of the claim results `results`, in order, as `(kind, inputs["seq"], reason)`."""
     return [(change.kind, change.inputs["seq"], change.reason) for result in results for change in result.changes]
 
 
@@ -233,3 +209,29 @@ def test_a_ring_removed_while_running_reports_the_start_again():
     assert restarted == SlotWithheld(1, 2, "limit", restarted.changes)
     assert brief(restarted) == STARTS
     assert [sample.seq for sample in samples()] == [1]
+
+
+def test_a_folder_that_cannot_be_locked_counts_in_this_process_and_says_so_once():
+    SLOTS.parent.mkdir(parents=True)
+    SLOTS.write_text("", encoding="utf-8")
+    _, resources = governed()
+    results = [resources.claim(AGENT) for _ in range(5)]
+    first = results[0]
+    assert first == SlotGranted(-2, first.changes)
+    assert [(change.kind, change.old, change.new) for change in first.changes] == [("agent", None, 4)]
+    assert first.changes[0].reason.startswith("locks unavailable: ")
+    assert results[1:] == [SlotGranted(-3), SlotGranted(-4), SlotGranted(-5), SlotWithheld(4, 4, "limit")]
+    assert resources.release(ReleaseSlot(-2)) == SlotReleased()
+    assert resources.release(ReleaseSlot(-2)) == SlotUnknown(-2)
+    assert resources.claim(AGENT) == SlotGranted(-6)
+    assert samples() == ()
+
+
+def test_a_ring_that_cannot_be_opened_counts_in_this_process_under_the_project_ceiling():
+    RING.mkdir(parents=True)
+    _, resources = governed()
+    granted = resources.claim(ClaimSlot("agent", ceiling=1))
+    assert granted == SlotGranted(-2, granted.changes)
+    assert [change.reason.startswith("locks unavailable: ") for change in granted.changes] == [True]
+    assert resources.claim(ClaimSlot("agent", ceiling=1)) == SlotWithheld(4, 1, "project ceiling")
+    assert resources.release(ReleaseSlot(-2)) == SlotReleased()
