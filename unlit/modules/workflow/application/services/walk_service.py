@@ -56,7 +56,7 @@ class WalkService:
         repo_docs: RepoDocReader,
         agent_runner: Callable[[RunnerSettings, StopSignal], AgentRunnerService],
         checkpoints: Callable[[RunPlace], CheckpointService],
-        steps: Callable[[StepSettings], StepRunnerService],
+        steps: Callable[[StepSettings, StopSignal | None], StepRunnerService],
         clock: Clock,
     ) -> None:
         self._engine = engine
@@ -90,7 +90,9 @@ class WalkService:
         and the walk starts over; the check never raises. A kept resume continues from the saved agent with its floor
         and names its pending phase as `resumed_at` (`None` when it holds no turn); a declined one is a fresh walk. An
         agent phase's launcher timeout is the run's `harness_timeouts` entry for it, else its `limit`, else the run's
-        `harness_timeout`, else the default. Either way the saved agent's name is freed before the walk. The summary's
+        `harness_timeout`, else the default. The walk's step runner is given `cmd.stop`, so a stop ends a heavy step's
+        wait for a `gate` slot and the walk parks before that step; with no stop that wait is never ended by one. The
+        saved agent's name is freed before the walk. The summary's
         warnings are the engine's, then every warning the walk's agent runner collected, then, for a `task` walk with `cmd.task_edits` whose
         workflow has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. The engine's `EngineError` and
         `JournalBusy` propagate.
@@ -215,7 +217,7 @@ class WalkService:
             warnings=warnings,
             adopt=adopt,
             checkpoints=self._checkpoints(cmd.run),
-            steps=self._steps(StepSettings(cmd.story_id, cmd.subtask, cmd.run)),
+            steps=self._steps(StepSettings(cmd.story_id, cmd.subtask, cmd.run), cmd.stop),
             render=render_prompt,
             turn_allowance=turn_allowance(settings),
             cut_ref=partial(self._worktree.cut_ref, str(cmd.repo_dir)),

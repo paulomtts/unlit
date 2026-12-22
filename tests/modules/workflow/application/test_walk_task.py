@@ -7,9 +7,10 @@ from typing import Any
 
 import pytest
 
-from tests.fakes.edges import NOW
+from tests.fakes.edges import NOW, wired_app
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Acts, Answers, Exits, Passes, Play
+from tests.modules.workflow.application.services.governed_host import fixed
 from tests.modules.workflow.application.services.integrate_answers import counted, origin_probe, refs_argv
 from tests.modules.workflow.application.task_walk import (
     CARD_ID,
@@ -213,3 +214,25 @@ def test_walk_task_stops(given, when, then, wrote):
     assert (roles(w), steps_after(w, 0), saved(w).checkpoint.reason, turn_phase(saved(w)), statuses(w),
             saved(w).seq) == wrote
     assert len(w.fakes.sleeper.sleeps) == (1 if given is _limit_stops else 0)
+
+
+def test_a_pause_while_verify_waits_for_a_slot_parks_before_verify_and_the_resume_runs_it():
+    stop = StopSignal()
+    w = tasking(governed=fixed(4, 1), sleeper=StoppingSleeper(stop))
+    other = wired_app(w.fakes, governed=True)
+    hold = other.ports.workflow.slots.claim("gate", None).hold
+    assert hold is not None
+
+    result, _ = walk(w, stop=stop)
+
+    found = summary(result)
+    assert (found.status, found.before_phase, found.detail) == ("stopped", "verify", "stopped before verify")
+    assert (saved(w).checkpoint.reason, turn_phase(saved(w)), w.fakes.commands.calls, w.fakes.sleeper.sleeps) == (
+        "parked", "verify", [], [5.0])
+
+    other.ports.workflow.slots.release(hold)
+    result, _ = walk(w, resume_from=saved(w))
+
+    found = summary(result)
+    assert (found.status, found.resumed_at, [argv for argv, _, _ in w.fakes.commands.calls]) == (
+        "done", "verify", [["uv", "run", "pytest", "-q"]])

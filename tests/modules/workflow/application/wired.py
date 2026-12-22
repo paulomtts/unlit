@@ -254,7 +254,7 @@ def walk_service(w: Wired) -> WalkService:
     it walks a subtask in a run held by `running(w)` as `w.workflow` does, but raises what the controller turns into
     results. Its agent and step runners are given no cancellation check, so a walk it runs is never cancelled;
     its agent runners and its step runners hold their slots through one `SlotWaitService` over `w`'s slots port,
-    journal and sleeper."""
+    journal and sleeper, and its step runners are given the walk's stop."""
     ports, fakes = w.app.ports.workflow, w.fakes
     parts = declared_parts(w)
     attempts = AttemptService(ports.dispatch_files)
@@ -273,9 +273,10 @@ def walk_service(w: Wired) -> WalkService:
             journal=ports.journal, attempts=attempts, wall_clock=fakes.clock, run=run, recorded=ports.recorded
         )
 
-    def steps(settings: StepSettings) -> StepRunnerService:
+    def steps(settings: StepSettings, stop: StopSignal | None) -> StepRunnerService:
         return StepRunnerService(
-            journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings, slots=slot_wait
+            journal=ports.journal, attempts=attempts, gates=gates, clock=fakes.clock, settings=settings, slots=slot_wait,
+            stop=stop,
         )
 
     return WalkService(

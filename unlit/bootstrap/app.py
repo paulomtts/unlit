@@ -694,10 +694,10 @@ def _workflow(
     def checkpoints(run: RunPlace) -> CheckpointService:
         return CheckpointService(journal=ports.journal, attempts=attempts, wall_clock=clock, run=run, recorded=ports.recorded)
 
-    def steps(settings: StepSettings) -> StepRunnerService:
+    def steps(settings: StepSettings, stop: StopSignal | None) -> StepRunnerService:
         return StepRunnerService(
             journal=ports.journal, attempts=attempts, gates=gates, clock=clock, settings=settings,
-            slots=slot_wait, cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled, stop=stop,
         )
 
     walk = WalkService(
