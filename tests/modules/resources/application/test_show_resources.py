@@ -3,8 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.edges import SANDBOX
-from tests.modules.resources.application.host_files import HOST, write_host
+from tests.modules.resources.application.host_files import BROKEN, CONFIG, HOST, write_config, write_host
 from tests.modules.resources.application.run_events import RUNS_DB, newer_runs_db, write_step_costs
 from tests.modules.resources.application.wired import controller, governed_controller_in
 from unlit.modules.resources.application.controller import ResourcesController
@@ -39,11 +38,6 @@ BUSIER = {
     "proc/pressure/memory": "some avg10=40.00 avg60=25.00 avg300=9.00 total=2\nfull avg10=12.50 avg60=4.00 avg300=1.00 total=2\n",
 }
 
-CONFIG: Path = SANDBOX / "config" / "config.toml"
-"""The machine file of `wired_app()`."""
-
-BROKEN = 'version = 1\n[resources]\ngates_max = "two"\n'
-
 SIXTEEN_CORES = {"cores": 16, "ram_mb": 65536, "swap_mb": 8192, "rotational": False, "temp_on_tmpfs": False}
 
 DEFAULT_COSTS = {"agent_mb": 1024, "gate_mb": 2048}
@@ -70,13 +64,6 @@ COSTS_OF_TWO_PROJECTS = [
     (2, "r2", step("agent", 300)),
     (2, "r2", step("agent", 400)),
 ]
-
-
-def write_config(text: str | None) -> None:
-    """Write `text` as the machine file, making its folder; `None` writes nothing."""
-    if text is not None:
-        CONFIG.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG.write_text(text, encoding="utf-8")
 
 
 @pytest.mark.parametrize("given, when, then", [

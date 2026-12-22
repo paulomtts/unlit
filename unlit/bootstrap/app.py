@@ -50,6 +50,7 @@ from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.cli.commands import workflow as workflow_commands
+from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
 from unlit.infra.sql.client import SqliteClient
 from unlit.kernel.identifiers import IdSource
@@ -96,10 +97,12 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.resources.adapters.flock_slot_files import FlockSlotFiles
 from unlit.modules.resources.adapters.folder_host_reader import FolderHostReader
 from unlit.modules.resources.adapters.runstore_step_costs import RunstoreStepCosts
 from unlit.modules.resources.adapters.toml_machine_file import TomlMachineFile
 from unlit.modules.resources.application.controller import ResourcesController
+from unlit.modules.resources.application.services.governor_service import GovernorService
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
@@ -330,11 +333,15 @@ def _resources(
         reader=FolderHostReader(files, settings.host_root),
         machine_file=TomlMachineFile(files, settings.config_dir),
         step_costs=RunstoreStepCosts(runstore),
+        slots=FlockSlotFiles(settings.data_dir / "governor" / "slots", FlockFiles()),
     )
 
-    return ports, ResourcesController(
-        MachineService(ports.reader, ports.machine_file, settings.resources, str(settings.temp_dir), ports.step_costs)
+    machine_service = MachineService(
+        ports.reader, ports.machine_file, settings.resources, str(settings.temp_dir), ports.step_costs
     )
+    governor_service = GovernorService(machine_service, ports.slots, governed=settings.resources)
+
+    return ports, ResourcesController(machine_service, governor_service)
 
 
 def _board(

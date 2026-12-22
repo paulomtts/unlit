@@ -1,6 +1,26 @@
 from dataclasses import dataclass
+from typing import Literal
+
+SlotKind = Literal["agent", "gate"]
+"""The two classes of slot: an agent step and a gate (verification) step."""
 
 
 @dataclass(frozen=True)
 class ShowResources:
     pass
+
+
+@dataclass(frozen=True)
+class ClaimSlot:
+    """Ask for a slot of the class `kind` for one step; `ceiling` is the most slots of the class this process may hold
+    at once, `None` for no such ceiling."""
+
+    kind: SlotKind
+    ceiling: int | None = None
+
+
+@dataclass(frozen=True)
+class ReleaseSlot:
+    """Give back the slot of `hold`, the hold a `SlotGranted` answered."""
+
+    hold: int
