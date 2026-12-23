@@ -146,3 +146,17 @@ def test_a_loop_is_refused_naming_both_cards():
         BoardPlanBoard(_StubBoard(Looped("c1", "b1"))).block(REPO, "c1", "b1")
 
     assert refused.value.message == "c1 blocked by b1 would close a loop"
+
+
+@pytest.mark.parametrize("answer, message", [
+    pytest.param(Outside("/w/repo"), "no registered project at or above /w/repo; run `unlit init` there", id="outside"),
+    pytest.param(Missing("c1"), "no card with id c1", id="missing"),
+    pytest.param(Foreign("c1", Owner("p", "other")), "card c1 belongs to project other", id="foreign"),
+    pytest.param(Unknown("b1"), "no card or issue with id b1", id="unknown"),
+    pytest.param(Unfit("document"), "a document can't block a card; only cards and issues can", id="unfit"),
+])
+def test_a_refused_block_is_raised_with_the_board_s_reason(answer, message):
+    with pytest.raises(PlanBoardRefused) as refused:
+        BoardPlanBoard(_StubBoard(answer)).block(REPO, "c1", "b1")
+
+    assert refused.value.message == message
