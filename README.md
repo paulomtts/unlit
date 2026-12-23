@@ -963,11 +963,15 @@ Every run of every project of yours shares two limits on this machine:
 **Only new starts are withheld.** A running step is never killed, paused or slowed. A step that waits for a slot shows
 in `unlit status` as its phase `started`, with the detail
 `waiting for a <class> slot: <n> running, limit <limit> (<reason>)`. It asks again every 5 seconds. `unlit pause` or
-`unlit cancel` ends the wait, and the step runs on resume.
+`unlit cancel` ends the wait, and the step runs on resume. The verification of a merged base or of the integrated
+branch also asks again every 5 seconds, but shows no detail in `unlit status` while it waits for its `gate` slot.
+A stop does not end the wait of a base or integrated verification: it waits until it gets its slot.
 
-**The limit.** In `adaptive` mode (the default) the limit of a class starts at 1. It rises by 1 after a calm minute in
-which the class was full, and it halves (of what ran) under memory, swap, IO or CPU pressure. It never passes the
-class's ceiling. In `fixed` mode the limit is the ceiling.
+**The limit.** In `adaptive` mode (the default) the limit of a class starts at 1. It rises by 1 after 4 calm samples in
+a row in which the class was full (about a minute: a sample is taken at most every 15 seconds). Once the class was cut,
+a rise needs 12 such samples (about three minutes) and never comes within 20 samples of the cut. Memory pressure, low
+memory and swapping halve (of what ran) the limit of both classes; IO pressure, CPU pressure and a high load halve the
+`gate` limit only. The limit never passes the class's ceiling. In `fixed` mode the limit is the ceiling.
 
 **The machine file.** `config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in `~/.config/unlit/`. With no file, the
 defaults apply.
@@ -979,7 +983,7 @@ version = 1
 mode = "adaptive"      # or "fixed"
 agents_max = "auto"    # an integer from 1 to 64, or "auto"
 gates_max = "auto"     # an integer from 1 to 64, or "auto"
-gate_nice = 10         # 0 to 19: the niceness verification commands run at
+gate_nice = 10         # 0 to 19: the niceness the commands of suite steps run at
 ```
 
 Every key of `[resources]` is optional; the values above are the defaults. Any other key is refused. A file that breaks
@@ -1025,4 +1029,5 @@ The key is absent for a run that is not live. `unlit status` takes no slot and w
 **Costs.** Each agent attempt and each suite records a `step_cost` event; the governor keeps memory free for one more
 step at the measured cost.
 
-**Nice.** A verification command runs under `nice -n <gate_nice>` when `nice` is on the `PATH`.
+**Nice.** A command of a suite step runs under `nice -n <gate_nice>` when `nice` is on the `PATH`. The verification of
+a merged base or of the integrated branch runs at the priority of `unlit` itself, whatever `gate_nice` says.

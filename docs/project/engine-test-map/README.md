@@ -276,7 +276,7 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 |---|---|---|---|---|---|---|
 | [test_paths.md](test_paths.md) | `tests/test_paths.py` | `182836c9`, `1d7a9b7a` | 57 | 41 | 16 | 4 |
 | [test_projects.md](test_projects.md) | `tests/store/test_projects.py` | `182836c9` | 11 | 8 | 3 | 1 |
-| [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 21 |
+| [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 22 |
 | [test_contention.md](test_contention.md) | `tests/store/test_contention.py` | `36516290` | 6 | 6 | 0 | 0 |
 | [test_journal.md](test_journal.md) | `tests/store/test_journal.py` | `0a1acfbb` | 39 | 21 | 18 | 10 |
 | [test_events.md](test_events.md) | `tests/store/test_events.py` | `3a2200ef`, `957604eb` | 67 | 64 | 3 | 7 |
@@ -292,7 +292,7 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 | [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 28 | 4 | 0 |
 | [test_backup.md](test_backup.md) | `tests/store/test_backup.py` | `c9e05028` | 17 | 17 | 0 | 4 |
 | [test_cli_backup.md](test_cli_backup.md) | `tests/test_cli_backup.py` | `c9e05028` | 5 | 5 | 0 | 0 |
-| **Total** | | | 1403 | 876 | 527 | 168 |
+| **Total** | | | 1403 | 876 | 527 | 169 |
 | [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
 
 The `outside_proof.md` row counts reads, not tests, and is not summed in the total: it maps no `am` test file, so

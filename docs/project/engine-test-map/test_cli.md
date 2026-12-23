@@ -717,7 +717,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands:5839` | reshaped | `I::test_status`, `X::test_status`, `IR::test_runs`, `XR::test_runs` | rows `repo-dir-is-a-file` in each |
 | `test_events_returns_the_runs_lines_in_gseq_order_with_head:5934` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | only the run's rows, ascending; `head` the machine-wide last `seq` (another run's) |
 | `test_events_line_is_the_journal_line_plus_gseq:5965` | reshaped | `LE::test_an_event_line_is_the_journal_line_plus_gseq` | rows `node-with-coordinates`, `lease-without-coordinates`; without a database |
-| `test_events_includes_every_event_kind:5984` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | the ten kinds planted, every one listed |
+| `test_events_includes_every_event_kind:5984` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | every kind of `EventKind` planted (thirteen), every one listed |
 | `test_events_after_seq_and_limit_page_forward_without_gap_or_repeat:5993` | reshaped | `RE::test_the_forward_window` | rows `pages-without-gap-or-repeat`, `after-seq-mid`, `limit` |
 | `test_events_after_seq_beyond_head_is_an_empty_page:6018` | reshaped | `RE::test_the_forward_window` | rows `after-seq-at-head`, `after-seq-beyond-head` |
 | `test_events_of_a_known_run_without_events_is_an_empty_page:6030` | reshaped | `RE::test_a_known_run_without_events_is_an_empty_page` | row `forward` |
