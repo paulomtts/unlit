@@ -68,3 +68,10 @@ def test_three_unrelated_stories_sharing_a_file_give_one_finding_per_pair():
         Finding("OVERLAP", "cards[6].files[0]", f'stories "a" and "c" both name unlit/x.py {_ADVICE}'),
         Finding("OVERLAP", "cards[6].files[0]", f'stories "b" and "c" both name unlit/x.py {_ADVICE}'),
     ]
+
+
+def test_an_earlier_story_blocked_by_a_later_one_may_share_a_file():
+    given = proposal(milestone(), story("a", blocked_by=("b",)), story("b"), subtask("t1", "a", files=("unlit/x.py",)),
+                     subtask("t2", "b", files=("unlit/x.py",)))
+
+    assert overlap_findings(given) == []
