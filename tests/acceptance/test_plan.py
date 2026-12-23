@@ -224,3 +224,61 @@ def test_plan_check_needs_no_project(app: App, tmp_path: Path, monkeypatch: pyte
     code, envelope = invoke(app, "plan", "check", "proposal.json")
 
     assert (code, envelope["data"]["findings"], app.settings.data_dir.exists()) == (0, [], False)
+
+
+def test_a_subtask_moved_to_another_story_is_refused_and_nothing_is_written(app: App, repo: Path,
+                                                                             tmp_path: Path) -> None:
+    init(app)
+    path = tmp_path / "proposal.json"
+    first = proposal(card("m", None), card("a", "m"), subtask("a1", "a"), subtask("a2", "a", ("a1",)),
+                     card("b", "m", ("a",)), subtask("b1", "b"))
+    assert invoke(app, "plan", "apply", write(path, first), "--repo-dir", str(repo))[0] == 0
+    before = invoke(app, "tree")
+    write(path, proposal(card("m", None), card("a", "m"), subtask("a2", "a"), card("b", "m", ("a",)), subtask("b1", "b"),
+                         subtask("a1", "b", ("b1",))))
+
+    checked = invoke(app, "plan", "check", str(path))
+    code, envelope = invoke(app, "plan", "apply", str(path), "--repo-dir", str(repo))
+
+    assert (checked[0], checked[1]["data"]["findings"]) == (0, [])
+    assert (code, envelope["error"]) == (1, {
+        "type": "PlanBoardRefused", "created": [],
+        "message": "x/a1 moved: on the board it is not below x/b as the file says; fix it by hand"})
+    assert invoke(app, "tree") == before
+
+
+def test_a_reused_slug_is_refused_and_the_old_milestone_gets_no_card(app: App, repo: Path, tmp_path: Path) -> None:
+    init(app)
+    path = tmp_path / "proposal.json"
+    assert invoke(app, "plan", "apply", write(path, ONE_STORY), "--repo-dir", str(repo))[0] == 0
+    before = invoke(app, "tree")
+    write(path, proposal(card("m2", None), card("s", "m2"), subtask("t1", "s"), subtask("t9", "s", ("t1",))))
+
+    code, envelope = invoke(app, "plan", "apply", str(path), "--repo-dir", str(repo))
+
+    assert (code, envelope["error"]["type"], envelope["error"]["created"]) == (1, "PlanBoardRefused", [])
+    assert envelope["error"]["message"] == ("x/s moved: on the board it is not below x/m2 as the file says; fix it by "
+                                            "hand")
+    assert invoke(app, "tree") == before
+
+
+def test_an_edge_the_file_reverses_is_refused_by_plan_key_until_unblocked(app: App, repo: Path, tmp_path: Path) -> None:
+    init(app)
+    path = tmp_path / "proposal.json"
+    data = invoke(app, "plan", "apply", write(path, proposal(card("m", None), *story("a"), *story("b", ("a",)))),
+                  "--repo-dir", str(repo))[1]["data"]
+    nodes = {node["title"]: node for node in invoke(app, "tree")[1]["data"][0]["children"]}
+    a, b = nodes["Card a"]["id"], nodes["Card b"]["id"]
+    assert data["check"] == "passed"
+    write(path, proposal(card("m", None), *story("b"), *story("a", ("b",))))
+
+    refused = invoke(app, "plan", "apply", str(path), "--repo-dir", str(repo))
+    assert invoke(app, "unblock", b, "--by", a)[0] == 0
+    applied = invoke(app, "plan", "apply", str(path), "--repo-dir", str(repo))
+
+    assert (refused[0], refused[1]["error"]["type"], refused[1]["error"]["created"]) == (1, "PlanBoardRefused", [])
+    assert refused[1]["error"]["message"] == (
+        "x/a blocked by x/b would close a loop with x/b blocked by x/a on the board, which the file does not have; "
+        "remove it with `unlit unblock` first")
+    assert (applied[0], applied[1]["data"]["blocked"], applied[1]["data"]["check"]) == (
+        0, [{"key": "x/a", "by": "x/b"}], "passed")

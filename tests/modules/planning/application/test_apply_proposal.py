@@ -1,9 +1,11 @@
 """Use case: apply a proposal file to the board."""
 import dataclasses
+from uuid import UUID
 
 import pytest
 
 from tests.fakes.edges import REPO, SANDBOX
+from tests.fakes.fake_id_source import FakeIdSource
 from tests.modules.planning.application.wired import board, controller, tree
 from tests.modules.planning.builders import milestone, proposal, story, subtask, text
 from unlit.modules.planning.application.logic.plan_key import plan_key_of
@@ -101,22 +103,75 @@ def test_an_apply_after_a_refusal_half_way_creates_only_the_rest():
     planning = controller({P: text(first)})
     applied = planning.apply(ApplyProposal(REPO, P))
     ids = _ids(tree())
-    board(("block", ids["x/a"], "--by", ids["x/b"]))
+    (outside,) = board(("add", "--title", "Another project's card"), at=OUT,
+                       ids=FakeIdSource(*(UUID(int=n) for n in range(100, 102))))
+    board(("block", ids["x/a"], "--by", outside["id"]))
+    board(("block", outside["id"], "--by", ids["x/b"]), at=OUT)
     P.write_bytes(text(second).encode("utf-8"))
 
     refused = planning.apply(ApplyProposal(REPO, P))
     halfway = _ids(tree())
-    board(("unblock", ids["x/a"], "--by", ids["x/b"]))
+    board(("unblock", ids["x/a"], "--by", outside["id"]))
     rest = planning.apply(ApplyProposal(REPO, P))
 
     assert applied == Applied(ids["x/m"], created=("x/m", "x/a", "x/b", "x/a1", "x/b1"), blocked=(), kept=(), unplanned=())
-    assert refused == Refused(f"{ids['x/b']} blocked by {ids['x/a']} would close a loop", ("x/c",))
+    assert refused == Refused(f"x/b blocked by x/a: {ids['x/b']} blocked by {ids['x/a']} would close a loop", ("x/c",))
     assert sorted(halfway) == ["x/a", "x/a1", "x/b", "x/b1", "x/c", "x/m"]
     assert rest == Applied(ids["x/m"], created=("x/c1",), blocked=(("x/b", "x/a"),),
                            kept=("x/m", "x/a", "x/c", "x/b", "x/a1", "x/b1"), unplanned=())
     assert _cards(tree()) == (("x/a", "x/m", (), True), ("x/a1", "x/a", (), True), ("x/b", "x/m", ("x/a",), True),
                               ("x/b1", "x/b", (), True), ("x/c", "x/m", (), True), ("x/c1", "x/c", (), True),
                               ("x/m", None, (), True))
+
+
+def test_an_edge_the_file_reverses_is_refused_by_plan_key_before_any_write():
+    first = proposal(milestone(), story("a"), story("b"), subtask("a1", "a", spec_refs=V), subtask("b1", "b", spec_refs=V),
+                     requirements=V)
+    second = proposal(milestone(), story("a"), story("c"), story("b", blocked_by=("a",)), subtask("a1", "a", spec_refs=V),
+                      subtask("c1", "c", spec_refs=V), subtask("b1", "b", spec_refs=V), requirements=V)
+    board()
+    planning = controller({P: text(first)})
+    planning.apply(ApplyProposal(REPO, P))
+    ids = _ids(tree())
+    board(("block", ids["x/a"], "--by", ids["x/b"]))
+    before = tree()
+    P.write_bytes(text(second).encode("utf-8"))
+
+    refused = planning.apply(ApplyProposal(REPO, P))
+
+    assert refused == Refused("x/b blocked by x/a would close a loop with x/a blocked by x/b on the board, which the "
+                              "file does not have; remove it with `unlit unblock` first", ())
+    assert tree() == before
+
+
+def test_a_kept_card_moved_to_another_story_is_refused_before_any_write():
+    moved = proposal(milestone(), story("a"), story("b", blocked_by=("a",)), subtask("a2", "a", spec_refs=V),
+                     subtask("b1", "b", spec_refs=V), subtask("a1", "b", blocked_by=("b1",), spec_refs=V),
+                     subtask("b2", "b", blocked_by=("a1",), spec_refs=V), requirements=V)
+    board()
+    planning = controller({P: text(_PLAN)})
+    planning.apply(ApplyProposal(REPO, P))
+    before = tree()
+    P.write_bytes(text(moved).encode("utf-8"))
+
+    refused = planning.apply(ApplyProposal(REPO, P))
+
+    assert refused == Refused("x/a1 moved: on the board it is not below x/b as the file says; fix it by hand", ())
+    assert tree() == before
+
+
+def test_a_reused_slug_does_not_adopt_the_old_milestone_s_stories():
+    reused = proposal(milestone("m2"), story("a", parent="m2"), subtask("a1", "a", spec_refs=V), requirements=V)
+    board()
+    planning = controller({P: text(_PLAN)})
+    planning.apply(ApplyProposal(REPO, P))
+    before = tree()
+    P.write_bytes(text(reused).encode("utf-8"))
+
+    refused = planning.apply(ApplyProposal(REPO, P))
+
+    assert refused == Refused("x/a moved: on the board it is not below x/m2 as the file says; fix it by hand", ())
+    assert tree() == before
 
 
 def test_a_card_removed_from_the_file_is_unplanned_and_stays():

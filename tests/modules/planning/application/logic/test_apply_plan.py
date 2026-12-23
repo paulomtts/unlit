@@ -14,8 +14,10 @@ def _given():
 
 
 def _on_board(key, blocked_by=(), text=None):
+    card = _given().card(key)
+    parent = None if card is None or card.parent is None else f"id-{card.parent}"
     return BoardCard(f"id-{key}", with_plan_key(text or f"The card {key}.", f"x/{key}"),
-                     tuple(f"id-{each}" for each in blocked_by))
+                     tuple(f"id-{each}" for each in blocked_by), parent)
 
 
 def _linked(given, *keys):
@@ -107,3 +109,68 @@ def test_a_proposal_without_stories_plans_only_its_milestone():
     given = proposal(milestone())
 
     assert apply_plan(given, {}).steps == (_planned(given, "m"),)
+
+
+def test_a_kept_card_under_another_parent_on_the_board_is_a_conflict_and_nothing_is_planned():
+    given = _given()
+    board = [*_linked(given, "m", "s1", "s2", "a2"), BoardCard("id-a1", with_plan_key("The card a1.", "x/a1"), (), "id-s2")]
+
+    result = apply_plan(given, keyed(board))
+
+    assert result.conflicts == ("x/a1 moved: on the board it is not below x/s1 as the file says; fix it by hand",)
+    assert result.steps == ()
+    assert result.kept == ("x/m", "x/s1", "x/s2", "x/a1", "x/a2")
+
+
+def test_a_kept_milestone_below_a_card_is_a_conflict():
+    given = _given()
+    board = [BoardCard("id-m", with_plan_key("The card m.", "x/m"), (), "id-elsewhere")]
+
+    result = apply_plan(given, keyed(board))
+
+    assert (result.conflicts, result.steps) == (
+        ("x/m moved: on the board it is not a root card as the file says; fix it by hand",), ())
+
+
+def test_a_kept_story_whose_milestone_is_new_is_a_conflict():
+    given = proposal(milestone("m2"), story("s1", parent="m2"), subtask("a1", "s1"))
+    board = [_on_board("m"), _on_board("s1"), _on_board("a1")]
+
+    result = apply_plan(given, keyed(board))
+
+    assert result.conflicts == ("x/s1 moved: on the board it is not below x/m2 as the file says; fix it by hand",)
+    assert (result.steps, result.kept) == ((), ("x/s1", "x/a1"))
+
+
+def test_an_edge_that_closes_a_loop_with_a_board_edge_is_a_conflict_named_by_plan_key():
+    given = _given()
+    board = [*_linked(given, "m", "a1", "a2", "b1"), _on_board("s1", ("s2",)), _on_board("s2")]
+
+    result = apply_plan(given, keyed(board))
+
+    assert result.conflicts == ("x/s2 blocked by x/s1 would close a loop with x/s1 blocked by x/s2 on the board, which "
+                                "the file does not have; remove it with `unlit unblock` first",)
+    assert result.steps == ()
+
+
+def test_a_loop_through_a_card_without_a_plan_key_is_found_on_the_whole_board():
+    given = _given()
+    board = [*_linked(given, "m", "a1", "a2", "b1"), _on_board("s1", ("hand",)), _on_board("s2"),
+             BoardCard("id-hand", None, ("id-s2",))]
+
+    result = apply_plan(given, keyed(board), board)
+
+    assert result.conflicts == ("x/s2 blocked by x/s1 would close a loop with x/s1 blocked by id-hand, id-hand blocked "
+                                "by x/s2 on the board, which the file does not have; remove it with `unlit unblock` "
+                                "first",)
+    assert apply_plan(given, keyed(board)).conflicts == ()
+
+
+def test_a_new_card_planned_after_a_loop_free_board_has_no_conflict():
+    given = _given()
+    board = [*_linked(given, "m", "s1"), _on_board("s2", ("b1",))]
+
+    result = apply_plan(given, keyed(board))
+
+    assert result.conflicts == ()
+    assert result.steps == (PlannedEdge("s2", "s1"), *(_planned(given, key) for key in ("a1", "a2", "b1")))

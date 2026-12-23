@@ -27,7 +27,8 @@ class ProposalRejected(Exception):
 
 
 class PlanBoardRefused(Exception):
-    """The board would not answer; `message` is the board's reason and is never empty."""
+    """The board would not answer, or holds cards the proposal cannot be applied over; `message` is the reason and is
+    never empty."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message)

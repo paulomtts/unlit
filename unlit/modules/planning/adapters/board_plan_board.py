@@ -63,7 +63,7 @@ class BoardPlanBoard(PlanBoard):
 
 def _flattened(tree: CardTree) -> tuple[BoardCard, ...]:
     card = BoardCard(card_id=tree.card.id, description=tree.card.description,
-                     blocked_by=tuple(blocker.id for blocker in tree.blockers))
+                     blocked_by=tuple(blocker.id for blocker in tree.blockers), parent_id=tree.card.parent_id)
     return (card, *(each for child in tree.children for each in _flattened(child)))
 
 

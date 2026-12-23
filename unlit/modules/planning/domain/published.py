@@ -53,8 +53,11 @@ class PlannedEdge:
 class ApplyPlan:
     """The steps of an apply, in the order they are taken, every card a step names created before an edge names it;
     `kept` holds the plan keys of the proposal's cards already on the board, in the same order, and `unplanned` the
-    plan keys of the slug's cards on the board that the proposal no longer has."""
+    plan keys of the slug's cards on the board that the proposal no longer has. `conflicts` holds one message per
+    reason the board cannot be brought up to the proposal, each naming plan keys; when it is not empty, `steps` is
+    empty and an apply writes nothing."""
 
     steps: tuple[PlannedCard | PlannedEdge, ...]
     kept: tuple[str, ...]
     unplanned: tuple[str, ...]
+    conflicts: tuple[str, ...] = ()

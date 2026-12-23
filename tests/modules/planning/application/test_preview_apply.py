@@ -1,8 +1,10 @@
 """Use case: preview the apply of a proposal file to the board."""
+from functools import partial
+
 import pytest
 
 from tests.fakes.edges import REPO, SANDBOX
-from tests.modules.planning.application.wired import board, controller, tree
+from tests.modules.planning.application.wired import board, controller, planted, tree
 from tests.modules.planning.builders import milestone, proposal, story, subtask, text
 from unlit.modules.planning.application.logic.card_text import card_text
 from unlit.modules.planning.contract import (
@@ -52,39 +54,47 @@ _ONE_STEPS = (PlannedCard("m", "Milestone m", card_text(_ONE, _ONE.cards[0]), No
               PlannedCard("s", "Story s", card_text(_ONE, _ONE.cards[1]), "m", ()),
               PlannedCard("s1", "Subtask s1", card_text(_ONE, _ONE.cards[2]), "s", ()))
 _KEPT = ("x/m", "x/s", "x/s1")
+_MOVED = proposal(milestone(), story("s"), story("t"), subtask("s1", "s", spec_refs=("V1",)),
+                  subtask("s2", "t", spec_refs=("V1",)), requirements=("V1",))
 
 
 @pytest.mark.parametrize("given, when, then", [
-    pytest.param(({P: text(_CHAINED)}, ()), PreviewApply(REPO, P),
+    pytest.param(({P: text(_CHAINED)}, partial(board)), PreviewApply(REPO, P),
                  Previewed(ApplyPlan(steps=(PlannedCard("m", "Milestone m", card_text(_CHAINED, _M), None, ()),
                                             PlannedCard("s", "Story s", card_text(_CHAINED, _S), "m", ()),
                                             PlannedCard("s1", "Subtask s1", card_text(_CHAINED, _S1), "s", ()),
                                             PlannedCard("s2", "Subtask s2", card_text(_CHAINED, _S2), "s", ("s1",))),
                                      kept=(), unplanned=())),
                  id="empty-board"),
-    pytest.param(({P: text(_ONE)}, _ADDED), PreviewApply(REPO, P), Previewed(ApplyPlan((), _KEPT, ())), id="all-applied"),
-    pytest.param(({P: text(_ONE)}, _ADDED), PreviewApply(REPO / "sub", P), Previewed(ApplyPlan((), _KEPT, ())),
+    pytest.param(({P: text(_ONE)}, partial(planted, _ONE)), PreviewApply(REPO, P), Previewed(ApplyPlan((), _KEPT, ())),
+                 id="all-applied"),
+    pytest.param(({P: text(_ONE)}, partial(planted, _ONE)), PreviewApply(REPO / "sub", P),
+                 Previewed(ApplyPlan((), _KEPT, ())),
                  id="below-the-project"),
-    pytest.param(({P: text(_ONE)}, (("add", "--title", "by hand"),)), PreviewApply(REPO, P),
+    pytest.param(({P: text(_ONE)}, partial(board, ("add", "--title", "by hand"))), PreviewApply(REPO, P),
                  Previewed(ApplyPlan(_ONE_STEPS, (), ())), id="hand-made-card"),
-    pytest.param(({P: text(_CHAINED)}, _added(_CHAINED)), PreviewApply(REPO, P),
+    pytest.param(({P: text(_CHAINED)}, partial(planted, _CHAINED)), PreviewApply(REPO, P),
                  Previewed(ApplyPlan((PlannedEdge("s2", "s1"),), (*_KEPT, "x/s2"), ())), id="edge-missing"),
-    pytest.param(({P: text(_ONE)}, _added(_CHAINED)), PreviewApply(REPO, P), Previewed(ApplyPlan((), _KEPT, ("x/s2",))),
+    pytest.param(({P: text(_ONE)}, partial(planted, _CHAINED)), PreviewApply(REPO, P),
+                 Previewed(ApplyPlan((), _KEPT, ("x/s2",))),
                  id="unplanned"),
-    pytest.param(({P: text(_TOO_BIG)}, ()), PreviewApply(REPO, P),
+    pytest.param(({P: text(_MOVED)}, partial(planted, _CHAINED)), PreviewApply(REPO, P),
+                 Refused("x/s2 moved: on the board it is not below x/t as the file says; fix it by hand"),
+                 id="moved-card"),
+    pytest.param(({P: text(_TOO_BIG)}, partial(board)), PreviewApply(REPO, P),
                  Invalid((Finding("SIZE", "cards[2].est_lines", f"est_lines is {MAX_LINES + 100}; at most {MAX_LINES}"),),
                          PlanMetrics(critical_path=("s1",), lanes=("s",))),
                  id="invalid"),
-    pytest.param(({P: "{,"}, ()), PreviewApply(REPO, P), Malformed((ProposalProblem("$", _Text()),)), id="malformed"),
-    pytest.param(({}, ()), PreviewApply(REPO, P), Unreadable(_Text()), id="unreadable"),
-    pytest.param(({OUT / "proposal.json": text(_ONE)}, ()), PreviewApply(OUT, OUT / "proposal.json"),
+    pytest.param(({P: "{,"}, partial(board)), PreviewApply(REPO, P), Malformed((ProposalProblem("$", _Text()),)), id="malformed"),
+    pytest.param(({}, partial(board)), PreviewApply(REPO, P), Unreadable(_Text()), id="unreadable"),
+    pytest.param(({OUT / "proposal.json": text(_ONE)}, partial(board)), PreviewApply(OUT, OUT / "proposal.json"),
                  Refused(f"no registered project at or above {OUT}; run `unlit init` there"), id="no-project"),
-    pytest.param(({OUT / "proposal.json": "{,"}, ()), PreviewApply(OUT, OUT / "proposal.json"),
+    pytest.param(({OUT / "proposal.json": "{,"}, partial(board)), PreviewApply(OUT, OUT / "proposal.json"),
                  Malformed((ProposalProblem("$", _Text()),)), id="not-accepted-outside-every-project"),
 ])
 def test_preview(given, when, then):
-    files, commands = given
-    board(*commands)
+    files, arranged = given
+    arranged()
 
     assert controller(files).preview(when) == then
 

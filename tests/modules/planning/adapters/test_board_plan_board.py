@@ -52,8 +52,8 @@ class _StubBoard:
 
 
 def _tree(card_id: str, description: str | None = None, *, status: str = "todo", blockers: tuple[Blocker, ...] = (),
-          children: tuple[CardTree, ...] = ()) -> CardTree:
-    card = Card(id=card_id, title=f"Card {card_id}", description=description, status=status, parent_id=None,
+          children: tuple[CardTree, ...] = (), parent_id: str | None = None) -> CardTree:
+    card = Card(id=card_id, title=f"Card {card_id}", description=description, status=status, parent_id=parent_id,
                 created_at="2026-01-01T00:00:00+00:00", updated_at="2026-01-01T00:00:00+00:00")
     return CardTree(card=card, status=status, blockers=blockers, children=children)
 
@@ -88,6 +88,12 @@ def test_a_card_s_blockers_are_listed_by_id():
     board = _StubBoard(Grown((_tree("c1", "blocked", blockers=blockers),)))
 
     assert BoardPlanBoard(board).cards(REPO) == (BoardCard("c1", "blocked", ("b1", "i1", "gone")),)
+
+
+def test_a_card_s_parent_is_listed_by_id():
+    board = _StubBoard(Grown((_tree("r1", "root", children=(_tree("c1", "child", parent_id="r1"),)),)))
+
+    assert BoardPlanBoard(board).cards(REPO) == (BoardCard("r1", "root", (), None), BoardCard("c1", "child", (), "r1"))
 
 
 def test_a_folder_outside_every_project_is_refused():

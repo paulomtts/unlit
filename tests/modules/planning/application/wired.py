@@ -7,9 +7,12 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from tests.fakes.edges import REPO, SANDBOX, wired_app
+from tests.fakes.edges import REPO, SANDBOX, fake_edges, wired_app
+from tests.fakes.fake_id_source import FakeIdSource
 from unlit.bootstrap.app import App
 from unlit.modules.planning.application.controller import PlanningController
+from unlit.modules.planning.application.logic.card_text import card_text
+from unlit.modules.planning.domain.proposal import Proposal
 
 
 def controller(files: Mapping[Path, str] | None = None) -> PlanningController:
@@ -21,14 +24,31 @@ def controller(files: Mapping[Path, str] | None = None) -> PlanningController:
     return wired_app().planning
 
 
-def board(*commands: Sequence[str]) -> None:
-    """`REPO` made and registered with `unlit init`, then each of `commands` run there in order, all on one
-    `wired_app()`; a command that exits non-zero raises `AssertionError` naming it and its output."""
-    REPO.mkdir(parents=True, exist_ok=True)
+def board(*commands: Sequence[str], at: Path = REPO, ids: FakeIdSource | None = None) -> tuple[object, ...]:
+    """`at` made and registered with `unlit init`, then each of `commands` run there in order, all on one
+    `wired_app()` whose random ids come from `ids` (a new counting `FakeIdSource()` when none is given); answers the
+    `data` of each command's answer, in order. A command that exits non-zero raises `AssertionError` naming it and
+    its output."""
+    at.mkdir(parents=True, exist_ok=True)
+    app = wired_app(fake_edges(ids=ids or FakeIdSource()))
+    with contextlib.chdir(at):
+        _invoked(app, ("init",))
+        return tuple(json.loads(_invoked(app, command))["data"] for command in commands)
+
+
+def planted(plan: Proposal) -> dict[str, str]:
+    """`REPO` made and registered with `unlit init`, then each card of `plan` added there in file order, all on one
+    `wired_app()`: its title, its `card_text` as description, below the card its parent names and blocked by none;
+    answers the board id of each card by its key. A command that exits non-zero raises `AssertionError`."""
+    board()
     app = wired_app()
+    ids: dict[str, str] = {}
     with contextlib.chdir(REPO):
-        for command in (("init",), *commands):
-            _invoked(app, command)
+        for card in plan.cards:
+            parent = () if card.parent is None else ("--parent", ids[card.parent])
+            added = _invoked(app, ("add", "--title", card.title, "--description", card_text(plan, card), *parent))
+            ids[card.key] = json.loads(added)["data"]["id"]
+    return ids
 
 
 def tree() -> list:
