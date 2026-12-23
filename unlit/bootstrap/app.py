@@ -91,8 +91,10 @@ from unlit.modules.harness.application.services.launch_service import LaunchServ
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
+from unlit.modules.planning.adapters.board_plan_board import BoardPlanBoard
 from unlit.modules.planning.adapters.local_proposal_files import LocalProposalFiles
 from unlit.modules.planning.application.controller import PlanningController
+from unlit.modules.planning.application.services.apply_service import ApplyService
 from unlit.modules.planning.application.services.check_service import CheckService as PlanningCheckService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
@@ -272,7 +274,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     profile_ports, profile = _profile(files=files)
     projects_ports, projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board_ports, board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
-    planning_ports, planning = _planning(files=files)
+    planning_ports, planning = _planning(files=files, board=board)
     runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
@@ -470,12 +472,13 @@ def _board(
     )
 
 
-def _planning(*, files: LocalFiles) -> tuple[PlanningPorts, PlanningController]:
-    ports = PlanningPorts(files=LocalProposalFiles(files))
+def _planning(*, files: LocalFiles, board: BoardController) -> tuple[PlanningPorts, PlanningController]:
+    ports = PlanningPorts(files=LocalProposalFiles(files), board=BoardPlanBoard(board))
 
     checks = PlanningCheckService(ports.files)
+    applies = ApplyService(checks, ports.board)
 
-    return ports, PlanningController(checks)
+    return ports, PlanningController(checks, applies)
 
 
 def _runstore(
