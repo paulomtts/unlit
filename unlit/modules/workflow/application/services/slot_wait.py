@@ -43,15 +43,16 @@ class SlotWaitService:
         `SLOT_INTERRUPTED_DETAIL` and `SlotWaitInterrupted(seat.phase)` is raised, nothing slept and nothing held;
         otherwise the wait sleeps `SLOT_POLL` seconds and claims again. `stop=None` is never asked. When a claim is
         granted after a wait, `waiting` is given `None` once before the block runs. The slot is given back once when the
-        block ends, by any exception too, which propagates unchanged; a hold of `0` is never given back. An error of
-        the claim (`SlotsRefused`, or `ValueError` for a class other than `agent` and `gate`) propagates, nothing held.
+        block ends, by any exception too, which propagates unchanged; a hold of `0` is never given back. An exception
+        raised between the grant and the block (a notice record of the granted claim, or `waiting(None)`) gives the slot
+        back once and propagates unchanged, the block not run. An error of the claim (`SlotsRefused`, or `ValueError` for
+        a class other than `agent` and `gate`) propagates, nothing held.
         """
         hold = self._claim(kind, seat, ceiling, stop, waiting)
         try:
             yield
         finally:
-            if hold != 0:
-                self._slots.release(hold)
+            self._give_back(hold)
 
     def _claim(
         self, kind: str, seat: Seat, ceiling: int | None, stop: StopCheck | None, waiting: Callable[[str | None], None]
@@ -60,14 +61,18 @@ class SlotWaitService:
         waited = False
         while True:
             answer = self._slots.claim(kind, ceiling)
-            for change in answer.changes:
-                self._notices.record_notice(
-                    "governor_limit", change, story_id=seat.story_id, card_id=seat.card_id, phase=seat.phase,
-                    attempt=seat.attempt,
-                )
-            if answer.hold is not None:
-                if waited:
+            try:
+                for change in answer.changes:
+                    self._notices.record_notice(
+                        "governor_limit", change, story_id=seat.story_id, card_id=seat.card_id, phase=seat.phase,
+                        attempt=seat.attempt,
+                    )
+                if answer.hold is not None and waited:
                     waiting(None)
+            except BaseException:
+                self._give_back(answer.hold)
+                raise
+            if answer.hold is not None:
                 return answer.hold
             waited = True
             detail = slot_waiting_detail(kind, answer)
@@ -78,3 +83,7 @@ class SlotWaitService:
                 waiting(SLOT_INTERRUPTED_DETAIL)
                 raise SlotWaitInterrupted(seat.phase)
             self._sleeper.sleep(SLOT_POLL)
+
+    def _give_back(self, hold: int | None) -> None:
+        if hold is not None and hold != 0:
+            self._slots.release(hold)

@@ -1869,8 +1869,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **Limits.** A cause that hits every story escalates each on its own; each resumes from its own checkpoint.
 - **Differs from.** `am`'s
   `tests/test_orchestrate.py::test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837`,
-  `::test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559` and
-  `::test_a_failed_base_escalates_the_story_at_base_and_parks_a_running_sibling:4168` (their test map rows
+  `::test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559`,
+  `::test_a_failed_base_escalates_the_story_at_base_and_parks_a_running_sibling:4168` and
+  `::test_a_lane_escalation_leaves_an_escalated_run_end_comment_naming_the_parked:6323` (their test map rows
   `deviation`). The recordings `milestone_parked_continues` and `parallel_relaunch_after_escalation`, whose sibling
   parks, stay in `tests/recordings/` as `am` made them. The pins are
   `tests/modules/runs/adapters/test_grafo_graph_runner.py::test_a_node_whose_blocker_raised_never_runs`,
@@ -1881,6 +1882,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_escalates_at_its_phase_and_leaves_the_stop_alone`,
   `::test_a_failed_base_escalates_the_story_at_base` (same file),
   `tests/modules/runs/application/services/test_base_only_lane_service.py::test_a_failed_base_escalates_at_base_and_leaves_the_stop_alone`,
+  `tests/modules/runs/application/services/test_milestone_run_service.py::test_a_lane_escalation_comments_its_subtask_and_its_sibling_runs_to_done`,
   `tests/modules/runs/application/test_run.py::test_a_stuck_story_stops_alone_and_the_run_ends_when_nothing_can_start`
   and `tests/modules/runs/application/test_resume.py::test_a_resume_finishes_the_stuck_story_and_its_dependents`.
 - **Commit.** `c2dde878` (a failed node withholds only its dependents), `d233fbba` (a story that escalates stops
@@ -1931,11 +1933,14 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   verifications hold a `gate` slot. Slots are `flock` slot files, freed by the kernel when a holder dies. The limit of
   each class is adaptive (`mode = "adaptive"`, the default; `fixed` keeps the ceilings): it starts at one, rises
   after a calm, full minute, halves on pressure, then cools down, replayed from a ring of samples taken at the gate at
-  most every 15 s. The ceilings come from the machine file (`config.toml` in the data folder), whose `auto` caps at 8
+  most every 15 s. The ceilings come from the machine file (`config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in
+  `~/.config/unlit/`), whose `auto` caps at 8
   agents and 4 gates, and from a repository's `unlit.toml` `[resources]` keys (`agents_max`, `gates_max`), which can
   only lower them. A step waiting for a slot is recorded `started` with the detail `waiting for a <class> slot: <n>
   running, limit <limit> (<reason>)`, claims again every 5 s (`SLOT_POLL`), and a stop ends the wait and parks the
-  walk before that step. Each limit change is a `governor_limit` event on the run. `unlit status` of a live run gains
+  walk before that step. A base or integrated verification also claims again every 5 s, but records no detail while
+  it waits for its `gate` slot. A stop does not end the wait of a base or integrated verification: it waits until it
+  gets its slot. Each limit change is a `governor_limit` event on the run. `unlit status` of a live run gains
   the key `resources`: the limits, the counts and the pressure. `UNLIT_RESOURCES=off` turns the governor off: every
   claim is granted and nothing is read or locked.
 - **Limits.** Only new starts are withheld: a running step is never killed or slowed. No fairness between waiting
@@ -1982,8 +1987,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   the largest peak kept (`cost_payload` and `suite_use`, `unlit/modules/workflow/application/logic/step_cost.py`). The
   governor's cost of a class (`class_cost`, `unlit/modules/resources/application/logic/step_cost.py`) is the 90th
   percentile of the newest measured needs, or the default (1024 MB agent, 2048 MB gate) while fewer than 5
-  (`COST_MINIMUM`) exist. A verification command runs as `nice -n <gate_nice> ...` when `gate_nice` is above 0 and
-  `nice` is on the `PATH`; the command is reported as written. `gate_nice` is the repository's `unlit.toml`
+  (`COST_MINIMUM`) exist. A command of a suite step runs as `nice -n <gate_nice> ...` when `gate_nice` is above 0 and
+  `nice` is on the `PATH`; the command is reported as written. The verification of a merged base or of the integrated
+  branch (`SuiteVerdictService.judge`) runs at the caller's priority, whatever `gate_nice` says. `gate_nice` is the repository's `unlit.toml`
   `[resources]` value, else the machine file's, default 10. `SCHEMA_VERSION` stays 1: the costs are events plus one
   index by kind, no new column.
 - **Differs from.** `am` has no test of a step's cost or of `nice`. The pins are
