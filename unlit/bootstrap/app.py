@@ -13,6 +13,7 @@ from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
     BoardPorts,
     HarnessPorts,
+    PlanningPorts,
     Ports,
     ProfilePorts,
     ProjectsPorts,
@@ -37,6 +38,7 @@ from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import logs as logs_commands
 from unlit.cli.commands import pause as pause_commands
+from unlit.cli.commands import plan as plan_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
@@ -89,6 +91,11 @@ from unlit.modules.harness.application.services.launch_service import LaunchServ
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
+from unlit.modules.planning.adapters.board_plan_board import BoardPlanBoard
+from unlit.modules.planning.adapters.local_proposal_files import LocalProposalFiles
+from unlit.modules.planning.application.controller import PlanningController
+from unlit.modules.planning.application.services.apply_service import ApplyService
+from unlit.modules.planning.application.services.check_service import CheckService as PlanningCheckService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -244,6 +251,7 @@ class App:
     workflow: WorkflowController
     runs: RunsController
     resources: ResourcesController
+    planning: PlanningController
     ports: Ports
     argv_warnings: tuple[str, ...] = ()
 
@@ -266,6 +274,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     profile_ports, profile = _profile(files=files)
     projects_ports, projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board_ports, board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    planning_ports, planning = _planning(files=files, board=board)
     runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
@@ -295,6 +304,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         workflow=workflow,
         runs=runs,
         resources=resources,
+        planning=planning,
         ports=Ports(
             profile=profile_ports,
             projects=projects_ports,
@@ -304,6 +314,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
             workflow=workflow_ports,
             runs=runs_ports,
             resources=resources_ports,
+            planning=planning_ports,
         ),
     )
 
@@ -459,6 +470,15 @@ def _board(
         snapshots=snapshot_service,
         imports=import_service,
     )
+
+
+def _planning(*, files: LocalFiles, board: BoardController) -> tuple[PlanningPorts, PlanningController]:
+    ports = PlanningPorts(files=LocalProposalFiles(files), board=BoardPlanBoard(board))
+
+    checks = PlanningCheckService(ports.files)
+    applies = ApplyService(checks, ports.board)
+
+    return ports, PlanningController(checks, applies)
 
 
 def _runstore(
@@ -823,6 +843,7 @@ def _cli() -> Typer:
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
     cli.add_typer(workflow_commands.app, name="workflow")
+    cli.add_typer(plan_commands.app, name="plan")
     prompt_commands.register(cli)
     projects_commands.register(cli)
     board_commands.register(cli)

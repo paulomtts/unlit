@@ -16,6 +16,8 @@ from unlit.modules.harness.application.ports.detach_files import DetachFiles
 from unlit.modules.harness.application.ports.log_tail import LogTail
 from unlit.modules.harness.application.ports.project_locks import ProjectLocks
 from unlit.modules.harness.application.ports.run_folders import RunFolders
+from unlit.modules.planning.application.ports.plan_board import PlanBoard
+from unlit.modules.planning.application.ports.proposal_files import ProposalFiles
 from unlit.modules.profile.application.ports.profile_file import ProfileFile
 from unlit.modules.projects.application.ports.data_folder import DataFolder
 from unlit.modules.projects.application.ports.document_backups import DocumentBackups
@@ -69,6 +71,14 @@ class ProfilePorts:
     """The adapter the profile module's services run on: the very object they hold."""
 
     file: ProfileFile
+
+
+@dataclass(frozen=True)
+class PlanningPorts:
+    """The adapters the planning module's services run on, one object each: the very objects they hold."""
+
+    files: ProposalFiles
+    board: PlanBoard
 
 
 @dataclass(frozen=True)
@@ -189,3 +199,4 @@ class Ports:
     workflow: WorkflowPorts
     runs: RunsPorts
     resources: ResourcesPorts
+    planning: PlanningPorts
