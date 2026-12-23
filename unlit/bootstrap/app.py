@@ -38,6 +38,7 @@ from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import logs as logs_commands
 from unlit.cli.commands import pause as pause_commands
+from unlit.cli.commands import plan as plan_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
@@ -839,6 +840,7 @@ def _cli() -> Typer:
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
     cli.add_typer(workflow_commands.app, name="workflow")
+    cli.add_typer(plan_commands.app, name="plan")
     prompt_commands.register(cli)
     projects_commands.register(cli)
     board_commands.register(cli)
