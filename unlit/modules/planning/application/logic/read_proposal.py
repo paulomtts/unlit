@@ -15,28 +15,44 @@ def read_proposal(text: str) -> Proposal:
     """The proposal that `text`, the content of a proposal file, holds.
 
     Raises `ProposalMalformed` with every problem found, each with the path of its field, when the text is not JSON,
-    not an object, or has an unknown key, a missing key, a value of the wrong type or of the wrong form. It raises
+    not an object, or has an unknown key, a key given twice in one object, a missing key, a value of the wrong type or
+    of the wrong form. It raises
     nothing else for any text. Lists become tuples, a card's `index` is its place in `cards`, an absent subtask field
     takes the `CardDraft` default, and strings are kept as written.
     """
-    document = _parse(text)
-    problems = _object_problems(document, "", _TOP, {})
+    document, twice = _parse(text)
+    problems = [*twice, *_object_problems(document, "", _TOP, {})]
     if problems:
         raise ProposalMalformed(tuple(problems))
     return Proposal(slug=document["slug"], spec=document["spec"], requirements=tuple(document["requirements"]),
                     cards=tuple(_draft(index, card) for index, card in enumerate(document["cards"])))
 
 
-def _parse(text: str) -> dict:
+def _parse(text: str) -> tuple[dict, list[ProposalProblem]]:
+    twice: list[ProposalProblem] = []
     try:
-        document = json.loads(text, parse_constant=_refuse_constant)
+        document = _plain(json.loads(text, parse_constant=_refuse_constant, object_pairs_hook=tuple), "", twice)
     except RecursionError:
         raise ProposalMalformed((ProposalProblem("$", "not JSON: nested too deeply"),)) from None
     except ValueError as error:
         raise ProposalMalformed((ProposalProblem("$", f"not JSON: {error}"),)) from None
     if not isinstance(document, dict):
         raise ProposalMalformed((ProposalProblem("$", "must be an object"),))
-    return document
+    return document, twice
+
+
+def _plain(node: object, path: str, twice: list[ProposalProblem]) -> object:
+    if isinstance(node, tuple):
+        found: dict[str, object] = {}
+        for key, value in node:
+            problem = ProposalProblem(_at(path, key), "key given twice")
+            if key in found and problem not in twice:
+                twice.append(problem)
+            found[key] = _plain(value, _at(path, key), twice)
+        return found
+    if isinstance(node, list):
+        return [_plain(each, f"{path}[{place}]", twice) for place, each in enumerate(node)]
+    return node
 
 
 def _refuse_constant(token: str) -> object:

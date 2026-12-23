@@ -27,6 +27,12 @@ def _one_subtask(files: tuple[str, ...]):
                  id="backslash"),
     pytest.param("a//x.py", [_finding("cards[2].files[0]", '"a//x.py" has an empty segment')], id="double-slash"),
     pytest.param("a/", [_finding("cards[2].files[0]", '"a/" has an empty segment')], id="trailing-slash"),
+    pytest.param("   ", [_finding("cards[2].files[0]", '"   " has whitespace at an end; an entry names a file as written in '
+                                    'the repository')], id="blank"),
+    pytest.param(" unlit/a.py", [_finding("cards[2].files[0]", '" unlit/a.py" has whitespace at an end; an entry names a '
+                                          'file as written in the repository')], id="leading-space"),
+    pytest.param("unlit/a.py\t", [_finding("cards[2].files[0]", '"unlit/a.py\t" has whitespace at an end; an entry names '
+                                            'a file as written in the repository')], id="trailing-tab"),
     pytest.param("unlit/modules/planning/domain/proposal.py", [], id="nested"),
     pytest.param("README.md", [], id="top-level"),
 ])

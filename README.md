@@ -591,7 +591,7 @@ On a refusal `{"ok": false, "error": {"type", "message", ...}}`, and **every ref
 | `ProposalUnreadable` | the file cannot be read as UTF-8 text: missing, a folder, no permission | none |
 | `ProposalMalformed` | the text is not a proposal | `problems: [{path, message}]` |
 | `ProposalInvalid` | the proposal breaks a rule | `findings: [{rule, path, message}]`, `metrics` (`null` after a STRUCTURE finding) |
-| `PlanBoardRefused` | `apply` only: the board refused, for example no project at or above `--repo-dir` | `created` |
+| `PlanBoardRefused` | `apply` only: the board refused, for example no project at or above `--repo-dir`, or holds a card the file moved or an edge the file reverses (below); `--dry-run` refuses these too | `created` |
 | the shape check's own type, such as `CardShapeError` | `apply` only: `unlit check` refused the new milestone | `milestone_id`, `created` |
 
 `created` lists the plan keys of the cards created before the refusal. `unlit check` run on its own exits 3; inside
@@ -601,7 +601,9 @@ On a refusal `{"ok": false, "error": {"type", "message", ...}}`, and **every ref
 Every card has `key`, `title`, `description`, `parent` (a key, or `null` for the milestone) and `blocked_by` (a list of
 keys). A subtask also has `files`, `est_lines` (an integer, 0 or more), `kind` (`behavior`, `docs`, `config` or
 `refactor`) and `spec_refs`. `slug` and every `key` match `[a-z][a-z0-9-]{0,39}`; a `title` is not blank. An unknown,
-missing or wrongly typed key is a `ProposalMalformed` problem with its path, such as `cards[2].files[0]`.
+missing, repeated or wrongly typed key is a `ProposalMalformed` problem with its path, such as `cards[2].files[0]`.
+**A slug names one milestone for good**: it must be unique on the board and is never reused for another milestone,
+because the apply finds its cards by the slug.
 
 ```json
 {"slug": "retry", "spec": "docs/specs/retry.md", "requirements": ["R1", "R2"], "cards": [
@@ -622,7 +624,7 @@ every rule runs and the metrics are present.
 | Rule | A finding when |
 |---|---|
 | `STRUCTURE` | the file is not one milestone (`parent` null, no blocker) with stories under it and subtasks under the stories; a key is used twice; a story is blocked by a card that is not a story, or a subtask by a card that is not a subtask of its story; there is a cycle; a story has no subtask, or its subtasks are not one chain; a card that is not a subtask has `files`, `est_lines`, `kind` or `spec_refs`, or a subtask lacks `kind` or `est_lines` |
-| `FILES` | a subtask names no file, or an entry is empty, has a backslash, is absolute, has a `.`, `..` or empty segment, or repeats an entry of the same card |
+| `FILES` | a subtask names no file, or an entry is empty, has whitespace at either end, has a backslash, is absolute, has a `.`, `..` or empty segment, or repeats an entry of the same card |
 | `SIZE` | a subtask's `est_lines` is above `MAX_LINES` (300), or it names more than `MAX_FILES` (10) counted files; `__init__.py` files and paths that start with `tests/` are not counted |
 | `OVERLAP` | two stories with no `blocked_by` path between them, either way, name the same file; add an edge or merge them. No path is exempt, `unlit/bootstrap/app.py` included |
 | `DOCS-AFTER-CODE` | a `docs` subtask names a file that a subtask of another kind names, and does not follow it: earlier in its own chain, or in a story its story reaches over `blocked_by` |
@@ -638,9 +640,15 @@ stories that can run side by side. `critical_cards` and `lane_count` are their l
   subtask's description is followed by its `Kind:`, `Files:`, `Est-Lines:` and `Spec:` lines.
 - A card whose `Plan-Key` is already on the board is kept as it is, whatever its title or text now; a blocker edge the
   kept card lacks is added, and a board edge the file does not have is left alone.
+- Before it writes anything, the apply refuses, naming plan keys, when a kept card is not below the card the file
+  names as its parent (the file moved it, or a reused slug matched another milestone's cards): fix that by hand. It
+  refuses the same way when an edge of the file would close a loop with a board edge the file does not have, such as
+  an edge the file reverses: remove the old edge with `unlit unblock` first.
 - A card of the same slug that the file no longer has is listed in `unplanned` and stays.
 - **The apply never updates and never deletes a card.**
-- A board refusal stops it at once: the cards created stay, and a second apply creates only the rest.
+- A board refusal half-way stops it at once: the cards created stay, the message names the step's plan keys, and a
+  second apply creates only the rest once the cause is gone. An edge the file reverses is never removed by the apply:
+  remove it by hand with `unlit unblock`.
 - **One apply at a time** is the rule of use. It is not enforced: two applies of one file at the same moment can
   create a card twice.
 

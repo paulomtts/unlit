@@ -117,4 +117,5 @@ That line is a convention of `unlit plan apply`, not a board field: the board st
 contract has no key field.
 The apply reads the last line of a description that is exactly `Plan-Key: <value>`, the value holding no whitespace;
 a card with no such line is not one of its cards. When two cards carry the same key, it keeps the first in the
-board's tree order, a card before the cards below it.
+board's tree order, a card before the cards below it. The `<slug>` names one milestone for good: it is unique on the board and never
+reused for another milestone.

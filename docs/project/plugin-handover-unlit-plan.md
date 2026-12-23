@@ -30,6 +30,8 @@ Read as installed: plugin version 6.5.0,
    3. show the user the tree the file describes, and its metrics;
    4. after the user approves the file, run `unlit plan apply proposal.json`.
 
+   The `slug` names one milestone for good: pick one not yet on the board and never reuse it for another milestone.
+
    The file is now the written-down DAG that step 5 asks for. Step 6's `unlit check` is run by the apply; reading
    the tree back (`unlit tree <milestone id>`) and comparing it to the file stays. Step 7, the dry run of
    `unlit run`, stays.

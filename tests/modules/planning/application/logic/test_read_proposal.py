@@ -130,6 +130,17 @@ def test_a_field_of_the_wrong_type_is_reported(keys, value, path, message):
     assert raised.value.problems == (ProposalProblem(path, message),)
 
 
+@pytest.mark.parametrize("given, path", [
+    pytest.param(text(_VALID).replace('"slug": "x"', '"slug": "BAD!", "slug": "x"'), "slug", id="slug-twice"),
+    pytest.param(text(_VALID).replace('"key": "t"', '"key": "t", "key": "t"'), "cards[2].key", id="card-key-twice"),
+])
+def test_a_key_given_twice_in_one_object_is_reported(given, path):
+    with pytest.raises(ProposalMalformed) as raised:
+        read_proposal(given)
+
+    assert raised.value.problems == (ProposalProblem(path, "key given twice"),)
+
+
 def test_the_subtask_fields_are_optional():
     given = json.dumps({"slug": "x", "spec": "docs/spec.md", "requirements": [], "cards": [
         {"key": "m", "title": "M", "description": "", "parent": None, "blocked_by": []},

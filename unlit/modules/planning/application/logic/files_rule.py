@@ -9,9 +9,9 @@ def files_findings(proposal: Proposal) -> list[Finding]:
     passes.
 
     A subtask names at least one file (else the one finding at `cards[i].files`). Each entry `cards[i].files[j]` draws
-    at most one finding, the first that applies: empty, a backslash, absolute, a `.` or `..` segment, an empty
-    segment, or the same string as an earlier entry of the card (the repeat names the first one). A milestone, a story
-    or a card that is not placed is not judged. It raises nothing for any `Proposal`.
+    at most one finding, the first that applies: empty, whitespace at either end (a blank entry too), a backslash,
+    absolute, a `.` or `..` segment, an empty segment, or the same string as an earlier entry of the card (the repeat
+    names the first one). A milestone, a story or a card that is not placed is not judged. It raises nothing for any `Proposal`.
     """
     return [finding for card in proposal.subtasks for finding in _card_findings(card)]
 
@@ -32,6 +32,8 @@ def _card_findings(card: CardDraft) -> list[Finding]:
 def _shape_problem(entry: str) -> str | None:
     if entry == "":
         return "is empty; an entry names a file"
+    if entry != entry.strip():
+        return f'"{entry}" has whitespace at an end; an entry names a file as written in the repository'
     if "\\" in entry:
         return f'"{entry}" has a backslash; a path uses / as its separator'
     if entry.startswith("/"):
