@@ -32,3 +32,13 @@ class PlanBoardRefused(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.message = message
+
+
+class ApplyStopped(Exception):
+    """An apply stopped by a board refusal; `message` is the board's reason and is never empty; `created` holds the plan
+    keys of the cards the apply created before the refusal, in the order created, possibly empty."""
+
+    def __init__(self, message: str, created: tuple[str, ...]) -> None:
+        super().__init__(message, created)
+        self.message = message
+        self.created = created
