@@ -51,13 +51,18 @@ EXITING_UNDER_A_GRANDCHILD = (
     f"subprocess.Popen([sys.executable, '-c', {GRANDCHILD!r}, sys.argv[1]])\n"
 )
 
-BURNING = (
-    "block = bytearray(32 * 1024 * 1024)\n"
-    "total = sum(range(200000))\n"
-    "print(len(block), total)\n"
+TOUCH_64_MIB_THEN_SPIN = (
+    "import time\n"
+    "block = bytearray(64 * 1024 * 1024)\n"
+    "for at in range(0, len(block), 4096):\n"
+    "    block[at] = 1\n"
+    "while time.process_time() < 0.2:\n"
+    "    pass\n"
 )
 
-HANGING = "import time\nprint('ready', flush=True)\ntime.sleep(30)\n"
+BURNING = TOUCH_64_MIB_THEN_SPIN + "print(len(block))\n"
+
+BURNING_THEN_HANGING = TOUCH_64_MIB_THEN_SPIN + "print('ready', flush=True)\ntime.sleep(30)\n"
 
 
 def _python(code: str, *args: str) -> list[str]:
@@ -80,24 +85,24 @@ def test_the_exit_code_and_both_streams_are_returned(tmp_path):
 def test_a_command_reports_its_resource_use(tmp_path):
     runner = SubprocessCommandRunner(ChildProcesses(), PARENT, LocalFiles(), monotonic=iter([10.0, 12.5]).__next__)
     result = runner.run(_python(BURNING), str(tmp_path), None)
-    assert _without_usage(result) == CommandResult(0, f"{32 * 1024 * 1024} {sum(range(200000))}\n", "")
+    assert _without_usage(result) == CommandResult(0, f"{64 * 1024 * 1024}\n", "")
     assert isinstance(result.usage, ResourceUse)
     assert result.usage.wall_seconds == 2.5
-    assert result.usage.cpu_seconds >= 0
-    assert result.usage.peak_rss_kb > 0
+    assert result.usage.cpu_seconds >= 0.1
+    assert result.usage.peak_rss_kb >= 60000
 
 
 def test_a_timed_out_command_keeps_no_usage_it_does_not_have(tmp_path):
     runner = SubprocessCommandRunner(
-        ChildProcesses(), PARENT, LocalFiles(), timeout=1.0, monotonic=iter([10.0, 11.5]).__next__
+        ChildProcesses(), PARENT, LocalFiles(), timeout=3.0, monotonic=iter([10.0, 11.5]).__next__
     )
-    result = runner.run(_python(HANGING), str(tmp_path), None)
-    assert _without_usage(result) == CommandResult.timed_out(1.0, "ready\n", "")
+    result = runner.run(_python(BURNING_THEN_HANGING), str(tmp_path), None)
+    assert _without_usage(result) == CommandResult.timed_out(3.0, "ready\n", "")
     assert isinstance(result.usage, ResourceUse)
     assert result.usage.wall_seconds == 1.5
-    assert result.usage.cpu_seconds >= 0
-    assert result.usage.peak_rss_kb > 0
-    assert CommandResult.timed_out(1.0, "ready\n", "").usage is None
+    assert result.usage.cpu_seconds >= 0.1
+    assert result.usage.peak_rss_kb >= 60000
+    assert CommandResult.timed_out(3.0, "ready\n", "").usage is None
 
 
 def test_the_command_runs_in_its_cwd(tmp_path):
