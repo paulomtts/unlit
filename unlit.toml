@@ -11,3 +11,9 @@ remove = ["explore", "spec", "validate_spec", "plan", "validate_plan"]
 
 [workflow.planned]
 remove = ["explore", "spec", "validate_spec", "validate_plan"]
+
+[workflow.task.step.implement]
+instructions = "STEP LIMIT: never run the whole suite or whole folders in this step; run only the tests this task names, ruff and xarch; the verify step runs the gate. This holds even where a methodology text says to run the project's whole suite."
+
+[workflow.task.step.review]
+instructions = "STEP LIMIT: never run the whole suite or whole folders in this step; run only the tests this task names, ruff and xarch; the verify step runs the gate. This holds even where a methodology text says to run the project's whole suite."
