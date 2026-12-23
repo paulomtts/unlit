@@ -1,4 +1,5 @@
 from unlit.modules.planning.domain.published import ProposalProblem
+from unlit.modules.planning.domain.verdict import Verdict
 
 
 class ProposalMalformed(Exception):
@@ -15,3 +16,11 @@ class ProposalUnreadable(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+class ProposalRejected(Exception):
+    """A read proposal breaks at least one rule; `verdict` is its judgement and holds at least one finding."""
+
+    def __init__(self, verdict: Verdict) -> None:
+        super().__init__(verdict)
+        self.verdict = verdict
