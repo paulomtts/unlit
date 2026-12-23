@@ -54,17 +54,11 @@ _METRICS = PlanMetrics(critical_path=("s1",), lanes=("s",))
                  Invalid((Finding("STRUCTURE", "cards[3].blocked_by",
                                   '"s1" is already the subtask of "s" with no blocker; subtasks are one chain'),), None),
                  id="invalid-structure"),
-    pytest.param({P: "{,"}, CheckProposal(P), Malformed((ProposalProblem("$", _Text()),)), id="malformed"),
+    pytest.param({P: "{,"}, CheckProposal(P), Malformed((ProposalProblem("$", _Text("not JSON")),)), id="malformed"),
     pytest.param({}, CheckProposal(P), Unreadable(_Text()), id="unreadable"),
 ])
 def test_check(given, when, then):
     assert controller(given).check(when) == then
-
-
-def test_text_that_is_not_json_is_malformed_at_the_root():
-    result = controller({P: "{,"}).check(CheckProposal(P))
-
-    assert result == Malformed((ProposalProblem("$", _Text("not JSON")),))
 
 
 def test_an_empty_file_is_malformed_at_the_root():

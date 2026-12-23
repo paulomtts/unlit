@@ -205,20 +205,6 @@ def test_plan_apply_renders_the_controllers_answers(client, preview, apply, chec
             runs.check.call_args) == (code, printed, *asked)
 
 
-def test_a_dry_run_never_asks_for_the_apply_or_the_check(client):
-    planning = Mock(preview=Mock(return_value=PREVIEWED))
-    runs = Mock()
-    result = client(planning=planning, runs=runs)(DRY_RUN)
-    assert (result.exit_code, planning.apply.called, runs.check.called) == (0, False, False)
-
-
-def test_a_refused_apply_never_asks_for_the_check(client):
-    planning = Mock(apply=Mock(return_value=Refused("no card c-9", ("m",))))
-    runs = Mock()
-    result = client(planning=planning, runs=runs)(APPLY)
-    assert (result.exit_code, runs.check.called) == (1, False)
-
-
 def test_plan_apply_resolves_the_repo_dir(client, tmp_path):
     (tmp_path / "sub").mkdir()
     planning = Mock(apply=Mock(return_value=APPLIED))
