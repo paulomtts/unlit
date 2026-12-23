@@ -17,3 +17,12 @@ class Finding:
     rule: str
     path: str
     message: str
+
+
+@dataclass(frozen=True)
+class PlanMetrics:
+    """The metrics of a proposal, counted in cards: `critical_path` is the subtask keys of the heaviest chain of
+    stories, first to last; `lanes` is the story keys of the widest dependency level."""
+
+    critical_path: tuple[str, ...]
+    lanes: tuple[str, ...]
