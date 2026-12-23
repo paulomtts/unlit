@@ -74,7 +74,7 @@ def test_an_empty_file_is_malformed_at_the_root():
 
 
 def test_a_file_with_a_byte_order_mark_is_malformed_not_a_crash():
-    result = controller({P: "﻿" + text(_CLEAN)}).check(CheckProposal(P))
+    result = controller({P: "\ufeff" + text(_CLEAN)}).check(CheckProposal(P))
 
     assert result == Malformed((ProposalProblem("$", _Text("not JSON")),))
 
