@@ -364,6 +364,7 @@ def wired(
     alive: Mapping[int, bool] | None = None,
     checkpoints: Sequence[RunCheckpoint] = (),
     initialized: bool = False,
+    governed: str | None = None,
 ) -> Wired:
     """The program over new edge fakes and real `git` in `repository` (`REPO`, made by `a_repository()` when missing,
     when none is given), with `cards` added to the board and `recorded` in the store.
@@ -377,7 +378,8 @@ def wired(
     they are written. The board is made in `repository` (`unlit init`) when `cards` has a seed or `initialized` is true,
     and left unmade otherwise. A seed naming no earlier seed, or a title used
     twice, raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a
-    store refusal propagates.
+    store refusal propagates. With `governed`, the resource governor is on, `governed` its machine file and its host
+    root an empty folder; it is off otherwise.
     """
     root = repository if repository is not None else REPO if REPO.exists() else a_repository()
     agent = ScriptedAgent(plays)
@@ -390,7 +392,11 @@ def wired(
         ids=FakeIdSource(*uuids),
         processes=FakeProcesses(HERE, {os.getpid(): True, **(alive or {})}),
     )
-    app = wired_app(fakes)
+    if governed is not None:
+        (SANDBOX / "host").mkdir(parents=True, exist_ok=True)
+        (SANDBOX / "config").mkdir(parents=True, exist_ok=True)
+        (SANDBOX / "config" / "config.toml").write_text(governed, encoding="utf-8")
+    app = wired_app(fakes, governed=governed is not None)
     ids = _seeded(app, root, cards, initialized)
     _recorded(app, root, recorded)
     _checkpointed(app, root, checkpoints, now)

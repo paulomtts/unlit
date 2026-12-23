@@ -380,3 +380,31 @@ def test_two_bases_in_one_run_record_the_same_bases_story():
     assert [(story.card_id, story.title, [subtask.card_id for subtask in story.subtasks]) for story in loaded.stories] == [
         ("bases", "Merged bases", ["base-s9", "base-s10"]),
     ]
+
+
+GATE_FULL = 'version = 1\n[resources]\nmode = "fixed"\nagents_max = 2\ngates_max = 1\n'
+SLOT_STOPPED = (
+    f"the verification of the merged base {BRANCH} in {WT} was stopped before it ran: slot wait interrupted by a stop"
+    " request"
+)
+
+
+@pytest.mark.parametrize("stopped, outcome, suites", [
+    pytest.param(True, base_failed(SLOT_STOPPED, stopped=True), (), id="a stop parks the base before its suite runs"),
+    pytest.param(False, BaseResult(BRANCH, (D,), (), ()), (str(WT),), id="without a stop the suite runs once a slot frees"),
+])
+def test_a_stop_while_the_gate_slots_are_full_parks_the_base(stopped, outcome, suites):
+    a_repository(BRANCHES, cut_from=CUT_FROM)
+    w = wired(commands=[(["pytest"], a_result())], directories=[str(WT)], governed=GATE_FULL)
+    slots = w.app.ports.workflow.slots
+    hold = slots.claim("gate", None).hold
+    assert hold is not None
+    w.fakes.sleeper.sleep = lambda seconds: slots.release(hold)
+    bases = BasesService(w.app.ports.runs.steps)
+    try:
+        result: object = bases.build(**when(story_id=None), stop=a_stop(stopped))
+    except BaseFailed as error:
+        result = base_failed(error.detail, error.stopped)
+
+    ran = tuple(cwd for argv, cwd, _env in w.fakes.commands.calls if "pytest" in argv)
+    assert (result, merges(), ran) == (outcome, (D,), suites)

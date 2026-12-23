@@ -59,9 +59,12 @@ def check_repair_detail(branch: str, worktree: Path, end: WalkEnd) -> str:
 
 def final_verification_failure(worktree: Path, verdict: SuiteVerdict) -> str | None:
     """`None` for a `verified` suite; a `missing` one is the verdict's detail alone; a `failed` one says the integrated
-    branch failed its final verification in `worktree`, with the verdict's detail."""
+    branch failed its final verification in `worktree`, and a `stopped` one that the verification was stopped before it
+    ran, each with the verdict's detail."""
     if verdict.kind == "missing":
         return verdict.detail
     if verdict.kind == "failed":
         return f"the integrated branch failed its final verification in {worktree}: {verdict.detail}"
+    if verdict.kind == "stopped":
+        return f"the final verification of the integrated branch in {worktree} was stopped before it ran: {verdict.detail}"
     return None

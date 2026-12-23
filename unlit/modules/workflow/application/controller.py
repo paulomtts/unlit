@@ -2,6 +2,7 @@ from pathlib import Path
 
 from unlit.modules.workflow.application.logic.profile_flows import profile_problems, unknown_flow
 from unlit.modules.workflow.application.logic.repository_git import required_repo
+from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
@@ -52,6 +53,7 @@ from unlit.modules.workflow.contract import (
     SetCardStatusResult,
     StepRefused,
     SubtaskWalked,
+    SuiteStopped,
     SuiteUnrunnable,
     TaskEditsRefused,
     TipMerged,
@@ -75,6 +77,7 @@ from unlit.modules.workflow.domain.errors import (
     JournalBusy,
     MergeInProgressError,
     RepositoryLockTimeoutError,
+    SlotWaitInterrupted,
     UncommittedError,
     VerifyError,
     WorkflowDeclarationError,
@@ -307,11 +310,14 @@ class WorkflowController:
         `SuiteVerified` when every command passed, or the suite was empty and `allow_no_verification` is true: nothing
         ran for an empty suite. `SuiteMissing` with the verification gate's detail when the suite was empty and not
         allowed to be skipped: nothing ran. `SuiteFailed` with the suite's detail when a command failed: no later
-        command ran. `SuiteUnrunnable` naming the command when one could not start. `StepRefused` with the message when
+        command ran. `SuiteStopped` with `SLOT_INTERRUPTED_DETAIL` when `stop` was asked while the suite waited for a
+        slot: nothing ran. `SuiteUnrunnable` naming the command when one could not start. `StepRefused` with the message when
         `worktree` is not an existing absolute folder or the commands are malformed: nothing ran. Any other exception
         propagates."""
         try:
-            return self._suite.judge(cmd.worktree, cmd.commands, cmd.allow_no_verification)
+            return self._suite.judge(cmd.worktree, cmd.commands, cmd.allow_no_verification, cmd.stop)
+        except SlotWaitInterrupted:
+            return SuiteStopped(SLOT_INTERRUPTED_DETAIL)
         except ValueError as error:
             return StepRefused(str(error))
         except VerifyError as error:

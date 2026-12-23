@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.domain.models import CheckConfig
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
@@ -57,11 +58,14 @@ class WorkflowSteps(Protocol):
         """
         ...
 
-    def verify_suite(self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool) -> SuiteVerdict:
+    def verify_suite(
+        self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool, stop: StopSignal | None = None,
+    ) -> SuiteVerdict:
         """Judge the verification suite `commands` in `worktree`.
 
         An empty suite is `missing`, nothing run, unless `allow_no_verification`, when it is `verified`. Otherwise the
-        commands run in order, stopping at the first that fails: `verified` when all pass, else `failed` with why.
+        commands run in order, stopping at the first that fails: `verified` when all pass, else `failed` with why. A
+        `stop` that was requested while the suite waited for a machine slot is `stopped` with why, nothing run.
         `ValueError` for a refused input (a `worktree` that is not an existing absolute folder, malformed commands);
         `WorkflowStepError` when a command cannot start.
         """

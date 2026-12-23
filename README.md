@@ -965,7 +965,6 @@ in `unlit status` as its phase `started`, with the detail
 `waiting for a <class> slot: <n> running, limit <limit> (<reason>)`. It asks again every 5 seconds. `unlit pause` or
 `unlit cancel` ends the wait, and the step runs on resume. The verification of a merged base or of the integrated
 branch also asks again every 5 seconds, but shows no detail in `unlit status` while it waits for its `gate` slot.
-A stop does not end the wait of a base or integrated verification: it waits until it gets its slot.
 
 **The limit.** In `adaptive` mode (the default) the limit of a class starts at 1. It rises by 1 after 4 calm samples in
 a row in which the class was full (about a minute: a sample is taken at most every 15 seconds). Once the class was cut,

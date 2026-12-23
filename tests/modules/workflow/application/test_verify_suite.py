@@ -10,10 +10,13 @@ from tests.fakes.fake_command_runner import FakeCommandRunner
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
 from tests.modules.workflow.application.wired import REPO, WT, Wired, wired
+from unlit.kernel.stop import StopSignal
+from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
 from unlit.modules.workflow.contract import (
     StepRefused,
     SuiteFailed,
     SuiteMissing,
+    SuiteStopped,
     SuiteUnrunnable,
     SuiteVerified,
     VerifySuite,
@@ -205,4 +208,31 @@ def test_a_worktree_whose_profile_cannot_be_read_is_verified_with_no_ceiling():
     result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
 
     slots.release(hold)
+    assert (result, ran(w), w.fakes.sleeper.sleeps) == (SuiteVerified(), [(["pytest"], CWD)], [])
+
+
+def test_a_stop_while_the_slots_are_full_is_suite_stopped_with_nothing_run():
+    sleeper = ReleasingSleeper()
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=fixed(2, 1), sleeper=sleeper)
+    slots = w.app.ports.workflow.slots
+    hold = slots.claim("gate", None).hold
+    assert hold is not None
+    stop = StopSignal()
+    sleeper.release = lambda: stop.request("pause")
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False, stop))
+
+    full = not gates_free(w)
+    slots.release(hold)
+    assert (result, ran(w), sleeper.sleeps, full) == (SuiteStopped(SLOT_INTERRUPTED_DETAIL), [], [5.0], True)
+    assert gates_free(w)
+
+
+def test_a_stop_is_not_asked_when_a_slot_is_free():
+    stop = StopSignal()
+    stop.request("cancel")
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=fixed(2, 1))
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False, stop))
+
     assert (result, ran(w), w.fakes.sleeper.sleeps) == (SuiteVerified(), [(["pytest"], CWD)], [])
