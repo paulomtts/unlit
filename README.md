@@ -556,6 +556,99 @@ unlit import board.json           # add --yes to replace projects that are not e
 `unlit prompt >> CLAUDE.md` adds the usage snippet to a repository's agent instructions, and `unlit --help` ends with
 the usage guide: cards and containers, issues, blocking, documents, links, comments and output.
 
+## Planning a milestone
+
+`unlit plan` creates a milestone's cards from one JSON file, the proposal, instead of one `unlit add` and `unlit block`
+at a time. The flow:
+
+1. Write the proposal file (below).
+2. Run `unlit plan check proposal.json` and fix the file until it reports no finding.
+3. Have a person approve the file. The approval is on the file, not on cards: nothing is on the board yet.
+4. Run `unlit plan apply proposal.json` from the repository. It creates the cards, then runs
+   [`unlit check`](#checking-a-board) on the new milestone.
+
+```bash
+unlit plan check PROPOSAL [--pretty]
+unlit plan apply PROPOSAL [--repo-dir PATH] [--dry-run] [--pretty]
+```
+
+- `--repo-dir` (default `.`): the repository whose board gets the cards. `--pretty` indents the JSON by 2.
+- `--dry-run`: list what an apply would create and block, and write nothing. It does not run the shape check.
+- **`check` writes nothing** and needs no project: it reads the one file and judges it.
+
+**Output.** One line of JSON. On success `{"ok": true, "data": ...}`, exit 0:
+
+- `check`: `{"proposal", "findings": [], "metrics": {"critical_path", "critical_cards", "lanes", "lane_count"}}`.
+- `apply`: `{"milestone_id", "created", "blocked": [{"key", "by"}], "kept", "unplanned", "check": "passed"}`.
+- `apply --dry-run`: `{"would_create": [{"key", "title", "parent", "blocked_by"}], "would_block": [{"key", "by"}],
+  "kept", "unplanned"}`. `would_create` and `would_block` name the file's own keys; every other list names plan keys
+  (`<slug>/<key>`).
+
+On a refusal `{"ok": false, "error": {"type", "message", ...}}`, and **every refusal of both commands exits 1**:
+
+| `type` | When | More fields |
+|---|---|---|
+| `ProposalUnreadable` | the file cannot be read as UTF-8 text: missing, a folder, no permission | none |
+| `ProposalMalformed` | the text is not a proposal | `problems: [{path, message}]` |
+| `ProposalInvalid` | the proposal breaks a rule | `findings: [{rule, path, message}]`, `metrics` (`null` after a STRUCTURE finding) |
+| `PlanBoardRefused` | `apply` only: the board refused, for example no project at or above `--repo-dir` | `created` |
+| the shape check's own type, such as `CardShapeError` | `apply` only: `unlit check` refused the new milestone | `milestone_id`, `created` |
+
+`created` lists the plan keys of the cards created before the refusal. `unlit check` run on its own exits 3; inside
+`apply` its refusal exits 1. A usage error exits 2.
+
+**The file.** A JSON object with exactly the keys `slug`, `spec` (a string), `requirements` (a list of ids) and `cards`.
+Every card has `key`, `title`, `description`, `parent` (a key, or `null` for the milestone) and `blocked_by` (a list of
+keys). A subtask also has `files`, `est_lines` (an integer, 0 or more), `kind` (`behavior`, `docs`, `config` or
+`refactor`) and `spec_refs`. `slug` and every `key` match `[a-z][a-z0-9-]{0,39}`; a `title` is not blank. An unknown,
+missing or wrongly typed key is a `ProposalMalformed` problem with its path, such as `cards[2].files[0]`.
+
+```json
+{"slug": "retry", "spec": "docs/specs/retry.md", "requirements": ["R1", "R2"], "cards": [
+  {"key": "m", "title": "Retry failed uploads", "description": "The goal.", "parent": null, "blocked_by": []},
+  {"key": "core", "title": "The retry loop", "description": "The story.", "parent": "m", "blocked_by": []},
+  {"key": "loop", "title": "Retry an upload three times", "description": "Constraints.", "parent": "core",
+   "blocked_by": [], "files": ["app/upload.py", "tests/test_upload.py"], "est_lines": 120, "kind": "behavior",
+   "spec_refs": ["R1"]},
+  {"key": "docs", "title": "Document the retry", "description": "The story.", "parent": "m", "blocked_by": ["core"]},
+  {"key": "readme", "title": "Describe the retry in the README", "description": "Read app/upload.py first.",
+   "parent": "docs", "blocked_by": [], "files": ["README.md", "app/upload.py"], "est_lines": 0, "kind": "docs",
+   "spec_refs": ["R2"]}]}
+```
+
+**The rules**, in the order they run. When STRUCTURE reports, no other rule runs and `metrics` is `null`; otherwise
+every rule runs and the metrics are present.
+
+| Rule | A finding when |
+|---|---|
+| `STRUCTURE` | the file is not one milestone (`parent` null, no blocker) with stories under it and subtasks under the stories; a key is used twice; a story is blocked by a card that is not a story, or a subtask by a card that is not a subtask of its story; there is a cycle; a story has no subtask, or its subtasks are not one chain; a card that is not a subtask has `files`, `est_lines`, `kind` or `spec_refs`, or a subtask lacks `kind` or `est_lines` |
+| `FILES` | a subtask names no file, or an entry is empty, has a backslash, is absolute, has a `.`, `..` or empty segment, or repeats an entry of the same card |
+| `SIZE` | a subtask's `est_lines` is above `MAX_LINES` (300), or it names more than `MAX_FILES` (10) counted files; `__init__.py` files and paths that start with `tests/` are not counted |
+| `OVERLAP` | two stories with no `blocked_by` path between them, either way, name the same file; add an edge or merge them. No path is exempt, `unlit/bootstrap/app.py` included |
+| `DOCS-AFTER-CODE` | a `docs` subtask names a file that a subtask of another kind names, and does not follow it: earlier in its own chain, or in a story its story reaches over `blocked_by` |
+| `COVERAGE` | an id of `requirements` is named in no subtask's `spec_refs`, or a subtask's `spec_refs` names an id not in `requirements` |
+
+**The metrics**, counted in cards: `critical_path` is the subtask keys of the heaviest chain of stories over
+`blocked_by` (each story weighs its number of subtasks), and `lanes` is the story keys of the widest level of
+stories that can run side by side. `critical_cards` and `lane_count` are their lengths.
+
+**The apply.** It checks the file as `check` does, then reads the board once.
+
+- Each card it creates ends its description with the trailer `Plan-Key: <slug>/<key>`, after a blank line. A
+  subtask's description is followed by its `Kind:`, `Files:`, `Est-Lines:` and `Spec:` lines.
+- A card whose `Plan-Key` is already on the board is kept as it is, whatever its title or text now; a blocker edge the
+  kept card lacks is added, and a board edge the file does not have is left alone.
+- A card of the same slug that the file no longer has is listed in `unplanned` and stays.
+- **The apply never updates and never deletes a card.**
+- A board refusal stops it at once: the cards created stay, and a second apply creates only the rest.
+- **One apply at a time** is the rule of use. It is not enforced: two applies of one file at the same moment can
+  create a card twice.
+
+**The module.** `unlit/modules/planning` holds the two commands and is not part of the engine. It has two ports:
+`ProposalFiles` reads a proposal file, implemented by `LocalProposalFiles`; `PlanBoard` reads the cards, adds a card
+and adds a blocker edge, implemented by `BoardPlanBoard` over the board module. Both are wired in
+`unlit/bootstrap/app.py`.
+
 ## Runs
 
 A run does each card with the flow `task`, or the flow `--workflow NAME` names; see [A workflow](#a-workflow).

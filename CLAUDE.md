@@ -6,6 +6,8 @@ The board and the run engine are built, and replaced `brd` and `am` on 2026-12-0
 `AGENTS.md` carries the architecture instructions (`xarch where`, `xarch check --strict`, test shape); this file does
 not repeat them.
 
+The module `planning` holds `unlit plan check` and `unlit plan apply` and is not part of the engine.
+
 ## Gates
 
 ```
@@ -22,6 +24,8 @@ uv run xarch check --strict
 - A card changes at most about 300 lines of code and tests (plans and `uv.lock` not counted): as a rule one service or
   one test file. On M09, time per card and review findings grew with the lines a card changed; cards over 500 lines
   took about twice as long and drew every major review finding.
+- `unlit plan check` enforces the 300 lines and the 10 files (rule SIZE, `MAX_LINES` and `MAX_FILES`); the 10 do not
+  count `__init__.py` files or files under `tests/`.
 - Split a bigger task into several cards, each green on its own.
 
 ## Rules for every card
