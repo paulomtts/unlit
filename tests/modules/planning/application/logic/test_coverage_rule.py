@@ -80,6 +80,6 @@ def test_requirements_with_no_cards_are_all_reported():
 
 def test_refs_on_a_card_with_no_level_are_ignored():
     given = proposal(milestone(), story("s"), subtask("a", "s", spec_refs=("V1",)),
-                     subtask("x", "nobody", spec_refs=("V1", "V9")), requirements=("V1", "V2"))
+                     subtask("x", "nobody", spec_refs=("V2", "V9")), requirements=("V1", "V2"))
 
     assert coverage_findings(given) == [_uncovered(1, "V2")]
