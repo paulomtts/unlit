@@ -83,3 +83,20 @@ def test_findings_come_in_file_order():
 
 def test_an_empty_proposal_has_no_finding():
     assert files_findings(proposal()) == []
+
+
+@pytest.mark.parametrize("entries, expected", [
+    pytest.param(("/a\\x.py",), [_finding("cards[2].files[0]", '"/a\\x.py" has a backslash; a path uses / as its separator')],
+                 id="backslash-before-absolute"),
+    pytest.param(("/../x.py",), [_finding("cards[2].files[0]", '"/../x.py" is absolute; a path is relative to the repository')],
+                 id="absolute-before-dot"),
+    pytest.param(("a//../x.py",), [_finding("cards[2].files[0]", '"a//../x.py" has a ".." segment; a path has no . or .. segment')],
+                 id="dot-before-empty-segment"),
+    pytest.param(("a/./../x.py",), [_finding("cards[2].files[0]", '"a/./../x.py" has a "." segment; a path has no . or .. segment')],
+                 id="first-dot-segment"),
+    pytest.param(("a//x.py", "a//x.py"), [_finding("cards[2].files[0]", '"a//x.py" has an empty segment'),
+                                          _finding("cards[2].files[1]", '"a//x.py" has an empty segment')],
+                 id="shape-before-repeat"),
+])
+def test_the_first_matching_row_gives_the_one_finding(entries, expected):
+    assert files_findings(_one_subtask(entries)) == expected
