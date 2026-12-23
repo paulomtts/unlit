@@ -75,9 +75,12 @@ def test_a_folder_outside_every_project_is_refused():
     assert refused.value.message == "no registered project at or above /w/repo; run `unlit init` there"
 
 
-@pytest.mark.parametrize("answer", [Missing("c1"), Foreign("c1", Owner("p", "other"))])
-def test_a_missing_or_foreign_card_is_refused_naming_it(answer):
+@pytest.mark.parametrize("answer, message", [
+    (Missing("c1"), "no card with id c1"),
+    (Foreign("c1", Owner("p", "other")), "card c1 belongs to project other"),
+])
+def test_a_missing_or_foreign_card_is_refused_naming_it(answer, message):
     with pytest.raises(PlanBoardRefused) as refused:
         BoardPlanBoard(_StubBoard(answer)).cards(REPO)
 
-    assert "c1" in refused.value.message
+    assert refused.value.message == message
