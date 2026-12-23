@@ -161,7 +161,7 @@ SETTINGS: tuple[Setting, ...] = (
             unset="the machine's limit"),
     Setting("resources.gates_max", Whole(1, 64), "the most verification suites one run of this repository runs at once",
             unset="the machine's limit"),
-    Setting("resources.gate_nice", Whole(0, 19), "the niceness verification commands run at", unset="the machine's value"),
+    Setting("resources.gate_nice", Whole(0, 19), "the niceness the commands of suite steps run at", unset="the machine's value"),
     Setting("workflow.<flow>.steps", TextList(), "the steps that do the work of a flow, in order",
             default=_BUILT_IN_STEPS),
     Setting("workflow.<flow>.remove", TextList(), "the built-in steps a flow does not run", default=()),

@@ -149,7 +149,7 @@ def test_the_key_catalogue_is_this_table():
         Key("resources.gates_max", "integer", "the machine's limit", "an integer from 1 to 64",
             "the most verification suites one run of this repository runs at once"),
         Key("resources.gate_nice", "integer", "the machine's value", "an integer from 0 to 19",
-            "the niceness verification commands run at"),
+            "the niceness the commands of suite steps run at"),
         Key("workflow.<flow>.steps", "list of strings",
             "[explore, spec, validate_spec, plan, validate_plan, implement, review]", "a list of non-empty strings",
             "the steps that do the work of a flow, in order"),

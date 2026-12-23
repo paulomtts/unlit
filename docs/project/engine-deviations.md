@@ -1933,15 +1933,18 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   of the user. An agent launch holds an `agent` slot; a heavy step (the suite steps) and the base and integrated
   verifications hold a `gate` slot. Slots are `flock` slot files, freed by the kernel when a holder dies. The limit of
   each class is adaptive (`mode = "adaptive"`, the default; `fixed` keeps the ceilings): it starts at one, rises
-  after a calm, full minute, halves on pressure, then cools down, replayed from a ring of samples taken at the gate at
-  most every 15 s. The ceilings come from the machine file (`config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in
+  after 4 calm samples in which the class was full (about a minute), halves on pressure (memory, swap and low memory
+  cut both classes; IO, CPU and load cut gates only), then cools down (after a cut a rise needs 12 calm samples and
+  stays 20 samples away from the cut), replayed from a ring of samples taken at the gate at most every 15 s. The ceilings come from the machine file (`config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in
   `~/.config/unlit/`), whose `auto` caps at 8
   agents and 4 gates, and from a repository's `unlit.toml` `[resources]` keys (`agents_max`, `gates_max`), which can
   only lower them. A step waiting for a slot is recorded `started` with the detail `waiting for a <class> slot: <n>
   running, limit <limit> (<reason>)`, claims again every 5 s (`SLOT_POLL`), and a stop ends the wait and parks the
   walk before that step. A base or integrated verification also claims again every 5 s, but records no detail while
   it waits for its `gate` slot. The base and integrated verifications run outside a walk and are given the run's stop:
-  a stop ends their wait with nothing run, parking the base build and escalating Integrate. Each limit change is a
+  a stop ends their wait with nothing run. The base build parks (`unlit pause` and `unlit cancel` reach it). Integrate
+  is reached only when the run task is aborted (an interrupt or a teardown): the wait ends, the escalation is dropped
+  and the run is left for `unlit resume`. Each limit change is a
   `governor_limit` event on the run. `unlit status` of a live run gains
   the key `resources`: the limits, the counts and the pressure. `UNLIT_RESOURCES=off` turns the governor off: every
   claim is granted and nothing is read or locked.
