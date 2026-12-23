@@ -54,3 +54,19 @@ class Refused:
 
 
 PreviewApplyResult = Previewed | Invalid | Malformed | Unreadable | Refused
+
+
+@dataclass(frozen=True)
+class Applied:
+    """The board now holds every card of the proposal once: `milestone_id` is the milestone's board id; `created` the
+    plan keys of the cards created, in the order created; `blocked` the `(card, blocker)` plan-key pairs of the edges
+    added to kept cards, in the order added; `kept` and `unplanned` as in `ApplyPlan`."""
+
+    milestone_id: str
+    created: tuple[str, ...]
+    blocked: tuple[tuple[str, str], ...]
+    kept: tuple[str, ...]
+    unplanned: tuple[str, ...]
+
+
+ApplyProposalResult = Applied | Invalid | Malformed | Unreadable | Refused

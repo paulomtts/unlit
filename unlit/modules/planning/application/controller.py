@@ -1,6 +1,8 @@
 from unlit.modules.planning.application.services.apply_service import ApplyService
 from unlit.modules.planning.application.services.check_service import CheckService
 from unlit.modules.planning.contract import (
+    ApplyProposal,
+    ApplyProposalResult,
     Checked,
     CheckProposal,
     CheckProposalResult,
@@ -12,7 +14,13 @@ from unlit.modules.planning.contract import (
     Refused,
     Unreadable,
 )
-from unlit.modules.planning.domain.errors import PlanBoardRefused, ProposalMalformed, ProposalRejected, ProposalUnreadable
+from unlit.modules.planning.domain.errors import (
+    ApplyStopped,
+    PlanBoardRefused,
+    ProposalMalformed,
+    ProposalRejected,
+    ProposalUnreadable,
+)
 
 _NOT_ACCEPTED = (ProposalUnreadable, ProposalMalformed, ProposalRejected)
 
@@ -37,6 +45,17 @@ class PlanningController:
         except PlanBoardRefused as e:
             return Refused(e.message)
         return Previewed(plan)
+
+    def apply(self, cmd: ApplyProposal) -> ApplyProposalResult:
+        try:
+            applied = self._applies.apply(cmd.repo_dir, cmd.path)
+        except _NOT_ACCEPTED as e:
+            return _not_accepted(e)
+        except ApplyStopped as e:
+            return Refused(e.message, e.created)
+        except PlanBoardRefused as e:
+            return Refused(e.message)
+        return applied
 
 
 def _not_accepted(error: ProposalUnreadable | ProposalMalformed | ProposalRejected) -> Unreadable | Malformed | Invalid:

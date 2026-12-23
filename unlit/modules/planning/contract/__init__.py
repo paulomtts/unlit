@@ -1,5 +1,7 @@
-from unlit.modules.planning.contract.commands import CheckProposal, PreviewApply
+from unlit.modules.planning.contract.commands import ApplyProposal, CheckProposal, PreviewApply
 from unlit.modules.planning.contract.results import (
+    Applied,
+    ApplyProposalResult,
     Checked,
     CheckProposalResult,
     Invalid,
@@ -21,14 +23,17 @@ from unlit.modules.planning.domain.published import (
 __all__ = [
     "CheckProposal",
     "PreviewApply",
+    "ApplyProposal",
     "Checked",
     "Previewed",
+    "Applied",
     "Invalid",
     "Malformed",
     "Unreadable",
     "Refused",
     "CheckProposalResult",
     "PreviewApplyResult",
+    "ApplyProposalResult",
     "Finding",
     "ProposalProblem",
     "PlanMetrics",

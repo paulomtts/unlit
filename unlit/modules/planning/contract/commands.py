@@ -11,3 +11,9 @@ class CheckProposal:
 class PreviewApply:
     repo_dir: Path
     path: Path
+
+
+@dataclass(frozen=True)
+class ApplyProposal:
+    repo_dir: Path
+    path: Path
