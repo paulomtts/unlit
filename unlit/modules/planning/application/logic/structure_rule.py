@@ -84,7 +84,8 @@ def _field_findings(proposal: Proposal, card: CardDraft) -> list[_Entry]:
         return []
     found = [_at(card, f".{name}", f"a {level} has no {name}")
              for name, empty in _SUBTASK_FIELDS.items() if getattr(card, name) != empty]
-    if level == "story" and not any(each.parent == card.key for each in proposal.subtasks):
+    if level == "story" and (proposal.card(card.key) is not card or not any(each.parent == card.key
+                                                                             for each in proposal.subtasks)):
         found.append(_at(card, "", "the story has no subtask"))
     return found
 

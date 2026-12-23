@@ -21,9 +21,9 @@ def test_a_well_shaped_proposal_has_no_finding():
 
 
 def test_a_key_used_twice_is_reported_at_the_second_card():
-    given = proposal(milestone(), story("a"), subtask("a1", "a"), story("a"))
+    given = proposal(milestone(), story("a"), subtask("a1", "a"), story("b"), subtask("a1", "b"))
 
-    assert structure_findings(given) == [_finding("cards[3].key", '"a" is already the key of cards[1]')]
+    assert structure_findings(given) == [_finding("cards[4].key", '"a1" is already the key of cards[2]')]
 
 
 @pytest.mark.parametrize("given, expected", [
@@ -173,7 +173,15 @@ def test_a_blocker_with_a_duplicated_key_resolves_to_the_first_card():
     given = proposal(milestone(), story("a"), story("b", blocked_by=("a",)), story("a", blocked_by=("b",)),
                      subtask("a1", "a"), subtask("b1", "b"))
 
-    assert structure_findings(given) == [_finding("cards[3].key", '"a" is already the key of cards[1]')]
+    assert structure_findings(given) == [_finding("cards[3]", "the story has no subtask"),
+                                         _finding("cards[3].key", '"a" is already the key of cards[1]')]
+
+
+def test_a_story_with_a_duplicated_key_has_no_subtask_of_its_own():
+    given = proposal(milestone(), story("a"), subtask("a1", "a"), story("a"))
+
+    assert structure_findings(given) == [_finding("cards[3]", "the story has no subtask"),
+                                         _finding("cards[3].key", '"a" is already the key of cards[1]')]
 
 
 def test_a_long_chain_of_subtasks_is_walked_to_its_end():
@@ -199,6 +207,7 @@ def test_findings_come_in_the_file_order_of_the_card_at_fault():
         _finding("cards[1].blocked_by[0]", 'names no card: "zz"'),
         _finding("cards[1].files", "a story has no files"),
         _finding("cards[2].est_lines", "missing; a subtask has est_lines"),
+        _finding("cards[3]", "the story has no subtask"),
         _finding("cards[3].key", '"a" is already the key of cards[1]'),
         _finding("cards[4]", "the story has no subtask"),
         _finding("cards[4].kind", "a story has no kind"),
