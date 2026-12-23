@@ -10,6 +10,8 @@ footnote. The maintainer reads the map to land each milestone.
   `## Tests` (columns `am test | verdict | unlit test | note`), and sometimes `## Added` or, in `test_reducers.md`,
   `## Carried from test_results.py`. Two `am` files named `test_integrate.py` exist; `tests/steps/test_integrate.py` is
   `test_integrate_step.md`.
+- **planning.md.** The module `planning` has no `am` source: [planning.md](planning.md) has no `Source:` line and
+  maps its tests as `added` rows only.
 - **Verdicts.**
   - `moved`: the `unlit` test proves the same thing in the same shape, renamed at most.
   - `reshaped`: the same thing is proved in another shape, for example as a row of a table test or as two tests.

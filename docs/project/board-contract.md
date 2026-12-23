@@ -108,3 +108,13 @@ If the lock cannot be taken (the wait ran out, or the lock was refused), a `Boar
 
 No fake stands in for the board: the engine's tests run the real board, through `BoardModuleBoard` over the board module's controller and `harness`'s project lock, on a database in the test's sandbox folder, wired by `bootstrap/` ([testing.md](testing.md), section 6).
 `tests/acceptance/test_workflow_board.py` proves sections 2 to 5 on it ([engine-test-map/test_board.md](engine-test-map/test_board.md), [engine-test-map/test_fake_board.md](engine-test-map/test_fake_board.md)).
+
+## 7. The `Plan-Key` trailer
+
+A card's `description` is free text to the board. `unlit plan apply` ends the description of each card it creates
+with the line `Plan-Key: <slug>/<key>`, after a blank line ([README, Planning a milestone](../../README.md#planning-a-milestone)).
+That line is a convention of `unlit plan apply`, not a board field: the board stores it as part of the text, and this
+contract has no key field.
+The apply reads the last line of a description that is exactly `Plan-Key: <value>`, the value holding no whitespace;
+a card with no such line is not one of its cards. When two cards carry the same key, it keeps the first in the
+board's tree order, a card before the cards below it.
