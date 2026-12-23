@@ -25,6 +25,7 @@ from unlit.modules.runstore.contract import (
     EventsShown,
     HoldRun,
     Recorded,
+    RecordNotice,
     RecordRun,
     RecordStory,
     ReleaseRun,
@@ -200,8 +201,27 @@ def _no_such_kind() -> None:
     bad_event("run-a", kind="no_such_kind")
 
 
+GOVERNOR = {"class": "gate", "old": None, "new": 2, "reason": "start"}
+
+
+def _a_noticed() -> None:
+    """`run-a` recorded, then held again and a `governor_limit` notice recorded into it: its line 4 is the new
+    `lease_acquired`, its line 5 the notice."""
+    program = wired(runs=(SEED_A,))
+    held = program.runstore.hold_run(HoldRun(REPO, "run-a"))
+    assert isinstance(held, RunHeld), held
+    try:
+        assert program.runstore.record_notice(RecordNotice("governor_limit", GOVERNOR)) == Recorded()
+    finally:
+        program.runstore.release_run(ReleaseRun(held.token))
+
+
 @pytest.mark.parametrize("given, when, then", [
     pytest.param(_a_b, _watch(run_id="run-a"), WatchShown({"events": A_1_3}), id="run"),
+    pytest.param(
+        _a_noticed, _watch(run_id="run-a"), WatchShown({"events": _ids(range(1, 6), "run-a", range(1, 6))}),
+        id="a notice is a line of the stream",
+    ),
     pytest.param(_a_b, _watch(all_runs=True), WatchShown({"events": ALL}), id="all"),
     pytest.param(_a_b, _watch(project=TYPED), WatchShown({"events": A_1_3}), id="project-located"),
     pytest.param(_a_file, _watch(project=Path("notes.txt")), WatchShown({"events": []}), id="project-not-a-folder-still-read"),
@@ -292,6 +312,15 @@ def test_watch(given, when, then, monkeypatch):
     given()
     runstore = controller()
     assert _placed(runstore.watch(when), None, runstore) == then
+
+
+def test_a_notice_is_streamed_with_its_kind_and_payload(monkeypatch):
+    monkeypatch.setenv("HOME", str(SANDBOX))
+    _a_noticed()
+    shown = controller().watch(_watch(run_id="run-a"))
+    assert isinstance(shown, WatchShown), shown
+    last = shown.data["events"][-1]
+    assert (last["event"], last["payload"], last["seq"]) == ("governor_limit", GOVERNOR, 5)
 
 
 def test_an_error_the_controller_does_not_handle_propagates():

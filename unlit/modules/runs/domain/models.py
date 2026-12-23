@@ -50,8 +50,8 @@ HarnessSeconds = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 DEFAULT_HARNESS_TIMEOUT = 1800.0
 """The harness timeout in seconds when a dispatch or a run sets none."""
 
-DEFAULT_MAX_LIMIT_WAIT_HOURS = 0.0
-"""The longest wait for a usage-limit reset when no flag sets it: 0, never wait."""
+DEFAULT_MAX_LIMIT_WAIT_HOURS = 5.0
+"""The longest wait for a usage-limit reset, in hours, when no flag sets it: five hours."""
 
 DEFAULT_MAX_CONCURRENT = 4
 """How many stories run at once when neither a flag nor the profile sets it."""

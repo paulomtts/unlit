@@ -19,7 +19,7 @@ from typer.testing import CliRunner
 from unlit.bootstrap.app import App, build_app
 from unlit.bootstrap.settings import Settings
 
-STAND_IN = Path(__file__).parents[1] / "scenario" / "fake_claude.py"
+STAND_IN = Path(__file__).parent / "fake_claude.py"
 """The scripted stand-in for `claude`, copied verbatim beside the flow stand-in."""
 
 FLOW_STAND_IN = Path(__file__).with_name("fake_flow_agent.py")

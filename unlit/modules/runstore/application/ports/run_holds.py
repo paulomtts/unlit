@@ -85,6 +85,20 @@ class RunHolds(Protocol):
         it."""
         ...
 
+    def record_notice(
+        self,
+        kind: str,
+        payload: Mapping[str, Any],
+        *,
+        story_id: str | None = None,
+        card_id: str | None = None,
+        phase: str | None = None,
+        attempt: int | None = None,
+    ) -> None:
+        """Record one notice event of `kind` (`warning`, `governor_limit` or `step_cost`) with `payload` at the given
+        coordinates, and no row of the run's tree. Any other `kind` raises `ValueError` with nothing written."""
+        ...
+
     def latest_checkpoint(self, card_id: str, *, turn_only: bool) -> Checkpoint | None:
         """The highest-`seq` checkpoint of `card_id` in the run of the hold the calling context writes into, of
         reason `turn` only with `turn_only`, or `None`."""

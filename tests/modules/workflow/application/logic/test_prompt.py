@@ -71,7 +71,7 @@ FINDING = {
     "hint": None,
 }
 CHECKS = ["uv run lint --json", "uv run typecheck"]
-PROTECTED = ["unlit.toml", "tests/scenario/"]
+PROTECTED = ["unlit.toml", "tests/recordings/"]
 
 
 def phase(inputs, *, name="implement", role="coder") -> AgentPhase:

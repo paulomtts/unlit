@@ -672,3 +672,24 @@ def test_a_walk_resumed_from_a_checkpoint_with_no_saved_time_is_refused(method):
     assert (str(raised.value), w.agent.launches) == (
         f"checkpoint {UNSAVED.card_id}#3 carries no saved time to continue from", [],
     )
+
+
+GATE_FULL = 'version = 1\n[resources]\nmode = "fixed"\nagents_max = 2\ngates_max = 1\n'
+SLOT_STOPPED = (
+    f"the final verification of the integrated branch in {WT} was stopped before it ran: slot wait interrupted by a"
+    " stop request"
+)
+
+
+def test_a_stop_while_the_gate_slots_are_full_escalates_before_the_suite_runs():
+    fresh_sandbox()
+    a_repository(SEPARATE)
+    w = wired(commands=[(["pytest"], GREEN)], directories=[str(WT)], governed=GATE_FULL)
+    hold = w.app.ports.workflow.slots.claim("gate", None).hold
+    assert hold is not None
+    with held_run(w, RunConfig()) as service:
+        outcome = service.integrate(**when(), stop=a_stop(True))
+
+    assert (outcome, seen(w, ())) == (
+        IntegrateEscalation(None, (), SLOT_STOPPED), Seen(merges=(TIP_C, TIP_A, TIP_B)),
+    )

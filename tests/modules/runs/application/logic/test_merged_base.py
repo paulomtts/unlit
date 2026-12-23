@@ -124,6 +124,10 @@ def test_walk_failure(end, then):
     pytest.param(SuiteVerdict("failed", RED),
                  (f"the merged base m7/base-s9 failed its verification in /w/repo/.claude/worktrees/m7/base-s9: {RED}", False),
                  id="failed fails the base naming the worktree"),
+    pytest.param(SuiteVerdict("stopped", "waited"),
+                 ("the verification of the merged base m7/base-s9 in /w/repo/.claude/worktrees/m7/base-s9 was stopped"
+                  " before it ran: waited", True),
+                 id="stopped parks the base naming the worktree"),
 ])
 def test_verdict_failure(verdict, then):
     failure = verdict_failure(BRANCH, WT, verdict)

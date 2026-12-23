@@ -47,7 +47,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_journal.py`. Card `0a1acfbb`.
 
 | `am` test | verdict | `unlit` test | note |
 |---|---|---|---|
-| `test_journal_is_a_leaf_module_of_the_store_package:47` | reshaped | `D::test_the_event_kinds_are_the_ten_frozen_kinds`, `E::test_the_journal_errors_are_runtime_errors` | the `__module__` checks are held by the placement `xarch check` enforces |
+| `test_journal_is_a_leaf_module_of_the_store_package:47` | reshaped | `D::test_the_event_kinds_are_the_thirteen_frozen_kinds`, `E::test_the_journal_errors_are_runtime_errors` | the `__module__` checks are held by the placement `xarch check` enforces |
 | `test_node_kinds_are_the_five_tree_upserts:74` | moved | `D::test_node_kinds_are_the_five_tree_upserts` | |
 | `test_a_journal_line_of_a_lease_or_control_kind_validates_and_is_no_node_kind:91` | moved | `D::test_a_journal_line_of_a_lease_or_control_kind_validates_and_is_no_node_kind` | five rows |
 | `test_the_store_package_does_not_re_export_journal_names:104` | left | | a source scan of `am`'s package; `unlit` has no `store` package, and `xarch check --strict` holds placement |

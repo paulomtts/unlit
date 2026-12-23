@@ -73,6 +73,9 @@ class Profile:
     check_commands: tuple[str, ...] = ()
     check_max_fixes: int = 2
     check_protected: tuple[str, ...] = ()
+    agents_max: int | None = None
+    gates_max: int | None = None
+    gate_nice: int | None = None
     flows: tuple[tuple[str, Mapping[str, object]], ...] = ()
 
     @property
@@ -97,8 +100,10 @@ class Profile:
         return {name: _fresh(flow) for name, flow in self.flows if _wrote(flow)}
 
     def as_document(self) -> dict[str, object]:
-        """The profile as a new document, one table per table of the profile; a `workflow` table comes after `check`
-        only when a flow wrote a key, holding `{<flow>: <the keys it wrote>}` for each such flow in the order of
+        """The profile as a new document, one table per table of the profile; a `resources` table comes after `check`
+        only when at least one of `agents_max`, `gates_max`, `gate_nice` is set, holding all three in that order, an
+        unset one being `None`; a `workflow` table comes after `check` and `resources` only when a flow wrote a key,
+        holding `{<flow>: <the keys it wrote>}` for each such flow in the order of
         `flows`, with new `steps` and `remove` lists. A step table whose prompt is loaded is shown as a new table, same
         keys in the same order, its `prompt` being `{"path", "sha256", "bytes"}` of the text encoded as UTF-8, inside a
         new `step` table; every other step table and `step` table is the one the profile holds. The text of a prompt is
@@ -115,6 +120,9 @@ class Profile:
                 "protected": list(self.check_protected),
             },
         }
+        resources = {"agents_max": self.agents_max, "gates_max": self.gates_max, "gate_nice": self.gate_nice}
+        if any(value is not None for value in resources.values()):
+            document["resources"] = resources
         written = {name: _shown_flow(flow) for name, flow in self.flows if _wrote(flow)}
         if written:
             document["workflow"] = written

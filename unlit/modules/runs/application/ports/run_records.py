@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Protocol
@@ -11,8 +11,9 @@ from unlit.modules.runs.domain.resume import RunCheckpoint
 
 
 class RunRecords(Protocol):
-    """The writes `runs` makes to the records of the run it is driving (its rows, its lease and the control requests it
-    applies), a control request to a run another process drives, and the reads a resume and a reset make of them."""
+    """The writes `runs` makes to the records of the run it is driving (its rows, its notices, its lease and the control
+    requests it applies), a control request to a run another process drives, and the reads a resume and a reset make of
+    them."""
 
     def record_run(self, run: Run) -> None:
         """Insert or update the row of `run`."""
@@ -86,6 +87,15 @@ class RunRecords(Protocol):
     def record_attempt(self, story_id: str, subtask_id: str, phase_name: str, attempt: Attempt) -> None:
         """Insert or update the row of `attempt`, keyed by its `n`, under the phase `phase_name` of the subtask
         `subtask_id` of the story `story_id`."""
+        ...
+
+    def record_notice(
+        self, kind: str, payload: Mapping[str, object], *, story_id: str | None = None, card_id: str | None = None,
+    ) -> None:
+        """Record one notice event of `kind` (`warning`, `governor_limit` or `step_cost`) with `payload` and the given
+        coordinates in the run this process holds. A refusal of the store (it gave up after its retries, or no run is
+        held) is ignored: nothing is raised and nothing is written. Any other error propagates unchanged:
+        `LeaseLostError`, and `ValueError` for a `kind` that is not a notice."""
         ...
 
     def load_run(self, run_id: str) -> Run | None:

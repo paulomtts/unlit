@@ -298,7 +298,9 @@ def test_the_registry_names_the_words_a_shortened_flow_needs_and_no_bundled_work
     for registry in (built.service.registry(), built.service.registry(checked=True)):
         assert registry.steps["commit_plan"] == StepEntry(built.docs_commit.commit_plan)
         assert registry.steps["commit_spec"] == StepEntry(built.docs_commit.commit_spec)
-        assert registry.steps["run_commands"] == StepEntry(built.verify.run_commands, texts=("step_commands",))
+        assert registry.steps["run_commands"] == StepEntry(
+            built.verify.run_commands, texts=("step_commands",), heavy=True)
+        assert {name for name, entry in registry.steps.items() if entry.heavy} == {"run_suite", "run_commands"}
         assert registry.gates["review_commits"] is review_commits_gate
         assert {name: entry.texts for name, entry in registry.steps.items() if entry.texts} == {"run_commands": ("step_commands",)}
     new_runs = (built.docs_commit.commit_plan, built.docs_commit.commit_spec, built.verify.run_commands)
@@ -438,6 +440,21 @@ def test_a_command_step_runs_its_own_commands():
     lint = phase_of(built.service.task(None, edits), "lint")
 
     assert (lint.run, lint.args) == (built.verify.run_commands, {"step_commands": ("ruff check", "ty check")})
+
+
+def heavy_names(workflow: Workflow) -> set[str]:
+    return {phase.name for phase in workflow.phases if isinstance(phase, Step) and phase.heavy}
+
+
+def test_verify_and_a_command_step_are_heavy_and_no_other_step_is():
+    service = declared().service
+    edits = {"step": {"lint": {"run": ["ruff check", "ty check"], "after": "implement"}}}
+
+    assert heavy_names(service.task()) == {"verify"}
+    assert heavy_names(service.integrate()) == {"verify"}
+    assert heavy_names(service.task(None, edits)) == {"lint", "verify"}
+    assert heavy_names(service.task(1)) == {"verify"}
+    assert heavy_names(service.repair(1)) == set()
 
 
 @pytest.mark.parametrize("edits, problems", [

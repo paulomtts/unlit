@@ -63,7 +63,8 @@ class BasesService:
         with the merge left in progress for a person. A resolver that does not finish fails the base; one stopped
         parks it (`BaseFailed` with `stopped` true). An earlier unfinished merge fails the base. `resume_from`
         continues the resolver from that checkpoint first, before any tip is merged; its tip is the one `MERGE_HEAD`
-        names, which counts as `merged` and `resolved`. A suite that is missing or fails fails the base. Any other
+        names, which counts as `merged` and `resolved`. A suite that is missing or fails fails the base; `stop` is asked
+        while the suite waits for a slot, and a stop there parks the base (`BaseFailed` with `stopped` true), nothing run. Any other
         error a step raises propagates untouched. Nothing is pushed; every git write is `ensure_worktree`'s or
         `merge_tip`'s.
         """
@@ -111,7 +112,7 @@ class BasesService:
                 resolve(resolver, tip=tip, files=merge.files, resume_from=None)
                 resolved.append(tip)
             (already_merged if is_already_merged(merge, tip, resolved) else merged).append(tip)
-        failure = verdict_failure(branch, worktree, self._steps.verify_suite(worktree, suite, allow_no_verification))
+        failure = verdict_failure(branch, worktree, self._steps.verify_suite(worktree, suite, allow_no_verification, stop))
         if failure is not None:
             raise failure
         return BaseResult(branch, tuple(merged), tuple(already_merged), tuple(resolved))

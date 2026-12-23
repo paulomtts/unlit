@@ -281,10 +281,32 @@ its output. Its commands run in the worktree as the suite's do: split into words
 - `prompt` replaces the built-in prompt and its method. `instructions` keeps both and adds your text after them; use it
   for a rule or two.
 - `model` is the model on the run's default harness. An own agent step with none runs on the built-in reviewer's.
-- `timeout_minutes` is the step's real time limit. The first that is set wins: `--harness-timeout PHASE=SECONDS` or
-  `harness.timeouts.<phase>` (built-in step names only), then `timeout_minutes`, then the run's
-  `--harness-timeout SECONDS` or `harness.timeout`, then 1800 seconds.
+- `timeout_minutes` is the step's real time limit; [Time limits](#time-limits) says which limit wins.
 - The [checker](#a-checker)'s fixer cannot change a prompt file of the run's flow, as it cannot change `unlit.toml`.
+
+#### Time limits
+
+Every agent step has a real time limit. The first one that is set wins:
+
+1. `--harness-timeout PHASE=SECONDS`, or `harness.timeouts.<phase>` in `unlit.toml` (built-in step names only);
+2. the step's `timeout_minutes`;
+3. `--harness-timeout SECONDS`, or `harness.timeout` in `unlit.toml`;
+4. the built-in 1800 seconds (30 minutes).
+
+- `harness.timeout` and `harness.timeouts.<phase>` take 60 to 86400 seconds.
+- `--harness-timeout [PHASE=]SECONDS` also takes 60 to 86400, and you can give it more than once: a bare value is the
+  run's default, `PHASE=SECONDS` sets one phase. `unlit run` records it with the run. On `unlit resume` it replaces
+  both recorded values and is recorded; without it, the run keeps the timeouts it started with.
+- **A step near its limit is flagged.** An attempt that did not time out, but ran at least 80% of its limit, adds a
+  warning to the report and records a `warning` event with the code `step_near_limit` on the run, so `unlit watch`
+  shows it:
+
+  ```text
+  phase 'implement': attempt 1 ran 25.0 of 30.0 min (83% of its limit)
+  ```
+
+  Every agent step of every flow is flagged the same way. An attempt that timed out is not flagged: it fails, as
+  before.
 
 #### The engine notes
 
@@ -534,6 +556,107 @@ unlit import board.json           # add --yes to replace projects that are not e
 `unlit prompt >> CLAUDE.md` adds the usage snippet to a repository's agent instructions, and `unlit --help` ends with
 the usage guide: cards and containers, issues, blocking, documents, links, comments and output.
 
+## Planning a milestone
+
+`unlit plan` creates a milestone's cards from one JSON file, the proposal, instead of one `unlit add` and `unlit block`
+at a time. The flow:
+
+1. Write the proposal file (below).
+2. Run `unlit plan check proposal.json` and fix the file until it reports no finding.
+3. Have a person approve the file. The approval is on the file, not on cards: nothing is on the board yet.
+4. Run `unlit plan apply proposal.json` from the repository. It creates the cards, then runs
+   [`unlit check`](#checking-a-board) on the new milestone.
+
+```bash
+unlit plan check PROPOSAL [--pretty]
+unlit plan apply PROPOSAL [--repo-dir PATH] [--dry-run] [--pretty]
+```
+
+- `--repo-dir` (default `.`): the repository whose board gets the cards. `--pretty` indents the JSON by 2.
+- `--dry-run`: list what an apply would create and block, and write nothing. It does not run the shape check.
+- **`check` writes nothing** and needs no project: it reads the one file and judges it.
+
+**Output.** One line of JSON. On success `{"ok": true, "data": ...}`, exit 0:
+
+- `check`: `{"proposal", "findings": [], "metrics": {"critical_path", "critical_cards", "lanes", "lane_count"}}`.
+- `apply`: `{"milestone_id", "created", "blocked": [{"key", "by"}], "kept", "unplanned", "check": "passed"}`.
+- `apply --dry-run`: `{"would_create": [{"key", "title", "parent", "blocked_by"}], "would_block": [{"key", "by"}],
+  "kept", "unplanned"}`. `would_create` and `would_block` name the file's own keys; every other list names plan keys
+  (`<slug>/<key>`).
+
+On a refusal `{"ok": false, "error": {"type", "message", ...}}`, and **every refusal of both commands exits 1**:
+
+| `type` | When | More fields |
+|---|---|---|
+| `ProposalUnreadable` | the file cannot be read as UTF-8 text: missing, a folder, no permission | none |
+| `ProposalMalformed` | the text is not a proposal | `problems: [{path, message}]` |
+| `ProposalInvalid` | the proposal breaks a rule | `findings: [{rule, path, message}]`, `metrics` (`null` after a STRUCTURE finding) |
+| `PlanBoardRefused` | `apply` only: the board refused, for example no project at or above `--repo-dir`, or holds a card the file moved or an edge the file reverses (below); `--dry-run` refuses these too | `created` |
+| the shape check's own type, such as `CardShapeError` | `apply` only: `unlit check` refused the new milestone | `milestone_id`, `created` |
+
+`created` lists the plan keys of the cards created before the refusal. `unlit check` run on its own exits 3; inside
+`apply` its refusal exits 1. A usage error exits 2.
+
+**The file.** A JSON object with exactly the keys `slug`, `spec` (a string), `requirements` (a list of ids) and `cards`.
+Every card has `key`, `title`, `description`, `parent` (a key, or `null` for the milestone) and `blocked_by` (a list of
+keys). A subtask also has `files`, `est_lines` (an integer, 0 or more), `kind` (`behavior`, `docs`, `config` or
+`refactor`) and `spec_refs`. `slug` and every `key` match `[a-z][a-z0-9-]{0,39}`; a `title` is not blank. An unknown,
+missing, repeated or wrongly typed key is a `ProposalMalformed` problem with its path, such as `cards[2].files[0]`.
+**A slug names one milestone for good**: it must be unique on the board and is never reused for another milestone,
+because the apply finds its cards by the slug.
+
+```json
+{"slug": "retry", "spec": "docs/specs/retry.md", "requirements": ["R1", "R2"], "cards": [
+  {"key": "m", "title": "Retry failed uploads", "description": "The goal.", "parent": null, "blocked_by": []},
+  {"key": "core", "title": "The retry loop", "description": "The story.", "parent": "m", "blocked_by": []},
+  {"key": "loop", "title": "Retry an upload three times", "description": "Constraints.", "parent": "core",
+   "blocked_by": [], "files": ["app/upload.py", "tests/test_upload.py"], "est_lines": 120, "kind": "behavior",
+   "spec_refs": ["R1"]},
+  {"key": "docs", "title": "Document the retry", "description": "The story.", "parent": "m", "blocked_by": ["core"]},
+  {"key": "readme", "title": "Describe the retry in the README", "description": "Read app/upload.py first.",
+   "parent": "docs", "blocked_by": [], "files": ["README.md", "app/upload.py"], "est_lines": 0, "kind": "docs",
+   "spec_refs": ["R2"]}]}
+```
+
+**The rules**, in the order they run. When STRUCTURE reports, no other rule runs and `metrics` is `null`; otherwise
+every rule runs and the metrics are present.
+
+| Rule | A finding when |
+|---|---|
+| `STRUCTURE` | the file is not one milestone (`parent` null, no blocker) with stories under it and subtasks under the stories; a key is used twice; a story is blocked by a card that is not a story, or a subtask by a card that is not a subtask of its story; there is a cycle; a story has no subtask, or its subtasks are not one chain; a card that is not a subtask has `files`, `est_lines`, `kind` or `spec_refs`, or a subtask lacks `kind` or `est_lines` |
+| `FILES` | a subtask names no file, or an entry is empty, has whitespace at either end, has a backslash, is absolute, has a `.`, `..` or empty segment, or repeats an entry of the same card |
+| `SIZE` | a subtask's `est_lines` is above `MAX_LINES` (300), or it names more than `MAX_FILES` (10) counted files; `__init__.py` files and paths that start with `tests/` are not counted |
+| `OVERLAP` | two stories with no `blocked_by` path between them, either way, name the same file; add an edge or merge them. No path is exempt, `unlit/bootstrap/app.py` included |
+| `DOCS-AFTER-CODE` | a `docs` subtask names a file that a subtask of another kind names, and does not follow it: earlier in its own chain, or in a story its story reaches over `blocked_by` |
+| `COVERAGE` | an id of `requirements` is named in no subtask's `spec_refs`, or a subtask's `spec_refs` names an id not in `requirements` |
+
+**The metrics**, counted in cards: `critical_path` is the subtask keys of the heaviest chain of stories over
+`blocked_by` (each story weighs its number of subtasks), and `lanes` is the story keys of the widest level of
+stories that can run side by side. `critical_cards` and `lane_count` are their lengths.
+
+**The apply.** It checks the file as `check` does, then reads the board once.
+
+- Each card it creates ends its description with the trailer `Plan-Key: <slug>/<key>`, after a blank line. A
+  subtask's description is followed by its `Kind:`, `Files:`, `Est-Lines:` and `Spec:` lines.
+- A card whose `Plan-Key` is already on the board is kept as it is, whatever its title or text now; a blocker edge the
+  kept card lacks is added, and a board edge the file does not have is left alone.
+- Before it writes anything, the apply refuses, naming plan keys, when a kept card is not below the card the file
+  names as its parent (the file moved it, or a reused slug matched another milestone's cards): fix that by hand. It
+  refuses the same way when an edge of the file would close a loop with a board edge the file does not have, such as
+  an edge the file reverses: remove the old edge with `unlit unblock` first.
+- A card of the same slug that the file no longer has is listed in `unplanned` and stays.
+- **The apply never updates and never deletes a card.**
+- A board refusal half-way stops it at once: the cards created stay, the message names the step's plan keys, and a
+  second apply creates only the rest once the cause is gone. An edge the file reverses is never removed by the apply:
+  remove it by hand with `unlit unblock`.
+- **One apply at a time** is the rule of use. It is not enforced: two applies of one file at the same moment can
+  create a card twice.
+
+**The module.** `unlit/modules/planning` holds the two commands and is not part of the engine. It has two ports:
+`ProposalFiles` reads a proposal file, implemented by `LocalProposalFiles`; `PlanBoard` reads the cards, adds a card
+and adds a blocker edge, implemented by `BoardPlanBoard` over the board module. Both are wired in
+`unlit/bootstrap/app.py`.
+
 ## Runs
 
 A run does each card with the flow `task`, or the flow `--workflow NAME` names; see [A workflow](#a-workflow).
@@ -555,9 +678,41 @@ unlit reset RUN_ID                                   # close a run nobody is dri
 
 - A run uses the `verify.commands` of `unlit.toml`, or each `--verify "<command>"` given. With neither it needs
   `--allow-no-verification`.
-- `--detach` runs in the background. `--max-limit-wait HOURS` waits out a usage limit instead of escalating.
+- `--detach` runs in the background.
+- **Usage limits.** By default, a phase that hits a usage limit of its harness waits up to 5 hours: to the reset the
+  limit states, plus a minute, else an hour at a time, at most 5 waits. Then it escalates. `--max-limit-wait HOURS`
+  sets the cap; `0` never waits. A wait does not use up an attempt and holds no [resource slot](#resources). The run
+  records the value and keeps it on resume; `unlit resume RUN_ID --max-limit-wait HOURS` replaces it.
 - A run **escalates** when it needs you: read `unlit status` and `unlit logs`, fix the cause, then `unlit resume`.
+- **A stuck story stops alone.** A story that escalates (its drive escalates, or its merged base fails) is recorded
+  `escalated`. Running sibling stories finish, every story that does not depend on it still starts, and only its
+  dependents wait. The run ends `escalated`, with no integrate branch, once no story runs and none can start.
+  `unlit resume` picks up the stuck story and its dependents. `unlit pause` and `unlit cancel` still stop the whole
+  run.
+- **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
+  there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
+  and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the
+  profile's `run.max_concurrent`, else 4.
 - Runs are recorded in `runs.db` in the data directory; `unlit backup` copies it safely while runs are live.
+
+**What a run claims.** A live run holds claims on cards and branches. A second run that needs one of them is refused
+with `ClaimedError` (exit code 3) before it writes anything. A claim ends with its run's process.
+
+| Run | Claims |
+|---|---|
+| `unlit run --card C` | `card:C` |
+| `unlit run --story S` | `card:S`, and the card and branch of every remaining subtask of `S`; not the milestone, no integrate branch |
+| `unlit run --milestone M` | `card:M`, every story the run plans, every remaining subtask, and `branch:<prefix>-integrate` |
+| `unlit run --board` | the claims of `--milestone` for each milestone it runs |
+| `unlit resume RUN_ID` | the same set as the run's kind, worked out again from the board |
+
+So two story runs of one milestone run side by side, while a milestone run refuses, and is refused by, a story run of
+any story it plans. A subtask already `done`, and every subtask of a closed story, adds no claim. Two stories are not
+claimed by a milestone run:
+
+- a `canceled` or `archived` story, which the run does not plan. A story run of it plans nothing and drives nothing.
+- a story added after the milestone run started: its claims are fixed when it starts. A story run of the new story
+  can run beside it, and the running milestone run does not integrate that story.
 
 ### The shape a run accepts
 
@@ -895,3 +1050,84 @@ run <id> is finishing and no longer accepts pause or cancel; `unlit status <id>`
 Stopping the process (Ctrl-C) still kills the fixer's agent; `unlit resume` then continues the repair walk.
 
 A story run or a card run has no Integrate, so no second check; the walks of the `integrate` resolver are not checked.
+
+## Resources
+
+Every run of every project of yours shares two limits on this machine:
+
+- `agent` slots: one per agent attempt;
+- `gate` slots: one per verification suite (the suite steps, and the verification of a merged base and of the
+  integrated branch).
+
+`run.max_concurrent` still bounds the stories of one run.
+
+**Only new starts are withheld.** A running step is never killed, paused or slowed. A step that waits for a slot shows
+in `unlit status` as its phase `started`, with the detail
+`waiting for a <class> slot: <n> running, limit <limit> (<reason>)`. It asks again every 5 seconds. `unlit pause` or
+`unlit cancel` ends the wait, and the step runs on resume. The verification of a merged base or of the integrated
+branch also asks again every 5 seconds, but shows no detail in `unlit status` while it waits for its `gate` slot.
+
+**The limit.** In `adaptive` mode (the default) the limit of a class starts at 1. It rises by 1 after 4 calm samples in
+a row in which the class was full (about a minute: a sample is taken at most every 15 seconds). Once the class was cut,
+a rise needs 12 such samples (about three minutes) and never comes within 20 samples of the cut. Memory pressure, low
+memory and swapping halve (of what ran) the limit of both classes; IO pressure, CPU pressure and a high load halve the
+`gate` limit only. The limit never passes the class's ceiling. In `fixed` mode the limit is the ceiling.
+
+**The machine file.** `config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in `~/.config/unlit/`. With no file, the
+defaults apply.
+
+```toml
+version = 1
+
+[resources]
+mode = "adaptive"      # or "fixed"
+agents_max = "auto"    # an integer from 1 to 64, or "auto"
+gates_max = "auto"     # an integer from 1 to 64, or "auto"
+gate_nice = 10         # 0 to 19: the niceness the commands of suite steps run at
+```
+
+Every key of `[resources]` is optional; the values above are the defaults. Any other key is refused. A file that breaks
+a rule makes the first step fail, naming the file and the key, and the run escalates.
+
+**What `auto` gives.** `RAM GiB` is the machine's memory in whole GiB.
+
+- Agents: `min(cores // 2, RAM GiB // 2)`, at least 1, at most 8.
+- Gates: `min(cores // 4, RAM GiB // G)`, at least 1, at most 4, where `G` is 6 when the temp folder is on tmpfs and 4
+  otherwise; at most 2 when a disk spins.
+
+An explicit number is used as it is, above the `auto` caps too.
+
+| Machine | `auto` agents | `auto` gates |
+|---|---|---|
+| 16 cores, 32 GiB, temp folder on tmpfs | 8 | 4 |
+| 8 cores, 16 GiB, temp folder on disk | 4 | 2 |
+
+**The profile's keys.** A repository's `unlit.toml` can set `[resources]` too:
+
+- `agents_max`, `gates_max`: 1 to 64, the most slots of that class one run of this repository holds at once;
+- `gate_nice`: 0 to 19; it replaces the machine's value.
+
+The profile can only lower the limits, never raise the machine's. It is read live, so a resume uses what the file says
+then.
+
+**Off.** `UNLIT_RESOURCES=off` in the environment turns the governor off for that process: every step starts, no slot
+is taken and nothing is sampled.
+
+**The event.** Each change of a limit is a `governor_limit` event on the run of the step that met it, with `class`,
+`old`, `new`, `reason` and `inputs` (the sample and the counts it was judged on; shortened here). `unlit watch`
+carries it:
+
+```json
+{"class": "gate", "old": 4, "new": 2, "reason": "memory pressure", "inputs": {"seq": 811, "mem_some10": 14.2, "running": {"agent": 3, "gate": 4}}}
+```
+
+**`unlit status`.** For a live run the envelope gains the key `resources`: `mode`, `state` (`live`, `stale`, `empty`,
+`damaged` or `fixed`), `sampled_at`, `limits`, `running`, `ceilings`, `costs`, `gate_nice`, `pressure` and `facts`.
+With the governor off it is `{"mode": "off"}`; when the view cannot be built it is `{"error": "<kind>: <message>"}`.
+The key is absent for a run that is not live. `unlit status` takes no slot and writes no sample.
+
+**Costs.** Each agent attempt and each suite records a `step_cost` event; the governor keeps memory free for one more
+step at the measured cost.
+
+**Nice.** A command of a suite step runs under `nice -n <gate_nice>` when `nice` is on the `PATH`. The verification of
+a merged base or of the integrated branch runs at the priority of `unlit` itself, whatever `gate_nice` says.

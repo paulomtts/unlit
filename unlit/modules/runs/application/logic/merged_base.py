@@ -108,11 +108,17 @@ def walk_failure(tip: str, branch: str, worktree: Path, end: WalkEnd) -> BaseFai
 
 
 def verdict_failure(branch: str, worktree: Path, verdict: SuiteVerdict) -> BaseFailed | None:
-    """`None` for a `verified` suite; a `missing` or `failed` one is the `BaseFailed` that says so, with its detail."""
+    """`None` for a `verified` suite; a `missing` or `failed` one is the `BaseFailed` that says so, with its detail; a
+    `stopped` one is that `BaseFailed` with `stopped` true."""
     if verdict.kind == "missing":
         return BaseFailed(f"the merged base {branch} has no verification: {verdict.detail}")
     if verdict.kind == "failed":
         return BaseFailed(f"the merged base {branch} failed its verification in {worktree}: {verdict.detail}")
+    if verdict.kind == "stopped":
+        return BaseFailed(
+            f"the verification of the merged base {branch} in {worktree} was stopped before it ran: {verdict.detail}",
+            stopped=True,
+        )
     return None
 
 

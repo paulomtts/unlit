@@ -176,6 +176,20 @@ class DbRunHolds:
         """Record `attempt` as an `Attempt` of `phase_name`."""
         self._current().record_attempt(story_id, card_id, phase_name, Attempt.model_validate(attempt))
 
+    def record_notice(
+        self,
+        kind: str,
+        payload: Mapping[str, Any],
+        *,
+        story_id: str | None = None,
+        card_id: str | None = None,
+        phase: str | None = None,
+        attempt: int | None = None,
+    ) -> None:
+        """Record the notice through the store of the hold the calling context writes into; `NoRunOpenError` when it
+        writes into none, and a kind's `ValueError` propagates unchanged."""
+        self._current().record_notice(kind, payload, story_id=story_id, card_id=card_id, phase=phase, attempt=attempt)
+
     def latest_checkpoint(self, card_id: str, *, turn_only: bool) -> Checkpoint | None:
         """The latest checkpoint of `card_id` in the run of the hold the calling context writes into, of reason `turn`
         only with `turn_only`."""

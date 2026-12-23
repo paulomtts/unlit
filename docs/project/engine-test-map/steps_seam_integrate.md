@@ -1,6 +1,6 @@
 # Seam map: the `integrate` cases of the steps' recording
 
-Source: card `6f22906b`; the steps' seam recording, `tests/scenario/recordings/seams/steps.json`, made by `am` at
+Source: card `6f22906b`; the steps' seam recording, `tests/recordings/seams/steps.json`, made by `am` at
 `74cc2a0` (format 1); its 57 cases whose `call` is `integrate`. The `am` tests behind them are mapped in
 [test_integrate_step.md](test_integrate_step.md).
 

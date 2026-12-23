@@ -16,6 +16,7 @@ from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
 from tests.modules.runs.application.wired import SPREAD_UUIDS, TASK_PHASES, CardSeed, Wired, git, wired
+from tests.modules.runs.builders import a_story_run, a_subtask_run
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.comments import compose_base_failed, compose_escalated
@@ -321,7 +322,7 @@ def test_the_warnings_of_every_drive_ride_on_the_outcome_in_order():
     )
 
 
-def test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase():
+def test_an_escalated_drive_escalates_at_its_phase_and_leaves_the_stop_alone():
     w = a_board()
     agent = playing(w, {"review": [BLOCKED]})
     stop = StopSignal()
@@ -334,7 +335,7 @@ def test_an_escalated_drive_triggers_the_stop_and_escalates_at_its_phase():
     assert lane.written() == [*STARTED, *walked("s1", "escalated"), (S, "escalated")]
     assert lane.stored() == {S: "escalated", "s1": "escalated", "s2": "pending"}
     assert launched(w, agent) == phases("s1")
-    assert (stop.triggered, stop.primary) == (True, w.ids[S])
+    assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
@@ -428,17 +429,37 @@ UNREAD = "lacks columns this unlit needs: checkpoints.agent"
 NO_CARD = "no card, issue, or document with id"
 
 
-@pytest.mark.parametrize("arrange, error, message, before, subtask, completed", [
-    pytest.param(losing_checkpoints_at("s1"), sqlite3.OperationalError, UNSAVED, STARTED, "s1", (),
+def unrepaired(w: Wired, lane: HeldLane) -> tuple[str, ...]:
+    """The warning of a repair that could not read the run of `lane` back, the store's checkpoints unusable."""
+    with pytest.raises(RecordsRefusedError) as refused:
+        w.run(lane.run_id)
+    return (f"could not repair the marks of story {w.ids[S]}: RecordsRefusedError: {refused.value}",)
+
+
+def s1_marked_started(w: Wired, lane: HeldLane) -> tuple[str, ...]:
+    """The warning of the repair that wrote `in_progress` on `s1`, still `todo` on the board when it escalated."""
+    return (f"re-applied the mark 'in_progress' on {w.ids['s1']}: the board said 'todo'",)
+
+
+def nothing_repaired(w: Wired, lane: HeldLane) -> tuple[str, ...]:
+    return ()
+
+
+@pytest.mark.parametrize("arrange, error, message, before, subtask, completed, repaired", [
+    pytest.param(losing_checkpoints_at("s1"), sqlite3.OperationalError, UNSAVED, STARTED, "s1", (), unrepaired,
                  id="the driver raises"),
-    pytest.param(without_the_subtask, BoardError, f"{NO_CARD} {{s1}}", [], "s1", (), id="the subtasks board read fails"),
-    pytest.param(without_the_story, BoardError, f"{NO_CARD} {{S}}", [], "s1", (), id="the storys board read fails"),
-    pytest.param(without_checkpoints, RecordsRefusedError, UNREAD, STARTED, "s1", (), id="the checkpoint read fails"),
+    pytest.param(without_the_subtask, BoardError, f"{NO_CARD} {{s1}}", [], "s1", (), nothing_repaired,
+                 id="the subtasks board read fails"),
+    pytest.param(without_the_story, BoardError, f"{NO_CARD} {{S}}", [], "s1", (), s1_marked_started,
+                 id="the storys board read fails"),
+    pytest.param(without_checkpoints, RecordsRefusedError, UNREAD, STARTED, "s1", (), unrepaired,
+                 id="the checkpoint read fails"),
     pytest.param(losing_checkpoints_at("s2"), sqlite3.OperationalError, UNSAVED,
-                 [*STARTED, *walked("s1", "done"), ("s2", "started")], "s2", ("s1",), id="the second subtasks driver raises"),
+                 [*STARTED, *walked("s1", "done"), ("s2", "started")], "s2", ("s1",), unrepaired,
+                 id="the second subtasks driver raises"),
 ])
 def test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_message(
-    arrange, error, message, before, subtask, completed,
+    arrange, error, message, before, subtask, completed, repaired,
 ):
     w = a_board()
     stop = StopSignal()
@@ -452,7 +473,9 @@ def test_any_error_inside_a_subtask_escalates_that_subtask_with_its_type_and_mes
     cause = caught.value.__cause__
     assert type(cause) is error
     assert message.format_map(w.ids) in str(cause)
-    assert caught.value.outcome == outcome(w, "escalated", subtask, completed, detail=f"{error.__name__}: {cause}")
+    assert caught.value.outcome == outcome(
+        w, "escalated", subtask, completed, detail=f"{error.__name__}: {cause}", warnings=repaired(w, lane),
+    )
     assert caught.value.outcome.failed_phase is None
     assert lane.written() == [*before, (subtask, "escalated"), (S, "escalated")]
     assert (stop.triggered, stop.primary) == (True, w.ids[S])
@@ -774,7 +797,7 @@ def test_a_failed_base_escalates_the_story_at_base(blockers, red, detail, cut):
     assert (cause.detail, cause.stopped) == (detail(lane), False)
     assert (lane.written(), launched(w, agent)) == ([(J, "escalated")], [])
     assert (worktree_of(lane, J).exists(), suites(w)) == (cut, [str(worktree_of(lane, J))] if cut else [])
-    assert (stop.triggered, stop.primary) == (True, w.ids[J])
+    assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
@@ -845,7 +868,7 @@ def test_an_escalation_after_the_base_keeps_the_base_on_its_outcome():
     )
     assert lane.written() == [("j1", "started"), (J, "started"), *walked("j1", "escalated"), (J, "escalated")]
     assert holds(w, lane.root(J).branch, lane.tip("b"), lane.tip("a"))
-    assert (stop.triggered, stop.primary) == (True, w.ids[J])
+    assert (stop.triggered, stop.primary) == (False, None)
     assert finished == {OTHER_STORY: OTHERS_OUTCOME}
 
 
@@ -1051,7 +1074,7 @@ DIED = "phase 'explore': attempt 1 ended harness_error (the harness exited 1); d
     pytest.param([], J, lambda lane: (not_posted(lane, J, "base-failed"),), id="base-failed"),
     pytest.param([], S, lambda lane: (
         DIED, not_posted(lane, "s1", "done"), not_marked("mark_in_progress"), not_marked("mark_done"),
-        not_posted(lane, "s2", "done"),
+        not_posted(lane, "s2", "done"), repair_refused(lane),
     ), id="done"),
 ])
 def test_a_comment_the_board_refuses_is_a_warning_on_the_outcome(review, story, warnings):
@@ -1177,3 +1200,166 @@ def test_a_story_row_failing_after_the_last_subtask_leaves_every_subtask_done():
         *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "escalated"),
     ]
     assert lane.stored() == {S: "escalated", "s1": "done", "s2": "done"}
+
+
+def s1_moved_back(w: Wired) -> None:
+    """The card `s1` moved back to `in_progress` on the board, as a person beside the run does."""
+    unlit(w, "update", w.ids["s1"], "--status", "in_progress")
+
+
+def s1_repaired(w: Wired) -> str:
+    """The warning of the repair that wrote `done` again on `s1`, which the board said was `in_progress`."""
+    return f"re-applied the mark 'done' on {w.ids['s1']}: the board said 'in_progress'"
+
+
+def warning_events(lane: HeldLane) -> list[tuple[str, str | None, str | None]]:
+    """The code, the story and the card of each `warning` event of the run of `lane`, in order."""
+    with lane.w.app.run_store.connect() as connection:
+        rows = connection.execute(
+            "SELECT story_id, card_id, payload FROM events WHERE run_id = ? AND kind = 'warning' ORDER BY seq",
+            (lane.run_id,),
+        ).fetchall()
+    return [(json.loads(row["payload"])["code"], row["story_id"], row["card_id"]) for row in rows]
+
+
+def test_a_done_lane_re_applies_a_missed_done_mark_and_warns():
+    w = a_board()
+    playing(w, calls={launch_at("s2", "explore"): partial(s1_moved_back, w)})
+    stop = StopSignal()
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        tip = lane.run(stop, finished)
+
+    assert tip == lane.tip(S)
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"], warnings=(s1_repaired(w),))}
+    assert w.statuses()["s1"] == "done"
+    assert warning_events(lane) == [("mark_repaired", w.ids[S], w.ids["s1"])]
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_an_escalated_lane_re_applies_marks_and_its_outcome_carries_the_warnings():
+    w = a_board()
+    playing(w, {"review": [Answers({}), BLOCKED]}, calls={launch_at("s2", "explore"): partial(s1_moved_back, w)})
+    stop = StopSignal()
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane, pytest.raises(LaneEscalated) as caught:
+        lane.run(stop, finished)
+
+    assert caught.value.outcome == outcome(
+        w, "escalated", "s2", completed=["s1"], failed_phase="review", detail=BLOCKED_DETAIL,
+        warnings=(s1_repaired(w),),
+    )
+    assert str(caught.value) == f"story {w.ids[S]} escalated at {w.ids['s2']}: {BLOCKED_DETAIL}"
+    assert w.statuses()["s1"] == "done"
+    assert warning_events(lane) == [("mark_repaired", w.ids[S], w.ids["s1"])]
+    assert (stop.triggered, stop.primary, finished) == (False, None, {})
+
+
+def test_a_stopped_lane_re_applies_marks():
+    w = a_board()
+    agent = playing(w)
+    stop = StopSignal()
+
+    def between_the_subtasks() -> None:
+        s1_moved_back(w)
+        stop.trigger(OTHER_STORY)
+
+    with held_lane(w, clock=CallingClock(between_the_subtasks)) as lane, pytest.raises(LaneStopped) as caught:
+        lane.run(stop, {})
+
+    assert caught.value.outcome == outcome(w, "stopped", "s2", completed=["s1"], warnings=(s1_repaired(w),))
+    assert launched(w, agent) == phases("s1")
+    assert w.statuses()["s1"] == "done"
+    assert warning_events(lane) == [("mark_repaired", w.ids[S], w.ids["s1"])]
+    assert (stop.triggered, stop.primary) == (True, OTHER_STORY)
+
+
+def test_a_lane_with_nothing_missed_writes_nothing_and_warns_nothing():
+    w = a_board()
+    playing(w)
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        lane.run(StopSignal(), finished)
+
+    assert finished[w.ids[S]].warnings == ()
+    assert lane.written() == [
+        *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "done"),
+    ]
+    assert warning_events(lane) == []
+    assert w.statuses() == {"M": "done", S: "done", "s1": "done", "s2": "done"}
+
+
+def test_a_story_with_nothing_left_runs_no_repair():
+    w = a_merged_board()
+    agent = playing(w)
+    records = w.app.ports.runs.records
+
+    with held_lane(w) as lane:
+        unlit(w, "update", w.ids["d1"], "--status", "in_progress")
+        records.record_story(a_story_run(w.ids[DONE_STORY], [a_subtask_run(w.ids["d1"], "done")]))
+        records.record_subtask(w.ids[DONE_STORY], a_subtask_run(w.ids["d1"], "done"))
+        answer = lane.run(StopSignal(), {}, DONE_STORY)
+
+    assert (answer, launched(w, agent)) == (lane.tip(DONE_STORY), [])
+    assert w.statuses()["d1"] == "in_progress"
+    assert warning_events(lane) == []
+
+
+def repair_refused(lane: HeldLane) -> str:
+    """The warning of a repair of the story `S` whose write the board's refused lock stopped."""
+    return f"could not repair the marks of story {lane.w.ids[S]}: BoardLockError: {lock_refusal()}"
+
+
+def test_a_repair_the_board_refuses_keeps_the_lane_done_with_a_warning():
+    w = a_board()
+    playing(w)
+    stop = StopSignal()
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w, clock=CallingClock(partial(board_lock_refused, w))) as lane:
+        tip = lane.run(stop, finished)
+
+    assert tip == lane.tip(S)
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"], warnings=(
+        not_posted(lane, "s1", "done"), not_marked("mark_in_progress"), not_marked("mark_done"),
+        not_posted(lane, "s2", "done"), repair_refused(lane),
+    ))}
+    assert lane.stored() == {S: "done", "s1": "done", "s2": "done"}
+    assert w.statuses()["s2"] == "todo"
+    assert warning_events(lane) == []
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_resumed_lane_re_applies_the_mark_of_a_subtask_an_earlier_run_finished():
+    w = a_board()
+    run_id = killed_at(w, launch_at("s2", "explore"))
+    agent = playing(w)
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w, resume=run_id) as lane:
+        s1_moved_back(w)
+        lane.run(StopSignal(), finished)
+
+    assert launched(w, agent) == phases("s2")
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s2"], warnings=(s1_repaired(w),))}
+    assert w.statuses()["s1"] == "done"
+    assert warning_events(lane) == [("mark_repaired", w.ids[S], w.ids["s1"])]
+
+
+def test_a_story_row_failing_after_the_repair_runs_no_second_repair():
+    w = a_board()
+    playing(w)
+
+    with held_lane(w, clock=CallingClock(partial(board_lock_refused, w))) as lane:
+        refusing("UPDATE ON stories WHEN NEW.status = 'done'")(w)
+        with pytest.raises(LaneEscalated) as caught:
+            lane.run(StopSignal(), {})
+
+    assert caught.value.outcome.detail == "IntegrityError: the store is gone"
+    assert caught.value.outcome.warnings == (
+        not_posted(lane, "s1", "done"), not_marked("mark_in_progress"), not_marked("mark_done"),
+        not_posted(lane, "s2", "done"), repair_refused(lane),
+    )

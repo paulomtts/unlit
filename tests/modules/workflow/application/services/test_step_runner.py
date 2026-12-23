@@ -10,15 +10,22 @@ from pathlib import Path
 
 import pytest
 
+from tests.fakes.edges import DATA, wired_app
 from tests.fakes.fake_clock import FakeClock
+from tests.fakes.fake_command_runner import FakeCommandRunner
+from tests.fakes.fake_sleeper import FakeSleeper
+from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
 from tests.modules.workflow.application.wired import WT, Wired, running, wired
+from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.gates import verification_passed_gate
+from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.domain.command_result import CommandResult
-from unlit.modules.workflow.domain.errors import EngineError, JournalBusy, WalkCancelled
+from unlit.modules.workflow.domain.errors import EngineError, JournalBusy, SlotWaitInterrupted, WalkCancelled
 from unlit.modules.workflow.domain.journal import PhaseRecord
 from unlit.modules.workflow.domain.phases import Step
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
@@ -67,8 +74,9 @@ def stack() -> Iterator[ExitStack]:
         yield held
 
 
-def a_rig(stack, *, run=True, folders=(), files=None, cancelled=None, commands=()):
-    w = wired(now=FIXED, folders=[WT], commands=commands)
+def a_rig(stack, *, run=True, folders=(), files=None, cancelled=None, commands=(), governed=None, stop=None,
+          gates_max=None, sleeper=None, gate_nice=None):
+    w = wired(now=FIXED, folders=[WT], commands=commands, governed=governed, sleeper=sleeper)
     place = stack.enter_context(running(w, RUN_ID))
     for each in folders:
         (place.folder / each).mkdir(parents=True)
@@ -79,7 +87,9 @@ def a_rig(stack, *, run=True, folders=(), files=None, cancelled=None, commands=(
     clock = FakeClock(FIXED)
     runner = StepRunnerService(journal=ports.journal, attempts=AttemptService(ports.dispatch_files),
                                gates=GateEvaluationService(), clock=clock,
-                               settings=StepSettings(STORY_ID, SUBTASK, place if run else None), cancelled=cancelled)
+                               settings=StepSettings(STORY_ID, SUBTASK, place if run else None, gates_max, gate_nice),
+                               slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper),
+                               cancelled=cancelled, stop=stop)
     return Rig(runner, w, clock, place)
 
 
@@ -113,7 +123,7 @@ def subtask_row(status):
 
 
 def verify_step(rig):
-    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs)
+    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs, rig.w.app.ports.workflow.journal)
     return Step("verify", suite.run_suite, gates=(verification_passed_gate,))
 
 
@@ -131,6 +141,56 @@ def run_id_step(seen):
         return {}
 
     return run_id_step
+
+
+GATE_SLOTS = DATA / "unlit" / "governor" / "slots" / "gate"
+WITHHELD = "waiting for a gate slot: 1 running, limit 1 (limit)"
+GREEN = [(["uv"], CommandResult(0, "1 passed\n", ""))]
+SUITE = {"commands": ["uv run pytest"], "worktree": str(WT)}
+
+
+class CountingSleeper(FakeSleeper):
+    """A sleeper that notes, at each pause, how many calls `commands` had received; the test sets `clock` and
+    `commands` once the rig is built."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.commands = FakeCommandRunner()
+        self.ran: list[int] = []
+
+    def sleep(self, seconds: float) -> None:
+        super().sleep(seconds)
+        self.ran.append(len(self.commands.calls))
+
+
+def heavy_verify_step(rig):
+    suite = VerifyService(rig.w.fakes.commands, rig.w.app.ports.workflow.logs, rig.w.app.ports.workflow.journal)
+    return Step("verify", suite.run_suite, gates=(verification_passed_gate,), heavy=True)
+
+
+def gate_held_elsewhere(rig):
+    """A second governed app over the rig's fakes (another controller on the same machine) holding one gate slot, and
+    the hold it was granted."""
+    other = wired_app(rig.w.fakes, governed=True)
+    answer = other.ports.workflow.slots.claim("gate", None)
+    assert answer.hold is not None
+    return other, answer.hold
+
+
+def gates_free(rig) -> bool:
+    """Whether a gate claim through the rig's own app is granted now; a granted slot is given back at once."""
+    slots = rig.w.app.ports.workflow.slots
+    answer = slots.claim("gate", None)
+    if answer.hold is None:
+        return False
+    slots.release(answer.hold)
+    return True
+
+
+def asked() -> StopSignal:
+    stop = StopSignal()
+    stop.trigger(STORY_ID)
+    return stop
 
 
 def test_a_clean_step_is_recorded_started_then_done(stack):
@@ -597,3 +657,162 @@ def raising_when(result):
 def test_only_a_gate_verdict_marks_a_gate_failure(stack, phase, files, ok):
     outcome = a_rig(stack, files=files).runner.run(phase, {})
     assert (outcome.ok, outcome.gate_failed) == (ok, False)
+
+
+def test_a_heavy_step_takes_a_gate_slot_and_gives_it_back(stack):
+    rig = a_rig(stack, governed=fixed(2, 1), commands=GREEN, stop=asked())
+
+    outcome = rig.runner.run(heavy_verify_step(rig), SUITE)
+
+    assert (outcome.ok, (GATE_SLOTS / "1.lock").exists(), gates_free(rig)) == (True, True, True)
+    assert (phase_rows(rig), rig.w.fakes.sleeper.sleeps) == ([("verify", "started", None), ("verify", "done", None)], [])
+
+
+def test_a_light_step_takes_none(stack):
+    rig = a_rig(stack, governed=fixed(2, 1), commands=GREEN)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, GATE_SLOTS.exists()) == (True, False)
+
+
+def test_a_withheld_suite_waits_and_the_phase_says_so(stack):
+    sleeper = CountingSleeper()
+    rig = a_rig(stack, governed=adaptive(), commands=GREEN, sleeper=sleeper)
+    sleeper.clock, sleeper.commands = rig.w.fakes.clock, rig.w.fakes.commands
+    other, hold = gate_held_elsewhere(rig)
+
+    outcome = rig.runner.run(heavy_verify_step(rig), SUITE)
+
+    other.ports.workflow.slots.release(hold)
+    assert outcome.ok is True
+    assert phase_rows(rig) == [
+        ("verify", "started", None), ("verify", "started", WITHHELD), ("verify", "started", None), ("verify", "done", None)]
+    assert [record.started_at for record in phase_records(rig)] == [FIXED] * 4
+    assert (sleeper.sleeps, sleeper.ran, len(rig.w.fakes.commands.calls)) == ([5.0] * 9, [0] * 9, 1)
+
+
+@pytest.mark.parametrize("config, gates_max, elsewhere, detail", [
+    pytest.param(fixed(1, 1), None, True, WITHHELD, id="the machine's limit"),
+    pytest.param(fixed(2, 2), 1, False, "waiting for a gate slot: 1 running, limit 2 (project ceiling)",
+                 id="the step runner's gates_max"),
+])
+def test_a_stop_during_the_wait_records_the_interruption_and_raises(stack, config, gates_max, elsewhere, detail):
+    rig = a_rig(stack, governed=config, commands=GREEN, stop=asked(), gates_max=gates_max)
+    holder = wired_app(rig.w.fakes, governed=True) if elsewhere else rig.w.app
+    hold = holder.ports.workflow.slots.claim("gate", None).hold
+    assert hold is not None
+
+    with pytest.raises(SlotWaitInterrupted) as raised:
+        rig.runner.run(heavy_verify_step(rig), SUITE)
+
+    holder.ports.workflow.slots.release(hold)
+    assert (raised.value.phase, rig.w.fakes.commands.calls, rig.w.fakes.sleeper.sleeps) == ("verify", [], [])
+    assert phase_rows(rig) == [
+        ("verify", "started", None), ("verify", "started", detail), ("verify", "started", SLOT_INTERRUPTED_DETAIL)]
+
+
+def test_a_cancel_during_the_wait_raises_and_records_nothing_more(stack):
+    answers = iter([False])
+    rig = a_rig(stack, governed=fixed(2, 1), commands=GREEN, cancelled=lambda: next(answers, True))
+    other, hold = gate_held_elsewhere(rig)
+
+    with pytest.raises(WalkCancelled):
+        rig.runner.run(heavy_verify_step(rig), SUITE)
+
+    other.ports.workflow.slots.release(hold)
+    assert (phase_rows(rig), rig.w.fakes.commands.calls, rig.w.fakes.sleeper.sleeps) == ([("verify", "started", None)], [], [])
+
+
+def test_a_heavy_step_that_raises_gives_its_slot_back_and_is_recorded_failed(stack):
+    rig = a_rig(stack, governed=fixed(2, 1))
+
+    outcome = rig.runner.run(Step("verify", raising_step, heavy=True), {})
+
+    assert (outcome.ok, outcome.detail, (GATE_SLOTS / "1.lock").exists(), gates_free(rig)) == (
+        False, "RuntimeError: boom", True, True)
+    assert phase_rows(rig) == [("verify", "started", None), ("verify", "failed", "RuntimeError: boom")]
+
+
+def test_a_heavy_step_whose_claim_cannot_be_decided_fails_unrun(stack):
+    called = []
+    rig = a_rig(stack, governed=BROKEN)
+
+    outcome = rig.runner.run(Step("verify", lambda: called.append(1) or {}, heavy=True), {})
+
+    assert (outcome.ok, outcome.detail.startswith("SlotsRefused: "), "gates_max" in outcome.detail, called) == (
+        False, True, True, [])
+    assert phase_rows(rig)[-1][:2] == ("verify", "failed")
+
+
+NICE_MACHINE = fixed(2, 1) + "gate_nice = 7\n"
+
+
+def nice_step(seen):
+    def nice_step(nice=0):
+        seen.append(nice)
+        return {}
+
+    return nice_step
+
+
+def test_a_suite_step_gets_the_repositorys_niceness(stack):
+    rig = a_rig(stack, commands=GREEN, gate_nice=10)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [10])
+
+
+def test_a_suite_step_with_no_niceness_runs_at_its_default(stack):
+    rig = a_rig(stack, commands=GREEN)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [0])
+
+
+def test_a_suite_step_with_no_repository_value_gets_the_machines_niceness(stack):
+    rig = a_rig(stack, commands=GREEN, governed=NICE_MACHINE)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [7])
+
+
+@pytest.mark.parametrize("gate_nice", [15, 0])
+def test_the_repositorys_niceness_wins_over_the_machines(stack, gate_nice):
+    rig = a_rig(stack, commands=GREEN, governed=NICE_MACHINE, gate_nice=gate_nice)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [gate_nice])
+
+
+def test_a_broken_machine_file_runs_the_suite_at_its_default_niceness(stack):
+    rig = a_rig(stack, commands=GREEN, governed=BROKEN)
+
+    outcome = rig.runner.run(verify_step(rig), SUITE)
+
+    assert (outcome.ok, rig.w.fakes.commands.niceness) == (True, [0])
+
+
+@pytest.mark.parametrize("gate_nice, seen", [
+    pytest.param(10, [10], id="the engine's value"),
+    pytest.param(None, [0], id="no value leaves the step's default"),
+])
+def test_the_engines_niceness_wins_over_args_and_the_table(stack, gate_nice, seen):
+    found = []
+    outcome = a_rig(stack, gate_nice=gate_nice).runner.run(Step("verify", nice_step(found), args={"nice": 3}), {"nice": 4})
+    assert (outcome.ok, found) == (True, seen)
+
+
+def test_a_step_that_does_not_declare_nice_is_called_without_it(stack):
+    seen = []
+
+    def step(**kwargs):
+        seen.append(kwargs)
+        return {}
+
+    outcome = a_rig(stack, governed=NICE_MACHINE, gate_nice=15).runner.run(Step("verify", step), {"nice": 3})
+    assert (outcome.ok, seen) == (True, [{}])

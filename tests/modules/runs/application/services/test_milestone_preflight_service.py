@@ -14,10 +14,13 @@ from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
     Wired,
+    a_tip,
     added,
+    ancestry,
     blocked_into_a_cycle,
     events,
     git,
+    origin_probe,
     wired,
 )
 from unlit.modules.runs.application.logic.card_status import is_finished
@@ -264,11 +267,12 @@ def test_a_fresh_run_refreshes_git_once_after_every_refusal_then_builds_its_reco
         REPO, None, milestone, mint_run_id(milestone, NOW),
         Run(
             id=mint_run_id(milestone, NOW), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX,
-            status="started", started_at=NOW, config=RunConfig(max_concurrent_stories=1), milestone_id=milestone,
+            status="started", started_at=NOW, config=RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1), milestone_id=milestone,
         ),
         ("main", PREFIX, 1),
         [
-            f"card:{milestone}", f"card:{w.ids['Story 1 subtask 1']}", f"card:{w.ids['Story 1 subtask 2']}",
+            f"card:{milestone}", f"card:{w.ids['Story 1']}", f"card:{w.ids['Story 1 subtask 1']}",
+            f"card:{w.ids['Story 1 subtask 2']}",
             f"branch:{INTEGRATE}",
         ],
     )
@@ -281,8 +285,8 @@ def test_a_fresh_run_records_the_suite_and_the_opt_out():
     default = fresh(w)
 
     assert (pre.run_record.config, default.run_record.config) == (
-        RunConfig(max_concurrent_stories=1, verify=["x"], allow_no_verification=True),
-        RunConfig(max_concurrent_stories=1),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, verify=["x"], allow_no_verification=True),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1),
     )
 
 
@@ -294,9 +298,9 @@ def test_a_fresh_run_records_the_launcher_and_its_warning():
     default = fresh(w)
 
     assert (fallback.run_record.config, isolated.run_record.config, default.run_record.config) == (
-        RunConfig(max_concurrent_stories=1, launcher="direct", isolation_warning=FALLBACK_WARNING),
-        RunConfig(max_concurrent_stories=1, launcher="bwrap"),
-        RunConfig(max_concurrent_stories=1),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, launcher="direct", isolation_warning=FALLBACK_WARNING),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1, launcher="bwrap"),
+        RunConfig(max_limit_wait_hours=0.0, max_concurrent_stories=1),
     )
 
 
@@ -320,6 +324,47 @@ def test_a_resume_keeps_the_recorded_limit_wait():
     pre = resumed(w, max_limit_wait_hours=6.0)
 
     assert pre.run_record.config.max_limit_wait_hours == 2.0
+
+
+def test_a_resume_with_a_new_bound_plans_with_it():
+    w = a_chained_milestone()
+    loaded = an_escalated_run(w, max_limit_wait_hours=0.0)
+
+    pre = accepted(w, partial(resumed, resumed_max_concurrent=4, resumed_max_limit_wait_hours=8.0))
+
+    assert (
+        pre.max_concurrent, pre.run_record.config.max_concurrent_stories, pre.run_record.config.max_limit_wait_hours,
+        pre.resumed, (loaded.config.max_concurrent_stories, loaded.config.max_limit_wait_hours),
+    ) == (4, 4, 8.0, loaded, (3, 0.0))
+
+
+def test_a_resumed_story_run_takes_a_new_limit_wait():
+    w = a_board(story(1))
+    an_escalated_run(w, story_id=w.ids["Story 1"])
+
+    pre = resumed(w, resumed_max_limit_wait_hours=8.0)
+
+    assert (pre.run_record.config, pre.max_concurrent) == (
+        RunConfig(max_concurrent_stories=3, story_id=w.ids["Story 1"], max_limit_wait_hours=8.0), 3,
+    )
+
+
+def test_a_resume_with_a_harness_override_and_a_new_bound_records_both():
+    w = a_chained_milestone()
+    loaded = an_escalated_run(w, harness_timeout=600.0)
+
+    pre = resumed(w, harness_override=(None, {"implement": 1200.0}), resumed_max_concurrent=5)
+
+    config = pre.run_record.config
+    assert (config.harness_timeout, config.harness_timeouts, config.max_concurrent_stories, pre.max_concurrent,
+            pre.resumed) == (None, {"implement": 1200.0}, 5, 5, loaded)
+
+
+def test_a_fresh_run_ignores_a_resume_s_bounds():
+    pre = fresh(a_chained_milestone(), max_concurrent=2, resumed_max_concurrent=4, resumed_max_limit_wait_hours=8.0)
+
+    assert (pre.max_concurrent, pre.run_record.config.max_concurrent_stories,
+            pre.run_record.config.max_limit_wait_hours) == (2, 2, 0.0)
 
 
 def test_a_fresh_run_records_its_checker():
@@ -408,6 +453,7 @@ def test_a_fresh_run_of_an_empty_milestone_plans_nothing_and_claims_the_mileston
 
 @pytest.mark.parametrize("claim", [
     pytest.param(f"card:<{MILESTONE_TITLE}>", id="a live claim on the milestone card"),
+    pytest.param("card:<Story 1>", id="a live claim on a story card"),
     pytest.param("card:<Story 1 subtask 2>", id="a live claim on a remaining subtask"),
     pytest.param(f"branch:{INTEGRATE}", id="a live claim on the integration branch"),
 ])
@@ -426,6 +472,33 @@ def test_a_live_claim_refuses_before_git_naming_its_holder(claim):
     )
 
 
+@pytest.mark.parametrize("act, story_run", [
+    pytest.param(fresh, None, id="a fresh run"),
+    pytest.param(resumed, False, id="a resumed milestone run"),
+    pytest.param(resumed, True, id="a resumed story run"),
+])
+def test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git(act, story_run):
+    w = a_board(story(1), [CardSeed(ELSEWHERE), *story(5, milestone=ELSEWHERE)], story(2, blocked_by=["Story 5"]))
+    if story_run is not None:
+        an_escalated_run(w, story_id=w.ids["Story 2"] if story_run else None)
+
+    error = refused(w, StoryBlockedError, act)
+
+    assert (error.story_id, error.blockers, str(error)) == (
+        w.ids["Story 2"], (w.ids["Story 5"],),
+        f'story "Story 2" ({w.ids["Story 2"]}) is blocked by "Story 5" ({w.ids["Story 5"]})'
+        " — they are in another milestone; run them first",
+    )
+
+
+def test_a_story_blocked_by_a_done_story_of_another_milestone_runs():
+    w = a_board(story(1), [CardSeed(ELSEWHERE), *story(5, status="done", milestone=ELSEWHERE)], story(2, blocked_by=["Story 5"]))
+
+    pre = refreshed(w)
+
+    assert wave_ids(pre.levels) == [[w.ids["Story 1"], w.ids["Story 2"]]]
+
+
 def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
     w = a_board(story(1, subtasks=2, first_status="done"))
     done = card_claim(w.ids["Story 1 subtask 1"])
@@ -434,7 +507,8 @@ def test_a_live_claim_on_a_done_subtask_does_not_refuse_a_fresh_run():
     pre = refreshed(w)
 
     assert (pre.keys, w.app.ports.runs.records.live_claim([done], excluding=None).run_id) == (
-        [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1 subtask 2"]), branch_claim(INTEGRATE)], OTHER_RUN,
+        [*(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1", "Story 1 subtask 2")), branch_claim(INTEGRATE)],
+        OTHER_RUN,
     )
 
 
@@ -637,7 +711,8 @@ def test_a_resumed_run_without_a_story_keeps_the_whole_milestone_plan():
     assert (edges(pre.plan), pre.keys, pre.run_record.config.story_id) == (
         [(w.ids["Story 1"], []), (w.ids["Story 2"], [])],
         [
-            *(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1 subtask 1", "Story 2 subtask 1")),
+            *(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1", "Story 2", "Story 1 subtask 1")),
+            card_claim(w.ids["Story 2 subtask 1"]),
             branch_claim(INTEGRATE),
         ],
         None,
@@ -650,11 +725,10 @@ def test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story():
         w.ids[title] for title in ("Story 1", "Story 2", "Story 2 subtask 1", "Story 2 subtask 2")
     )
     first, last = branch_of(w, "Story 2 subtask 1"), branch_of(w, "Story 2 subtask 2")
-    tip = branch_of(w, "Story 1 subtask 2")
-    git(REPO, "branch", tip, "main")
+    tip = a_tip(branch_of(w, "Story 1 subtask 2"))
     loaded = an_escalated_run(w, story_id=selected)
 
-    pre = accepted(w, ran=[lookup(tip)])
+    pre = accepted(w, ran=[lookup(tip), origin_probe(), ancestry(tip)])
 
     assert (
         edges(pre.plan), wave_ids(pre.levels), pre.levels[0][0].bases, pre.tips, pre.keys, pre.run_id, pre.resumed,
@@ -664,7 +738,7 @@ def test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story():
         [[selected]],
         {s1: tip, s2: first},
         [{"story": selected, "tip": last}],
-        [*(card_claim(each) for each in (w.ids[MILESTONE_TITLE], selected, s1, s2)), branch_claim(first), branch_claim(last)],
+        [*(card_claim(each) for each in (selected, s1, s2)), branch_claim(first), branch_claim(last)],
         RESUME_RUN_ID,
         loaded,
         selected,
@@ -717,14 +791,14 @@ def test_a_resumed_story_run_whose_blocker_was_reopened_is_refused_before_git():
     assert (error.story_id, error.blockers) == (w.ids["Story 2"], (w.ids["Story 1"],))
 
 
-def test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_cards():
+def test_a_resumed_story_run_whose_story_was_canceled_plans_nothing_and_claims_only_its_story_card():
     w = a_board(story(1, status="canceled"), story(2))
     an_escalated_run(w, story_id=w.ids["Story 1"])
 
     pre = accepted(w)
 
     assert (pre.plan, pre.levels, pre.tips, pre.keys) == (
-        Census(MILESTONE_TITLE, []), [], [], [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1"])],
+        Census(MILESTONE_TITLE, []), [], [], [card_claim(w.ids["Story 1"])],
     )
 
 
@@ -737,7 +811,7 @@ def test_a_resumed_story_run_judges_only_its_story():
     assert (edges(pre.plan), pre.keys) == (
         [(w.ids["Story 1"], [])],
         [
-            *(card_claim(w.ids[title]) for title in (MILESTONE_TITLE, "Story 1", "Story 1 subtask 1")),
+            *(card_claim(w.ids[title]) for title in ("Story 1", "Story 1 subtask 1")),
             branch_claim(branch_of(w, "Story 1 subtask 1")),
         ],
     )

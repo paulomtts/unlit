@@ -1,6 +1,6 @@
 # Seam map: the launcher's recorded cases
 
-Source: card `5b8bca8a`; the launcher's seam recording, `tests/scenario/recordings/seams/launcher.json`, made by `am`
+Source: card `5b8bca8a`; the launcher's seam recording, `tests/recordings/seams/launcher.json`, made by `am`
 at `74cc2a0` (format 1); design l. 193-199. The card names no `am` test file, so this page has no `am` test rows: one
 row per recorded case, in the recording's order.
 

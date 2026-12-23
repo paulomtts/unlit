@@ -225,7 +225,7 @@ def test_a_lane_that_finds_the_stop_fired_builds_nothing():
     pytest.param({"suite": RED}, (A, D), RED_BASE, CLEAN, id="a red suite"),
     pytest.param({"walker": False}, (A, B), NO_RESOLVER, CUT, id="a conflict with no resolver"),
 ])
-def test_a_failed_base_escalates_at_base_and_triggers_the_stop(given, tips, detail, left):
+def test_a_failed_base_escalates_at_base_and_leaves_the_stop_alone(given, tips, detail, left):
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
     with a_rig(**given) as rig:
@@ -239,7 +239,7 @@ def test_a_failed_base_escalates_at_base_and_triggers_the_stop(given, tips, deta
         cause = caught.value.__cause__
         assert isinstance(cause, BaseFailed)
         assert (cause.detail, cause.stopped) == (detail, False)
-        assert (stop.triggered, stop.primary) == (True, rig.j)
+        assert (stop.triggered, stop.primary) == (False, None)
         assert finished == {OTHER_STORY: OTHERS_OUTCOME}
         assert seen(rig) == left
 

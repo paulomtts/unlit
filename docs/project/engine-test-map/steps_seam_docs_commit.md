@@ -1,6 +1,6 @@
 # Seam map: the `docs_commit` cases of the steps' recording
 
-Source: cards `3429c885` and `9f7e3355`; the steps' seam recording, `tests/scenario/recordings/seams/steps.json`, made by `am` at
+Source: cards `3429c885` and `9f7e3355`; the steps' seam recording, `tests/recordings/seams/steps.json`, made by `am` at
 `74cc2a0` (format 1); its 60 cases whose `call` is `docs_commit`. The `am` tests behind them are mapped in
 [test_docs_commit.md](test_docs_commit.md).
 

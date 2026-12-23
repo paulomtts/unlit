@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from unlit.kernel.limits import LimitHit
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.harness.contract import (
     BuildCommand,
     BuildCommandResult,
@@ -37,6 +38,8 @@ ARGV = ("claude", "--model", "sonnet", "-p", f"Read {PROMPT}")
 HIT = LimitHit("session", None, "You've hit your session limit")
 BUILT = CommandBuilt(ARGV)
 EXITED = Launched(Outcome(argv=list(ARGV), exit_code=1, timed_out=False, duration=2.5, stdout_path=LOG), HIT)
+USED = ResourceUse(1.5, 2048, 2.5)
+MEASURED = Launched(Outcome(argv=list(ARGV), exit_code=1, timed_out=False, duration=2.5, stdout_path=LOG, usage=USED), HIT)
 TIMED_OUT = Launched(Outcome(argv=list(ARGV), exit_code=None, timed_out=True, duration=45.0, stdout_path=LOG), None)
 HANG_GUARD = 30.0
 
@@ -80,6 +83,12 @@ def test_launch(launched, then):
 
     assert (end, build, (launch.mode, launch.argv, launch.cwd, launch.timeout, launch.stdout_path)) == (
         then, BuildCommand("claude", "sonnet", PROMPT, RESULT, CWD), ("bwrap", ARGV, CWD, 45.0, LOG))
+
+
+def test_the_launchers_usage_reaches_the_process_end():
+    end = HarnessLauncher(Answering(launched=MEASURED)).launch(DISPATCH, mode="bwrap", stdout_path=LOG)
+
+    assert end == ProcessEnd(1, False, 2.5, HIT, ResourceUse(1.5, 2048, 2.5))
 
 
 @pytest.mark.parametrize("built, launched, kind, message, sent", [

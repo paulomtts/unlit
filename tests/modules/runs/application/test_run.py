@@ -14,7 +14,7 @@ import pytest
 
 from tests.fakes.edges import DATA, HERE, REPO, SANDBOX
 from tests.fakes.fake_command_runner import a_result
-from tests.fakes.scripted_agent import Answers
+from tests.fakes.scripted_agent import AgentLaunch, Answers, Garbles, Passes
 from tests.modules.runs.application.services.board_seeds import MILESTONE_TITLE, PREFIX, shape_refusal
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
@@ -134,10 +134,10 @@ def a_story(title: str, *, under: str = MILESTONE_TITLE, subtasks: int = 1, bloc
     ]
 
 
-def boarded(*seeds: CardSeed, now: datetime = NOW) -> Wired:
+def boarded(*seeds: CardSeed, now: datetime = NOW, directories: Sequence[str] = WORKTREES) -> Wired:
     """The program at `now` over `REPO` with the milestone `MILESTONE_TITLE` and then `seeds` on its board, each card
-    with its own short id, and the worktrees of `WORKTREES` held; `REPO` is located."""
-    w = wired(cards=[CardSeed(MILESTONE_TITLE), *seeds], uuids=SPREAD_UUIDS, directories=WORKTREES, now=now)
+    with its own short id, and the worktrees `directories` held (`WORKTREES` unless given); `REPO` is located."""
+    w = wired(cards=[CardSeed(MILESTONE_TITLE), *seeds], uuids=SPREAD_UUIDS, directories=directories, now=now)
     w.app.ports.runs.records.locate(REPO)
     return w
 
@@ -799,3 +799,60 @@ def test_a_story_dry_run_starts_no_event_loop():
         return w.runs.run(asked(STORY, dry_run=True))
 
     assert asyncio.run(inside_a_loop()) == RunPreviewed(STORY_PLAN)
+
+
+STORY_A, STORY_A_FIRST, STORY_B, STORY_C = (card(n) for n in (2, 3, 4, 6))
+"""The ids of the stories `A`, `B` and `C` of `a_stuck_story`, and of `A`'s one subtask."""
+STUCK_LANES = {
+    worktree(branch(3, "A subtask 1")): "A",
+    worktree(branch(5, "B subtask 1")): "B",
+    worktree(branch(7, "C subtask 1")): "C",
+    worktree(integration_branch(PREFIX)): "integrate",
+}
+"""Each worktree a run of `a_stuck_story`'s milestone cuts, with the story whose lane runs in it, or `integrate`."""
+STUCK = {"implement": [Garbles("not json"), Passes()]}
+"""The plays where the first `implement` launch garbles its result and every later launch passes; a garbled result
+escalates its subtask at once."""
+UP_TO_IMPLEMENT = TASK_PHASES[:TASK_PHASES.index("implement") + 1]
+"""The agent phases of the `task` workflow up to and including `implement`."""
+GARBLED_IMPLEMENT = (
+    f"{RUNS}/{WHOLE_RUN}/{STORY_A_FIRST}/implement.1/result.json is not valid JSON: Expecting value: line 1 column 1"
+    " (char 0)"
+)
+"""The detail of the escalation of `A subtask 1` at its first `implement`."""
+
+
+def a_stuck_story() -> Wired:
+    """`boarded` with the stories `A`, `B` and `C`, in that order, each of one subtask, `C` blocked by `A`, the
+    worktrees of `STUCK_LANES` held, and the agent playing `STUCK`."""
+    w = boarded(*a_story("A"), *a_story("B"), *a_story("C", blocked_by="A"), directories=list(STUCK_LANES))
+    w.agent.plays = dict(STUCK)
+    return w
+
+
+def lanes_of(launches: Sequence[AgentLaunch]) -> list[tuple[str, str]]:
+    """Each launch as `(story, phase)`, the story read from `STUCK_LANES` by the launch's `cwd`; an unknown `cwd` is
+    kept as its own text."""
+    return [(STUCK_LANES.get(str(launch.cwd), str(launch.cwd)), launch.phase) for launch in launches]
+
+
+def test_a_stuck_story_stops_alone_and_the_run_ends_when_nothing_can_start():
+    w = a_stuck_story()
+
+    answer = w.runs.run(asked(WHOLE))
+
+    run = recorded(w, WHOLE_RUN)
+    statuses = w.statuses()
+    assert (
+        answer, run.status, {story.card_id: story.status for story in run.stories},
+        {title: statuses[title] for title in ("A", "B", "C")}, lanes_of(w.agent.launches),
+    ) == (
+        RunReported({
+            "escalated": True, "run_id": WHOLE_RUN, "level": 0, "story": STORY_A, "subtask": STORY_A_FIRST,
+            "failed_phase": "implement", "detail": GARBLED_IMPLEMENT, "warnings": [],
+        }),
+        "escalated",
+        {STORY_A: "escalated", STORY_B: "done", STORY_C: "pending"},
+        {"A": "in_progress", "B": "done", "C": "blocked"},
+        [*(("A", phase) for phase in UP_TO_IMPLEMENT), *(("B", phase) for phase in TASK_PHASES)],
+    )

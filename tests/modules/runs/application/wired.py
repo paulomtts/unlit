@@ -41,6 +41,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
     IntegrationFactory,
     MilestoneEngineService,
@@ -123,6 +124,23 @@ def a_repository(
         _branch(name, (cut_from or {}).get(name, "main"), messages)
     git(REPO, "checkout", "-q", "main")
     return REPO
+
+
+def a_tip(name: str) -> str:
+    """The branch `name`, cut in `REPO` from `main` with one commit `main` does not hold, `REPO` left on `main`."""
+    _branch(name, "main", [f"tip {name}"])
+    git(REPO, "checkout", "-q", "main")
+    return name
+
+
+def origin_probe(base: str = "main") -> list[str]:
+    """The arguments of the `git` that asks whether `origin/<base>` resolves."""
+    return ["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"origin/{base}"]
+
+
+def ancestry(tip: str, base: str = "main") -> list[str]:
+    """The arguments of the `git` that asks whether the local branch `tip` is an ancestor of `base`."""
+    return ["-C", str(REPO), "merge-base", "--is-ancestor", f"refs/heads/{tip}", base]
 
 
 def _template() -> Path:
@@ -215,7 +233,7 @@ class Wired:
         bases = BasesService(ports.steps, ports.walker(run), ports.records)
         return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
-            StoryRecorderService, poster,
+            StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
         )
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
@@ -346,6 +364,7 @@ def wired(
     alive: Mapping[int, bool] | None = None,
     checkpoints: Sequence[RunCheckpoint] = (),
     initialized: bool = False,
+    governed: str | None = None,
 ) -> Wired:
     """The program over new edge fakes and real `git` in `repository` (`REPO`, made by `a_repository()` when missing,
     when none is given), with `cards` added to the board and `recorded` in the store.
@@ -359,7 +378,8 @@ def wired(
     they are written. The board is made in `repository` (`unlit init`) when `cards` has a seed or `initialized` is true,
     and left unmade otherwise. A seed naming no earlier seed, or a title used
     twice, raises `ValueError` before its CLI call; a CLI call that fails raises `AssertionError` with its output; a
-    store refusal propagates.
+    store refusal propagates. With `governed`, the resource governor is on, `governed` its machine file and its host
+    root an empty folder; it is off otherwise.
     """
     root = repository if repository is not None else REPO if REPO.exists() else a_repository()
     agent = ScriptedAgent(plays)
@@ -372,7 +392,11 @@ def wired(
         ids=FakeIdSource(*uuids),
         processes=FakeProcesses(HERE, {os.getpid(): True, **(alive or {})}),
     )
-    app = wired_app(fakes)
+    if governed is not None:
+        (SANDBOX / "host").mkdir(parents=True, exist_ok=True)
+        (SANDBOX / "config").mkdir(parents=True, exist_ok=True)
+        (SANDBOX / "config" / "config.toml").write_text(governed, encoding="utf-8")
+    app = wired_app(fakes, governed=governed is not None)
     ids = _seeded(app, root, cards, initialized)
     _recorded(app, root, recorded)
     _checkpointed(app, root, checkpoints, now)

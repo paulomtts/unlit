@@ -131,6 +131,7 @@ def test_a_node_whose_blocker_raised_never_runs():
         a_node("b", working(timeline, "b")),
         a_node("c", working(timeline, "c"), "a", "b"),
         a_node("e", working(timeline, "e"), "c"),
+        a_node("f", working(timeline, "f"), "e"),
     ]
 
     run = asyncio.run(GrafoGraphRunner().run(nodes))
@@ -140,7 +141,7 @@ def test_a_node_whose_blocker_raised_never_runs():
     assert run.errors[0] is error
 
 
-def test_after_an_error_no_node_that_has_not_started_starts():
+def test_after_an_error_a_node_that_does_not_depend_on_it_still_starts():
     timeline: list[tuple] = []
     b_started, a_raising = asyncio.Event(), asyncio.Event()
     error = RuntimeError("lane bug")
@@ -152,8 +153,76 @@ def test_after_an_error_no_node_that_has_not_started_starts():
 
     run = asyncio.run(GrafoGraphRunner().run(nodes))
 
+    assert starts(timeline) == ["a", "b", "d"]
+    assert run == GraphRun(frozenset({"b", "d"}), (error,))
+
+
+def answered_first(timeline: list[tuple], error: Exception) -> tuple:
+    b_answering = asyncio.Event()
+    return (
+        working(timeline, "a", b_answering.wait, raises=error),
+        working(timeline, "b", setting(b_answering)),
+    )
+
+
+def raised_first(timeline: list[tuple], error: Exception) -> tuple:
+    a_raising = asyncio.Event()
+    return (
+        working(timeline, "a", setting(a_raising), raises=error),
+        working(timeline, "b", a_raising.wait),
+    )
+
+
+@pytest.mark.parametrize("works", [
+    pytest.param(answered_first, id="answered_first"),
+    pytest.param(raised_first, id="raised_first"),
+])
+def test_a_node_with_one_failed_and_one_answered_blocker_never_runs(works):
+    timeline: list[tuple] = []
+    error = RuntimeError("lane bug")
+    a_work, b_work = works(timeline, error)
+    nodes = [a_node("a", a_work), a_node("b", b_work), a_node("c", working(timeline, "c"), "a", "b")]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
     assert starts(timeline) == ["a", "b"]
     assert run == GraphRun(frozenset({"b"}), (error,))
+
+
+def test_a_node_behind_a_failed_node_by_two_paths_never_runs():
+    timeline: list[tuple] = []
+    error = RuntimeError("lane bug")
+    nodes = [
+        a_node("a", working(timeline, "a", yielding(1), raises=error)),
+        a_node("b", working(timeline, "b"), "a"),
+        a_node("c", working(timeline, "c"), "a"),
+        a_node("d", working(timeline, "d"), "b", "c"),
+        a_node("r", working(timeline, "r")),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert starts(timeline) == ["a", "r"]
+    assert run == GraphRun(frozenset({"r"}), (error,))
+
+
+def test_two_failures_each_withhold_only_their_own_dependents():
+    timeline: list[tuple] = []
+    a_raising, b_raising = asyncio.Event(), asyncio.Event()
+    first, second = RuntimeError("a failed first"), RuntimeError("b failed second")
+    nodes = [
+        a_node("a", working(timeline, "a", setting(a_raising), raises=first)),
+        a_node("b", working(timeline, "b", a_raising.wait, setting(b_raising), raises=second)),
+        a_node("c", working(timeline, "c", b_raising.wait)),
+        a_node("x", working(timeline, "x"), "a"),
+        a_node("y", working(timeline, "y"), "b"),
+        a_node("d", working(timeline, "d"), "c"),
+    ]
+
+    run = asyncio.run(GrafoGraphRunner().run(nodes))
+
+    assert starts(timeline) == ["a", "b", "c", "d"]
+    assert run == GraphRun(frozenset({"c", "d"}), (first, second))
 
 
 def test_errors_keep_the_order_they_were_raised_in():

@@ -65,6 +65,10 @@ def test_the_integrate_resolver_detail_is_whole(end, whole):
     pytest.param(SuiteVerdict("failed", RED),
                  f"the integrated branch failed its final verification in /w/repo/.claude/worktrees/m7-integrate: {RED}",
                  id="failed names the worktree"),
+    pytest.param(SuiteVerdict("stopped", "waited"),
+                 "the final verification of the integrated branch in /w/repo/.claude/worktrees/m7-integrate was stopped"
+                 " before it ran: waited",
+                 id="stopped names the worktree"),
 ])
 def test_final_verification_failure(verdict, then):
     assert final_verification_failure(WT, verdict) == then

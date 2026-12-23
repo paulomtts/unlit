@@ -8,12 +8,12 @@ Answer = CommandResult | BaseException
 
 class FakeCommandRunner:
     """`CommandRunner` over scripted `answers`, each a `(when, answer)` pair, then `passing`, each a `when`: `run`
-    appends `(argv copy, cwd, env copy or None)` to `calls`, then answers with the first pair of `answers` whose every
-    `when` token is an element of `argv`, raising the answer when it is an exception; an answer that is a `list` is
-    played one element per call that pair answers, in order, its last element repeating once they run out. Else, by
-    the same rule, the first `when` of `passing` answers `CommandResult(0, "", "")`; no match raises `AssertionError`
-    naming the argv. `is_directory(path)` is `path in directories`; `resolves(program, cwd)` appends `(program, cwd)`
-    to `resolved` and is `program not in unresolvable`."""
+    appends `(argv copy, cwd, env copy or None)` to `calls` and its `nice` to `niceness`, then answers with the first
+    pair of `answers` whose every `when` token is an element of `argv`, raising the answer when it is an exception; an
+    answer that is a `list` is played one element per call that pair answers, in order, its last element repeating
+    once they run out. Else, by the same rule, the first `when` of `passing` answers `CommandResult(0, "", "")`; no
+    match raises `AssertionError` naming the argv. `is_directory(path)` is `path in directories`;
+    `resolves(program, cwd)` appends `(program, cwd)` to `resolved` and is `program not in unresolvable`."""
 
     def __init__(
         self,
@@ -28,6 +28,7 @@ class FakeCommandRunner:
         self.directories = set(directories)
         self.unresolvable = set(unresolvable)
         self.calls: list[tuple[list[str], str, dict[str, str] | None]] = []
+        self.niceness: list[int] = []
         self.resolved: list[tuple[str, str]] = []
         self._played: dict[int, int] = {}
 
@@ -38,8 +39,9 @@ class FakeCommandRunner:
         self.resolved.append((program, cwd))
         return program not in self.unresolvable
 
-    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None) -> CommandResult:
+    def run(self, argv: list[str], cwd: str, env: Mapping[str, str] | None, nice: int = 0) -> CommandResult:
         self.calls.append((list(argv), cwd, None if env is None else dict(env)))
+        self.niceness.append(nice)
         for index, (when, answer) in enumerate(self.answers):
             if all(token in argv for token in when):
                 chosen = self._turn(index, answer) if isinstance(answer, list) else answer

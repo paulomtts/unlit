@@ -226,7 +226,8 @@ class WorkflowCompiler:
 
             A gate failure with a loop left goes back to the step's `on_fail` with feedback; any other failure escalates,
             or warns when the step is best effort. The turn after a passing step that is in `fresh_loop_after` starts at
-            loop 0.
+            loop 0. A step whose slot wait a stop interrupted (`LimitWaitInterrupted`) queues the same turn again, with
+            the same loop, adding no warning and no context, so a stopped walk parks before it and a resume runs it.
             """
             deps = WorkflowCompiler._enter(phase)
             compiled = deps.compiled or own["compiled"]
@@ -235,7 +236,11 @@ class WorkflowCompiler:
             deps.take_adoption(phase, loop)
             p = deps.workflow.phase(phase)
             table = PoolCodec.binding_table(pool, ContextQueue(limit=1), phase)
-            outcome = await ThreadBridge.call_step(deps.steps.run, {"phase": p, "table": table})
+            try:
+                outcome = await ThreadBridge.call_step(deps.steps.run, {"phase": p, "table": table})
+            except LimitWaitInterrupted:
+                yield compiled.turn_for(phase, loop, deps.turn_allowance)
+                return
             deps.warnings.extend(outcome.warnings)
             next_loop = loop
             if not outcome.ok:

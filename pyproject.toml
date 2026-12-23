@@ -29,7 +29,7 @@ dev = ["pytest", "pytest-xdist", "ruff", "xarch @ git+https://github.com/paulomt
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-norecursedirs = ["scenario", "soak"]
+norecursedirs = ["soak"]
 
 [tool.xarch]
 profile = "architecture/unlit/unlit.yaml"

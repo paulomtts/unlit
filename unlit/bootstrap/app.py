@@ -13,9 +13,11 @@ from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
     BoardPorts,
     HarnessPorts,
+    PlanningPorts,
     Ports,
     ProfilePorts,
     ProjectsPorts,
+    ResourcesPorts,
     RunsPorts,
     RunstorePorts,
     WorkflowPorts,
@@ -36,6 +38,7 @@ from unlit.cli.commands import events as events_commands
 from unlit.cli.commands import issues as issues_commands
 from unlit.cli.commands import logs as logs_commands
 from unlit.cli.commands import pause as pause_commands
+from unlit.cli.commands import plan as plan_commands
 from unlit.cli.commands import profile as profile_commands
 from unlit.cli.commands import projects as projects_commands
 from unlit.cli.commands import prompt as prompt_commands
@@ -49,6 +52,7 @@ from unlit.cli.commands import status as status_commands
 from unlit.cli.commands import tags as tags_commands
 from unlit.cli.commands import watch as watch_commands
 from unlit.cli.commands import workflow as workflow_commands
+from unlit.infra.file_lock import FlockFiles
 from unlit.infra.files import LocalFiles
 from unlit.infra.sql.client import SqliteClient
 from unlit.kernel.identifiers import IdSource
@@ -87,6 +91,11 @@ from unlit.modules.harness.application.services.launch_service import LaunchServ
 from unlit.modules.harness.application.services.limit_service import LimitService
 from unlit.modules.harness.application.services.lock_service import LockService
 from unlit.modules.harness.application.services.reexec_neutral_service import ReexecNeutralService
+from unlit.modules.planning.adapters.board_plan_board import BoardPlanBoard
+from unlit.modules.planning.adapters.local_proposal_files import LocalProposalFiles
+from unlit.modules.planning.application.controller import PlanningController
+from unlit.modules.planning.application.services.apply_service import ApplyService
+from unlit.modules.planning.application.services.check_service import CheckService as PlanningCheckService
 from unlit.modules.profile.adapters.toml_profile_file import TomlProfileFile
 from unlit.modules.profile.application.controller import ProfileController
 from unlit.modules.profile.application.services.profile_service import ProfileService
@@ -95,6 +104,16 @@ from unlit.modules.projects.adapters.local_data_folder import LocalDataFolder
 from unlit.modules.projects.adapters.local_document_backups import LocalDocumentBackups
 from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
+from unlit.modules.resources.adapters.flock_sample_ring import FlockSampleRing
+from unlit.modules.resources.adapters.flock_slot_files import FlockSlotFiles
+from unlit.modules.resources.adapters.folder_host_reader import FolderHostReader
+from unlit.modules.resources.adapters.runstore_step_costs import RunstoreStepCosts
+from unlit.modules.resources.adapters.toml_machine_file import TomlMachineFile
+from unlit.modules.resources.application.controller import ResourcesController
+from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RECORDS
+from unlit.modules.resources.application.services.governor_service import GovernorService
+from unlit.modules.resources.application.services.machine_service import MachineService
+from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.application.controller import RunsController
@@ -114,6 +133,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
@@ -149,6 +169,7 @@ from unlit.modules.runstore.adapters.db_run_reads import DbRunReads
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
+from unlit.modules.runstore.adapters.db_step_costs_reader import DbStepCostsReader
 from unlit.modules.runstore.adapters.db_watch_reader import DbWatchReader
 from unlit.modules.runstore.adapters.live_control import Lease, LiveControl
 from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFiles
@@ -169,6 +190,7 @@ from unlit.modules.runstore.application.services.logs_service import LogsService
 from unlit.modules.runstore.application.services.record_read_service import RecordReadService
 from unlit.modules.runstore.application.services.runs_service import RunsService
 from unlit.modules.runstore.application.services.status_service import StatusService
+from unlit.modules.runstore.application.services.step_costs_service import StepCostsService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
 from unlit.modules.runstore.domain.store_layout import StoreLayout
@@ -180,7 +202,9 @@ from unlit.modules.workflow.adapters.local_dispatch_files import LocalDispatchFi
 from unlit.modules.workflow.adapters.local_repo_doc_reader import LocalRepoDocReader
 from unlit.modules.workflow.adapters.local_suite_logs import LocalSuiteLogs
 from unlit.modules.workflow.adapters.packaged_role_files import PackagedRoleFiles
+from unlit.modules.workflow.adapters.profile_project_caps import ProfileProjectCaps
 from unlit.modules.workflow.adapters.pygents_engine import PygentsEngine
+from unlit.modules.workflow.adapters.resources_step_slots import ResourcesStepSlots
 from unlit.modules.workflow.adapters.runstore_journal import RunstoreJournal
 from unlit.modules.workflow.adapters.runstore_recorded_runs import RunstoreRecordedRuns
 from unlit.modules.workflow.adapters.temp_scratch import TempScratch
@@ -199,6 +223,7 @@ from unlit.modules.workflow.application.services.merge_gate_service import Merge
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.application.services.repository_git_service import RepositoryGitService
 from unlit.modules.workflow.application.services.rollup import RollupService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.stale_base_service import StaleBaseService
 from unlit.modules.workflow.application.services.step_runner import StepRunnerService
 from unlit.modules.workflow.application.services.suite_verdict_service import SuiteVerdictService
@@ -225,6 +250,8 @@ class App:
     workflow_board: BoardModuleBoard
     workflow: WorkflowController
     runs: RunsController
+    resources: ResourcesController
+    planning: PlanningController
     ports: Ports
     argv_warnings: tuple[str, ...] = ()
 
@@ -247,10 +274,15 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
     profile_ports, profile = _profile(files=files)
     projects_ports, projects = _projects(settings=settings, files=files, clock=clock, ids=ids, store=store)
     board_ports, board = _board(settings=settings, files=files, clock=clock, ids=ids, store=store, projects=projects)
+    planning_ports, planning = _planning(files=files, board=board)
     runstore_ports, runstore, run_store = _runstore(settings=settings, files=files, edges=edges, version=version)
     harness_ports, harness = _harness(files=files, edges=edges, runstore=runstore, data_dir=settings.data_dir)
     workflow_board = BoardModuleBoard(board, harness, files)
-    workflow_ports, workflow = _workflow(files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board)
+    resources_ports, resources = _resources(settings=settings, files=files, runstore=runstore, clock=clock)
+    workflow_ports, workflow = _workflow(
+        files=files, edges=edges, harness=harness, runstore=runstore, board=workflow_board, resources=resources,
+        profile=profile,
+    )
     runs_ports, runs = _runs(
         settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
         profile=profile,
@@ -271,6 +303,8 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         workflow_board=workflow_board,
         workflow=workflow,
         runs=runs,
+        resources=resources,
+        planning=planning,
         ports=Ports(
             profile=profile_ports,
             projects=projects_ports,
@@ -279,6 +313,8 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
             harness=harness_ports,
             workflow=workflow_ports,
             runs=runs_ports,
+            resources=resources_ports,
+            planning=planning_ports,
         ),
     )
 
@@ -309,6 +345,26 @@ def _projects(
     )
 
     return ports, ProjectsController(project_service)
+
+
+def _resources(
+    *, settings: Settings, files: LocalFiles, runstore: RunstoreController, clock: Clock
+) -> tuple[ResourcesPorts, ResourcesController]:
+    ports = ResourcesPorts(
+        reader=FolderHostReader(files, settings.host_root),
+        machine_file=TomlMachineFile(files, settings.config_dir),
+        step_costs=RunstoreStepCosts(runstore),
+        slots=FlockSlotFiles(settings.data_dir / "governor" / "slots", FlockFiles()),
+    )
+
+    machine_service = MachineService(
+        ports.reader, ports.machine_file, settings.resources, str(settings.temp_dir), ports.step_costs
+    )
+    ring = partial(FlockSampleRing, settings.data_dir / "governor" / "samples.ring", FlockFiles(), RING_RECORDS * RECORD.size)
+    sampler = SamplerService(ring, machine_service, ports.slots, clock)
+    governor_service = GovernorService(machine_service, ports.slots, sampler, clock, governed=settings.resources)
+
+    return ports, ResourcesController(machine_service, governor_service)
 
 
 def _board(
@@ -416,6 +472,15 @@ def _board(
     )
 
 
+def _planning(*, files: LocalFiles, board: BoardController) -> tuple[PlanningPorts, PlanningController]:
+    ports = PlanningPorts(files=LocalProposalFiles(files), board=BoardPlanBoard(board))
+
+    checks = PlanningCheckService(ports.files)
+    applies = ApplyService(checks, ports.board)
+
+    return ports, PlanningController(checks, applies)
+
+
 def _runstore(
     *, settings: Settings, files: LocalFiles, edges: Edges, version: str
 ) -> tuple[RunstorePorts, RunstoreController, SqliteClient]:
@@ -501,6 +566,7 @@ def _runstore(
         ),
         store_folders=LocalRunTree(layout, files),
         journal=holds,
+        step_costs_reader=DbStepCostsReader(database=database),
     )
 
     status_service = StatusService(
@@ -559,6 +625,7 @@ def _runstore(
             control=control_service,
             holds=HoldService(ports.holds, ports.folders),
             reads=RecordReadService(reader=ports.reads, folders=ports.folders, clock=clock, processes=processes),
+            step_costs=StepCostsService(ports.step_costs_reader),
         ),
         run_store,
     )
@@ -593,7 +660,14 @@ def _harness(
 
 
 def _workflow(
-    *, files: LocalFiles, edges: Edges, harness: HarnessController, runstore: RunstoreController, board: BoardModuleBoard
+    *,
+    files: LocalFiles,
+    edges: Edges,
+    harness: HarnessController,
+    runstore: RunstoreController,
+    board: BoardModuleBoard,
+    resources: ResourcesController,
+    profile: ProfileController,
 ) -> tuple[WorkflowPorts, WorkflowController]:
     clock = edges.clock
     git = edges.git
@@ -610,13 +684,16 @@ def _workflow(
         repo_docs=LocalRepoDocReader(files),
         scratch=TempScratch(),
         engine=PygentsEngine(),
+        slots=ResourcesStepSlots(resources),
+        caps=ProfileProjectCaps(profile),
     )
 
     attempts = AttemptService(ports.dispatch_files)
     gates = GateEvaluationService()
     sleeper = edges.sleeper
+    slot_wait = SlotWaitService(ports.slots, ports.journal, sleeper)
     runner = edges.commands
-    verify = VerifyService(runner, ports.logs)
+    verify = VerifyService(runner, ports.logs, ports.journal)
     checks = CheckService(runner, ports.logs, ports.files, git)
     worktree = WorktreeService(git, ports.files, ports.lock, StaleBaseService(git, ports.lock))
     merge_gate = MergeGateService(git, ports.files)
@@ -635,16 +712,17 @@ def _workflow(
     def agent_runner(settings: RunnerSettings, stop: StopSignal) -> AgentRunnerService:
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
-            settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, cancelled=ThreadBridge.cancelled,
+            settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, notices=ports.journal,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
         return CheckpointService(journal=ports.journal, attempts=attempts, wall_clock=clock, run=run, recorded=ports.recorded)
 
-    def steps(settings: StepSettings) -> StepRunnerService:
+    def steps(settings: StepSettings, stop: StopSignal | None) -> StepRunnerService:
         return StepRunnerService(
             journal=ports.journal, attempts=attempts, gates=gates, clock=clock, settings=settings,
-            cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, cancelled=ThreadBridge.cancelled, stop=stop,
         )
 
     walk = WalkService(
@@ -657,6 +735,7 @@ def _workflow(
         checkpoints=checkpoints,
         steps=steps,
         clock=clock,
+        project_caps=ports.caps,
     )
     return ports, WorkflowController(
         walk,
@@ -664,7 +743,7 @@ def _workflow(
         integrate=IntegrateService(git, worktree),
         merge_gate=merge_gate,
         repository=RepositoryGitService(git, ports.lock),
-        suite=SuiteVerdictService(verify),
+        suite=SuiteVerdictService(verify, slot_wait, ports.caps),
         checks=checks,
         rollup=rollup,
         workflows=declared,
@@ -713,7 +792,7 @@ def _runs(
         bases = BasesService(ports.steps, ports.walker(run), ports.records)
         lane = LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), drivers(run),
-            StoryRecorderService, poster,
+            StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
         )
         return SuperviseService(ports.graph, lane)
 
@@ -764,6 +843,7 @@ def _cli() -> Typer:
     root.register(cli)
     cli.add_typer(profile_commands.app, name="profile")
     cli.add_typer(workflow_commands.app, name="workflow")
+    cli.add_typer(plan_commands.app, name="plan")
     prompt_commands.register(cli)
     projects_commands.register(cli)
     board_commands.register(cli)
