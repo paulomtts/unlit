@@ -58,3 +58,9 @@ def test_a_story_without_subtasks_adds_no_key_but_keeps_the_chain():
                      subtask("a1", "a"), subtask("f1", "f"))
 
     assert critical_path(given) == ("a1", "f1")
+
+
+def test_a_tie_between_chains_keeps_the_one_ending_first_in_file_order():
+    given = proposal(milestone(), story("q"), story("p"), subtask("p1", "p"), subtask("q1", "q"))
+
+    assert critical_path(given) == ("q1",)
