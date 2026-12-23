@@ -7,3 +7,11 @@ class ProposalMalformed(Exception):
     def __init__(self, problems: tuple[ProposalProblem, ...]) -> None:
         super().__init__(problems)
         self.problems = problems
+
+
+class ProposalUnreadable(Exception):
+    """A proposal file cannot be read as text; `reason` names the cause and is never empty."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
