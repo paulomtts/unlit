@@ -60,6 +60,7 @@ def test_text_that_is_not_json_is_one_problem_at_the_root(given, message):
     pytest.param("3", id="number"),
     pytest.param("null", id="null"),
     pytest.param('"x"', id="string"),
+    pytest.param("true", id="boolean"),
 ])
 def test_a_document_that_is_no_object_is_refused(given):
     with pytest.raises(ProposalMalformed) as raised:
@@ -102,6 +103,7 @@ def test_a_key_or_slug_of_the_wrong_form_is_reported(keys, value, path):
 
 @pytest.mark.parametrize("keys, value, path, message", [
     pytest.param(("slug",), 3, "slug", "must be a string", id="slug-a-number"),
+    pytest.param(("spec",), 3, "spec", "must be a string", id="spec-a-number"),
     pytest.param(("requirements",), "V1", "requirements", "must be a list", id="requirements-a-string"),
     pytest.param(("requirements", 1), 2, "requirements[1]", "must be a string", id="requirement-a-number"),
     pytest.param(("cards",), {}, "cards", "must be a list", id="cards-an-object"),
@@ -109,6 +111,10 @@ def test_a_key_or_slug_of_the_wrong_form_is_reported(keys, value, path):
     pytest.param(("cards", 0, "parent"), 3, "cards[0].parent", "must be a string or null", id="parent-a-number"),
     pytest.param(("cards", 1, "blocked_by", 0), 1, "cards[1].blocked_by[0]", "must be a string",
                  id="blocker-a-number"),
+    pytest.param(("cards", 0, "description"), None, "cards[0].description", "must be a string",
+                 id="description-null"),
+    pytest.param(("cards", 2, "files", 0), 1, "cards[2].files[0]", "must be a string", id="file-a-number"),
+    pytest.param(("cards", 2, "spec_refs"), "3.1", "cards[2].spec_refs", "must be a list", id="spec-refs-a-string"),
     pytest.param(("cards", 2, "files"), "a.py", "cards[2].files", "must be a list", id="files-a-string"),
     pytest.param(("cards", 2, "est_lines"), 1.5, "cards[2].est_lines", "must be an integer", id="est-lines-a-float"),
     pytest.param(("cards", 2, "est_lines"), -1, "cards[2].est_lines", "must not be negative",
