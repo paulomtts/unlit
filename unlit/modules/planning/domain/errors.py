@@ -24,3 +24,11 @@ class ProposalRejected(Exception):
     def __init__(self, verdict: Verdict) -> None:
         super().__init__(verdict)
         self.verdict = verdict
+
+
+class PlanBoardRefused(Exception):
+    """The board would not answer; `message` is the board's reason and is never empty."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
