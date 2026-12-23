@@ -2,6 +2,7 @@ from pathlib import Path
 
 from unlit.modules.workflow.application.logic.gates import verification_gate, verification_passed_gate
 from unlit.modules.workflow.application.ports.project_caps import ProjectCaps
+from unlit.modules.workflow.application.ports.stop_check import StopCheck
 from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.contract import SuiteFailed, SuiteMissing, SuiteVerified
@@ -17,7 +18,7 @@ class SuiteVerdictService:
         self._project_caps = project_caps
 
     def judge(
-        self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool
+        self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool, stop: StopCheck | None = None
     ) -> SuiteVerified | SuiteMissing | SuiteFailed:
         """The suite's verdict.
 
@@ -26,8 +27,10 @@ class SuiteVerdictService:
         `allow_no_verification`, else `SuiteVerified`. Otherwise the suite runs only while one `gate` slot is held,
         this process holding at most the `gates_max` of the profile of `worktree` (no project ceiling when it sets
         none or cannot be read; the profile is read once per worktree and process): while the slots are full it
-        claims again every `SLOT_POLL` seconds, never asking a stop and recording nothing for the wait; the slot is
-        given back when the suite ends, by an error too, before the verdict is computed. The commands run in
+        claims again every `SLOT_POLL` seconds, recording nothing for the wait and asking `stop` before each sleep:
+        once a stop was requested, `SlotWaitInterrupted` is raised with nothing run or slept and no slot held
+        (`stop=None` is never asked); the slot is given back when the suite ends, by an error too, before the verdict
+        is computed. The commands run in
         `worktree` in order, stopping at the first that fails: `SuiteVerified` when all pass, else `SuiteFailed` with
         the suite's detail. A `worktree` that is not an existing absolute folder, or malformed commands, raise
         `ValueError` before any command runs; a command that cannot start raises `VerifyError`. A claim the governor
@@ -43,7 +46,7 @@ class SuiteVerdictService:
             "gate",
             Seat(phase=None, card_id=None, story_id=None),
             ceiling=caps.gates_max,
-            stop=None,
+            stop=stop,
             waiting=lambda detail: None,
         ):
             suite = self._verify.run_suite(list(commands), worktree)

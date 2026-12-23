@@ -1059,7 +1059,8 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   only after the last one returned; a further Ctrl-C does not shorten that wait. A `kill -9` leaves a lease whose pid is
   dead, which a resume takes over.
 - **Not killed.** A git command and a verification command that runs outside a walk (a merged base's, Integrate's final
-  suite) run to their end, the latter for at most its timeout, and the run holds its lease until then.
+  suite) run to their end, the latter for at most its timeout once it holds its gate slot (the abort ends its wait for
+  the slot, nothing run), and the run holds its lease until then.
 - **Differs from.** No recording: no scenario interrupts a run. The `unlit` pins are
   `tests/modules/runs/application/services/test_supervise_service.py::test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads`,
   `::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread`,
@@ -1935,7 +1936,8 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   agents and 4 gates, and from a repository's `unlit.toml` `[resources]` keys (`agents_max`, `gates_max`), which can
   only lower them. A step waiting for a slot is recorded `started` with the detail `waiting for a <class> slot: <n>
   running, limit <limit> (<reason>)`, claims again every 5 s (`SLOT_POLL`), and a stop ends the wait and parks the
-  walk before that step. Each limit change is a `governor_limit` event on the run. `unlit status` of a live run gains
+  walk before that step. The base and integrated verifications run outside a walk and are given the run's stop: a stop
+  ends their wait with nothing run, parking the base build and escalating Integrate. Each limit change is a `governor_limit` event on the run. `unlit status` of a live run gains
   the key `resources`: the limits, the counts and the pressure. `UNLIT_RESOURCES=off` turns the governor off: every
   claim is granted and nothing is read or locked.
 - **Limits.** Only new starts are withheld: a running step is never killed or slowed. No fairness between waiting
@@ -1959,6 +1961,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/workflow/adapters/test_workflow_compiler.py::test_a_step_whose_slot_wait_was_interrupted_is_queued_again`,
   `tests/modules/workflow/application/test_walk_task.py::test_a_pause_while_verify_waits_for_a_slot_parks_before_verify_and_the_resume_runs_it`,
   `tests/modules/workflow/application/test_verify_suite.py::test_a_governed_suite_holds_a_gate_slot_and_gives_it_back`,
+  `::test_a_stop_while_the_slots_are_full_is_suite_stopped_with_nothing_run` (same file),
+  `tests/modules/runs/application/services/test_bases_service.py::test_a_stop_while_the_gate_slots_are_full_parks_the_base`,
+  `tests/modules/runs/application/services/test_integration_service.py::test_a_stop_while_the_gate_slots_are_full_escalates_before_the_suite_runs`,
   `tests/cli/commands/test_status.py::test_status_of_a_live_run_shows_the_governors_view` and
   `::test_status_of_a_run_that_is_not_live_has_no_resources_and_asks_nothing` (same file).
 - **Commit.** `1a5b0c9a`, `3549bace`, `216c390d` (slot files, machine-wide), `f0a5d6ee`, `6e83b67e` (the machine's
