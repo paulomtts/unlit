@@ -1,4 +1,4 @@
-"""Guard: no test outside `tests/scenario/` asserts on the wall clock, and none waits on it outside `wait_until`."""
+"""Guard: no test asserts on the wall clock, and none waits on it outside `wait_until`."""
 
 import ast
 from collections.abc import Iterator
@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 PROJECT = Path(__file__).parents[2]
-FROZEN = "tests/scenario/"
 HELPER_FILE = "tests/modules/runstore/wait.py"
 HELPER = "wait_until"
 
@@ -196,9 +195,9 @@ def _problems(files: dict[str, str]) -> list[str]:
 
 
 def _scanned() -> dict[str, str]:
-    """Every `*.py` file under `tests/` but `tests/scenario/`, keyed by its path from the repository root."""
+    """Every `*.py` file under `tests/`, keyed by its path from the repository root."""
     paths = ((path.relative_to(PROJECT).as_posix(), path) for path in (PROJECT / "tests").rglob("*.py"))
-    return {key: path.read_text() for key, path in paths if not key.startswith(FROZEN)}
+    return {key: path.read_text() for key, path in paths}
 
 
 def test_no_test_asserts_on_the_wall_clock():

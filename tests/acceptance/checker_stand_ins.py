@@ -22,7 +22,7 @@ CHECKER = HERE / "fake_checker.py"
 FIXER = HERE / "fake_fixer.py"
 """The fixer stand-in, installed as the executable `claude`."""
 
-FAKE_CLAUDE = HERE.parent / "scenario" / "fake_claude.py"
+FAKE_CLAUDE = HERE / "fake_claude.py"
 """The scripted stand-in for `claude` the fixer hands every phase but `fix` to; read, never edited."""
 
 FINDING = "the marker checked-ok is missing"

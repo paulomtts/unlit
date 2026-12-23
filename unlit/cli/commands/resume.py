@@ -4,7 +4,7 @@ from typing import Literal
 import typer
 
 from unlit.cli.dependencies import argv_warnings, runs_controller, verify_json
-from unlit.cli.terminal import engine_fail, engine_report, one_of, with_warnings
+from unlit.cli.terminal import engine_fail, engine_report, one_of, whole_number, with_warnings
 from unlit.modules.runs.contract import ResumeRefused, ResumeRun, RunFlagRefused, RunResumed
 from unlit.modules.runstore.contract import LeaseLostError
 
@@ -52,6 +52,25 @@ def resume(
             " timeouts it was started with."
         ),
     ),
+    max_concurrent: int | None = typer.Option(
+        None,
+        "--max-concurrent",
+        metavar="<int>",
+        parser=whole_number,
+        help=(
+            "How many stories run at once from here on, for a milestone run. Replaces the recorded value and is"
+            " recorded; without it the run keeps the value it was started with."
+        ),
+    ),
+    max_limit_wait: float | None = typer.Option(
+        None,
+        "--max-limit-wait",
+        min=0,
+        help=(
+            "Hours a phase may wait for a harness usage limit to reset before it escalates. Replaces the recorded value"
+            " and is recorded; without it the run keeps the value it was started with."
+        ),
+    ),
     pretty: bool = typer.Option(False, "--pretty", help="Indent the JSON envelope."),
 ) -> None:
     """Continue a stopped, escalated or killed run from its checkpoints, and drive it to the end.
@@ -62,6 +81,7 @@ def resume(
     cmd = ResumeRun(
         run_id, repo_dir, verify=tuple(verify), allow_no_verification=allow_no_verification, isolation=isolation,
         harness_timeouts=tuple(harness_timeouts), verify_from_env=verify_from_env, verify_json=verify_json(ctx),
+        max_concurrent=max_concurrent, max_limit_wait_hours=max_limit_wait,
     )
     try:
         answer = runs_controller(ctx).resume(cmd)

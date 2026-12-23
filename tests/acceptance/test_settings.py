@@ -91,3 +91,40 @@ def test_the_app_hands_on_the_verify_json(tmp_path: Path):
     settings = Settings.from_env({"XDG_DATA_HOME": str(tmp_path / "xdg"), "UNLIT_VERIFY_JSON": '["a"]'})
 
     assert build_app(settings).verify_json == '["a"]'
+
+
+@pytest.mark.parametrize("env, resources", [
+    pytest.param({}, True, id="no variable is on"),
+    pytest.param({"UNLIT_RESOURCES": "off"}, False, id="off is off"),
+    pytest.param({"UNLIT_RESOURCES": "OFF"}, True, id="OFF is on"),
+    pytest.param({"UNLIT_RESOURCES": ""}, True, id="an empty value is on"),
+    pytest.param({"UNLIT_RESOURCES": "on"}, True, id="on is on"),
+])
+def test_the_resource_governor_switch(env, resources):
+    assert Settings.from_env({"XDG_DATA_HOME": "x", **env}).resources is resources
+
+
+@pytest.mark.parametrize("env, config_dir", [
+    pytest.param({"XDG_CONFIG_HOME": "{tmp}/cfg", "HOME": "{tmp}/home"}, "{tmp}/cfg/unlit", id="under XDG_CONFIG_HOME"),
+    pytest.param({"HOME": "{tmp}/home"}, "{tmp}/home/.config/unlit", id="without XDG_CONFIG_HOME under HOME/.config"),
+    pytest.param({"XDG_CONFIG_HOME": "", "HOME": "{tmp}/home"}, "{tmp}/home/.config/unlit",
+                 id="an empty XDG_CONFIG_HOME counts as unset"),
+    pytest.param({"XDG_DATA_HOME": "{tmp}/xdg"}, None, id="neither is None"),
+])
+def test_the_config_folder(tmp_path: Path, env, config_dir):
+    filled = {key: _filled(value, tmp_path) for key, value in env.items()}
+    expected = None if config_dir is None else Path(_filled(config_dir, tmp_path))
+
+    assert Settings.from_env(filled).config_dir == expected
+
+
+@pytest.mark.parametrize("env, temp_dir", [
+    pytest.param({"TMPDIR": "{tmp}/t"}, "{tmp}/t", id="TMPDIR when set"),
+    pytest.param({}, "/tmp", id="without TMPDIR it is /tmp"),
+    pytest.param({"TMPDIR": ""}, "/tmp", id="an empty TMPDIR counts as unset"),
+])
+def test_the_temp_folder_and_the_host_root(tmp_path: Path, env, temp_dir):
+    filled = {"XDG_DATA_HOME": "x", **{key: _filled(value, tmp_path) for key, value in env.items()}}
+    settings = Settings.from_env(filled)
+
+    assert (settings.temp_dir, settings.host_root) == (Path(_filled(temp_dir, tmp_path)), Path("/"))

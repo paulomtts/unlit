@@ -156,6 +156,7 @@ Source: `am` at `74cc2a0`, `tests/store/test_db.py`. Cards `37cf6efa` and `36516
 | — | added | `T::test_a_file_where_the_data_folder_must_be_raises_oserror` | |
 | — | added | `T::test_events_are_append_only` | the two triggers |
 | — | added | `T::test_the_event_indexes_exist` | |
+| — | added | `T::test_the_events_have_an_index_by_kind` | the step-cost read's `events_kind_seq`, on a new file and on a stamped file made before it |
 | — | added | `T::test_check_constraints_refuse_unknown_values` | the five `CHECK`s |
 | — | added | `T::test_reading_a_missing_file_gives_an_empty_projection_and_creates_nothing` | the schema half |
 | — | added | `T::test_reading_a_current_file_never_mints_or_writes` | the refused-write half |

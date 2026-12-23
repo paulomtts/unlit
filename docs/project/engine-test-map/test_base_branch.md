@@ -21,8 +21,8 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_base_branch
    for a missing ref, `origin/<name>` from `symbolic-ref --short`) is also proved by
    `tests/git/modules/workflow/adapters/test_git_cli.py::test_the_local_branch_lookup_answers_for_local_branches_only`,
    `::test_the_short_symbolic_ref_lookups_of_a_base_branch` and its `for-each-ref` rows, and a card run with no
-   `--base-branch` derives one through the real wiring. Closed by card `67fd98f3`:
-   `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+   `--base-branch` derived one through the real wiring. Closed by card `67fd98f3`: the scenario test that proved it
+   left with the scenario tier (milestone M11, owner decision 12-09).
 
 ## Where each name went
 

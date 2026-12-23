@@ -75,7 +75,8 @@ class IntegrationService:
 
         The story `integrate` is recorded `started` at most once per call, before the first walk, resolver or repair.
         The suite is verified once after the last tip and the check, even when nothing was merged; a `missing` or
-        `failed` verdict escalates naming no story. Every escalation after the story `integrate` was recorded
+        `failed` verdict escalates naming no story, and so does a stop requested while the suite waits for a slot,
+        nothing run. Every escalation after the story `integrate` was recorded
         re-records it `escalated` first; a success re-records it `done`. Any other error a step raises propagates
         untouched, nothing walked or verified after it and the story not re-recorded: a `ValueError` from the check,
         a `SubtaskWalkError` or `RecordsRefusedError` from a walk among them. The base branch and the story branches
@@ -138,7 +139,7 @@ class IntegrationService:
                 if end.status != "done":
                     detail = check_repair_detail(branch, worktree, end)
                     return self._escalate(IntegrateEscalation(None, (), detail), branch, recorded)
-        failure = final_verification_failure(worktree, self._steps.verify_suite(worktree, suite, allow_no_verification))
+        failure = final_verification_failure(worktree, self._steps.verify_suite(worktree, suite, allow_no_verification, stop))
         if failure is not None:
             return self._escalate(IntegrateEscalation(None, (), failure), branch, recorded)
         if recorded:

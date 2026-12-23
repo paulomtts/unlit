@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.contract import CheckConfig
 from unlit.modules.runs.domain.errors import (
     CardStatusError,
@@ -40,6 +41,7 @@ from unlit.modules.workflow.contract import (
     StepRefused,
     SuiteFailed,
     SuiteMissing,
+    SuiteStopped,
     SuiteUnrunnable,
     SuiteVerified,
     TaskEditsRefused,
@@ -133,14 +135,18 @@ class WorkflowControllerSteps:
             case RepositoryBusy(repo, message):
                 raise RepositoryBusyError(repo, message)
 
-    def verify_suite(self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool) -> SuiteVerdict:
-        match self._workflow.verify_suite(VerifySuite(worktree, commands, allow_no_verification)):
+    def verify_suite(
+        self, worktree: Path, commands: tuple[str, ...], allow_no_verification: bool, stop: StopSignal | None = None,
+    ) -> SuiteVerdict:
+        match self._workflow.verify_suite(VerifySuite(worktree, commands, allow_no_verification, stop)):
             case SuiteVerified():
                 return SuiteVerdict("verified")
             case SuiteMissing(detail):
                 return SuiteVerdict("missing", detail)
             case SuiteFailed(detail):
                 return SuiteVerdict("failed", detail)
+            case SuiteStopped(detail):
+                return SuiteVerdict("stopped", detail)
             case SuiteUnrunnable(message):
                 raise WorkflowStepError(message)
             case StepRefused(message):

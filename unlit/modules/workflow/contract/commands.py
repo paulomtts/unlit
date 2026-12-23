@@ -115,11 +115,12 @@ class MeasureMerge:
 class VerifySuite:
     """Judge the verification suite `commands` in `worktree`, an existing absolute folder: an empty suite is judged
     before anything runs and is skipped only when `allow_no_verification`; otherwise each command runs in order, stopping
-    at the first that fails."""
+    at the first that fails. `stop` is asked while the suite waits for a governor slot, or is `None`, never asked."""
 
     worktree: Path
     commands: tuple[str, ...]
     allow_no_verification: bool
+    stop: StopSignal | None = None
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from unlit.kernel.limits import LimitHit
+from unlit.kernel.usage import ResourceUse
 
 RESULT_NAME = "result.json"
 """The result file in every attempt folder."""
@@ -16,16 +17,16 @@ RESULT_NAME = "result.json"
 DEFAULT_TIMEOUT = 1800.0
 """Seconds one attempt gets unless told otherwise."""
 
-MAX_LIMIT_WAITS = 6
+MAX_LIMIT_WAITS = 5
 """Usage-limit waits one phase call accepts before escalating."""
 
 LIMIT_MARGIN = 60.0
 """Seconds past a stated reset the phase waits before dispatching again."""
 
-UNKNOWN_RESET_BACKOFF = 900.0
+UNKNOWN_RESET_BACKOFF = 3600.0
 """Seconds waited when a limit hit names no reset time."""
 
-UNKNOWN_RESET_RETRIES = 4
+UNKNOWN_RESET_RETRIES = 5
 """Waits a phase call spends on limit hits with no reset time."""
 
 LIMIT_POLL = 5.0
@@ -88,7 +89,8 @@ class RunnerSettings:
     `None` when the run has none; `harness_timeouts` overrides it per phase name. `max_limit_wait_hours` is the
     longest wait for a usage-limit reset, in hours; 0 never waits. `limit_margin` is the seconds waited past a stated
     reset, `unknown_reset_backoff` the seconds waited when no reset is stated, and `poll_interval` the longest sleep
-    slice of a wait, in seconds.
+    slice of a wait, in seconds. `agents_max` is the most agent slots this runner's process may hold at once; `None`
+    leaves the limit to the machine's governor.
     """
 
     story_id: str
@@ -102,6 +104,7 @@ class RunnerSettings:
     limit_margin: float = LIMIT_MARGIN
     unknown_reset_backoff: float = UNKNOWN_RESET_BACKOFF
     poll_interval: float = LIMIT_POLL
+    agents_max: int | None = None
 
 
 @dataclass(frozen=True)
@@ -122,13 +125,14 @@ class ProcessEnd:
     """How one harness process ended.
 
     `exit_code` is `None` when the process reported none; `duration` is in seconds; `limit` is the usage-limit hit its
-    log reported, already read, or `None`.
+    log reported, already read, or `None`; `usage` is what the process used when it could be measured, else `None`.
     """
 
     exit_code: int | None
     timed_out: bool
     duration: float
     limit: LimitHit | None
+    usage: ResourceUse | None = None
 
 
 class ResultModel(Protocol):

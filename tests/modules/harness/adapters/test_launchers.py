@@ -33,7 +33,8 @@ class StubProcess:
 
 class StubChildProcesses:
     """Stands in for `ChildProcesses`: `start` records `(argv, cwd, stdout_path)` and returns `process`; `wait` records
-    the timeout and answers `0`; `kill_tree` records the process."""
+    the timeout and answers `0`; `kill_tree` records the process; `usage` answers `None`, as for a process whose use was
+    not measured."""
 
     def __init__(self) -> None:
         self.process = StubProcess()
@@ -51,6 +52,9 @@ class StubChildProcesses:
 
     def kill_tree(self, process: StubProcess) -> None:
         self.killed.append(process)
+
+    def usage(self, process: StubProcess) -> None:
+        return None
 
 
 def _build(
@@ -77,7 +81,7 @@ def test_the_direct_launcher_runs_through_the_launcher_call_shape(tmp_path):
 
     outcome = launcher(["claude", "-p", "hi"], cwd=tmp_path, timeout=30.0, stdout_path=tmp_path / "stdout.log")
 
-    assert (outcome.exit_code, outcome.argv) == (0, ["claude", "-p", "hi"])
+    assert (outcome.exit_code, outcome.argv, outcome.usage) == (0, ["claude", "-p", "hi"], None)
     assert processes.started == [(["claude", "-p", "hi"], tmp_path, tmp_path / "stdout.log")]
 
 

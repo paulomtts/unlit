@@ -1,5 +1,5 @@
 """The `run_git` cases of the steps' seam recording, replayed against `GitCli` on real git, each in a fresh folder that
-stands for the recording's `<case>`. The recording is read from `tests/scenario/` and never written."""
+stands for the recording's `<case>`. The recording is read from `tests/recordings/` and never written."""
 
 import json
 from pathlib import Path
@@ -11,7 +11,7 @@ from tests.git.modules.workflow.adapters.repos import init_repo
 from unlit.modules.workflow.adapters.git_cli import GitCli
 from unlit.modules.workflow.domain.errors import GitError
 
-RECORDING = Path(__file__).parents[4] / "scenario" / "recordings" / "seams" / "steps.json"
+RECORDING = Path(__file__).parents[4] / "recordings" / "seams" / "steps.json"
 RUN_GIT = [case for case in json.loads(RECORDING.read_text(encoding="utf-8"))["cases"]
            if any(step.get("call") == "run_git" for step in case["given"]["do"])]
 FIRST_LINE_ONLY = "worktree.run_git_raises_git_error_carrying_argv_and_exit_code"

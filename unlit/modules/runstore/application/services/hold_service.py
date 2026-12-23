@@ -11,6 +11,7 @@ from unlit.modules.runstore.contract import (
     MarkCommentPosted,
     RecordAttempt,
     RecordCommentFailure,
+    RecordNotice,
     RecordRun,
     RecordStory,
     RecordSubtaskRow,
@@ -78,6 +79,12 @@ class HoldService(RepoFolderService[RunHolds]):
     def record_attempt(self, cmd: RecordAttempt) -> None:
         """Write the command's attempt row."""
         self._reader.record_attempt(cmd.story_id, cmd.card_id, cmd.phase_name, cmd.attempt)
+
+    def record_notice(self, cmd: RecordNotice) -> None:
+        """Record the command's notice in the held run."""
+        self._reader.record_notice(
+            cmd.kind, cmd.payload, story_id=cmd.story_id, card_id=cmd.card_id, phase=cmd.phase, attempt=cmd.attempt
+        )
 
     def latest_checkpoint(self, cmd: ShowCheckpoint) -> SavedEntry | None:
         """The held run's checkpoint the command asks for, or `None`."""

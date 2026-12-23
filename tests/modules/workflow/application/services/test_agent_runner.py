@@ -8,13 +8,16 @@ from typing import Any
 
 import pytest
 
-from tests.fakes.edges import DATA
+from tests.fakes.edges import DATA, wired_app
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_sleeper import FakeSleeper
-from tests.fakes.scripted_agent import Acts, Exits, Garbles, Play, TimesOut
+from tests.fakes.scripted_agent import Acts, Ends, Exits, Garbles, Outcome, Play, TimesOut
+from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
+from unlit.bootstrap.app import App
 from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.stop import StopSignal
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
 from unlit.modules.workflow.application.logic.brief import (
     FEEDBACK_HEADING,
@@ -26,10 +29,13 @@ from unlit.modules.workflow.application.logic.brief import (
 from unlit.modules.workflow.application.logic.dispatch import append_feedback, build_dispatch
 from unlit.modules.workflow.application.logic.engine_notes import engine_notes
 from unlit.modules.workflow.application.logic.limit_wait import INTERRUPTED_DETAIL, waited_warning, waiting_detail
+from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
 from unlit.modules.workflow.application.ports.dispatch_files import DispatchFiles
+from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.domain.dispatch import (
     LIMIT_POLL,
     STDOUT_NAME,
@@ -47,6 +53,8 @@ from unlit.modules.workflow.domain.errors import (
     LaunchFailed,
     LimitWaitInterrupted,
     RoleBundleError,
+    SlotsRefused,
+    SlotWaitInterrupted,
     WalkCancelled,
 )
 from unlit.modules.workflow.domain.journal import AttemptRecord, AttemptStatus, PhaseRecord
@@ -173,6 +181,9 @@ EXITS_2 = Exits(2, "")
 EXITS_3 = Exits(3, "")
 TIMES_OUT = TimesOut(1.25)
 LIMIT_HIT = Exits(1, "You've hit your session limit\n")
+LONG_SETTINGS = replace(SETTINGS_AT, harness_timeout=1800.0)
+NEAR_LIMIT_1 = "phase 'explore': attempt 1 ran 25.0 of 30.0 min (83% of its limit)"
+NEAR_LIMIT_2 = "phase 'explore': attempt 2 ran 25.0 of 30.0 min (83% of its limit)"
 
 
 def attempt_at(n: int, phase: str = "explore") -> Path:
@@ -190,6 +201,19 @@ def exits_3_with_a_result(n: int) -> Acts:
         result_at(n).write_text(VALID, encoding="utf-8")
 
     return Acts(write, EXITS_3)
+
+
+def runs_long(n: int, text: str = VALID) -> Acts:
+    """Attempt `n` of `explore` writes `text` as its result, then exits 0 after 1500 seconds."""
+
+    def write() -> None:
+        result_at(n).write_text(text, encoding="utf-8")
+
+    return Acts(write, Exits(0, "", 1500.0))
+
+
+def near_limit(text: str, n: int, timeout: float = 1800.0) -> tuple[str, int, dict[str, object]]:
+    return ("explore", n, {"code": "step_near_limit", "text": text, "duration": 1500.0, "timeout": timeout})
 
 
 def no_result_at(n: int, phase: str = "explore") -> str:
@@ -277,8 +301,9 @@ class WiredRig:
 def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, folders: Iterable[Path] = (),
                 files: Mapping[Path, str] | None = None, settings: RunnerSettings = SETTINGS_AT, role: str = "explorer",
                 clock: FakeClock | None = None, sleeper: FakeSleeper | None = None, stop: StopSignal | None = None,
-                cancelled: Callable[[], bool] | None = None, source: Source | None = None) -> WiredRig:
-    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper)
+                cancelled: Callable[[], bool] | None = None, source: Source | None = None,
+                notices: Notices | None = None, governed: str | None = None) -> WiredRig:
+    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper, governed=governed)
     ports = w.app.ports.workflow
     if source is not None:
         _recorded(w, source)
@@ -295,7 +320,9 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
     agent = AgentRunnerService(roles=ports.roles, launcher=ports.launcher, journal=ports.journal,
                                attempts=AttemptService(touched), gates=GateEvaluationService(), clock=clock,
                                settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal() if stop is None else stop,
-                               recorded=ports.recorded, cancelled=cancelled)
+                               recorded=ports.recorded, cancelled=cancelled,
+                               notices=ports.journal if notices is None else notices,
+                               slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper))
     return WiredRig(agent, w, touched, ports.roles.load(role), clock)
 
 
@@ -333,6 +360,10 @@ def _events(rig: WiredRig, kind: str) -> list[Any]:
     picked = [row for row in rows if row.kind == kind]
     assert all((row.story_id, row.card_id) == (STORY, CARD_ID) for row in picked)
     return picked
+
+
+def notices_in(rig: WiredRig) -> list[tuple[str, int, dict[str, object]]]:
+    return [(row.phase, row.attempt, row.payload) for row in _events(rig, "warning")]
 
 
 def _time(text: str | None) -> datetime | None:
@@ -956,7 +987,7 @@ def test_the_limit_wait_is_recorded_on_the_phase(stack):
                  {"settings": replace(SETTINGS_AT, max_limit_wait_hours=1.6)},
                  (PRODUCED, 2, 5460.0, UNTIL), id="a cap above the wait still waits"),
     pytest.param(explore(passing), (limited(UNKNOWN_LINE), Garbles(VALID)), {"settings": WAITING},
-                 (PRODUCED, 2, 900.0, NOW + timedelta(seconds=900)), id="an unknown reset backs off a fixed time"),
+                 (PRODUCED, 2, 3600.0, NOW + timedelta(seconds=3600)), id="an unknown reset backs off a fixed time"),
     pytest.param(explore(passing), (limited(SESSION_LINE), Garbles(VALID)), {"settings": WAITING, "late": True},
                  (PRODUCED, 2, 0, NOW + timedelta(hours=2)),
                  id="a reset already past dispatches again without sleeping"),
@@ -983,13 +1014,13 @@ def test_limit_waits(stack, phase, plays, given, then):
                   " (--max-limit-wait 0)", 1, 0),
                  id="by default a limit hit escalates at once"),
     pytest.param((limited(UNKNOWN_LINE),), {"settings": WAITING},
-                 (f"usage limit hit (session, reset time unknown): {UNKNOWN_LINE}; the limit was still hit after 4 waits",
-                  5, 3600.0),
+                 (f"usage limit hit (session, reset time unknown): {UNKNOWN_LINE}; the limit was still hit after 5 waits",
+                  6, 18000.0),
                  id="an unknown reset that keeps coming back escalates"),
     pytest.param((limited(SESSION_LINE),), {"settings": WAITING, "late": True},
                  (f"usage limit hit (session, resets at {SESSION_RESET.isoformat()}): {SESSION_LINE}; the limit was still"
-                  " hit after 6 waits", 7, 0),
-                 id="a limit hit after six waits escalates"),
+                  " hit after 5 waits", 6, 0),
+                 id="a limit hit after five waits escalates"),
 ])
 def test_a_limit_hit_escalates(stack, plays, given, then):
     rig = a_wired_rig(stack, plays, settings=given["settings"], clock=past_the_reset() if given.get("late") else None)
@@ -1229,3 +1260,263 @@ def test_an_unknown_note_fails_the_phase(stack):
     assert caught.value.reason.startswith("names no engine note: 'nonsense'; the notes are: one_shot, ")
     assert (phases_in(rig), last_detail_in(rig), launches_in(rig)) == (
         [("explore", S), ("explore", "failed")], f"EngineError: {caught.value}", 0)
+
+
+def test_an_attempt_that_used_most_of_its_limit_is_flagged_and_recorded(stack):
+    rig = a_wired_rig(stack, (runs_long(1),), settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (result, rig.agent.warnings, notices_in(rig)) == (PRODUCED, [NEAR_LIMIT_1], [near_limit(NEAR_LIMIT_1, 1)])
+
+
+def test_a_timed_out_attempt_is_not_flagged(stack):
+    rig = a_wired_rig(stack, (TimesOut(1800.0),), settings=LONG_SETTINGS)
+
+    outcome = ran_in(rig, explore(passing, retry=None))
+
+    assert (outcome[0], [w for w in rig.agent.warnings if "of its limit" in w], notices_in(rig)) == (HE, [], [])
+
+
+def test_a_refused_notice_does_not_fail_the_phase(stack):
+    holding_no_run = wired(now=NOW).app.ports.workflow.journal
+    rig = a_wired_rig(stack, (runs_long(1),), settings=LONG_SETTINGS, notices=holding_no_run)
+
+    result = rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (result, rig.agent.warnings, phases_in(rig), notices_in(rig)) == (
+        PRODUCED, [NEAR_LIMIT_1], [("explore", S), ("explore", "done")], [])
+
+
+def test_each_long_attempt_is_flagged_by_itself(stack):
+    rig = a_wired_rig(stack, (runs_long(1, INVALID), runs_long(2)), settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, attempts_in(rig), rig.agent.warnings, notices_in(rig)) == (
+        PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)], [NEAR_LIMIT_1, NEAR_LIMIT_2],
+        [near_limit(NEAR_LIMIT_1, 1), near_limit(NEAR_LIMIT_2, 2)])
+
+
+def test_the_share_is_of_the_attempts_effective_timeout(stack):
+    settings = replace(LONG_SETTINGS, harness_timeouts={"explore": 1600.0})
+    rig = a_wired_rig(stack, (runs_long(1),), settings=settings)
+    text = "phase 'explore': attempt 1 ran 25.0 of 26.7 min (94% of its limit)"
+
+    rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (rig.agent.warnings, notices_in(rig)) == ([text], [near_limit(text, 1, 1600.0)])
+
+
+def test_a_short_attempt_is_not_flagged(stack):
+    rig = a_wired_rig(stack, settings=LONG_SETTINGS)
+
+    rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (rig.agent.warnings, notices_in(rig)) == ([], [])
+
+
+SLOT_WITHHELD = "waiting for a agent slot: 1 running, limit 1 (limit)"
+ONE_AGENT = replace(SETTINGS_AT, agents_max=1)
+
+
+def busy_agent(rig: WiredRig) -> tuple[App, int]:
+    """A second governed app over the rig's fakes (another controller on the same machine) holding one agent slot, with
+    the hold it was granted."""
+    other = wired_app(rig.w.fakes, governed=True)
+    answer = other.ports.workflow.slots.claim("agent", None)
+    assert answer.hold is not None
+    return other, answer.hold
+
+
+def agents_running(app: App) -> int:
+    """The agent slots running as a claim through `app` counts them under an agent limit of 1: the withheld claim's
+    count, or 0 when the claim is granted, whose slot is given back at once."""
+    answer = app.ports.workflow.slots.claim("agent", None)
+    if answer.hold is not None:
+        app.ports.workflow.slots.release(answer.hold)
+        return 0
+    return answer.running
+
+
+def asked() -> StopSignal:
+    """A stop already asked."""
+    stop = StopSignal()
+    stop.trigger(STORY)
+    return stop
+
+
+@pytest.mark.parametrize("stop", [pytest.param(None, id="no stop"), pytest.param(asked(), id="a stop already asked")])
+def test_a_launch_holds_an_agent_slot_and_gives_it_back(stack, stop):
+    during: list[int] = []
+    rig = a_wired_rig(stack, (Acts(lambda: during.append(agents_running(probe)), Garbles(VALID)),),
+                      governed=fixed(1, 1), stop=stop)
+    probe = wired_app(rig.w.fakes, governed=True)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, during, agents_running(probe), rig.w.fakes.sleeper.sleeps, phases_in(rig)) == (
+        PRODUCED, [1], 0, [], [("explore", S), ("explore", "done")])
+
+
+def test_a_withheld_launch_waits_and_the_phase_says_so(stack):
+    slept_at_launch: list[int] = []
+    rig = a_wired_rig(stack, (Acts(lambda: slept_at_launch.append(len(rig.w.fakes.sleeper.sleeps)), Garbles(VALID)),),
+                      governed=adaptive())
+    other, hold = busy_agent(rig)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    other.ports.workflow.slots.release(hold)
+    assert phase_records_in(rig) == [
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "started", NOW, None, SLOT_WITHHELD),
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "done", NOW, NOW + timedelta(seconds=45), None),
+    ]
+    assert (result, rig.w.fakes.sleeper.sleeps, slept_at_launch, attempts_in(rig)) == (
+        PRODUCED, [5.0] * 9, [9], [(1, S), (1, OK)])
+
+
+def test_a_stop_during_the_slot_wait_parks_the_phase(stack):
+    rig = a_wired_rig(stack, governed=fixed(1, 1), stop=asked())
+    other, hold = busy_agent(rig)
+
+    with pytest.raises(LimitWaitInterrupted) as caught:
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    other.ports.workflow.slots.release(hold)
+    assert (type(caught.value), caught.value.phase, launches_in(rig), rig.w.fakes.sleeper.sleeps) == (
+        SlotWaitInterrupted, "explore", 0, [])
+    assert ([(record.status, record.detail) for record in phase_records_in(rig)], attempts_in(rig)) == (
+        [(S, None), (S, SLOT_WITHHELD), (S, SLOT_INTERRUPTED_DETAIL)], [(1, S)])
+
+
+def test_a_usage_limit_wait_holds_no_slot(stack):
+    rig = a_wired_rig(stack, (limited(SESSION_LINE), Garbles(VALID)), settings=replace(WAITING, agents_max=1),
+                      governed=fixed(1, 1))
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, launches_in(rig), agents_running(wired_app(rig.w.fakes, governed=True))) == (PRODUCED, 2, 0)
+    assert phase_records_in(rig) == [
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "started", NOW, None, waiting_detail(UNTIL, "session")),
+        PhaseRecord("explore", "agent", "started", NOW, None, None),
+        PhaseRecord("explore", "agent", "done", NOW, UNTIL, None),
+    ]
+
+
+def test_a_failed_launch_gives_the_slot_back(stack):
+    rig = a_wired_rig(stack, (cannot_start(OSError("the run directory went away")),), settings=ONE_AGENT,
+                      governed=fixed(1, 1))
+
+    with pytest.raises(LaunchFailed):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (phases_in(rig), last_detail_in(rig), agents_running(wired_app(rig.w.fakes, governed=True))) == (
+        [("explore", S), ("explore", "failed")], "LaunchFailed: OSError: the run directory went away", 0)
+
+
+@pytest.mark.parametrize("plays", [
+    pytest.param((Garbles(INVALID), Garbles(VALID)), id="a schema retry"),
+    pytest.param((EXITS_3, Garbles(VALID)), id="the free redispatch of a harness error"),
+])
+def test_each_attempt_claims_its_own_slot(stack, plays):
+    rig = a_wired_rig(stack, plays, settings=ONE_AGENT, governed=fixed(1, 1))
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, launches_in(rig), rig.w.fakes.sleeper.sleeps, [r.detail for r in phase_records_in(rig)]) == (
+        PRODUCED, 2, [], [None, None])
+
+
+def test_a_call_cancelled_during_the_slot_wait_holds_nothing(stack):
+    rig = a_wired_rig(stack, governed=fixed(1, 1), cancelled=lambda: bool(attempts_in(rig)))
+    other, hold = busy_agent(rig)
+
+    with pytest.raises(WalkCancelled):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    other.ports.workflow.slots.release(hold)
+    assert (phases_in(rig), attempts_in(rig), launches_in(rig), rig.w.fakes.sleeper.sleeps, agents_running(other)) == (
+        [("explore", S)], [(1, S)], 0, [], 0)
+
+
+def test_a_claim_the_governor_cannot_decide_fails_the_phase(stack):
+    rig = a_wired_rig(stack, governed=BROKEN)
+
+    with pytest.raises(SlotsRefused) as caught:
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (phases_in(rig), attempts_in(rig), launches_in(rig), last_detail_in(rig)) == (
+        [("explore", S), ("explore", "failed")], [(1, S)], 0, f"SlotsRefused: {caught.value}")
+    assert "gates_max" in str(caught.value)
+
+
+def test_the_runner_s_agent_ceiling_withholds_a_launch_the_machine_would_grant(stack):
+    rig = a_wired_rig(stack, settings=ONE_AGENT, governed=fixed(4, 1), stop=asked())
+    slots = rig.w.app.ports.workflow.slots
+    answer = slots.claim("agent", None)
+    assert answer.hold is not None
+
+    with pytest.raises(SlotWaitInterrupted):
+        rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    slots.release(answer.hold)
+    assert (launches_in(rig), [record.detail for record in phase_records_in(rig)]) == (
+        0, [None, "waiting for a agent slot: 1 running, limit 4 (project ceiling)", SLOT_INTERRUPTED_DETAIL])
+
+
+USAGE = ResourceUse(120.0, 800_000, 600.0)
+AGENT_COST = {"class": "agent", "wall_seconds": 600.0, "cpu_seconds": 120.0, "peak_rss_kb": 800_000}
+
+
+def measured_end(n: int, usage: ResourceUse | None, *, timed_out: bool = False) -> Ends:
+    """Attempt `n` of `explore` ends after 600 seconds as exit 0, or timed out with no exit code, having used `usage`."""
+    return Ends(Outcome(["claude"], None if timed_out else 0, timed_out, 600.0, attempt_at(n) / STDOUT_NAME, usage))
+
+
+def measured(n: int, usage: ResourceUse | None, text: str = VALID) -> Acts:
+    """Attempt `n` of `explore` writes `text` as its result, then ends as `measured_end(n, usage)`."""
+
+    def write() -> None:
+        result_at(n).write_text(text, encoding="utf-8")
+
+    return Acts(write, measured_end(n, usage))
+
+
+def costs_in(rig: WiredRig) -> list[tuple[str, int, dict[str, object]]]:
+    return [(row.phase, row.attempt, row.payload) for row in _events(rig, "step_cost")]
+
+
+@pytest.mark.parametrize("play, status", [
+    pytest.param(measured(1, USAGE), "returned", id="an ok attempt"),
+    pytest.param(measured_end(1, USAGE, timed_out=True), HE, id="a timed-out attempt"),
+])
+def test_an_attempt_with_a_usage_records_its_cost(stack, play, status):
+    rig = a_wired_rig(stack, (play,), settings=LONG_SETTINGS)
+
+    outcome = ran_in(rig, explore(passing, retry=None))
+
+    assert (outcome[0], costs_in(rig)) == (status, [("explore", 1, AGENT_COST)])
+
+
+def test_an_attempt_with_no_usage_records_none(stack):
+    rig = a_wired_rig(stack, settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing, retry=None), CONTEXT_AT, RENDERED)
+
+    assert (result, costs_in(rig)) == (PRODUCED, [])
+
+
+def test_each_retried_attempt_records_its_own_cost(stack):
+    second = ResourceUse(30.0, 400_000, 600.0)
+    rig = a_wired_rig(stack, (measured(1, USAGE, INVALID), measured(2, second)), settings=LONG_SETTINGS)
+
+    result = rig.agent.run(explore(passing), CONTEXT_AT, RENDERED)
+
+    assert (result, attempts_in(rig), costs_in(rig)) == (
+        PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)],
+        [("explore", 1, AGENT_COST),
+         ("explore", 2, {"class": "agent", "wall_seconds": 600.0, "cpu_seconds": 30.0, "peak_rss_kb": 400_000})])

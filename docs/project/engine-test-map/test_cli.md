@@ -71,7 +71,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `broken`). None, by design.
 26. The hello keeps the key `am`. Its value is `unlit`'s installed version, handed to `WatchService` by `bootstrap/`
     (`LW::test_watch_hello_is_schema_2`, `IW::test_watch_follows` rows `hello-*`). The key is part of the frozen stream
-    shape (`tests/scenario/feed_contract.py:41`), and design §5 renames only text. The replay expects `unlit`'s installed version where the recordings hold `am`'s `0.2.0`. Closed by
+    shape (line 41 of `git show c5930d8b~1:tests/scenario/feed_contract.py`), and design §5 renames only text. The replay
+    expected `unlit`'s installed version where the recordings hold `am`'s `0.2.0`, until it left with the scenario tier
+    (milestone M11, owner decision 12-09). Closed by
     [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
 27. The polls are counted through `Polls` (`FakePolls`/`SleepingPolls`). The reads `am` spied on
     (`store_events.read` `after_seq`, `store_events.head` count) are checked by their outcome: a stream's lines
@@ -107,7 +109,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`tests/modules/runstore/adapters/test_db_run_reads.py::test_a_live_claim_is_the_first_held_key_of_another_run`,
     `::test_reads_of_a_missing_database_create_nothing`), and `RunstoreRunRecords`, in `unlit/bootstrap/` (its tests
     lie in no tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 33. `run_lease` is not a function: `RunRecords.hold` refuses on entry with `LeaseHeldError` or `ClaimHeldError`, and
     `CardRunService` turns them into `RunIsLiveError`, its text naming `unlit status`, and `ClaimedError`
     (`KR::test_a_refused_hold_is_translated_with_nothing_written`,
@@ -118,7 +120,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `::test_a_live_claim_refuses_another_runs_hold` and `::test_release_frees_the_claims_then_the_lease` prove the
     refusals and the release order over real rows; `RunstoreRunRecords` is in `unlit/bootstrap/` (its tests lie in no
     tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 34. `card_outcome_comment` is built in `unlit/modules/runs/application/logic/card_outcome_comment.py`, chosen by the
     walk's status first, its relaunch text `unlit run --card <id> --branch-prefix <prefix> --base-branch <base>`
     ([a relaunch comment carries the flags](../engine-deviations.md#a-relaunch-comment-carries-the-branch-prefix-and-the-base))
@@ -129,7 +131,7 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `67fd98f3`: `BoardModuleRunsBoard` wraps the workflow module's board adapter
     (`tests/modules/workflow/adapters/test_board_module_board.py`) and is in `unlit/bootstrap/` (its tests lie in no
     tier), run through the real wiring by
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`.
+    the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09).
 36. A preview's refusals of `detach`, of a card target, of a bound below 1 and of a relative root are the use case's
     (`RN::test_run`), where `am` made the first three usage errors of the command; the `run` command keeps the usage
     errors `Settle` gives (`CN::test_a_flag_refusal_is_a_usage_error_and_run_is_not_called` row
@@ -150,12 +152,11 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     adapter that calls `RunstoreController.request_control` is the `RunRecords` adapter's. It turns
     `ControlRecorded(record)` and the command it asked for into `ControlRequest`, and `ControlRequestRefused(kind,
     message)` into `ControlRefusedError(kind, message)`. Closed by card `67fd98f3`:
-    `tests/modules/runstore/application/test_request_control.py` proves the use case,
+    `tests/modules/runstore/application/test_request_control.py` proves the use case and
     `tests/acceptance/test_engine_commands.py::test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says` the
-    refusal envelope, and
-    `tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel` a recorded and
-    applied request, through `RunstoreRunRecords` (in `unlit/bootstrap/` (its tests lie in no tier), run through the
-    real wiring by those tests).
+    refusal envelope, through `RunstoreRunRecords` (in `unlit/bootstrap/` (its tests lie in no tier), run through the
+    real wiring by those tests); the scenario test that drove a recorded and applied request left with the scenario
+    tier (milestone M11, owner decision 12-09).
 41. No acceptance test runs `unlit pause` or `unlit cancel` through the real wiring: `bootstrap` builds no
     `RunsController` yet, so the commands are registered in the rendering tests' `client` only. The composition root
     registers them in `_cli()` and adds `tests/acceptance/test_pause.py` and `test_cancel.py` (rows: unknown run, not
@@ -164,8 +165,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`tests/acceptance/test_composition.py::test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands`)
     and `tests/acceptance/test_engine_commands.py::test_an_unknown_run_is_refused_with_its_envelope` and
     `::test_a_pause_of_a_run_nobody_holds_is_refused_as_the_store_says` drive `pause` and `cancel` through the real
-    wiring; the recorded-request case is
-    `tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel`.
+    wiring; the recorded-request case was proved by the scenario test that left with the scenario tier (milestone
+    M11, owner decision 12-09).
 42. The control refusals name `unlit status`, `unlit resume`, `unlit reset` and `unlit runs` where `am` named `am` and
     `agent-manager runs` (design §5) (`ER::test_a_control_refusal_names_the_run_and_what_to_run_instead`). None, by
     design.
@@ -193,8 +194,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `--repo-dir` missing). Closed by card `67fd98f3`:
     `tests/acceptance/test_engine_commands.py::test_an_unknown_run_is_refused_with_its_envelope` and
     `::test_a_reset_of_a_live_run_is_refused` drive `reset` through the real wiring; the done, reset and
-    already-canceled rows are the replay's,
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_reset]`.
+    already-canceled rows were proved by the replay of `contract_reset`, which left with the scenario tier (milestone
+    M11, owner decision 12-09); the recording stays in `tests/recordings`.
 46. What a reset leaves in the store (exactly one `run_upsert` event carrying `canceled`, its `seq` after the lease's
     own event, no checkpoint row changed, the lease row gone after the release, the status rebuilt from the events
     `canceled`, and a relaunch reading the card closed once the run is canceled) is `record_run`'s, `hold`'s and
@@ -202,8 +203,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `tests/modules/runstore/application/test_record_row.py` and `test_hold_run.py` prove the run row write and the
     lease over real rows, and
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_release_frees_the_claims_then_the_lease` the release;
-    the exact events a reset leaves are compared with the recording by
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_reset]`.
+    the exact events a reset leaves were compared with the recording by the replay of `contract_reset`, which left
+    with the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`.
 47. The read-only check's liveness is judged by the records at the time of their read, and the heartbeat age in the
     refusal by the service's clock, where `am` used one `now` for both; under an injected clock they agree. None, by
     design.
@@ -221,8 +222,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_an_adopted_lease_writes_under_its_token` and
     `tests/modules/runstore/application/test_adopt_run.py` prove the lease and the writes over real rows,
     `tests/modules/runstore/application/test_locate_repo.py` the located `RepoDirError`; the orphan-attempt events of
-    a resume are compared with the recording by
-    `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]`.
+    a resume were compared with the recording by the replay of `resume_killed_milestone`, which left with the
+    scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`.
 51. No acceptance test runs `unlit resume` through the real wiring, and `bootstrap` builds no `RunsController`, so the
     command is registered in the rendering tests' `client` only. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands`
@@ -250,8 +251,9 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     maintainer's call.
 57. A canceled run was refused with `unlit run --milestone` whatever its workflow, as `am` and five recordings word it.
     The refusal now names the run's own relaunch (`relaunch_command`): `unlit run --card` for a `task` run, `unlit run
-    --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expects the `task`
-    form (`tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command`). Closed by the
+    --story` for a story run, whose finished and changed-workflow refusals name it too; the replay expected the `task`
+    form until it left with the scenario tier (milestone M11, owner decision 12-09), and
+    `tests/modules/runs/application/logic/test_relaunch_command.py::test_relaunch_command` pins it. Closed by the
     deviation in [engine-deviations.md](../engine-deviations.md#a-run-that-cannot-be-resumed-is-told-its-own-relaunch).
 58. A resumed `task` run posted no outcome comment on its card, as in `am`. `TaskResumeService.resume` now queues and
     posts the same comment a fresh card run does (`card_outcome_comment`) while it holds the run
@@ -270,9 +272,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     composition root cannot build `ResumeService` without a real `IsolationProbe`, so the card that builds
     `RunsController` supplies one over `harness`'s `ResolveIsolation` where no cycle forms. Closed by card `67fd98f3`:
     `HarnessIsolationProbe` is built in `unlit/bootstrap/`, where `harness` and `runstore` meeting `runs` forms no
-    cycle, and `RunsController` is built with it by `_runs`
-    (`tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    resolves the launcher through it).
+    cycle, and `RunsController` is built with it by `_runs` (the scenario test that resolved the launcher through it
+    left with the scenario tier (milestone M11, owner decision 12-09)).
 62. `runs` does not ask `workflow` for the agent phase names (an adapter over `workflow`'s controller closes an import
     cycle, [test_runs.md](test_runs.md) Finding 4); `ResumeService` and `RunFlagsService` receive `AgentPhases`, and
     `AN` pins the declared names. The composition root builds `AgentPhases` with `agent_phase_names` over the declared
@@ -301,10 +302,8 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     commands and `tests/acceptance/test_run.py` drives it through the real wiring. Closed by card `67fd98f3`: `_cli()`
     registers `run`
     (`tests/acceptance/test_composition.py::test_the_app_holds_the_workflow_and_runs_controllers_and_registers_the_engine_commands`),
-    `tests/acceptance/test_engine_commands.py::test_a_dry_run_of_a_story_previews_it_and_writes_no_run` and
-    `::test_a_run_in_a_folder_that_is_no_repository_is_refused` drive it through the real wiring, and
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    runs a whole card.
+    and `tests/acceptance/test_engine_commands.py::test_a_dry_run_of_a_story_previews_it_and_writes_no_run` and
+    `::test_a_run_in_a_folder_that_is_no_repository_is_refused` drive it through the real wiring.
 69. `WorkflowStepFailed` renders as `WorkflowStepError` and `WalkFailed` as `SubtaskWalkError`, `unlit`'s names, where
     `am` crashed on a `GitError` and named a refused walk `EngineError`
     (`CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` rows `workflow-step-failed`, `walk-failed`;
@@ -314,11 +313,12 @@ Source: `am` at `74cc2a0`, `tests/test_cli.py`. Cards `67137ec6`, `301fb10c`, `9
     (`CN::test_a_lost_lease_is_an_envelope_at_exit_3`, row `records-refused-store-busy`).
     `tests/modules/runstore/application/test_held_run.py` and
     `tests/modules/runstore/adapters/test_db_run_holds.py::test_adopting_a_lease_no_longer_held_raises_lease_lost`
-    prove the store raises the lost lease and refuses a busy write. The busy store is driven end to end by the replay
-    (`tests/scenario/test_replay_runs.py::test_a_scenario_whose_form_is_left_still_passes_its_checks[store_busy_exit_3]`).
+    prove the store raises the lost lease and refuses a busy write. The busy store was driven end to end by the replay
+    of `store_busy_exit_3`, which left with the scenario tier (milestone M11, owner decision 12-09); the recording
+    stays in `tests/recordings`.
     The lost lease is proved in halves only,
     `tests/acceptance/test_composition.py::test_a_lost_lease_crosses_the_records_adapter_untouched` and the render
-    above: no recording holds one, since it is reachable only by a race (`tests/scenario/NOT_RECORDED.md`,
+    above: no recording holds one, since it is reachable only by a race (`git show c5930d8b~1:tests/scenario/NOT_RECORDED.md`,
     `contract_in_process_fault`), and no test drives `unlit run` to it. Closed by card `67fd98f3`.
 71. `--isolation`, `--max-concurrent`, `--base-branch` and `--max-limit-wait` default to "not given", so the profile
     decides before the built-in default (`CN::test_the_flags_reach_settle_as_typed` row `defaults-not-given`); `am`'s
@@ -577,8 +577,8 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_the_dry_run_payload_accepts_a_one_shot_iterator:1209` | moved | `PY::test_the_payload_accepts_a_one_shot_iterator` | |
 | `test_an_empty_census_gives_an_empty_dry_run_payload:1229` | moved | `PY::test_an_empty_census_gives_an_empty_payload` | |
 | `test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch:1245` | moved | `PY::test_a_blocker_outside_the_milestone_roots_the_story_on_the_base_branch` | |
-| `test_run_card_drives_the_task_workflow_to_done:1378` | reshaped | `KR::test_a_card_run_ends` | row `done`: the run, story and subtask rows end `done` and the payload says so; the walk itself is `WorkflowSubtaskWalker`'s, run end to end by `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring` |
-| `test_run_card_really_moves_the_card_on_the_board:1395` | left | | the card's board status is written by the walk's steps in `workflow`; end to end it is the replay's, `one_card_run` |
+| `test_run_card_drives_the_task_workflow_to_done:1378` | reshaped | `KR::test_a_card_run_ends` | row `done`: the run, story and subtask rows end `done` and the payload says so; the walk itself is `WorkflowSubtaskWalker`'s, run end to end by the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision 12-09) |
+| `test_run_card_really_moves_the_card_on_the_board:1395` | left | | the card's board status is written by the walk's steps in `workflow`; end to end it was the replay's, `one_card_run`, which left with the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings` |
 | `test_run_card_derives_its_branch_and_worktree_from_dag:1415` | reshaped | `KR::test_a_card_run_ends`, `CF::test_a_card_run_returns_the_run_it_would_record_and_writes_nothing` | row `done`: the payload's branch and worktree are the ones the preflight derived |
 | `test_a_relative_repo_dir_still_produces_an_absolute_worktree:1435` | left | | the `run` command resolves `--repo-dir` (story S8); the service takes an absolute root, `CF::test_a_relative_root_is_refused_before_the_board_is_asked` |
 | `test_run_card_hands_the_engine_the_gate_parameters_task_yaml_binds:1451` | reshaped | `KD::test_the_drive_walks_task_with_the_gate_parameters` | rows `with-suite`, `opted-out` |
@@ -597,9 +597,9 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_failed_best_effort_board_phase_shows_up_in_warnings:2015` | reshaped | `KR::test_the_warnings_are_a_new_list_the_drive_s_first`, `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | the warnings are the report's own; the command prints the payload unchanged |
 | `test_the_runners_own_warnings_join_the_summarys_in_the_payload:2036` | reshaped | `KR::test_the_warnings_are_a_new_list_the_drive_s_first`, `CN::test_an_ok_answer_is_printed_unchanged_and_exits_by_its_target` | the warnings are the report's own; the command prints the payload unchanged |
 | `test_the_run_id_is_minted_from_the_clock_the_caller_injected:2069` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `RN::test_run` | row `a clean card run is reported`: the run id is minted from the clock |
-| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_recorded_holds_then_records_started_and_yields_the_token`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the rows are read back from the real store; the replay compares them with `am`'s |
+| `test_the_run_story_and_subtask_rows_land_in_the_machine_db:2092` | reshaped | `KR::test_a_done_run_is_held_recorded_driven_and_released_in_order`, `KR::test_recorded_holds_then_records_started_and_yields_the_token` | the rows are read back from the real store |
 | `test_no_run_artifact_is_written_inside_the_repository:2123` | left |  | a run's rows live in the run store and nowhere in the repository: no `unlit` code writes a run artifact there, and no test lists the repository's files after a run |
-| `test_the_events_open_with_the_run_story_and_subtask_lines:2147` | reshaped | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the recording's events open `lease_acquired`, `run_upsert`, `story_upsert`, `subtask_upsert`, and the replay compares them |
+| `test_the_events_open_with_the_run_story_and_subtask_lines:2147` | left |  | the replay of `one_card_run` that proved it left with the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`; it was `reshaped`: the recording's events open `lease_acquired`, `run_upsert`, `story_upsert`, `subtask_upsert` |
 | `test_the_rows_exist_even_when_the_first_agent_phase_blows_up:2165` | reshaped | `KR::test_a_drive_that_raises_releases_the_hold_and_writes_no_outcome`, `KR::test_recorded_holds_then_records_started_and_yields_the_token` | the run, story and subtask rows are recorded before the drive starts |
 | `test_an_unknown_card_is_an_envelope_with_brds_own_message:2198` | reshaped | `CF::test_a_board_refusal_leaves_nothing_behind`, `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | row `board-failed`: an unknown card is the board's refusal, rendered as the envelope |
 | `test_a_parentless_card_is_refused_before_a_run_exists:2211` | reshaped | `RN::test_run`, `CN::test_a_refusal_is_its_envelope_at_exit_3_with_no_argv_warning` | row `a card with no parent` of `RN`; row `parentless-card` of `CN` |
@@ -717,7 +717,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_a_repo_dir_that_is_a_file_is_an_envelope_for_both_commands:5839` | reshaped | `I::test_status`, `X::test_status`, `IR::test_runs`, `XR::test_runs` | rows `repo-dir-is-a-file` in each |
 | `test_events_returns_the_runs_lines_in_gseq_order_with_head:5934` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | only the run's rows, ascending; `head` the machine-wide last `seq` (another run's) |
 | `test_events_line_is_the_journal_line_plus_gseq:5965` | reshaped | `LE::test_an_event_line_is_the_journal_line_plus_gseq` | rows `node-with-coordinates`, `lease-without-coordinates`; without a database |
-| `test_events_includes_every_event_kind:5984` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | the ten kinds planted, every one listed |
+| `test_events_includes_every_event_kind:5984` | reshaped | `RE::test_a_runs_lines_in_gseq_order_with_head` | every kind of `EventKind` planted (thirteen), every one listed |
 | `test_events_after_seq_and_limit_page_forward_without_gap_or_repeat:5993` | reshaped | `RE::test_the_forward_window` | rows `pages-without-gap-or-repeat`, `after-seq-mid`, `limit` |
 | `test_events_after_seq_beyond_head_is_an_empty_page:6018` | reshaped | `RE::test_the_forward_window` | rows `after-seq-at-head`, `after-seq-beyond-head` |
 | `test_events_of_a_known_run_without_events_is_an_empty_page:6030` | reshaped | `RE::test_a_known_run_without_events_is_an_empty_page` | row `forward` |
@@ -1101,7 +1101,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_entry_runs_the_guard_first_and_hands_its_warning_to_the_command:16924` | reshaped | `XA::test_a_failed_reexec_leaves_the_argv_warning_on_the_app`, `XA::test_a_command_with_no_verify_is_never_reexecuted` | the guard runs before the command and its warning reaches the app |
 | `test_the_am_script_targets_entry:16949` | left |  | the console script is `unlit` (`pyproject.toml`), its entry `unlit.bootstrap.main:main`, proved by `XA::test_a_command_with_no_verify_is_never_reexecuted` |
 | `test_verify_from_env_reaches_every_run_branch:16970` | reshaped | `CN::test_the_flags_reach_settle_as_typed`, `SE::test_settle` | row `verify-from-env`; row `from-env-suite` |
-| `test_the_production_runner_factory_launches_through_the_recorded_mode:17008` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run`, `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[signals_bwrap_foreground]` | the run row reaches the driver; `WorkflowSubtaskWalker`, in `unlit/bootstrap/`, hands its launcher to the harness |
+| `test_the_production_runner_factory_launches_through_the_recorded_mode:17008` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | the run row reaches the driver; `WorkflowSubtaskWalker`, in `unlit/bootstrap/`, hands its launcher to the harness |
 | `test_the_production_runner_factory_refuses_a_run_with_no_row:17041` | left | | by construction: the driver is built from the run row the card run recorded, so no run without a row reaches it; none, by design |
 | `test_cli_imports_the_launcher_module_and_not_run_direct:17054` | left |  | `run` reaches isolation only through `Settle`: it imports no launcher module |
 | `test_run_refuses_an_unknown_isolation_mode_as_a_usage_error:17073` | reshaped | `CN::test_a_typer_usage_error_calls_nothing` | row `isolation-bogus` |
@@ -1149,7 +1149,7 @@ For the `run` command: `CN` is `tests/cli/commands/test_run.py`; `XA` is `tests/
 | `test_runner_factory_for_binds_the_recorded_timeouts:18058` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `default-and-per-phase` |
 | `test_runner_factory_for_binds_a_per_phase_map_alone:18071` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `per-phase-alone` |
 | `test_runner_factory_for_reads_default_runner_factory_at_call_time:18081` | left | | no injectable runner factory and no call-time lookup: `drivers` is always given; none, by design |
-| `test_default_runner_factory_without_timeouts_keeps_the_default:18104` | reshaped | `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[one_card_run]` | the recording holds each dispatch's timeout, 1800, for a run that set none |
+| `test_default_runner_factory_without_timeouts_keeps_the_default:18104` | left |  | the replay of `one_card_run` that proved it left with the scenario tier (milestone M11, owner decision 12-09); the recording stays in `tests/recordings`; it was `reshaped`: the recording holds each dispatch's timeout, 1800, for a run that set none |
 | `test_run_card_engine_hands_on_no_factory_when_no_timeout_is_recorded:18137` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `no-timeout`: the run row carries no timeout |
 | `test_run_card_engine_binds_the_recorded_harness_timeouts:18146` | reshaped | `KR::test_the_driver_is_built_once_from_the_recorded_started_run` | row `default-and-per-phase` |
 | `test_run_card_engine_hands_an_injected_factory_on_unchanged:18159` | left | | no injectable runner factory and no call-time lookup: `drivers` is always given; none, by design |

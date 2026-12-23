@@ -5,6 +5,7 @@ from typing import Any, Literal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.logic.resume_refusals import refuse_canceled, refuse_unresumable_workflow
+from unlit.modules.runs.application.logic.resume_settings import refuse_unbounded_run, with_resume_settings
 from unlit.modules.runs.application.logic.resumed_run import resumed_run
 from unlit.modules.runs.application.logic.run_agent_phases import refuse_undispatchable_harness_phases
 from unlit.modules.runs.application.logic.suite_warnings import replaced_suite_warning, with_trailing_warnings
@@ -52,25 +53,31 @@ class ResumeService:
         allow_no_verification: bool = False,
         isolation: Literal["none"] | None = None,
         harness_override: HarnessOverride | None = None,
+        max_concurrent: int | None = None,
+        max_limit_wait_hours: float | None = None,
     ) -> dict[str, Any]:
         """Resume the run `run_id` of the repository `repo_dir` (as typed) and answer its report.
 
         Refused before anything is held or written, in this order: the records' refusal to locate `repo_dir`
         (`RecordsRefusedError`, nothing else read); a run the records do not hold (`UnknownRunError`, naming the located
         repository); a canceled run, either spelling (`NotResumableError`); a run whose lease is live
-        (`RunIsLiveError`); a workflow other than `task` and `milestone` (`NotResumableError`); when `harness_override`
-        is given, a phase of its map the run cannot dispatch (`RunFlagError`; a `task` run and a story run dispatch only
-        the task phases). Then the launcher is decided: `isolation="none"` is `direct` with no warning and probes
-        nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
+        (`RunIsLiveError`); a workflow other than `task` and `milestone` (`NotResumableError`); a `max_concurrent` for a
+        run that drives one card or one story (`RunFlagError` with the option `'--max-concurrent'`); when
+        `harness_override` is given, a phase of its map the run cannot dispatch (`RunFlagError`; a `task` run and a
+        story run dispatch only the task phases). Then the launcher is decided: `isolation="none"` is `direct` with no
+        warning and probes nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
         `IsolationUnavailableError`, nothing written; any other recorded launcher is kept with its recorded warning.
+        The range of `max_concurrent` and `max_limit_wait_hours` is not checked here.
 
         The run then goes on with its record (`resumed_run`): a non-empty `commands` replaces the recorded suite,
-        `allow_no_verification` can only add the opt-out, the launcher and warning are the decided ones, and
-        `harness_override` replaces both recorded timeouts. A `task` run is resumed by `TaskResumeService` (`commands`
-        as passed); a `milestone` run is run by `MilestoneRunService` as a resume of `run_id`, in one event loop of its
-        own. What either raises propagates unchanged. The report's `warnings` end with the decided isolation warning,
-        when there is one, then `verification: replaced in run record: [...]` when a passed suite differs from the
-        recorded one; the key is created when missing. No profile and no other setting is read.
+        `allow_no_verification` can only add the opt-out, the launcher and warning are the decided ones,
+        `harness_override` replaces both recorded timeouts, and a given `max_concurrent` or `max_limit_wait_hours`
+        replaces the recorded concurrency or limit wait, one not given keeping the recorded value. A `task` run is
+        resumed by `TaskResumeService` (`commands` as passed); a `milestone` run is run by `MilestoneRunService` as a
+        resume of `run_id`, in one event loop of its own, with both bounds. What either raises propagates unchanged.
+        The report's `warnings` end with the decided isolation warning, when there is one, then
+        `verification: replaced in run record: [...]` when a passed suite differs from the recorded one; the key is
+        created when missing. No profile and no other setting is read.
         """
         root = self._records.locate(repo_dir)
         run = self._records.load_run(run_id)
@@ -81,11 +88,12 @@ class ResumeService:
         if holder is not None:
             raise RunIsLiveError(holder, self._clock.now())
         refuse_unresumable_workflow(run)
+        refuse_unbounded_run(run, max_concurrent)
         if harness_override is not None:
             refuse_undispatchable_harness_phases(run, harness_override[1], self._phases)
         mode, warning = self._launcher(run, isolation)
         resumed = resumed_run(
-            run,
+            with_resume_settings(run, max_concurrent=max_concurrent, max_limit_wait_hours=max_limit_wait_hours),
             commands=commands,
             allow_no_verification=allow_no_verification,
             launcher=mode,
@@ -105,6 +113,8 @@ class ResumeService:
                 isolation_warning=warning,
                 resume_run_id=run.id,
                 harness_override=harness_override,
+                resumed_max_concurrent=max_concurrent,
+                resumed_max_limit_wait_hours=max_limit_wait_hours,
             )
         return with_trailing_warnings(payload, warning, replaced)
 

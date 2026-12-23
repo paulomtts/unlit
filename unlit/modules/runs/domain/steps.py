@@ -16,9 +16,10 @@ class TipMerge:
 @dataclass(frozen=True)
 class SuiteVerdict:
     """A verification suite's verdict: `verified` (passed, or empty and allowed to be skipped), `missing` (empty and not
-    allowed; nothing ran) or `failed` (a command failed). `detail` says why for the last two, `""` otherwise."""
+    allowed; nothing ran), `failed` (a command failed) or `stopped` (a stop was requested while it waited for a slot;
+    nothing ran). `detail` says why for the last three, `""` otherwise."""
 
-    kind: Literal["verified", "missing", "failed"]
+    kind: Literal["verified", "missing", "failed", "stopped"]
     detail: str = ""
 
 

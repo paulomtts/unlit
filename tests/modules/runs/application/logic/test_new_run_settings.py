@@ -69,6 +69,10 @@ def test_each_value_falls_to_the_built_in_default_when_neither_sets_it():
     assert new_run_settings(SettingFlags(), ProfileValues()) == RecordedSettings()
 
 
+def test_no_limit_wait_flag_waits_five_hours():
+    assert new_run_settings(SettingFlags(), ProfileValues()).max_limit_wait_hours == 5.0
+
+
 @pytest.mark.parametrize("flags, profile, field, expected", [
     pytest.param(SettingFlags(max_concurrent=4), ProfileValues(max_concurrent=8), "max_concurrent", 4,
                  id="max-concurrent-equal-to-the-default"),

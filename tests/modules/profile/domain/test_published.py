@@ -69,6 +69,30 @@ def test_a_profile_without_a_written_flow_has_no_task_edits_and_no_workflow(flow
     assert list(profile.as_document()) == ["version", "run", "verify", "harness", "docs", "check"]
 
 
+_TABLES = ["version", "run", "verify", "harness", "docs", "check"]
+
+
+@pytest.mark.parametrize("edits, resources", [
+    pytest.param({}, None, id="a profile with no resources table has none in its document"),
+    pytest.param({"gates_max": 2}, {"agents_max": None, "gates_max": 2, "gate_nice": None},
+                 id="a profile with gates_max set shows a resources table"),
+    pytest.param({"gate_nice": 15, "gates_max": 2, "agents_max": 4}, {"agents_max": 4, "gates_max": 2, "gate_nice": 15},
+                 id="all three are shown in the catalogue's order"),
+    pytest.param({"gate_nice": 0}, {"agents_max": None, "gates_max": None, "gate_nice": 0},
+                 id="a niceness of zero is set and shows the table"),
+])
+def test_the_resources_table_is_shown_only_when_a_key_is_set(edits, resources):
+    document = _profile(**edits).as_document()
+    shown = document.get("resources")
+    assert (shown, list(shown or {})) == (resources, list(resources or {}))
+    assert list(document) == _TABLES + (["resources"] if resources is not None else [])
+
+
+def test_the_resources_table_comes_before_the_workflow_table():
+    document = _profile(gates_max=2, flows=(("quick", {"name": "quick", "remove": ["spec"]}),)).as_document()
+    assert list(document) == [*_TABLES, "resources", "workflow"]
+
+
 
 
 def test_task_edits_and_as_document_are_fresh():
@@ -93,6 +117,7 @@ def test_every_key_is_listed_once():
     assert [k.name for k in KEYS] == [
         "version", "run.base_branch", "run.max_concurrent", "run.isolation", "verify.commands", "harness.timeout",
         "harness.timeouts.<phase>", "docs.specs", "docs.plans", "check.commands", "check.max_fixes", "check.protected",
+        "resources.agents_max", "resources.gates_max", "resources.gate_nice",
         "workflow.<flow>.steps", "workflow.<flow>.remove", "workflow.<flow>.verify", "workflow.<flow>.step",
     ]
 
@@ -119,6 +144,12 @@ def test_the_key_catalogue_is_this_table():
             "how many times the fixer may run for one subtask"),
         Key("check.protected", "list of strings", "[]", "a list of non-empty relative paths with no `..` part",
             "what the fixer may not change"),
+        Key("resources.agents_max", "integer", "the machine's limit", "an integer from 1 to 64",
+            "the most agent steps one run of this repository runs at once"),
+        Key("resources.gates_max", "integer", "the machine's limit", "an integer from 1 to 64",
+            "the most verification suites one run of this repository runs at once"),
+        Key("resources.gate_nice", "integer", "the machine's value", "an integer from 0 to 19",
+            "the niceness the commands of suite steps run at"),
         Key("workflow.<flow>.steps", "list of strings",
             "[explore, spec, validate_spec, plan, validate_plan, implement, review]", "a list of non-empty strings",
             "the steps that do the work of a flow, in order"),

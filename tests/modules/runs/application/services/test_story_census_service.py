@@ -9,16 +9,18 @@ from tests.modules.runs.application.wired import (
     CardSeed,
     Wired,
     a_repository,
+    a_tip,
     added,
     blocked_into_a_cycle,
     git,
     wired,
 )
 from unlit.modules.runs.application.logic.card_status import is_finished
-from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
+from unlit.modules.runs.application.logic.stack_geometry import story_root, subtask_branch
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
 from unlit.modules.runs.domain.census import Census, SubtaskPlan
 from unlit.modules.runs.domain.errors import CardShapeError, CensusOrderError, StoryBlockedError, WorkflowStepError
+from unlit.modules.runs.domain.stack import RootPlan
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 PREFIX = "m3"
@@ -60,7 +62,8 @@ def a_board(*stories: list[CardSeed]) -> Wired:
 def census_of(w: Wired, title: str, root: Path = REPO) -> Census:
     board = w.app.ports.runs.board
     return StoryCensusService(w.app.ports.runs.steps).story_census(
-        board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO), board.tree(w.ids[title], repo_dir=REPO), root=root,
+        board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO), board.tree(w.ids[title], repo_dir=REPO),
+        board.roots(repo_dir=REPO), root=root,
         branch_prefix=PREFIX,
     )
 
@@ -70,7 +73,8 @@ def plan_of(
 ) -> tuple[Census, list[list[PlannedStory]], list[dict[str, str]], list[str]]:
     board = w.app.ports.runs.board
     return StoryCensusService(w.app.ports.runs.steps).story_plan(
-        board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO), board.tree(w.ids[title], repo_dir=REPO), root=root,
+        board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO), board.tree(w.ids[title], repo_dir=REPO),
+        board.roots(repo_dir=REPO), root=root,
         base_branch="main", branch_prefix=PREFIX,
     )
 
@@ -80,10 +84,28 @@ def branch_of(w: Wired, title: str) -> str:
 
 
 def branched(w: Wired, title: str) -> str:
-    """The branch of the subtask `title`, made in `REPO` at `main`."""
-    tip = branch_of(w, title)
-    git(REPO, "branch", tip, "main")
-    return tip
+    """The branch of the subtask `title`, cut in `REPO` from `main` with one commit `main` does not hold."""
+    return a_tip(branch_of(w, title))
+
+
+def merged_into_main(tip: str) -> None:
+    """`tip` merged into `main` in `REPO`, then one more commit on `main`, as a later fix round."""
+    git(REPO, "merge", "-q", "--no-ff", "-m", f"merge {tip}", tip)
+    git(REPO, "commit", "-q", "--allow-empty", "-m", "a later fix round")
+
+
+def with_origin() -> None:
+    """`REPO` given a real `origin`, a bare clone under the sandbox, fetched as `REPO` is now."""
+    origin = SANDBOX / "origin.git"
+    git(SANDBOX, "clone", "-q", "--bare", str(REPO), str(origin))
+    git(REPO, "remote", "add", "origin", str(origin))
+    git(REPO, "fetch", "-q", "origin")
+
+
+def pushed() -> None:
+    """`REPO`'s `main` pushed to `origin` and fetched back."""
+    git(REPO, "push", "-q", "origin", "main")
+    git(REPO, "fetch", "-q", "origin")
 
 
 def edges(census: Census) -> list[tuple[str, list[str]]]:
@@ -118,6 +140,48 @@ def test_a_done_blocker_whose_tip_is_local_is_kept_with_no_edges_and_the_story_s
 
     blocker, selected = w.ids["Story 1"], w.ids["Story 3"]
     assert (cut.milestone_title, edges(cut)) == (MILESTONE_TITLE, [(blocker, []), (selected, [blocker])])
+
+
+def test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base():
+    w = a_board(story(1, subtasks=2, status="done"), story(2, subtasks=2, blocked_by=[1]))
+    merged_into_main(branched(w, "Story 1 subtask 2"))
+
+    plan, levels, _, _ = plan_of(w, "Story 2")
+
+    assert (edges(plan), levels[0][0].bases[w.ids["Story 2 subtask 1"]]) == ([(w.ids["Story 2"], [])], "main")
+
+
+@pytest.mark.parametrize("on_origin, root", [
+    pytest.param(False, "tip", id="merged into the local base only: kept"),
+    pytest.param(True, "main", id="merged into origin's base: dropped"),
+])
+def test_a_merged_blocker_is_judged_against_origins_base_when_origin_has_it(on_origin, root):
+    w = a_board(story(1, subtasks=2, status="done"), story(2, subtasks=2, blocked_by=[1]))
+    with_origin()
+    tip = branched(w, "Story 1 subtask 2")
+    merged_into_main(tip)
+    if on_origin:
+        pushed()
+
+    plan, levels, _, _ = plan_of(w, "Story 2")
+
+    blocker, selected = w.ids["Story 1"], w.ids["Story 2"]
+    expected = [(blocker, []), (selected, [blocker])] if root == "tip" else [(selected, [])]
+    assert (edges(plan), levels[0][0].bases[w.ids["Story 2 subtask 1"]]) == (expected, tip if root == "tip" else "main")
+
+
+def test_of_two_done_blockers_only_the_one_the_base_lacks_is_kept_and_the_story_roots_on_its_tip():
+    w = a_board(story(1, status="done"), story(2, status="done"), story(3, blocked_by=[1, 2]))
+    merged_into_main(branched(w, "Story 1 subtask 1"))
+    kept = branched(w, "Story 2 subtask 1")
+
+    plan, _, _, _ = plan_of(w, "Story 3")
+
+    by_id = {each.id: each for each in plan.stories}
+    selected, unmerged = w.ids["Story 3"], w.ids["Story 2"]
+    assert (edges(plan), story_root(by_id[selected], by_id, PREFIX, "main")) == (
+        [(unmerged, []), (selected, [unmerged])], RootPlan("tip", kept, (unmerged,)),
+    )
 
 
 @pytest.mark.parametrize("status", ["canceled", "archived"])
@@ -174,7 +238,6 @@ def test_story_plan_names_only_its_story_in_tips_and_claims_no_integration_branc
         tip,
         [{"story": selected, "tip": branch_of(w, "Story 2 subtask 2")}],
         [
-            f"card:{w.ids[MILESTONE_TITLE]}",
             f"card:{selected}",
             f"card:{s1}",
             f"card:{s2}",
@@ -184,14 +247,12 @@ def test_story_plan_names_only_its_story_in_tips_and_claims_no_integration_branc
     )
 
 
-def test_story_plan_of_an_out_of_play_story_claims_its_milestone_and_story_cards_only():
+def test_story_plan_of_an_out_of_play_story_claims_its_story_card_only():
     w = a_board(story(1, status="canceled"))
 
     plan, levels, tips, keys = plan_of(w, "Story 1", root=PLAIN)
 
-    assert (plan, levels, tips, keys) == (
-        Census(MILESTONE_TITLE, []), [], [], [f"card:{w.ids[MILESTONE_TITLE]}", f"card:{w.ids['Story 1']}"],
-    )
+    assert (plan, levels, tips, keys) == (Census(MILESTONE_TITLE, []), [], [], [f"card:{w.ids['Story 1']}"])
 
 
 def test_a_misshapen_story_is_refused_before_any_git():

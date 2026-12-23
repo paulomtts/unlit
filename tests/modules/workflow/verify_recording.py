@@ -1,7 +1,7 @@
-"""The `verify` cases of the steps seam recording (`tests/scenario/recordings/seams/steps.json`) as their replay reads
+"""The `verify` cases of the steps seam recording (`tests/recordings/seams/steps.json`) as their replay reads
 them.
 
-The recording is read from `tests/scenario/` and never written.
+The recording is read from `tests/recordings/` and never written.
 """
 
 import json
@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-RECORDING = Path(__file__).parents[2] / "scenario" / "recordings" / "seams" / "steps.json"
+RECORDING = Path(__file__).parents[2] / "recordings" / "seams" / "steps.json"
 """The steps' seam recording, as `am` made it."""
 
 PURE_CALLS = frozenset({"last_line", "plain_text", "command_diagnostic", "exit_label"})

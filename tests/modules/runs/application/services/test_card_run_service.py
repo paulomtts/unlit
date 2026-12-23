@@ -378,20 +378,20 @@ CHECKED_BLANK = ("escalated", "check")
 
 @pytest.mark.parametrize("overrides, config, launched, ran, ended", [
     pytest.param({"launcher": "direct", "isolation_warning": FALLBACK_WARNING},
-                 RunConfig(verify=["true"], launcher="direct", isolation_warning=FALLBACK_WARNING),
+                 RunConfig(max_limit_wait_hours=0.0, verify=["true"], launcher="direct", isolation_warning=FALLBACK_WARNING),
                  every_phase(1800.0), [["true"]], DONE, id="launcher-and-warning"),
-    pytest.param({}, RunConfig(verify=["true"]), every_phase(1800.0), [["true"]], DONE, id="no-timeout"),
+    pytest.param({}, RunConfig(max_limit_wait_hours=0.0, verify=["true"]), every_phase(1800.0), [["true"]], DONE, id="no-timeout"),
     pytest.param({"harness_timeout": 600.0, "harness_timeouts": {"review": 900.0}},
-                 RunConfig(verify=["true"], harness_timeout=600.0, harness_timeouts={"review": 900.0}),
+                 RunConfig(max_limit_wait_hours=0.0, verify=["true"], harness_timeout=600.0, harness_timeouts={"review": 900.0}),
                  every_phase(600.0, review=900.0), [["true"]], DONE, id="default-and-per-phase"),
     pytest.param({"harness_timeouts": {"implement": 1200.0}},
-                 RunConfig(verify=["true"], harness_timeouts={"implement": 1200.0}),
+                 RunConfig(max_limit_wait_hours=0.0, verify=["true"], harness_timeouts={"implement": 1200.0}),
                  every_phase(1800.0, implement=1200.0), [["true"]], DONE, id="per-phase-alone"),
     pytest.param({"max_limit_wait_hours": 6.0}, RunConfig(verify=["true"], max_limit_wait_hours=6.0),
                  every_phase(1800.0), [["true"]], DONE, id="max-limit-wait"),
-    pytest.param({"checks": CHECK}, RunConfig(verify=["true"], check=CHECK), every_phase(1800.0),
+    pytest.param({"checks": CHECK}, RunConfig(max_limit_wait_hours=0.0, verify=["true"], check=CHECK), every_phase(1800.0),
                  [CHECKED], CHECKED_BLANK, id="checker"),
-    pytest.param({"task_edits": EDITS}, RunConfig(verify=["true"], task_edits=EDITS),
+    pytest.param({"task_edits": EDITS}, RunConfig(max_limit_wait_hours=0.0, verify=["true"], task_edits=EDITS),
                  {phase: 1800.0 for phase in TASK_PHASES if phase != "validate_plan"}, [["true"]], DONE,
                  id="task-edits"),
 ])
@@ -547,7 +547,7 @@ def test_recorded_holds_then_records_started_and_yields_the_token():
         (subtask.card_id, subtask.branch, subtask.base_branch, subtask.status, subtask.worktree_path),
     ) == (
         TOKEN, TOKEN, STARTED_EVENTS, [], True, [],
-        ("started", NOW, RunConfig(verify=["true"]), PREFIX, "main", REPO),
+        ("started", NOW, RunConfig(max_limit_wait_hours=0.0, verify=["true"]), PREFIX, "main", REPO),
         (w.ids[STORY], "started", branch_of(w)),
         (w.ids[SUBTASK], branch_of(w), "main", "started", worktree_of(w)),
     )

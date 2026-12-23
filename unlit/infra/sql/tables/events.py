@@ -17,6 +17,7 @@ EVENTS = (
 )""",
     "CREATE INDEX IF NOT EXISTS events_run_seq ON events (run_id, seq)",
     "CREATE INDEX IF NOT EXISTS events_project_seq ON events (project_id, seq)",
+    "CREATE INDEX IF NOT EXISTS events_kind_seq ON events (kind, seq)",
     """CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
 BEGIN
     SELECT RAISE(ABORT, 'events are append-only');

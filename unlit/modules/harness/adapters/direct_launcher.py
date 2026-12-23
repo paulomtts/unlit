@@ -3,6 +3,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from unlit.infra.child_processes import ChildProcesses
+from unlit.kernel.usage import ResourceUse
 from unlit.modules.harness.domain.outcome import Outcome
 
 
@@ -34,7 +35,9 @@ class DirectLauncher:
         exit is a value; when `timeout` passes, the process and everything it started are killed, `timed_out` is true
         and `exit_code` is `None`. `argv` is a copy of the one given; `duration` is the second clock reading minus the
         first; the log stays on disk. The process's environment is exactly `env`, or this process's own when `env` is
-        `None`; it also inherits the descriptors `pass_fds`.
+        `None`; it also inherits the descriptors `pass_fds`. `usage` is the process's measured use, read once it is
+        reaped (after the kill when `timeout` passed), with `wall_seconds` equal to `duration`, or `None` when it could
+        not be measured.
         """
         if not argv:
             raise ValueError("launcher argv is empty: there is no program to run")
@@ -65,10 +68,13 @@ class DirectLauncher:
         timed_out = exit_code is None
         if timed_out:
             self._processes.kill_tree(process)
+        duration = self._monotonic() - started
+        measured = self._processes.usage(process)
         return Outcome(
             argv=list(argv),
             exit_code=exit_code,
             timed_out=timed_out,
-            duration=self._monotonic() - started,
+            duration=duration,
             stdout_path=stdout_path,
+            usage=None if measured is None else ResourceUse(measured[0], measured[1], duration),
         )

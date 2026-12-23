@@ -1,9 +1,12 @@
 # Deviations of `unlit` from `am`
 
 Each section is a place where `unlit` deliberately prints or does something other than `am` (`agent-manager`, commit
-`74cc2a0`), because `am` has a defect the maintainer chose to fix. The recordings of milestone 0 stay as `am` made them;
-milestone 5's replay of them must expect each difference below. A deviation that changes a recorded value also changes
-the `unlit` test that pinned the old value, and that edit is the deviation, not a weakened test.
+`74cc2a0`), because `am` has a defect the maintainer chose to fix. The recordings of milestone 0 stay as `am` made them,
+in `tests/recordings/`; milestone 5's replay of them expected each difference below. That replay, the scenario tier
+(`tests/scenario/`), left with milestone M11 on 2026-12-22, so each section's **Milestone 5.** bullet and
+`tests/scenario/` paths are history, and a section written from now on has the first four bullets (**`am`.**,
+**`unlit`.**, **Differs from.**, **Commit.**). A deviation that changes a recorded value also changes the `unlit` test
+that pinned the old value, and that edit is the deviation, not a weakened test.
 
 ## The writer's busy timeout is 250 ms
 
@@ -18,9 +21,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** The recording `store_busy_exit_3` (its envelope and cleanup messages say '1 attempt(s)') and `am`'s
   pin of the 30 s write wait; the `unlit` pin is `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`.
 - **Commit.** `78fa7bf`.
-- **Milestone 5.** The replay runs `store_busy_exit_3`'s own checks only (replay map Findings 6): its stderr's
-  heartbeat lines are not reproducible. Were its form compared, it would expect 'through 5 attempt(s)' where the
-  recording says '1 attempt(s)'.
+- **Milestone 5.** The replay ran `store_busy_exit_3`'s own checks only (replay map Findings 6), until the replay
+  left with the scenario tier (milestone M11, owner decision 12-09): its stderr's heartbeat lines are not reproducible.
+  Were its form compared, it would expect 'through 5 attempt(s)' where the recording says '1 attempt(s)'.
 
 ## Every datetime prints as ISO 8601 with a `T`
 
@@ -46,7 +49,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** `LocalRunTree.highest_attempt` counts the folders `recorded_attempts` lists and creates nothing; a plain
   file stops the count. Nothing in `unlit` calls it outside tests.
 - **Differs from.** `am`'s pin of the plain file counted and of the run folder made. No recording holds an output that
-  depends on it (searched `tests/scenario/recordings/*.json`; no command reaches the function).
+  depends on it (searched `tests/recordings/*.json`; no command reaches the function).
 - **Commit.** `6e3be04`.
 - **Milestone 5.** The replay need expect nothing.
 
@@ -86,7 +89,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   fails, so the next job starts clean.
 - **Differs from.** `am` has no test of it; the `unlit` pin is
   `tests/modules/runstore/adapters/test_runs_database.py::test_immediate_rolls_back_when_the_commit_itself_fails`. No
-  recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`).
+  recording holds an output that depends on it (searched `tests/recordings/*.json`).
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
 
@@ -98,7 +101,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   token and keeps beating; only a `LeaseLostError` ends the thread.
 - **Differs from.** A log line only; the `unlit` pin is
   `tests/modules/runstore/adapters/test_live_control.py::test_a_raw_error_is_logged_and_the_next_beat_moves_the_heartbeat`.
-  No recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`; the `missed a
+  No recording holds an output that depends on it (searched `tests/recordings/*.json`; the `missed a
   heartbeat` message of `store_busy_exit_3` is a `StoreBusyError`, which this does not change).
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
@@ -113,7 +116,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **Differs from.** The `unlit` pin is
   `tests/modules/runstore/adapters/test_live_control.py::test_controls_touch_the_database_off_the_event_loop_thread`.
   The order of the steps is unchanged, so no recording holds an output that depends on it (searched
-  `tests/scenario/recordings/*.json`).
+  `tests/recordings/*.json`).
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
 
@@ -124,7 +127,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `NODE_KINDS` (`lease_acquired`, `control_handled`, and the rest), so a caller that passes every event of a run gets
   the same tree.
 - **Differs from.** `am`'s callers pass only `NODE_KINDS` lines, so no recording holds an output that depends on it
-  (searched `tests/scenario/recordings/*.json`); the `unlit` pins are
+  (searched `tests/recordings/*.json`); the `unlit` pins are
   `tests/modules/runstore/adapters/test_run_replay.py::test_replay_skips_the_events_that_are_not_nodes_of_the_tree` and
   `::test_diverging_skips_the_events_that_are_not_nodes_of_the_tree`.
 - **Commit.** `300f085`.
@@ -138,7 +141,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `read_snapshot`, so `load_run`, `latest_open_checkpoint` and every reader built on it see one state.
 - **Differs from.** The `unlit` pin is
   `tests/modules/runstore/adapters/test_db_run_store.py::test_one_read_sees_one_committed_state_whatever_the_writer_commits_meanwhile`.
-  No recording holds an output that depends on it (searched `tests/scenario/recordings/*.json`): a recorded read never
+  No recording holds an output that depends on it (searched `tests/recordings/*.json`): a recorded read never
   raced a commit.
 - **Commit.** `300f085`.
 - **Milestone 5.** The replay need expect nothing.
@@ -316,7 +319,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   the bare message, and the depth guard carries no argv. An in-process board has no command line and no exit code.
 - **Differs from.** The cases `rollup.a_nonexistent_card_raises_board_error`, `rollup.an_empty_card_id_raises_board_error`,
   `rollup.a_failed_rollup_releases_the_board_lock` and `rollup.the_walk_is_capped_at_sixteen_ancestors` of the steps
-  seam recording (`tests/scenario/recordings/seams/steps.json`). The `unlit` pins are
+  seam recording (`tests/recordings/seams/steps.json`). The `unlit` pins are
   `tests/modules/workflow/domain/test_errors.py::test_a_board_error_carries_its_message_and_error_type_and_no_command_line`
   and `tests/modules/workflow/application/services/test_rollup_replay.py::test_each_rollup_case_answers_what_am_recorded`.
 - **Commit.** `4be87e2`.
@@ -526,7 +529,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_restored_turn_in_flight_is_the_one_parked_before`
   and `tests/modules/workflow/adapters/test_checkpoint_hooks.py::test_a_pause_with_no_turn_to_run_is_an_engine_error`.
 - **Commit.** `680a5be`.
-- **Milestone 5.** The replay need expect nothing: no recording under `tests/scenario/recordings/` holds a `"parked"`
+- **Milestone 5.** The replay need expect nothing: no recording under `tests/recordings/` holds a `"parked"`
   row.
 
 ## The checkpoint's wall clock is injected
@@ -785,15 +788,16 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   there and skips `spec`, `validate_spec`, `plan`, `validate_plan` and `mark_validated`; its done comment names the
   found plan's path, absolute, and no spec, as `am`'s own comment does for a plan `plan_check` found. `am` re-planned.
   The events, heads and comment differ over the whole of run L, which no rewrite of the recording expresses, so the
-  replay runs `contract_resume` against `unlit` and its own checks
-  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[contract_resume]`) and the replay map leaves its form.
+  replay ran `contract_resume` against `unlit` and its own checks until the replay left with the scenario tier
+  (milestone M11, owner decision 12-09), and the replay map leaves its form.
   Three more scenarios hold the same case, each a relaunched or resumed card that finds its own validated plan in its
   reused worktree and skips `spec` to `validate_plan`, where `am` re-planned and its done comment names a spec:
   `milestone_review_fail_relaunch` (b1, `milestone_review_fail_relaunch.json:93`), `milestone_parked_continues` (b1,
   `milestone_parked_continues.json:62`) and `parallel_relaunch_after_escalation` (b2,
   `parallel_relaunch_after_escalation.json:102`). Their launches, sequence numbers and the sha ranks of `git log` shift
-  with the skipped phases, so the replay runs each against `unlit` and its own checks
-  (`test_a_scenario_whose_form_is_left_still_passes_its_checks[<name>]`) and the replay map leaves their form.
+  with the skipped phases, so the replay ran each against `unlit` and its own checks
+  until the replay left with the scenario tier (milestone M11, owner decision 12-09), and the replay map leaves their
+  form.
 
 ## `resume`'s refusals name `unlit status`
 
@@ -984,13 +988,15 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   The backup's `size_bytes` is not expected: the store records absolute paths, so the size of `runs.db` follows the
   length of the replay's temporary folder (`253952`, `262144` and `270336` bytes in three folders), where the recording
   holds `am.db`'s `258048` unmasked. `contract_backup` is therefore not compared with its recording; its own checks
-  run against `unlit` (`replay_subject.CHECKED_ONLY`).
+  ran against `unlit` (`replay_subject.CHECKED_ONLY`) until the replay left with the scenario tier (milestone M11,
+  owner decision 12-09).
 
 ## The follower's hello carries `unlit`'s version under the key `am`
 
 - **`am`.** `watch --follow`'s first line is `{"event": "watch", "schema": 2, "am": "<am's version>", ...}`.
-- **`unlit`.** The key stays `am`, part of the frozen stream shape (`tests/scenario/feed_contract.py:41`); its value is
-  `unlit`'s installed version, which `bootstrap/` hands to `WatchService`.
+- **`unlit`.** The key stays `am`, part of the frozen stream shape (line 41 of
+  `git show c5930d8b~1:tests/scenario/feed_contract.py`); its value is `unlit`'s installed version, which `bootstrap/`
+  hands to `WatchService`.
 - **Differs from.** `feed_cursor_above_head.json:3578`, `feed_replaced_larger.json:3230`, `feed_snapshot_race.json:2379`,
   and the hellos of `feed_cursor_at_head`, `feed_from_now`, `feed_replaced_smaller`, `feed_since_seq_resume` (two),
   `detached_board_pause_resume` and `detached_milestone_pause_resume`, which hold `am`'s `0.2.0` unmasked. The `unlit`
@@ -1015,15 +1021,20 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   (`contract_run`'s `--verify-from-env` refusals).
 - **Differs from.** Every `--help` command of `contract_am`, `contract_run`, `contract_status`, `contract_runs`,
   `contract_events`, `contract_logs`, `contract_watch`, `contract_pause`, `contract_cancel`,
-  `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay compares no form of
-  `contract_backup` or `contract_resume` (replay map Findings 1 and 2), so their two help texts are pinned whole by
-  `tests/scenario/test_help_of_checked_only.py::test_the_help_of_a_command_a_checked_only_recording_asks_is_pinned`.
+  `contract_reset`, `contract_backup` and `contract_resume`, and the usage errors above. The replay pinned every one of
+  these help texts whole, and a scenario test pinned the help of `contract_backup` and `contract_resume`, whose form the
+  replay did not compare (replay map Findings 1 and 2). Since the replay left with the scenario tier (milestone M11,
+  owner decision 12-09), nothing pins these help texts whole; only fragments are checked, among them the root help's
+  `check` row (`tests/acceptance/test_composition.py::test_the_root_help_lists_check`), `backup`'s help
+  (`tests/acceptance/test_backup.py::test_backup_help_speaks_as_unlit`) and `resume`'s options
+  (`tests/cli/commands/test_resume.py`).
 - **Commit.** `8c48462` (phase 01, the root help); each command's help since; milestone M05.2 for the root help's
   `check` row.
-- **Milestone 5.** The replay expects the pinned help of `tests/scenario/replay_help.py` for each help command
-  (`help-text`; a change to any help fails the replay until the pin and this section are updated), and a usage error's
-  box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check still runs over every
-  help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check requires.
+- **Milestone 5.** Until milestone M11, the replay expected the pinned help of `tests/scenario/replay_help.py` for
+  each help command (`help-text`; a change to any help failed the replay until the pin and this section were updated),
+  and a usage error's box line trimmed of the spaces past 100 characters (`usage-width`). Each scenario's own check ran
+  over every help entry: exit 0, no envelope, `Usage: am` after the read renaming, and every fragment `am`'s check
+  requires.
 
 ## A released run's context writes into no other run
 
@@ -1048,9 +1059,9 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   only after the last one returned; a further Ctrl-C does not shorten that wait. A `kill -9` leaves a lease whose pid is
   dead, which a resume takes over.
 - **Not killed.** A git command and a verification command that runs outside a walk (a merged base's, Integrate's final
-  suite) run to their end, the latter for at most its timeout, and the run holds its lease until then.
+  suite) run to their end, the latter for at most its timeout once it holds its gate slot (the abort ends its wait for
+  the slot, nothing run), and the run holds its lease until then.
 - **Differs from.** No recording: no scenario interrupts a run. The `unlit` pins are
-  `tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`,
   `tests/modules/runs/application/services/test_supervise_service.py::test_a_cancelled_supervise_stops_its_lanes_agents_and_ends_only_after_their_threads`,
   `::test_a_base_exception_in_one_lane_stops_the_others_agents_and_waits_for_its_thread`,
   `tests/modules/runstore/adapters/test_db_run_holds.py::test_a_controlled_work_that_is_abandoned_is_aborted_and_waited_for`,
@@ -1164,7 +1175,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   being no refusal; a board run and a board preview judge every open milestone in level order, the first misshapen one
   the refusal, a finished milestone never judged. Through the controller the refusal is `RunRefused` or
   `ResumeRefused` with the type `CardShapeError`, exit 3, and the data folder is left as it was.
-- **Differs from.** The recording `contract_run` (`tests/scenario/recordings/contract_run.json`): its row
+- **Differs from.** The recording `contract_run` (`tests/recordings/contract_run.json`): its row
   `dry-run-creates-nothing` previews the contract milestone, whose one story holds four subtasks with no edge between
   them; it was recorded with the plan and exit 0, and `unlit` answers it with the refusal and exit 3, still creating
   nothing. No recorded milestone, story or board run has such a board. The pins are
@@ -1176,9 +1187,8 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/runs/application/services/test_dry_run_service.py::test_a_story_preview_refuses_a_misshapen_story_before_any_lookup`,
   `::test_a_milestone_preview_refuses_a_misshapen_milestone_reading_and_writing_nothing`,
   `::test_a_milestone_preview_names_every_misshapen_story_in_one_refusal` and `::test_a_cycle_wins_over_a_misshapen_story`,
-  `tests/acceptance/test_engine_commands.py::test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing`
-  and `::test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next`,
-  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_run]`, and the rows
+  `tests/acceptance/test_engine_commands.py::test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing`,
+  `::test_a_milestone_dry_run_stacks_chained_subtasks_one_on_the_next`, and the rows
   `a misshapen story`, `a misshapen milestone`, `a misshapen board milestone` of
   `tests/modules/runs/application/test_run.py::test_run` and
   `tests/modules/runs/application/test_resume.py::test_a_misshapen_resume_records_nothing_and_launches_nothing`.
@@ -1273,8 +1283,7 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   `tests/modules/workflow/application/test_walk_task.py::test_the_coder_and_the_reviewer_measure_the_card_against_the_ref_it_was_cut_from`,
   the rows `a local base that left origin is not the new base`, `a stale branch on a base only origin holds is recreated
   on it` and `a base only origin holds is stamped against it` of
-  `tests/modules/workflow/application/services/test_docs_backfill_service.py`, and
-  `tests/scenario/test_bootstrap_stale_base_review.py`.
+  `tests/modules/workflow/application/services/test_docs_backfill_service.py`.
 
 ## An agent phase declared without a timeout passes the launcher check
 
@@ -1524,14 +1533,14 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
 - **`unlit`.** The root `--help` lists `workflow` (`The flows of the repository profile, phase by phase.`) between
   `profile` and `issue`; its one command, `unlit workflow show`, prints a flow phase by phase.
 - **Differs from.** The recording `contract_am`, whose root `--help` (`contract_am.json:141`) is `am`'s own, listing
-  `am`'s commands (ending `backup`, `export`) with no `profile`, `issue` or `workflow` row. The replay already expects
-  `unlit`'s root help in its place, pinned whole by `tests/scenario/replay_help.py` (see "Help and usage text is
-  `unlit`'s own"); the `workflow` row, `│ workflow  The flows of the repository profile, phase by phase.`, is one more
-  row of that pinned text, between `profile` and `issue`, checked by
-  `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[contract_am]`. No `am` test pins it.
+  `am`'s commands (ending `backup`, `export`) with no `profile`, `issue` or `workflow` row. The replay expected
+  `unlit`'s root help in its place, pinned whole (see "Help and usage text is `unlit`'s own"), with the `workflow` row,
+  `│ workflow  The flows of the repository profile, phase by phase.`, between `profile` and `issue`. Since the replay
+  left with the scenario tier (milestone M11, owner decision 12-09), nothing pins the `workflow` row. No `am` test pins
+  it.
 - **Commit.** `15765e1b` (`unlit workflow show`, which adds the command).
-- **Milestone 5.** The replay expects the pinned root help of `tests/scenario/replay_help.py` (`help-text`), with the
-  `workflow` row.
+- **Milestone 5.** Until milestone M11, the replay expected the pinned root help of `tests/scenario/replay_help.py`
+  (`help-text`), with the `workflow` row.
 
 ## A built-in step adapts to the flow it is in
 
@@ -1635,4 +1644,414 @@ the `unlit` test that pinned the old value, and that edit is the deviation, not 
   override does not beat it`).
 - **Commit.** `3c482c59` (a phase's limit is its turn's launcher timeout), `e8a6a33b` (the declared limit between the
   run's entry and the run's default), `8fc5d45c` (a step's time limit).
+- **Milestone 5.** The replay need expect nothing.
+
+## A story run stacks on a blocker left open with every subtask done
+
+- **`am`.** `_story_plan` (`src/agent_manager/orchestrate.py`) judges a story run's blockers by their own status alone:
+  a blocker neither finished nor out of play is open and refuses the run with `StoryBlockedError`. A story whose every
+  subtask is done but whose card stayed `todo` or `in_progress` (its last subtask set `done` with `unlit update`, which
+  does not roll up, or a best-effort `mark_done` whose rollup was lost) blocks every story behind it, although the
+  stale-story re-roll a run makes before it drives would set it `done`: the refusal comes first.
+- **`unlit`.** A stale blocker (`stale_story_anchors`: not closed, no remaining subtask, a done subtask) counts as
+  `done` in `blocker_tips`: it is not open, and its last subtask's branch is its tip. When that tip is a local branch
+  that the ref the story is cut from does not already hold, the blocker is in the story run's plan, and the run's stale-story re-roll sets its
+  card `done` before any lane drives. A stale blocker whose tip is not local is refused with `StoryBlockedError` (`unlanded_stale_blockers`),
+  which says its last subtask's branch is not local: its card is not `done`, so a missing tip does not mean its work
+  has landed, and the owner sets the card `done` by hand or restores the branch. Only a `done` or `merged` blocker
+  keeps the rule that a missing tip means its work has landed. A canceled or archived story is out of play, stale or
+  not, and never a blocker.
+- **Differs from.** `am` has no test of a stale blocker. The pins are
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_blocker_whose_every_subtask_is_done_is_not_open_and_gives_its_tip`,
+  `tests/modules/runs/application/logic/test_story_blockers.py::test_a_stale_blocker_whose_tip_is_not_local_is_refused_naming_its_branch_and_a_done_one_is_not`,
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_with_every_subtask_done_the_blocker_is_rolled_up_and_stacked_on`
+  and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_blocker_left_in_progress_whose_last_branch_is_not_local_the_run_is_refused`.
+- **Commit.** `c4631d8d` (a stale blocker is stacked on), `2cbe7fd1` (refused when its last branch is not local),
+  `56844123` (the refusal names each missing branch).
+- **Milestone 5.** The replay need expect nothing: no recording runs a story behind a stale blocker.
+
+## A story run claims its story, and a milestone run claims every story
+
+- **`am`.** `story_claims` (`src/agent_manager/orchestrate.py:1561`) starts with `card:<milestone>`, so two story
+  runs of one milestone refuse each other with `ClaimedError` while either is live: the stories of one milestone
+  cannot run as separate runs. `milestone_claims` claims the milestone card, the remaining subtasks and the
+  integration branch, but no story card.
+- **`unlit`.** `story_claims` (`unlit/modules/runs/application/logic/claim_keys.py`) is the story card, the card of
+  each remaining subtask, then each of those subtasks' branches; never the milestone card. `milestone_claims` adds the
+  card of every story it plans, right after the milestone card. So two story runs of one milestone run side by side,
+  while a milestone run (or a board run, which claims each milestone's keys) and a story run of every story the
+  milestone run plans still refuse each other on the story card, even when that story has nothing left to run. Two
+  stories are not claimed: a `canceled` or `archived` story, which the milestone run does not plan, and whose story run
+  plans nothing; and a story added after the milestone run started, since claims are fixed at the preflight, which the
+  running milestone run does not integrate. Nothing else they share
+  needs the old key: each story has its own subtask branches and merged base, a story run never integrates, the start
+  flush posts a comment once under the board's write lock, and a `worktree add` holds the repository's `git` lock.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_story_claims_lists_milestone_story_remaining_subtasks_then_their_branches:467`,
+  `::test_story_claims_of_a_closed_story_are_the_milestone_and_story_cards_only:495` and
+  `::test_milestone_claims_lists_milestone_remaining_subtasks_then_integration_branch:431`, and the claims every
+  recorded milestone, board and story run holds. The story-run keys of
+  `::test_preflight_story_returns_nothing_to_run_for_a_finished_story:9072`,
+  `::test_preflight_story_returns_an_empty_plan_for_an_out_of_play_story:9093`,
+  `::test_preflight_story_claims_are_story_claims_and_never_the_integration_branch:9113`,
+  `::test_preflight_story_is_refused_while_a_live_run_claims_one_of_its_keys:9136` (its param `milestone`),
+  `::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193` and
+  `::test_a_resumed_story_run_cuts_its_plan_to_the_recorded_story:10561` hold the milestone card; they follow from
+  the same key change, and their rows in `engine-test-map/test_orchestrate.md` link here. The pins are
+  `tests/modules/runs/application/logic/test_claim_keys.py::test_milestone_claims_lists_the_milestone_every_story_the_remaining_subtasks_then_the_integration_branch`,
+  `::test_story_claims_lists_the_story_the_remaining_subtasks_then_their_branches_and_never_the_milestone`,
+  `::test_story_claims_of_a_closed_or_finished_story_are_the_story_card_only`,
+  `::test_two_stories_of_one_milestone_share_no_key_and_each_shares_its_card_with_the_milestone_run`,
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_live_claim_on_the_milestone_card_alone_does_not_refuse_the_story`,
+  `tests/modules/runs/application/services/test_comment_outbox_service.py::test_two_story_runs_flushing_one_milestone_comment_at_once_post_it_once`
+  and
+  `tests/modules/workflow/application/services/test_worktree_service.py::test_two_story_runs_on_one_repository_add_their_worktrees_one_at_a_time_under_its_git_lock`.
+- **Commit.** `047e0848` (the keys, their tests and the replay's rewrite), `eaf0a5f6` (two story runs flush and add
+  worktrees side by side).
+- **Milestone 5.** Until milestone M11 removed the scenario tier (owner decision 12-09), the replay expected it as the
+  rewrite `story-cards-claimed` (`git show 047e0848:tests/scenario/replay_expected.py`): in a recorded claim list that
+  held an integration branch, every live story of each milestone card listed followed that card, in census order; in
+  one that held none, the milestone card was dropped; a status control block stayed sorted. Of the replayed scenarios
+  it changed the 21 whose replay map row links here; those rows are now `left`, and the recordings stay in
+  `tests/recordings/`.
+
+## An open blocker in another milestone refuses the run
+
+- **`am`.** A story's `blocked_by` id outside its milestone is ignored everywhere a run plans: `topological_levels`
+  places the story as if it had no blocker, `blocker_tips` drops the id, and the story-run preflight never looks it
+  up. A story blocked by an open story of another milestone is dispatched at once, before its blocker is done.
+- **`unlit`.** `assert_no_open_outside_blockers` (`unlit/modules/runs/application/logic/outside_blockers.py`) reads
+  the board's root cards the preflight already holds. A story the run would dispatch whose direct blocker is a card
+  outside its milestone that still holds it back refuses the run with `StoryBlockedError`. Its message ends "they are
+  in another milestone; run them first" when every such blocker sits under a root card, else "they are outside this
+  milestone; run them first". A blocker is read as the board reads it: it no longer holds back when it is `done`,
+  `merged`, `canceled` or `archived`, or when it has children and each of them no longer holds back; an ancestor's
+  status is not read, so a `todo` card under a canceled milestone still holds back, as the board shows its dependent
+  `blocked`. The alternative, a blocker inheriting out of play from a canceled or archived ancestor as the census
+  does, was rejected: the run would start a story the board still shows blocked. An id naming no card of the board is
+  still ignored.
+- **Where it is judged.** A fresh or resumed milestone run, a fresh or resumed story run, the milestone and story dry
+  runs, and the board preflight and board dry run, each before any write. The board judges every open milestone up
+  front, so its preview and its run agree; a blocker under an open milestone the judged one waits for through
+  `blocked_by`, directly or through other open milestones, is not judged there, since the board runs that milestone
+  first and runs the judged one only once it ended `done`. A milestone that is not open is never waited for, so an
+  open story under a milestone marked `done` or `merged` by hand still refuses its dependents.
+- **Not built.** A board run does not order milestones by blocks between their stories: two milestones the board would
+  run side by side, one with a story blocked by an open story of the other, refuse the board run. Ordering board
+  milestones by story-level blocks is a design the owner has not asked for; until then, add a milestone-level block
+  (`unlit block <milestone> --by <milestone>`).
+- **Limit: a `done` outside blocker stacks nothing.** A `done` blocker inside the milestone is the base its dependent
+  stacks on; a `done` blocker outside it only lets the story run, and the story still starts from the run's base
+  branch, without the blocker's code unless that code is already in the base. This is no regression: `am` stacked
+  nothing either. The owner can set the blocker `merged` once its milestone's integrate branch is in the base, or
+  add a milestone-level block so the board stacks the dependent milestone on the blocker milestone's integrate
+  branch.
+- **Open.** A subtask blocked from outside its story's milestone, and a card run's own outside blockers, are not
+  judged.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_ignores_a_blocker_outside_the_milestone:9388`
+  (its outside blocker is open; test map row `deviation`). No recording has a blocker outside its milestone. The
+  `unlit` pins are `tests/modules/runs/application/logic/test_outside_blockers.py`,
+  `test_milestone_preflight_service.py::test_a_story_blocked_by_an_open_story_of_another_milestone_is_refused_before_git`,
+  `test_story_preflight_service.py::test_an_open_blocker_outside_the_milestone_refuses_before_any_lookup_or_claim_leaving_nothing_behind`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_milestone_run_beside_it_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_the_milestone_it_waits_for_is_not_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_an_open_story_of_a_closed_milestone_it_names_is_refused`,
+  `test_board_preflight_service.py::test_a_story_blocked_by_a_story_of_a_milestone_it_waits_for_through_another_is_not_refused` and
+  `test_dry_run_service.py::test_a_preview_refuses_an_open_blocker_in_another_milestone`; the reshaped
+  `test_a_blocker_outside_the_milestone_is_ignored_without_a_lookup` now holds a `done` outside blocker.
+- **Commit.** `ce05911a` (an open blocker in another milestone refuses the run), `f576d652` (the board judges outside
+  blockers up front), `4b352419` (the board waits only for open milestones; a blocker is read as the board reads it).
+- **Milestone 5.** The replay need expect nothing: no recording has a blocker outside its milestone.
+
+## A story run does not stack on a done blocker the base branch already holds
+
+- **`am`.** A story run keeps a `done` blocker whenever its tip is a local branch (`_restricted_stories` in
+  `src/agent_manager/orchestrate.py`, whose blockers `dag.stack_bases` in `src/agent_manager/dag.py` then stacks on):
+  the story is cut from that tip even when the blocker was merged into
+  `--base-branch` by hand and the base has moved on, so the story's merge conflicts with the base's later fixes.
+- **`unlit`.** `StoryCensusService.without_landed` asks `merge-base --is-ancestor refs/heads/<tip> <cut>` for each
+  kept blocker, where `<cut>` is the ref a story's worktree is cut from: `origin/<base>` when it resolves, else
+  `<base>`. A fresh story run asks after its git refresh, so it judges the refs the cut will use. A tip the cut already
+  holds drops the blocker, and the story is cut from the base branch. A tip the cut does not hold (a blocker merged
+  into the local base but not pushed included), or a check git cannot answer, keeps the blocker and the story still
+  stacks on its tip. A dry run fetches nothing and judges the refs as they are. A stale blocker the run would stack
+  on (the section "A story run stacks on a blocker left open with every subtask done") is judged the same way: one
+  whose tip the cut holds is dropped, so this story run does not re-roll its card, which stays as it is on the board.
+- **Limits.** A resumed story run judges in its preflight, before the engine's own refresh, and keeps that judgment
+  on purpose: judging again after a fetch could flip the decision while the story's first subtask branch already sits
+  on the blocker's tip. So a blocker merged on `origin` between the escalation and the resume, with no fetch between,
+  is still stacked on. `merge-base --is-ancestor` sees only a true merge: a blocker whose work reached the base by
+  squash or rebase is still stacked on; the owner then sets that blocker's card `merged`, which drops it. No test runs
+  a resumed story run with an `origin`.
+- **Differs from.** `am`'s `tests/test_orchestrate.py::test_preflight_story_roots_on_a_done_blockers_tip_when_its_branch_exists:9193`
+  only for a tip inside the cut; no recording has one. The pins are
+  `tests/modules/runs/application/services/test_story_census_service.py::test_a_done_blocker_whose_tip_is_merged_into_the_base_is_dropped_and_the_story_roots_on_the_base`,
+  `test_a_merged_blocker_is_judged_against_origins_base_when_origin_has_it`,
+  `test_of_two_done_blockers_only_the_one_the_base_lacks_is_kept_and_the_story_roots_on_its_tip` (same file),
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_blocker_merged_on_origin_before_the_refresh_fetches_it_is_dropped`,
+  `test_a_blocker_merged_into_the_local_base_only_is_kept_once_the_refresh_fetches_origin` (same file) and
+  `tests/modules/runs/application/services/test_story_run_service.py::test_behind_a_done_blocker_already_merged_into_the_base_the_story_roots_on_the_base`
+  and `test_behind_a_blocker_left_in_progress_already_merged_into_the_base_the_story_roots_on_the_base_and_the_card_stays`
+  (same file).
+- **Commit.** `03176086` (a done blocker the base holds is dropped), `50fae21d` (judged against the ref the story is
+  cut from), `d2fe0aec` (judged after the story run's git refresh).
+- **Milestone 5.** The replay need expect nothing.
+
+## An agent step that used most of its time limit is flagged
+
+- **`am`.** An attempt that finishes under its launcher timeout leaves no trace of how close it came
+  (`src/agent_manager/dispatch.py`, `AgentRunner`): only a timed-out attempt is reported.
+- **`unlit`.** `near_limit_warning` (`unlit/modules/workflow/application/logic/near_limit.py`,
+  `NEAR_LIMIT_SHARE = 0.8`): an attempt that did not time out and ran at least 80% of its timeout, whatever its
+  outcome, adds the warning `phase '<phase>': attempt <n> ran <m> of <limit> min (<p>% of its limit)` (minutes to one
+  decimal, the percent whole) to the runner's warnings, so to the subtask's and the run's report, and
+  `AgentRunner` (`unlit/modules/workflow/application/services/agent_runner.py`) records a `warning` event with the
+  code `step_near_limit`, that text, its `duration` and its `timeout` in seconds, under the story, the card, the phase
+  and the attempt's number. A timed-out attempt is not flagged; a store that refuses the event changes nothing else.
+  Every workflow's phases are flagged alike; limits, their precedence and the digests do not change.
+- **New event kinds.** M08 adds three notice kinds to `EventKind` (`unlit/modules/runstore/domain/journal.py`,
+  `NOTICE_KINDS`): `warning`, `governor_limit` and `step_cost`, written by `record_notice` as one event row and no node
+  of the run tree. They are recorded in the `events` table only, never in a journal file; an older `unlit` refuses
+  them in `unlit watch` and `unlit events`.
+- **Differs from.** `am` has no test of a near-limit flag. The pins are
+  `tests/modules/workflow/application/logic/test_near_limit.py::test_near_limit_warning`,
+  `::test_the_share_is_eighty_percent` (same file),
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_an_attempt_that_used_most_of_its_limit_is_flagged_and_recorded`,
+  `tests/modules/runstore/adapters/test_db_run_store.py::test_a_notice_is_one_event_row_with_its_coordinates_and_no_node_row`,
+  `::test_a_kind_that_is_not_a_notice_is_refused` (same file) and
+  `tests/modules/runstore/application/test_watch.py::test_a_notice_is_streamed_with_its_kind_and_payload`.
+- **Commit.** `e76129ad` (`EventKind` lists the three notices), `44b75947` (`record_notice` writes one event and no
+  node), `0e964ce3` (a run records the three events), `bc9f6b8c` (the near-limit rule), `89a050a4` (the run journal
+  records a notice), `6c9777ba` (an attempt that used 80% of its limit is flagged).
+- **Milestone 5.** The replay need expect nothing.
+
+## A resume can change how many stories run at once and the limit wait
+
+- **`am`.** `am resume` keeps the run's recorded `max_concurrent_stories` and `max_limit_wait_hours`
+  (`src/agent_manager/cli.py`): no option changes them.
+- **`unlit`.** `unlit resume RUN_ID` (`unlit/cli/commands/resume.py`) takes `--max-concurrent N`, for a milestone
+  run, one a board run started included, and `--max-limit-wait HOURS`, for every run. Each replaces the recorded value
+  (`with_resume_settings`, `unlit/modules/runs/application/logic/resume_settings.py`) and is recorded in the run row
+  the resume writes, so a later resume without it keeps it; a value not given keeps the recorded one, so a run
+  recorded with `0.0` keeps 0 unless the option is given. Before anything is read, `RunFlagsService.resume_bounds`
+  (`unlit/modules/runs/application/services/run_flags_service.py`) refuses `--max-concurrent must be at least 1, got
+  <n>` and `--max-limit-wait must be 0 or more, got <hours>`. After the run is loaded and before anything is held or
+  written, `ResumeService` (`unlit/modules/runs/application/services/resume_service.py`, through
+  `refuse_unbounded_run`) refuses `--max-concurrent` on a one-story run with `applies only to a milestone run; run
+  <id> drives one story`, and on a one-card run with `... drives one card`.
+- **Differs from.** `am` has no test of a resume option for these bounds. The pins are
+  `tests/modules/runs/application/logic/test_resume_settings.py::test_no_value_given_answers_the_run_itself`,
+  `::test_the_given_values_replace_the_recorded_ones_and_the_run_is_not_changed`,
+  `::test_one_value_given_keeps_the_other_recorded_one`, `::test_a_run_of_one_card_or_story_refuses_a_concurrency`,
+  `::test_a_milestone_run_and_no_value_are_not_refused` (same file),
+  `tests/modules/runs/application/services/test_run_flags_service.py::test_resume_bounds`,
+  `tests/modules/runs/application/services/test_resume_service.py::test_a_concurrency_for_one_card_or_story_is_refused_before_anything_is_probed`,
+  `::test_a_resume_records_the_given_bounds` (same file),
+  `tests/cli/commands/test_resume.py::test_a_max_concurrent_that_is_not_a_whole_number_is_refused_in_typers_words` and
+  `::test_the_resume_help_shows_the_concurrency_and_the_limit_wait` (same file).
+- **Commit.** `054e628b` (the rules of a resume's bounds), `6c9bc443` (a milestone resume plans and records them),
+  `e29e82a4` (a concurrency for one card or story refused, the bounds recorded), `228f1b22` (a resume replaces the
+  recorded values), `87a378ca` (the CLI options).
+- **Milestone 5.** The replay need expect nothing.
+
+## A story that escalates stops alone
+
+- **`am`.** A lane whose drive escalates, or whose merged base fails, calls `stop.trigger(story.id)`
+  (`src/agent_manager/orchestrate.py`, the lane loop of lines 1078-1353): running sibling lanes park, no new lane
+  starts, and the run ends `escalated` once the running phases finish.
+- **`unlit`.** `LaneService` (`unlit/modules/runs/application/services/lane_service.py`) and `BaseOnlyLaneService`
+  (`unlit/modules/runs/application/services/base_only_lane_service.py`) leave the stop as it was on an escalated drive
+  and on a failed base: the story is recorded `escalated`, its comment posted, and `LaneEscalated` raised. Any other
+  `Exception` in a lane still triggers the stop for the story, and `unlit pause` and `unlit cancel` still stop the whole
+  run. `GrafoGraphRunner` (`unlit/modules/runs/adapters/grafo_graph_runner.py`) withholds only the dependents,
+  transitively, of a node that raised; every other node starts when its blockers answer. The run ends `escalated`,
+  with no Integrate, once no story runs and none can start; a watcher sees the stuck story at once, as its
+  `story_upsert` with `"status": "escalated"`.
+- **Limits.** A cause that hits every story escalates each on its own; each resumes from its own checkpoint.
+- **Differs from.** `am`'s
+  `tests/test_orchestrate.py::test_an_escalation_parks_the_other_lane_and_its_dependent_stays_pending:2837`,
+  `::test_an_escalation_parks_running_lanes_and_blocks_new_ones:3559`,
+  `::test_a_failed_base_escalates_the_story_at_base_and_parks_a_running_sibling:4168` and
+  `::test_a_lane_escalation_leaves_an_escalated_run_end_comment_naming_the_parked:6323` (their test map rows
+  `deviation`). The recordings `milestone_parked_continues` and `parallel_relaunch_after_escalation`, whose sibling
+  parks, stay in `tests/recordings/` as `am` made them. The pins are
+  `tests/modules/runs/adapters/test_grafo_graph_runner.py::test_a_node_whose_blocker_raised_never_runs`,
+  `::test_two_failures_each_withhold_only_their_own_dependents`,
+  `::test_after_an_error_a_node_that_does_not_depend_on_it_still_starts` (same file),
+  `tests/modules/runs/application/services/test_supervise_service.py::test_an_escalation_leaves_the_running_lane_to_finish_and_its_dependent_pending`,
+  `::test_a_lane_waiting_for_a_slot_when_a_sibling_escalates_gets_the_slot_and_runs` (same file),
+  `tests/modules/runs/application/services/test_lane_service.py::test_an_escalated_drive_escalates_at_its_phase_and_leaves_the_stop_alone`,
+  `::test_a_failed_base_escalates_the_story_at_base` (same file),
+  `tests/modules/runs/application/services/test_base_only_lane_service.py::test_a_failed_base_escalates_at_base_and_leaves_the_stop_alone`,
+  `tests/modules/runs/application/services/test_milestone_run_service.py::test_a_lane_escalation_comments_its_subtask_and_its_sibling_runs_to_done`,
+  `tests/modules/runs/application/test_run.py::test_a_stuck_story_stops_alone_and_the_run_ends_when_nothing_can_start`
+  and `tests/modules/runs/application/test_resume.py::test_a_resume_finishes_the_stuck_story_and_its_dependents`.
+- **Commit.** `c2dde878` (a failed node withholds only its dependents), `d233fbba` (a story that escalates stops
+  alone), `d79176f3` (a lane waiting for a slot runs when its sibling escalates), `eae1728f` (the run ends at once and
+  a resume picks the stuck story up).
+- **Milestone 5.** The replay need expect nothing: the recordings that park a sibling no longer replay.
+
+## A usage limit is waited out by default, for up to five hours
+
+- **`am`.** `DEFAULT_MAX_LIMIT_WAIT_HOURS = 0.0` (`src/agent_manager/models.py`): by default a usage-limit hit
+  escalates at once. With a wait on, `MAX_LIMIT_WAITS = 6`, and a hit with no reset time backs off
+  `UNKNOWN_RESET_BACKOFF = 900.0` s, at most `UNKNOWN_RESET_RETRIES = 4` times (`src/agent_manager/dispatch.py`
+  lines 366-375).
+- **`unlit`.** `DEFAULT_MAX_LIMIT_WAIT_HOURS = 5.0` (`unlit/modules/runs/domain/models.py`), so `RunConfig` and a new
+  run's settings default to five hours; `MAX_LIMIT_WAITS = 5`, `UNKNOWN_RESET_BACKOFF = 3600.0` and
+  `UNKNOWN_RESET_RETRIES = 5` (`unlit/modules/workflow/domain/dispatch.py`). In `limit_deadline`
+  (`unlit/modules/workflow/application/logic/limit_wait.py`), a hit stating its reset waits to the reset plus 60 s
+  (`LIMIT_MARGIN`) when that is at most the cap away, a hit without one waits an hour and dispatches again, and the
+  sixth hit of one phase call escalates with `the limit was still hit after 5 waits`. `--max-limit-wait 0`, or a
+  recorded 0, never waits. `turn_allowance` grows with the constants. `RunnerSettings.max_limit_wait_hours` and each
+  service's own parameter default stay `0.0`: the settled value always comes from the new run's settings or the run
+  record. A usage-limit wait runs between attempts and holds no governor slot.
+- **Differs from.** `am`'s
+  `tests/test_models.py::test_run_config_max_limit_wait_defaults_to_never_waiting_and_is_bounded_below:1253` (its test
+  map row `deviation`). The `am` tests of `tests/test_dispatch.py` read the constants by name and keep their mapping,
+  `test_by_default_a_limit_hit_escalates_at_once_without_spending_any_budget:3088` included: it pins the runner's own
+  default, still 0. The recordings that hold the old default and help stay in `tests/recordings/` as `am` made them.
+  The pins are
+  `tests/modules/runs/domain/test_models.py::test_run_config_max_limit_wait_defaults_to_five_hours_and_is_bounded_below`,
+  `tests/modules/workflow/application/logic/test_limit_wait.py::test_limit_deadline`, `::test_turn_allowance` (same
+  file), `tests/modules/workflow/application/services/test_agent_runner.py::test_limit_waits` (row `an unknown reset
+  backs off a fixed time`), `::test_a_limit_hit_escalates` (rows `an unknown reset that keeps coming back escalates`
+  and `a limit hit after five waits escalates`) (same file),
+  `tests/modules/runs/application/services/test_card_preflight_service.py::test_a_card_run_records_the_launcher_and_its_warning`,
+  `tests/modules/runs/application/services/test_milestone_preflight_service.py::test_a_fresh_run_records_the_launcher_and_its_warning`
+  and
+  `tests/modules/runs/application/services/test_story_preflight_service.py::test_a_story_run_records_the_launcher_and_its_warning`.
+- **Commit.** `5a20afa0` (a limit with no reset retried hourly, five waits at most), `f1d6b5b6` (the wait defaults to
+  five hours), `b553cf74` (the preflight and run services keep a 0.0 wait).
+- **Milestone 5.** The replay need expect nothing: the recordings that hold the old default no longer replay.
+
+## The machine limits how many agent steps and suites run at once
+
+- **`am`.** Nothing bounds the steps of the machine: each run bounds only its own concurrent stories
+  (`max_concurrent_stories`), so two runs, or two projects, start as many agents and suites as their bounds allow.
+- **`unlit`.** The module `unlit/modules/resources/` is a machine-wide governor shared by every run of every project
+  of the user. An agent launch holds an `agent` slot; a heavy step (the suite steps) and the base and integrated
+  verifications hold a `gate` slot. Slots are `flock` slot files, freed by the kernel when a holder dies. The limit of
+  each class is adaptive (`mode = "adaptive"`, the default; `fixed` keeps the ceilings): it starts at one, rises
+  after 4 calm samples in which the class was full (about a minute), halves on pressure (memory, swap and low memory
+  cut both classes; IO, CPU and load cut gates only), then cools down (after a cut a rise needs 12 calm samples and
+  stays 20 samples away from the cut), replayed from a ring of samples taken at the gate at most every 15 s. The ceilings come from the machine file (`config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in
+  `~/.config/unlit/`), whose `auto` caps at 8
+  agents and 4 gates, and from a repository's `unlit.toml` `[resources]` keys (`agents_max`, `gates_max`), which can
+  only lower them. A step waiting for a slot is recorded `started` with the detail `waiting for a <class> slot: <n>
+  running, limit <limit> (<reason>)`, claims again every 5 s (`SLOT_POLL`), and a stop ends the wait and parks the
+  walk before that step. A base or integrated verification also claims again every 5 s, but records no detail while
+  it waits for its `gate` slot. The base and integrated verifications run outside a walk and are given the run's stop:
+  a stop ends their wait with nothing run. The base build parks (`unlit pause` and `unlit cancel` reach it). Integrate
+  is reached only when the run task is aborted (an interrupt or a teardown): the wait ends, the escalation is dropped
+  and the run is left for `unlit resume`. Each limit change is a
+  `governor_limit` event on the run. `unlit status` of a live run gains
+  the key `resources`: the limits, the counts and the pressure. `UNLIT_RESOURCES=off` turns the governor off: every
+  claim is granted and nothing is read or locked.
+- **Limits.** Only new starts are withheld: a running step is never killed or slowed. No fairness between waiting
+  runs.
+- **Differs from.** `am` has no test of a machine-wide limit;
+  `tests/test_orchestrate.py::test_at_most_max_concurrent_lanes_run:2434` keeps its mapping (the run's own bound
+  still applies). The pins are
+  `tests/modules/resources/application/test_claim_slot_adaptive.py::test_the_first_step_of_a_class_starts_at_once_and_the_second_waits`,
+  `::test_a_calm_minute_with_the_class_full_lets_the_second_step_start`,
+  `::test_memory_pressure_halves_the_limit_and_names_the_reason`, `::test_a_running_step_is_never_asked_to_stop`
+  (same file),
+  `tests/modules/resources/application/test_show_resources.py::test_show_the_governors_live_numbers`,
+  `tests/modules/workflow/application/services/test_slot_wait.py::test_a_free_slot_is_held_for_the_block_and_given_back`,
+  `::test_a_withheld_step_polls_every_five_seconds_until_the_limit_rises`,
+  `::test_each_limit_change_is_recorded_on_the_run`, `::test_a_stop_ends_the_wait` (same file),
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_a_launch_holds_an_agent_slot_and_gives_it_back`,
+  `::test_a_usage_limit_wait_holds_no_slot`,
+  `::test_the_runner_s_agent_ceiling_withholds_a_launch_the_machine_would_grant` (same file),
+  `tests/modules/workflow/application/services/test_step_runner.py::test_a_heavy_step_takes_a_gate_slot_and_gives_it_back`,
+  `::test_a_light_step_takes_none` (same file),
+  `tests/modules/workflow/adapters/test_workflow_compiler.py::test_a_step_whose_slot_wait_was_interrupted_is_queued_again`,
+  `tests/modules/workflow/application/test_walk_task.py::test_a_pause_while_verify_waits_for_a_slot_parks_before_verify_and_the_resume_runs_it`,
+  `tests/modules/workflow/application/test_verify_suite.py::test_a_governed_suite_holds_a_gate_slot_and_gives_it_back`,
+  `::test_a_stop_while_the_slots_are_full_is_suite_stopped_with_nothing_run` (same file),
+  `tests/modules/runs/application/services/test_bases_service.py::test_a_stop_while_the_gate_slots_are_full_parks_the_base`,
+  `tests/modules/runs/application/services/test_integration_service.py::test_a_stop_while_the_gate_slots_are_full_escalates_before_the_suite_runs`,
+  `tests/cli/commands/test_status.py::test_status_of_a_live_run_shows_the_governors_view` and
+  `::test_status_of_a_run_that_is_not_live_has_no_resources_and_asks_nothing` (same file).
+- **Commit.** `1a5b0c9a`, `3549bace`, `216c390d` (slot files, machine-wide), `f0a5d6ee`, `6e83b67e` (the machine's
+  facts and live load), `1cf6b6cd`, `3b46d05e` (the sample ring), `aae332e1`, `1ebd8fa8`, `3fc847a6`, `e5855755` (the
+  machine file and the ceilings), `df3f6757`, `fd32421d` (the control law), `8fc3f2c3`, `1db72595`, `d5ab8fdc` (the
+  adaptive limit), `b1b55e87` (the view), `c4b15815`, `55f9f368` (the slot wait), `ee42df1f`, `42a86898` (the agent
+  slot), `147e8ea6`, `90ba2fc0`, `e9525a9d` (the gate slot; a stop or pause during its wait), `1253c638` (the base
+  and integrated verifications), `6e6d84a8`, `4b3dac7c`, `6f95d376` (a repository's ceilings), `8f63f992`
+  (`unlit status`).
+- **Milestone 5.** The replay need expect nothing.
+
+## A step's cost is recorded, and verification commands run under nice
+
+- **`am`.** An attempt records no CPU time or memory (its old usage keys are retired), and a suite's commands run at
+  the caller's priority.
+- **`unlit`.** A step's process is reaped with `wait4` (`unlit/infra/child_processes.py`): `Outcome`
+  (`unlit/modules/harness/domain/outcome.py`) and `CommandResult` (`unlit/modules/workflow/domain/command_result.py`)
+  carry an optional `usage`, a `ResourceUse` of `cpu_seconds`, `peak_rss_kb` and `wall_seconds`, `None` when not
+  measured. Each agent attempt with a usage records a `step_cost` event of class `agent` under its story, card, phase
+  and attempt; a suite records one of class `gate` for all its commands, at the card, CPU and wall seconds summed and
+  the largest peak kept (`cost_payload` and `suite_use`, `unlit/modules/workflow/application/logic/step_cost.py`). The
+  governor's cost of a class (`class_cost`, `unlit/modules/resources/application/logic/step_cost.py`) is the 90th
+  percentile of the newest measured needs, or the default (1024 MB agent, 2048 MB gate) while fewer than 5
+  (`COST_MINIMUM`) exist. A command of a suite step runs as `nice -n <gate_nice> ...` when `gate_nice` is above 0 and
+  `nice` is on the `PATH`; the command is reported as written. The verification of a merged base or of the integrated
+  branch (`SuiteVerdictService.judge`) runs at the caller's priority, whatever `gate_nice` says. `gate_nice` is the repository's `unlit.toml`
+  `[resources]` value, else the machine file's, default 10. `SCHEMA_VERSION` stays 1: the costs are events plus one
+  index by kind, no new column.
+- **Differs from.** `am` has no test of a step's cost or of `nice`. The pins are
+  `tests/modules/workflow/application/logic/test_step_cost.py::test_cost_payload`, `::test_suite_use` (same file),
+  `tests/modules/workflow/application/services/test_verify.py::test_the_suite_passes_the_niceness_to_every_command`,
+  `::test_a_suite_records_one_cost_for_all_its_commands` (same file),
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_an_attempt_with_a_usage_records_its_cost`,
+  `tests/modules/workflow/application/services/test_step_runner.py::test_the_repositorys_niceness_wins_over_the_machines`,
+  `tests/modules/harness/adapters/test_direct_launcher.py::test_a_finished_process_reports_its_cpu_seconds_and_peak_memory`,
+  `::test_a_process_killed_at_its_timeout_still_has_an_outcome` (same file),
+  `tests/modules/workflow/adapters/test_subprocess_command_runner.py::test_a_command_reports_its_resource_use`,
+  `::test_a_command_runs_under_nice_and_is_reported_as_written`,
+  `::test_without_nice_on_the_path_the_command_runs_as_it_is` (same file),
+  `tests/modules/resources/application/logic/test_step_cost.py::test_fewer_than_the_minimum_give_the_default`,
+  `::test_ten_give_the_ninth_smallest` (same file) and
+  `tests/modules/runstore/adapters/test_db_step_costs_reader.py::test_the_newest_come_first_up_to_the_limit`.
+- **Commit.** `1206e849` (the newest step costs of a class across runs), `5886f394` (the cost is the 90th
+  percentile), `6c8e6ba9`, `1abd7929` (an agent process reports its CPU seconds and peak memory), `8681d908`,
+  `118a80d6` (a command reports its usage), `634e267e` (each attempt and each suite records its cost), `0057b0ba`,
+  `4c829829`, `858b3b1f`, `f8950e49`, `6762ccd2` (verification commands run under nice).
+- **Milestone 5.** The replay need expect nothing.
+
+## A mark the board missed is applied again at the end of the story
+
+- **`am`.** `mark_in_progress` and `mark_done` are best-effort steps (`src/agent_manager/workflow/task.py` lines 54
+  and 118): a failed mark is a warning and the walk goes on, so the run record says `done` while the board says
+  `in_progress`, and the next run's census does the subtask again.
+- **`unlit`.** At the end of every lane with a pending entry (`done`, `escalated` or `stopped`), `LaneService`
+  (`unlit/modules/runs/application/services/lane_service.py`) runs `MarkRepairService.repair`
+  (`unlit/modules/runs/application/services/mark_repair_service.py`) once over every subtask of the story. It reads
+  the run's own subtask rows and the board (`missing_marks`,
+  `unlit/modules/runs/application/logic/missing_marks.py`): a subtask the record says `done` and the board does not,
+  and not a status only a person sets (`merged`, `canceled`, `archived`), is written `done`, rolled up; one the record
+  says `started`, `escalated` or `stopped` and the board says `todo` is written `in_progress`. Each mark written is a
+  lane warning `re-applied the mark '<status>' on <card>: the board said '<was>'` and a `warning` event with the code
+  `mark_repaired`; a mark the board refuses again is the warning `could not re-apply the mark '<status>' on <card>:
+  <error>` with the code `mark_not_repaired`, and the lane's outcome is otherwise unchanged. A second repair writes
+  nothing. A story with nothing left runs no repair.
+- **Differs from.** `am`'s `tests/workflow/test_task.py::test_the_rollup_phases_are_best_effort_with_their_status:146`
+  keeps its mapping (the step stays best-effort); `am` has no test of a repair. The pins are
+  `tests/modules/runs/application/services/test_mark_repair_service.py::test_a_missed_done_mark_is_written_rolled_up_and_recorded`,
+  `::test_a_second_repair_writes_nothing`, `::test_a_board_that_refuses_again_is_a_warning`,
+  `::test_a_repair_with_no_run_held_still_writes_and_warns`, `::test_a_card_gone_from_the_board_is_left_out`,
+  `::test_a_story_the_record_lacks_reads_and_writes_nothing` (same file),
+  `tests/modules/runs/application/services/test_lane_service.py::test_a_done_lane_re_applies_a_missed_done_mark_and_warns`,
+  `::test_an_escalated_lane_re_applies_marks_and_its_outcome_carries_the_warnings`,
+  `::test_a_stopped_lane_re_applies_marks`, `::test_a_story_with_nothing_left_runs_no_repair`,
+  `::test_a_story_row_failing_after_the_repair_runs_no_second_repair` (same file),
+  `tests/modules/runs/application/services/test_supervise_service.py::test_a_lane_waiting_for_a_slot_when_the_stop_fires_ends_stopped`
+  and, at the real edge,
+  `tests/modules/runs/application/test_missed_marks.py::test_a_mark_done_the_board_refused_is_applied_again_at_the_end_of_the_story`
+  and `::test_the_next_run_does_not_plan_the_repaired_subtask_again` (same file).
+- **Commit.** `7b98a92e` (the marks found from the run record and applied again), `f3ced26b` (the notice carries its
+  story), `56821ac2` (a lane ends by re-applying them), `b3cf0659` (no second repair), `c1d7504a` (a lane stopped
+  before its first mark reports the mark it re-applied), `080f65dd` (a board locked during `mark_done`, repaired at
+  the end of the story).
 - **Milestone 5.** The replay need expect nothing.

@@ -1,7 +1,7 @@
-"""The launcher's seam recording (`tests/scenario/recordings/seams/launcher.json`) as its replay reads it: every case,
+"""The launcher's seam recording (`tests/recordings/seams/launcher.json`) as its replay reads it: every case,
 its placeholders undone, and a probe step's runner script as `FakeProbeRunner` answers it.
 
-The recording is read from `tests/scenario/` and never written.
+The recording is read from `tests/recordings/` and never written.
 """
 
 import json
@@ -15,7 +15,7 @@ import pytest
 
 from unlit.modules.harness.domain.errors import ProbeTimedOutError
 
-RECORDING = Path(__file__).parents[2] / "scenario" / "recordings" / "seams" / "launcher.json"
+RECORDING = Path(__file__).parents[2] / "recordings" / "seams" / "launcher.json"
 """The launcher's seam recording, as `am` made it."""
 
 REPLAYED_CALLS = frozenset({

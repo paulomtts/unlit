@@ -6,6 +6,7 @@ from unlit.modules.runs.application.logic.card_branch import (
     lacks_base,
     stacked_under,
 )
+from unlit.modules.runs.application.logic.cut_ref import cut_ref, origin_of
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.domain.errors import CardBranchError, WorkflowStepError
 
@@ -28,7 +29,7 @@ class CardBranchService:
         ref = f"refs/heads/{branch}"
         if not self._steps.ref_exists(root, ref):
             return
-        origin = f"origin/{base_branch}"
+        origin = origin_of(base_branch)
         fetched = self._steps.ref_exists(root, origin)
         bases = [base_branch] if self._steps.ref_exists(root, base_branch) else []
         bases += [origin] if fetched else []
@@ -40,7 +41,7 @@ class CardBranchService:
         if under:
             counts = {name: int(self._read(root, ("rev-list", "--count", f"refs/heads/{name}..{ref}"))) for name in under}
             raise CardBranchError(holds_other_work(branch, base_branch, min(under, key=counts.__getitem__), under))
-        cut = origin if fetched else base_branch
+        cut = cut_ref(base_branch, fetched=fetched)
         if is_stack_branch(base_branch) and self._steps.run_git(root, ("merge-base", "--is-ancestor", cut, ref)) is None:
             raise CardBranchError(lacks_base(branch, base_branch, worktree))
 

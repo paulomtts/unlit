@@ -27,7 +27,8 @@ file waits for a milestone, say it once rather than on every row.
 Positive: a deviation listed with the recording it differs from. `docs/project/engine-test-map/test_contention.md`,
 Finding 3, was closed by commit `78fa7bf`, and the section "The writer's busy timeout is 250 ms" of
 `docs/project/engine-deviations.md` names the recording `store_busy_exit_3`, the commit, and what milestone 5's replay
-must expect. Proved by `test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`
+had to expect (the replay left with M11). Proved by
+`test_the_writer_waits_for_a_lock_a_quarter_second_so_the_retries_do_the_waiting`
 (`tests/modules/runstore/adapters/test_db_run_store.py`). Copy this: one section per deviation, naming the recording or
 `am` test it differs from.
 

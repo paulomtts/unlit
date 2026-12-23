@@ -211,7 +211,8 @@ def test_a_task_run_goes_to_the_task_resume_and_a_milestone_run_to_the_milestone
     pytest.param(a_task_resume, {"verify": ["x"]}, {"commands": ("",)}, ([""], False),
                  [KEPT_OLD, "verification: replaced in run record: ['x']"], id="task-empty-string"),
     pytest.param(a_milestone_resume, {"verify": ["x"]}, {"commands": ("",)}, ([""], False),
-                 ["verification: replaced in run record: ['x']"], id="milestone-empty-string"),
+                 ["re-applied the mark 'in_progress' on {C}: the board said 'todo'",
+                  "verification: replaced in run record: ['x']"], id="milestone-empty-string"),
     pytest.param(a_task_resume, {}, {"allow_no_verification": True}, ([], True), [], id="task-opt-out-widens"),
     pytest.param(a_milestone_resume, {}, {"allow_no_verification": True}, ([], True), [],
                  id="milestone-opt-out-widens"),
@@ -227,7 +228,9 @@ def test_the_recorded_suite_and_opt_out_are_used_and_a_passed_one_replaces_them(
     payload = resumed(w, **given)
 
     config = stored(w).config
-    assert ((config.verify, config.allow_no_verification), payload["warnings"]) == (recorded_suite, warnings)
+    assert ((config.verify, config.allow_no_verification), payload["warnings"]) == (
+        recorded_suite, [warning.replace("{C}", w.ids["C"]) for warning in warnings],
+    )
 
 
 def test_the_trailing_warnings_follow_a_milestone_report_s_own():
@@ -349,3 +352,47 @@ def test_a_bare_default_is_never_refused():
     config = stored(w).config
     assert (config.harness_timeout, config.harness_timeouts) == (900.0, {})
 
+
+@pytest.mark.parametrize("build, drives", [
+    pytest.param(a_task_resume, "one card", id="card"),
+    pytest.param(lambda **settings: a_milestone_resume(story_id=S, **settings), "one story", id="story"),
+])
+def test_a_concurrency_for_one_card_or_story_is_refused_before_anything_is_probed(
+    build: Callable[..., Wired], drives: str,
+):
+    w = build(launcher="bwrap")
+    before, written, launched = stored(w), events(w), len(w.agent.launches)
+
+    with pytest.raises(RunFlagError) as caught:
+        resumed(w, max_concurrent=4)
+
+    assert (caught.value.option, caught.value.message, probed(w), stored(w), events(w), len(w.agent.launches)) == (
+        "'--max-concurrent'", f"applies only to a milestone run; run {RUN_ID} drives {drives}", [], before, written,
+        launched,
+    )
+
+
+@pytest.mark.parametrize("build, given, bounds", [
+    pytest.param(a_task_resume, {"max_limit_wait_hours": 8.0}, (RunConfig().max_concurrent_stories, 8.0), id="task"),
+    pytest.param(a_milestone_resume, {"max_concurrent": 4, "max_limit_wait_hours": 8.0}, (4, 8.0), id="milestone"),
+])
+def test_a_resume_records_the_given_bounds(build, given, bounds):
+    w = build(verify=["old"])
+
+    resumed(w, **given)
+
+    config = stored(w).config
+    assert (config.max_concurrent_stories, config.max_limit_wait_hours) == bounds
+
+
+@pytest.mark.parametrize("given, error, message", [
+    pytest.param(recorded, UnknownRunError, UNKNOWN_TEXT, id="unknown-run"),
+    pytest.param(lambda: a_live(a_stored_run("stopped")), RunIsLiveError, LIVE_TEXT, id="live"),
+])
+def test_an_unknown_or_live_run_is_refused_before_the_concurrency_is_judged(given, error, message):
+    w = given()
+
+    with pytest.raises(error) as caught:
+        w.resumes().resume("r1", REPO, max_concurrent=4)
+
+    assert str(caught.value) == message

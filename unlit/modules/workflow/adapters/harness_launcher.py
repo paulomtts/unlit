@@ -44,7 +44,8 @@ class HarnessLauncher(AgentLauncher):
         return HarnessNames(names=frozenset(listed.names), default=listed.default)
 
     def launch(self, dispatch: Dispatch, *, mode: str, stdout_path: Path) -> ProcessEnd:
-        """Build `dispatch`'s argv and launch it with the bridge call's handle or a new one; answer how it ended.
+        """Build `dispatch`'s argv and launch it with the bridge call's handle or a new one; answer how it ended, with
+        the outcome's `usage` as it is (`None` stays `None`).
 
         The `Launch` carries the running bridge call's `LaunchHandle` (`ThreadBridge.current_handle()`), so every
         launch of one call shares it, or a new `LaunchHandle` outside a bridge call; the handle is never killed here.
@@ -79,7 +80,7 @@ class HarnessLauncher(AgentLauncher):
         )
         match launched:
             case Launched(outcome, limit):
-                return ProcessEnd(outcome.exit_code, outcome.timed_out, outcome.duration, limit)
+                return ProcessEnd(outcome.exit_code, outcome.timed_out, outcome.duration, limit, outcome.usage)
             case LauncherUnsupported(kind, reason):
                 raise LaunchFailed("LauncherUnsupported", f"{kind}: {reason}")
             case IsolationUnavailable(unavailable, detail):

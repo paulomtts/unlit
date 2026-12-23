@@ -183,6 +183,14 @@ class SuiteUnrunnable:
 
 
 @dataclass(frozen=True)
+class SuiteStopped:
+    """A stop was asked while the suite waited for a governor slot, so no command ran and no slot is held; `detail`
+    says so."""
+
+    detail: str
+
+
+@dataclass(frozen=True)
 class CardStatusSet:
     """The card's status was written and rolled up: `card_id` and `status` are the card and the status the board
     answered with."""
@@ -198,7 +206,7 @@ class BoardFailed:
     message: str
 
 
-VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteUnrunnable | StepRefused
+VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteStopped | SuiteUnrunnable | StepRefused
 """What judging a verification suite answers."""
 
 

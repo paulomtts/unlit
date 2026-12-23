@@ -17,14 +17,22 @@ EventKind = Literal[
     "lease_acquired",
     "lease_taken_over",
     "claim_conflict",
+    "warning",
+    "governor_limit",
+    "step_cost",
 ]
 """Every kind of event a run records. The five `*_upsert`s (`NODE_KINDS`) each record one node of the run tree: a status
-transition is the same node recorded again with a new status. The other five record lease and control facts in the
-`events` table only: no tree reader folds them, and none is ever written to a journal file."""
+transition is the same node recorded again with a new status. Five more record lease and control facts, and the three
+notices (`NOTICE_KINDS`) record a warning, a governor limit or a step cost. These eight are recorded in the `events`
+table only: no tree reader folds them, and none is ever written to a journal file."""
 
 NODE_KINDS: frozenset[str] = frozenset({"run_upsert", "story_upsert", "subtask_upsert", "phase_upsert", "attempt_upsert"})
 """The event kinds that upsert one node of the run tree: the only events `replay` folds. Other kinds may be recorded for
 a run; no tree reader reads them."""
+
+NOTICE_KINDS: frozenset[str] = frozenset({"warning", "governor_limit", "step_cost"})
+"""The event kinds a run records as notices: a warning, a governor limit, a step cost. None is a node kind; their
+payloads are their callers' to shape."""
 
 _TS: TypeAdapter[datetime] = TypeAdapter(datetime)
 

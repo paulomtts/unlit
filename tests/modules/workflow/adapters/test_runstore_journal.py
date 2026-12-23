@@ -11,6 +11,7 @@ from unlit.modules.runstore.contract import (
     PhaseEntry,
     RecordAttempt,
     Recorded,
+    RecordNotice,
     RecordPhase,
     RecordRefused,
     RecordSubtask,
@@ -39,7 +40,7 @@ class Subtask:
 
 @dataclass
 class StubRunstore:
-    """Answers every command with `answer`; keeps each command sent."""
+    """Answers every command with `answer`; keeps each command sent. A notice whose `answer` is an exception raises it."""
 
     answer: object
     sent: list[object] = field(default_factory=list)
@@ -58,6 +59,12 @@ class StubRunstore:
 
     def record_attempt(self, cmd):
         self.sent.append(cmd)
+        return self.answer
+
+    def record_notice(self, cmd):
+        self.sent.append(cmd)
+        if isinstance(self.answer, BaseException):
+            raise self.answer
         return self.answer
 
 
@@ -148,3 +155,26 @@ def test_record_attempt_sends_the_attempt_as_json() -> None:
 def test_a_refused_attempt_raises_as_the_other_writes_do(answer, raised) -> None:
     with pytest.raises(raised):
         RunstoreJournal(StubRunstore(answer)).record_attempt("223f9973", "4957ac74", "implement", ATTEMPT)
+
+
+def test_record_notice_sends_the_notice() -> None:
+    runstore = StubRunstore(Recorded())
+    answered = RunstoreJournal(runstore).record_notice(
+        "warning", {"code": "step_near_limit"}, story_id="223f9973", card_id="4957ac74", phase="spec", attempt=2)
+    assert (answered, runstore.sent) == (None, [RecordNotice(
+        "warning", {"code": "step_near_limit"}, story_id="223f9973", card_id="4957ac74", phase="spec", attempt=2)])
+
+
+@pytest.mark.parametrize("answer", [
+    pytest.param(RecordRefused("StoreBusyError", "busy"), id="busy"),
+    pytest.param(RecordRefused("NoRunOpenError", "no run"), id="no run"),
+])
+def test_a_refused_notice_is_not_raised(answer) -> None:
+    assert RunstoreJournal(StubRunstore(answer)).record_notice("warning", {"code": "step_near_limit"}) is None
+
+
+def test_an_error_the_runstore_raises_on_a_notice_propagates() -> None:
+    raised = ValueError("'phase_upsert' is not a notice kind")
+    with pytest.raises(ValueError, match="not a notice kind") as caught:
+        RunstoreJournal(StubRunstore(raised)).record_notice("phase_upsert", {})
+    assert caught.value is raised

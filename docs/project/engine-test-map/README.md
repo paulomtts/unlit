@@ -10,6 +10,8 @@ footnote. The maintainer reads the map to land each milestone.
   `## Tests` (columns `am test | verdict | unlit test | note`), and sometimes `## Added` or, in `test_reducers.md`,
   `## Carried from test_results.py`. Two `am` files named `test_integrate.py` exist; `tests/steps/test_integrate.py` is
   `test_integrate_step.md`.
+- **planning.md.** The module `planning` has no `am` source: [planning.md](planning.md) has no `Source:` line and
+  maps its tests as `added` rows only.
 - **Verdicts.**
   - `moved`: the `unlit` test proves the same thing in the same shape, renamed at most.
   - `reshaped`: the same thing is proved in another shape, for example as a row of a table test or as two tests.
@@ -17,6 +19,8 @@ footnote. The maintainer reads the map to land each milestone.
   - `left`: nothing in this milestone proves it. The note gives the reason and, if it has one, the milestone that
     brings it.
   - `added`: an `unlit` test with no `am` test behind it.
+  - `deviation`: `unlit` behaves otherwise than the `am` test or recording on purpose; the `unlit` test proves
+    `unlit`'s behaviour, and the note links the section of `engine-deviations.md` that says why. It counts as mapped.
 - **Growth.** Milestone 1 wrote the rows below. Each of milestones 2 to 5 adds one file for each `am` test file it
   brings over, plus its own section like the next one.
 
@@ -226,8 +230,9 @@ by design" means the finding records a choice and leaves nothing to close.
     proves the two agree. Closed by card `b71967cd`. [test_declared.md, Finding 1](test_declared.md#findings)
 47. No single test checks `task()` and `integrate()` against the shipped bundles through `PackagedRoleFiles`, because no
     tier may import both a service and an adapter; two tests sharing a literal are its halves. Closed by card
-    `7cdbb736`: the replay row `integrate_conflict_resolved` (deviation) loads the eight shipped roles of `task()` and
-    `integrate()` through the `PackagedRoleFiles` that `_workflow` in `unlit/bootstrap/app.py` builds.
+    `7cdbb736`: the replay of `integrate_conflict_resolved`, which left with the scenario tier (milestone M11, owner
+    decision 12-09), loaded the eight shipped roles of `task()` and `integrate()` through the `PackagedRoleFiles` that
+    `_workflow` in `unlit/bootstrap/app.py` builds; the recording stays in `tests/recordings`.
     [test_declared.md, Finding 2](test_declared.md#findings)
 48. The workflows are built by a service from bound methods, not declared as module constants, so the digest names
     `<module>.<Class>.<method>` and differs from `am`'s; no recording stores a workflow digest. None, by design.
@@ -273,7 +278,7 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 |---|---|---|---|---|---|---|
 | [test_paths.md](test_paths.md) | `tests/test_paths.py` | `182836c9`, `1d7a9b7a` | 57 | 41 | 16 | 4 |
 | [test_projects.md](test_projects.md) | `tests/store/test_projects.py` | `182836c9` | 11 | 8 | 3 | 1 |
-| [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 21 |
+| [test_db.md](test_db.md) | `tests/store/test_db.py` | `37cf6efa`, `36516290` | 79 | 60 | 19 | 22 |
 | [test_contention.md](test_contention.md) | `tests/store/test_contention.py` | `36516290` | 6 | 6 | 0 | 0 |
 | [test_journal.md](test_journal.md) | `tests/store/test_journal.py` | `0a1acfbb` | 39 | 21 | 18 | 10 |
 | [test_events.md](test_events.md) | `tests/store/test_events.py` | `3a2200ef`, `957604eb` | 67 | 64 | 3 | 7 |
@@ -289,7 +294,7 @@ new `unlit` tests in each map's `## Added` section, one bullet each, so `Added` 
 | [test_cli_read_only.md](test_cli_read_only.md) | `tests/test_cli_read_only.py` | `67137ec6`, `301fb10c`, `957604eb`, `d47a4cd8`, `81e48b56` | 32 | 28 | 4 | 0 |
 | [test_backup.md](test_backup.md) | `tests/store/test_backup.py` | `c9e05028` | 17 | 17 | 0 | 4 |
 | [test_cli_backup.md](test_cli_backup.md) | `tests/test_cli_backup.py` | `c9e05028` | 5 | 5 | 0 | 0 |
-| **Total** | | | 1403 | 876 | 527 | 168 |
+| **Total** | | | 1403 | 876 | 527 | 169 |
 | [outside_proof.md](outside_proof.md) | — (the recordings of milestone 0) | `f2717cab` | — | 309 | 81 | 0 |
 
 The `outside_proof.md` row counts reads, not tests, and is not summed in the total: it maps no `am` test file, so
@@ -705,8 +710,8 @@ nothing to close.
      [test_cli.md, Finding 24](test_cli.md#findings)
 141. `watch`'s "exactly one" text names `unlit watch`; its stderr prefix is `unlit watch:`. None, by design.
      [test_cli.md, Finding 25](test_cli.md#findings)
-142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expects where the recordings
-     hold `0.2.0`. Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
+142. The hello keeps the key `am`, its value `unlit`'s installed version, which the replay expected where the recordings
+     hold `0.2.0` until it left with the scenario tier (milestone M11, owner decision 12-09). Closed by [the hello's version](../engine-deviations.md#the-followers-hello-carries-unlits-version-under-the-key-am).
      [test_cli.md, Finding 26](test_cli.md#findings)
 143. The polls are counted through `Polls`; the reads `am` spied on are checked by their outcome, a stream's lines
      by their gseq keys, each equal to the `events` read at its gseq; the cursor's step past rows `since` drops is proved by the adapter's
@@ -761,7 +766,8 @@ nothing to close.
 
 159. `resume_killed_milestone`'s story order across a resume came from rows `am`'s live run wrote, not from events, so
      the read is not proved; milestone 5's replay of the run is where `unlit`'s live order can be held to `am`'s. Closed
-     by card `3c8f5d48`: the replay row `resume_killed_milestone` (deviation). [outside_proof.md, Finding
+     by card `3c8f5d48`: the replay of `resume_killed_milestone` that proved it left with the scenario tier (milestone
+     M11, owner decision 12-09); the recording stays in `tests/recordings`. [outside_proof.md, Finding
      1](outside_proof.md#findings)
 160. The outside proof was two tests chained through the recorded view, the load and the print, not one test through
      the wiring; the print test was deleted on 2026-12-10 with the replay of `am`, and only the load remains. None, by
@@ -838,8 +844,7 @@ nothing to close.
    running app with the write commands in milestone 5. Only `JournalFile`, which no code reads, stays unbuilt. Closed by
    card `67fd98f3`: `_runstore` in `unlit/bootstrap/app.py` builds `DbRunHolds` and `DbRunReads` over `DbRunRows`,
    `DbCheckpoints`, `DbOutbox`, `BusyRetry`, `LiveControl` and the journal, and the write commands reach them through
-   the real wiring (`tests/acceptance/test_engine_commands.py`,
-   `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`).
+   the real wiring (`tests/acceptance/test_engine_commands.py`).
 2. Design l. 144 gives `runstore` `store/*` except `legacy`. `store/db.py`'s migration marker code and
    `store/journal.py`'s verbatim reader are not brought over either, because they serve `migrate` (design l. 100-101),
    nor are `store/writer.py`'s `connection` and `_main_file` ([test_writer.md](test_writer.md#findings) Findings 4 and
@@ -988,13 +993,13 @@ Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` 
 | [test_checkpoint.md](test_checkpoint.md) | `tests/runtime/test_checkpoint.py` | `3a6bd80f` | 22 | 22 | 0 | 13 |
 | [test_compile.md](test_compile.md) | `tests/runtime/test_compile.py` | `5334e07d` | 34 | 34 | 0 | 10 |
 | [test_walk.md](test_walk.md) | `tests/runtime/test_walk.py` | `c4d3cf88`, `ce03275f` | 30 | 29 | 1 | 45 |
-| [test_engine.md](test_engine.md) | `tests/test_engine.py` | `e12a99f9`, `6215a331` | 91 | 91 | 0 | 10 |
+| [test_engine.md](test_engine.md) | `tests/test_engine.py` | `e12a99f9`, `6215a331` | 91 | 90 | 1 | 10 |
 | [test_engine_registry.md](test_engine_registry.md) | `tests/runtime/test_engine_registry.py` | `5334e07d` | 6 | 6 | 0 | 1 |
 | [test_stop_bridge.md](test_stop_bridge.md) | `tests/runtime/test_stop_bridge.py` | `da7f6748`, `6215a331` | 10 | 10 | 0 | 0 |
 | [test_cancellation.md](test_cancellation.md) | `tests/runtime/test_cancellation.py` | `da7f6748`, `6215a331` | 7 | 7 | 0 | 0 |
 | [test_resume.md](test_resume.md) | `tests/runtime/test_resume.py` | `6215a331` | 36 | 36 | 0 | 0 |
 | [test_exactly_once.md](test_exactly_once.md) | `tests/runtime/test_exactly_once.py` | `6215a331` | 15 | 15 | 0 | 2 |
-| **Total** | | | 807 | 758 | 49 | 244 |
+| **Total** | | | 807 | 757 | 50 | 244 |
 | [steps_seam_verify.md](steps_seam_verify.md) | — (the steps' seam recording, step `verify`) | `b17113d5`, `4ecbfcef` | — | 119 | 0 | 0 |
 | [steps_seam_docs_commit.md](steps_seam_docs_commit.md) | — (the steps' seam recording, step `docs_commit`) | `3429c885`, `9f7e3355` | — | 30 | 30 | 0 |
 | [steps_seam_integrate.md](steps_seam_integrate.md) | — (the steps' seam recording, step `integrate`) | `6f22906b` | — | 23 | 34 | 0 |
@@ -1003,7 +1008,11 @@ Counted as in milestones 2 and 3 (the rules above milestone 2's table): `Added` 
 | [steps_seam_rollup.md](steps_seam_rollup.md) | — (the steps' seam recording, step `rollup`) | `6cd37fc7` | — | 37 | 0 | 0 |
 | [steps_seam_stale_base.md](steps_seam_stale_base.md) | — (the steps' seam recording, step `stale_base`) | `217474fe`, `9f7e3355` | — | 0 | 9 | 0 |
 
-The seven `steps_seam_*.md` rows count recorded cases of `tests/scenario/recordings/seams/steps.json`, not tests, and
+The `test_engine.md` row was 91 mapped and 0 left until 2026-12-22, when
+`test_the_default_clock_stamps_an_aware_utc_time` became `left` with the scenario tier (milestone M11,
+[replay.md](replay.md)'s rule).
+
+The seven `steps_seam_*.md` rows count recorded cases of `tests/recordings/seams/steps.json`, not tests, and
 are not summed in the total: they map no `am` test file, so `Tests` is `—`; `Mapped` is each map's replayed cases and
 `Left` its cases left. Together they are 271 replayed and 100 left, the recording's 371 cases (milestone design §1),
 each case `left` with its reason in its map.
@@ -1014,11 +1023,12 @@ Milestone 4's cards also changed earlier maps, which stay counted in their own m
 [test_task.md](test_task.md) in milestone 1's, [test_checkpoints.md](test_checkpoints.md) in milestone 2's and
 [test_locks.md](test_locks.md) in milestone 3's.
 
-Each of the 49 `left` rows and each of the 100 left cases gives its reason in its map, and none waits for a later
+Each of the 50 `left` rows and each of the 100 left cases gives its reason in its map, and none waits for a later
 milestone. `test_board.md`'s 28 rows and `test_fake_board.md`'s 6 test the `brd` binary's argv, envelope, payload and
 process, which an in-process board does not have. `test_dispatch.md`'s 9 are a frozen settings value and an unknown
 keyword, the `on_spawn` hook a launch no longer has, a result-model table by name that does not exist, and a runner
 built without a recorded run, which cannot be built. `test_worktree.md`'s 3 are threads on real git (its Finding 5).
+`test_engine.md`'s one is the default clock, whose replay left with the scenario tier (milestone M11).
 The source scans `left` in `test_context.md` and `test_walk.md` are held by `xarch check --strict`, and
 `test_docs_commit.md`'s one is the real symlinked worktree, proved in halves. The 100 left cases build real
 repositories or run real threads and record their final state, not the calls the step made, so each is proved in two
@@ -1063,10 +1073,10 @@ a fact that leaves nothing to close.
 **test_stale_base.md**
 
 6. **The stale base was proved in two halves, never on real git end to end.** Card runs in a clone one commit behind
-   its origin now fast-forward a checked-out base and one checked out nowhere, and leave a base with local-only commits
-   (checked out or not) and a dirty checkout alone, through the built app
-   (`tests/scenario/test_bootstrap_stale_base.py::test_a_stale_checked_out_base_is_fast_forwarded_and_the_card_is_cut_from_it`
-   and its four neighbours). None, by design (the git tier still proves each command and the services their order).
+   its origin fast-forwarded a checked-out base and one checked out nowhere, and left a base with local-only commits
+   (checked out or not) and a dirty checkout alone, through the built app (the scenario tests that proved it, which
+   left with the scenario tier (milestone M11, owner decision 12-09)). None, by design (the git tier still proves each
+   command and the services their order).
    [test_stale_base.md, Finding 1](test_stale_base.md#findings)
 7. Both services hold `RepositoryLock`, which no adapter implements over `harness`'s `HoldProjectLock` (card
    `5c5fda84`), and nothing outside the tests builds the workflow controller. Closed by card `67fd98f3`: `_workflow` in
@@ -1082,8 +1092,8 @@ a fact that leaves nothing to close.
 
 9. The step on a real file system was proved in two halves: `DiskFiles` on real files, `PlanCheckService` and the
    recording's replay over a fake of `Files`. Both now run over the real files of a wired program in the sandbox.
-   Closed by card `77cfa7d5`:
-   the replay row `one_card_run` (deviation) runs `plan_check` on disk. [test_plan_check.md, Finding
+   Closed by card `77cfa7d5`: the replay of `one_card_run`, which left with the scenario tier (milestone M11, owner
+   decision 12-09), ran `plan_check` on disk; the recording stays in `tests/recordings`. [test_plan_check.md, Finding
    1](test_plan_check.md#findings)
 10. `am`'s `list=` and `read=` callables are the `Files` port; the tests that injected `read=` give the plan mode
     `000`, so the real read refuses it. None, by design. [test_plan_check.md, Finding 2](test_plan_check.md#findings)
@@ -1093,7 +1103,8 @@ a fact that leaves nothing to close.
 11. The step is proved in two halves, never on real git end to end: the git tier proves each command, the services tier
     `DocsCommitService` and `DocsBackfillService` over fakes, and the symlinked worktree on real paths. No recording has
     a stale branch or a later commit to backfill, so `retire_stale_branch` and a non-empty backfill stay proved in two
-    halves. Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation) runs `docs_commit` on real git.
+    halves. Closed by card `77cfa7d5`: the replay of `one_card_run`, which left with the scenario tier (milestone M11,
+    owner decision 12-09), ran `docs_commit` on real git; the recording stays in `tests/recordings`.
     [test_docs_commit.md, Finding 1](test_docs_commit.md#findings)
 12. **A commit whose raw object is not UTF-8 text** made `cat-file`'s decoding raise `UnicodeDecodeError` out of the
     step, as in `am`. It no longer does: git's output is decoded with surrogate escapes and the rebuilt commit is
@@ -1108,8 +1119,9 @@ a fact that leaves nothing to close.
 
 13. The step is proved in two halves, never on real git end to end: the git tier proves each command and that `main` did
     not move, the services tier `IntegrateService` and `MergeGateService` over fakes. Closed by card `7cdbb736`: the
-    replay rows `integrate_clean` and `integrate_conflict_resolved` (deviation) run `IntegrateService` and
-    `MergeGateService` on real git. [test_integrate_step.md, Finding 1](test_integrate_step.md#findings)
+    replays of `integrate_clean` and `integrate_conflict_resolved`, which left with the scenario tier (milestone M11,
+    owner decision 12-09), ran `IntegrateService` and `MergeGateService` on real git; the recordings stay in
+    `tests/recordings`. [test_integrate_step.md, Finding 1](test_integrate_step.md#findings)
 14. **`dirty_paths` stripped each porcelain line**, so a staged and an unstaged modification (`M  b.js`, ` M b.js`)
     differed in the verdict only by a second space. A change that is only staged now reads `M b.js (staged)`; an
     unstaged one reads as the recording pins
@@ -1136,8 +1148,10 @@ a fact that leaves nothing to close.
 19. The planning `ValueError`s say `verify.run_suite` though the planners raise them, because the seam recording's
     raised messages carry that text. None, by design. [test_verify.md, Finding 4](test_verify.md#findings)
 20. `VerifyService` and the real adapters are proved in two halves joined by `RUNS`, never in one test, since no tier
-    may hold a service and an adapter together. Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation)
-    runs `VerifyService` over the real `SubprocessCommandRunner`. [test_verify.md, Finding 5](test_verify.md#findings)
+    may hold a service and an adapter together. Closed by card `77cfa7d5`: the replay of `one_card_run`, which left
+    with the scenario tier (milestone M11, owner decision 12-09), ran `VerifyService` over the real
+    `SubprocessCommandRunner`; the recording stays in `tests/recordings`. [test_verify.md, Finding
+    5](test_verify.md#findings)
 
 **test_rollup.md**
 
@@ -1153,7 +1167,8 @@ a fact that leaves nothing to close.
 23. No workflow controller use case writes a card's status and rolls it up, so the rollup runs over the real board in no
     test; its use of the lock is proved over the fake and the adapter's lock over the real board.
     `WorkflowController.set_card_status` (card `8742a042`) is now that use case. Closed by card `77cfa7d5`: the replay
-    row `one_card_run` (deviation) rolls the subtask's `done` up to its story and milestone on the real board.
+    of `one_card_run`, which left with the scenario tier (milestone M11, owner decision 12-09), rolled the subtask's
+    `done` up to its story and milestone on the real board; the recording stays in `tests/recordings`.
     [test_board.md, Finding 2](test_board.md#findings)
 24. `show` of an issue's or a document's id is refused as `CardNotFoundError`, where `am` answered the issue as a
     card; see [engine-deviations.md](../engine-deviations.md). None, by design.
@@ -1181,7 +1196,8 @@ a fact that leaves nothing to close.
 31. The runner opens its attempts in the run folder it is given; that this is the folder `runstore`'s `OpenRunFolder`
     answers is the composition root's. Closed by card `67fd98f3`: `_runs` in `unlit/bootstrap/app.py` gives
     `WorkflowSubtaskWalker` the run folder `StoreLayout.run_path` names, the one `OpenRunFolder` answers, and the replay
-    row `one_card_run` (deviation, card `77cfa7d5`) finds every attempt's files there. [test_dispatch.md, Finding
+    of `one_card_run` (card `77cfa7d5`), which left with the scenario tier (milestone M11, owner decision 12-09), found
+    every attempt's files there; the recording stays in `tests/recordings`. [test_dispatch.md, Finding
     2](test_dispatch.md#findings)
 32. `classify` takes the limit hit `harness` already read, so `am`'s `clock` and `adapter.limit_hit` parameters are
     gone. None, by design. [test_dispatch.md, Finding 3](test_dispatch.md#findings)
@@ -1231,9 +1247,9 @@ a fact that leaves nothing to close.
 
 45. `WalkService` gives `RunDeps.checkpoints` a `CheckpointService` over its `CheckpointJournal`; composing it with
     `RunstoreJournal` and `SystemClock` is the composition root's. Closed by card `67fd98f3`: `_workflow` builds
-    `CheckpointService` over `RunstoreJournal` and the `SystemClock` of `build_app`, and
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    walks a card through it. [test_checkpoint.md, Finding 1](test_checkpoint.md#findings)
+    `CheckpointService` over `RunstoreJournal` and the `SystemClock` of `build_app`, and the scenario test that walked
+    a card through it left with the scenario tier (milestone M11, owner decision 12-09). [test_checkpoint.md, Finding
+    1](test_checkpoint.md#findings)
 46. `StoreRunJournal.save_checkpoint` is tested against a mock store; no test saves a checkpoint end to end into a real
     run database. Closed by card `3c8f5d48`:
     `tests/acceptance/test_composition.py::test_a_run_checkpoint_saved_under_a_hold_is_read_back_with_nothing_held`
@@ -1255,12 +1271,11 @@ a fact that leaves nothing to close.
 51. `am`'s private alias `_gate_values` is not carried. None, by design. [test_walk.md, Finding 2](test_walk.md#findings)
 52. `subtask_context` takes the `SubtaskFacts` Protocol, not `runs`' `SubtaskRun`, and no test proves `SubtaskRun`
     satisfies it. Closed by card `67fd98f3`: `WorkflowSubtaskWalker` passes `runs`' `SubtaskRun` as the walk's subtask,
-    and `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    walks one to done. [test_walk.md, Finding 3](test_walk.md#findings)
+    and the scenario test that walked one to done left with the scenario tier (milestone M11, owner decision 12-09).
+    [test_walk.md, Finding 3](test_walk.md#findings)
 53. The real recording path from `RunstoreJournal` to `DbRunStore` is proved link by link, not end to end. Closed by
-    card `67fd98f3`:
-    `tests/scenario/test_bootstrap_card_run.py::test_a_card_run_drives_the_subtask_to_done_through_the_real_wiring`
-    reads back, through `unlit events` and `unlit status`, what the walk recorded into `runs.db`. [test_walk.md, Finding
+    card `67fd98f3`: the scenario test that read back, through `unlit events` and `unlit status`, what the walk
+    recorded into `runs.db` left with the scenario tier (milestone M11, owner decision 12-09). [test_walk.md, Finding
     4](test_walk.md#findings)
 
 **test_engine.md**
@@ -1280,10 +1295,10 @@ a fact that leaves nothing to close.
 
 **test_cancellation.md**
 
-57. An `asyncio` cancel of the walk and the kill of its turn's process were not driven end to end. Ctrl-C through the
-    real composition now kills the agent before the run's lease is released
-    (`tests/scenario/test_interrupted_run.py::test_ctrl_c_kills_the_agent_and_then_releases_the_run`), and a killed
-    walk's resumable turn is proved by the resume tests. Closed by the deviation
+57. An `asyncio` cancel of the walk and the kill of its turn's process were not driven end to end. Through the real
+    composition, the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision
+    12-09), showed Ctrl-C killing the agent before the run's lease was released, and a killed walk's resumable turn is
+    proved by the resume tests. Closed by the deviation
     [An interrupted run kills its agents](../engine-deviations.md#an-interrupted-run-kills-its-agents-and-keeps-its-lease-until-its-threads-return).
     [test_cancellation.md, Finding 1](test_cancellation.md#findings)
 
@@ -1310,20 +1325,23 @@ a fact that leaves nothing to close.
     around the service; the adapters tier runs that case's command for real. None, by design.
     [steps_seam_verify.md, Finding 1](steps_seam_verify.md#findings)
 63. The real-runner cases are proved in two halves joined by `RUNS`, never in one test. Closed by card `77cfa7d5`: the
-    replay row `one_card_run` (deviation), whose `verify` phase runs the suite through the real
-    `SubprocessCommandRunner`. [steps_seam_verify.md, Finding 2](steps_seam_verify.md#findings)
+    replay of `one_card_run`, which left with the scenario tier (milestone M11, owner decision 12-09), whose `verify`
+    phase ran the suite through the real `SubprocessCommandRunner`; the recording stays in `tests/recordings`.
+    [steps_seam_verify.md, Finding 2](steps_seam_verify.md#findings)
 
 **steps_seam_docs_commit.md**
 
 64. The real-repository cases are not replayed: each records a real repository's final state, not the git calls, and is
-    proved in two halves. Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation), whose `docs_commit`
-    phase commits on a real repository. [steps_seam_docs_commit.md, Finding 1](steps_seam_docs_commit.md#findings)
+    proved in two halves. Closed by card `77cfa7d5`: the replay of `one_card_run`, which left with the scenario tier
+    (milestone M11, owner decision 12-09), whose `docs_commit` phase committed on a real repository; the recording
+    stays in `tests/recordings`. [steps_seam_docs_commit.md, Finding 1](steps_seam_docs_commit.md#findings)
 
 **steps_seam_integrate.md**
 
 65. The real-repository cases are not replayed: each records a real repository's final state, not every git call, and is
-    proved in two halves. Closed by card `7cdbb736`: the replay rows `integrate_clean`, `integrate_conflict_resolved`
-    and `integrate_red_suite` (deviation) merge on a real repository. [steps_seam_integrate.md, Finding
+    proved in two halves. Closed by card `7cdbb736`: the replays of `integrate_clean`, `integrate_conflict_resolved`
+    and `integrate_red_suite`, which left with the scenario tier (milestone M11, owner decision 12-09), merged on a
+    real repository; the recordings stay in `tests/recordings`. [steps_seam_integrate.md, Finding
     1](steps_seam_integrate.md#findings)
 
 **steps_seam_worktree.md**
@@ -1331,8 +1349,7 @@ a fact that leaves nothing to close.
 66. The 21 real-git cases are not replayed: `ensure` is a service and no tier runs it over the real adapter, so each is
     proved in two halves. The 21 cases are still not replayed one by one. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` runs
-    `ensure` over the real `GitCli`, and every replay row's `worktree` phase does too. [steps_seam_worktree.md, Finding
-    1](steps_seam_worktree.md#findings)
+    `ensure` over the real `GitCli`. [steps_seam_worktree.md, Finding 1](steps_seam_worktree.md#findings)
 67. Of the 8 lock cases, 2 are replayed over the real repository lock; the 6 others observe real threads and the real
     lock and are proved in halves. Closed by card `67fd98f3`:
     `tests/acceptance/test_composition.py::test_a_worktree_step_holds_the_repositorys_git_lock_across_processes` holds
@@ -1341,9 +1358,9 @@ a fact that leaves nothing to close.
 **steps_seam_plan_check.md**
 
 68. The cases were replayed over a fake of `Files`; they run on real files in the sandbox since card `f2bbad6f`.
-    Closed by card `77cfa7d5`: the replay row `one_card_run`
-    (deviation), whose `plan_check` phase runs on disk. [steps_seam_plan_check.md, Finding
-    1](steps_seam_plan_check.md#findings)
+    Closed by card `77cfa7d5`: the replay of `one_card_run`, which left with the scenario tier (milestone M11, owner
+    decision 12-09), whose `plan_check` phase ran on disk; the recording stays in `tests/recordings`.
+    [steps_seam_plan_check.md, Finding 1](steps_seam_plan_check.md#findings)
 
 **steps_seam_rollup.md**
 
@@ -1356,7 +1373,8 @@ a fact that leaves nothing to close.
 
 70. **The real-git cases are not replayed.** Each case builds real repositories (a bare origin, a seed, a clone) and
     records their final state, not the git calls, so the step cannot be replayed over `FakeGitPort`. The four `ensure`
-    cases that fast-forward are driven over real repositories by `tests/scenario/test_bootstrap_stale_base.py`
+    cases that fast-forward were driven over real repositories by the scenario test that proved them, which left with
+    the scenario tier (milestone M11, owner decision 12-09)
     ([test_stale_base.md, Finding 1](test_stale_base.md#findings)); `without_the_flag_the_base_never_moves` and the
     four document-commit cases stay proved as their rows say. None, by design (the recording stays as `am` made it).
     [steps_seam_stale_base.md, Finding 1](steps_seam_stale_base.md#findings)
@@ -1391,7 +1409,7 @@ the wiring milestone 5's composition root owed, and card `67fd98f3` paid it.
 - The composition root passes `cancelled=ThreadBridge.cancelled` to both `AgentRunnerService` and `StepRunnerService`, so
   a cancelled step or agent call opens no folder, launches nothing and writes nothing
   ([engine-deviations.md](../engine-deviations.md#a-cancelled-step-turn-kills-its-command-and-the-abandoned-worker-writes-nothing)).
-  Closed by card `67fd98f3`: the wiring is `_workflow` in `unlit/bootstrap/app.py` (both runners get `ThreadBridge.cancelled`), the behaviour is pinned by the runners' own tests, and `tests/scenario/test_bootstrap_card_run.py::test_a_cancelled_run_launches_nothing_after_the_cancel` runs a cancel through the real composition (it also passes without the argument, since the cancel is applied at a phase boundary, so only the runners' tests pin it).
+  Closed by card `67fd98f3`: the wiring is `_workflow` in `unlit/bootstrap/app.py` (both runners get `ThreadBridge.cancelled`), and the behaviour is pinned by the runners' own tests.
 - The composition root gives `CheckpointService` the same `RecordedRuns` as the agent runner, so a carried floor is kept
   only while its source run can still be adopted from
   ([engine-deviations.md](../engine-deviations.md#a-phase-finished-in-a-relaunch-is-adopted-from-the-relaunch)).
@@ -1414,36 +1432,41 @@ milestone-5 card that maps an `am` test file adds its row here, or updates the r
 | [test_base_branch.md](test_base_branch.md) | `tests/test_base_branch.py` | `7cccc24d`, `76c49443` | 8 | 8 | 0 | 12 |
 | [test_bases.md](test_bases.md) | `tests/test_bases.py` | `b97774ca` | 38 | 32 | 6 | 20 |
 | [test_integration.md](test_integration.md) | `tests/test_integration.py` | `da5cbc72` | 13 | 12 | 1 | 10 |
-| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 392 | 23 | 88 |
+| [test_cli.md](test_cli.md) | `tests/test_cli.py`, its milestone-5 rows | `7cccc24d`, `ad21bc77`, `0a562e16`, `bfe79a91`, `f809f3cb`, `2dbf639c`, `625b4209`, `37e1719b`, `6770729a`, `76c49443`, `67fd98f3` | 415 | 390 | 25 | 88 |
 | [test_comments.md](test_comments.md) | `tests/test_comments.py` | `96279f00`, `bf93cdf1` | 61 | 61 | 0 | 15 |
-| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 371 | 5 | 179 |
-| [replay.md](replay.md) | — (the 70 scenario recordings of milestone 0) | `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`, `4b324ec4`, `4bde458b` | — | 53 | 17 | 0 |
+| [test_orchestrate.md](test_orchestrate.md) | `tests/test_orchestrate.py` | `74a873fc`, `8742a042`, `977475a8`, `2fe248df`, `736d7362`, `75120e02`, `87bdacd7`, `bfe79a91`, `625b4209`, `6770729a`, `76c49443`, `67fd98f3` | 376 | 369 | 7 | 179 |
+| [replay.md](replay.md) | — (the 70 scenario recordings of milestone 0) | `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`, `4b324ec4`, `4bde458b` | — | 0 | 70 | 0 |
 
 The `test_runs.md` row was 24 mapped and 8 left before this count; the map file holds 26 mapped and 6 left, and the
-row now gives the file's numbers.
+row now gives the file's numbers. Four rows, two of `test_cli.md` and two of `test_orchestrate.md`, became `left` on
+2026-12-22 with the scenario tier (milestone M11, [replay.md](replay.md)'s rule); those two rows give the numbers
+after it.
 
 The `test_cli.md` row counts the `test_cli` rows milestone 2 left to milestone 5: the 415 write-command rows of the
-417 `left` rows it ended with. Over milestones 2 and 5 together the file's 648 `am` tests are 623 mapped (231 by
-milestone 2's cards, 392 by milestone 5's) and 25 `left` (the 23 above and 2 of milestone 2's own), with 88 `## Added`
+417 `left` rows it ended with. Over milestones 2 and 5 together the file's 648 `am` tests are 621 mapped (231 by
+milestone 2's cards, 390 by milestone 5's) and 27 `left` (the 25 above and 2 of milestone 2's own), with 88 `## Added`
 rows, all of milestone 5; each `left` row gives its reason in the map.
 
-The `replay.md` row counts scenarios, not tests, and is not summed: `Mapped` is its 3 `replayed` and 50 `deviation`
-rows, `Left` its 17 `left` rows. The `left` rows give their reasons in [replay.md](replay.md#findings):
+The `replay.md` row counts scenarios, not tests, and is not summed: `Mapped` is 0 and `Left` all 70 rows. The 53 rows
+that were `replayed` (3) or `deviation` (50) became `left` on 2026-12-22 with the scenario tier (milestone M11,
+[replay.md](replay.md)'s opening paragraph). The 17 rows left before give their reasons in
+[replay.md](replay.md#findings); the own checks named below ran against `unlit` until the replay left with the
+scenario tier (milestone M11, owner decision 12-09), and no test runs them now:
 
 - `contract_resume`, `milestone_review_fail_relaunch`, `milestone_parked_continues` and
   `parallel_relaunch_after_escalation` (Findings 1 and 3): a relaunched or resumed card finds its own validated plan
   and skips to the plan check, the
   [plan check](../engine-deviations.md#the-plan-check-looks-in-the-worktree-the-plan-phase-writes-to) deviation, in
-  ways no rewrite of the recording expresses; their own checks run against `unlit`.
+  ways no rewrite of the recording expresses; their own checks ran against `unlit`.
 - `contract_backup` (Finding 2): the backup's size follows the length of the replay's temporary folder; its own checks
-  run against `unlit`.
+  ran against `unlit`.
 - `parallel_one_lane`, `board_blocked_pair`, `board_stacks_on_blocker`, `board_three_chain`, `detached_board`,
   `detached_milestone`, `detached_milestone_pause_resume`, `multi_claimed_card_refused`,
   `multi_prefix_in_use_refused` and `multi_resume_takes_over` (Finding 4): the order of commits landing in the same
-  second makes the masked form differ from replay to replay; their own checks run against `unlit`.
+  second makes the masked form differ from replay to replay; their own checks ran against `unlit`.
 - `store_busy_exit_3` (Finding 6): how many `missed a heartbeat` lines it prints follows the heartbeat's timing; its own
-  checks run against `unlit`.
-- `board_down_comments` (Finding 5) runs neither its form nor its checks: `unlit` reaches its board in process, so the
+  checks ran against `unlit`.
+- `board_down_comments` (Finding 5) ran neither its form nor its checks: `unlit` reaches its board in process, so the
   failing `brd` shim is never called. What it records is proved against the real board by
   `tests/modules/runs/application/services/test_comment_outbox_service.py`.
 
@@ -1691,7 +1714,7 @@ closing that replaced each, in the findings sections above. The milestone-5 maps
 | Owner | `am` test files |
 |---|---|
 | 2, helpers only | `tests/store/conftest.py` (helper; its `repo`, `conns`, `project_id` and `other_project_id` fixtures are reshaped into builders local to each adapter test, `_client`, `_pair` and `_projects`: see `## Where each name went` in [test_events.md](test_events.md), [test_leases.md](test_leases.md), [test_outbox.md](test_outbox.md), [test_queries.md](test_queries.md) and [test_writer.md](test_writer.md)), `tests/storehelpers.py` (helper; reshaped whole into `_HOLDER`, `_hold`, `_release` and `_reap` of `tests/soak/runstore/test_contention.py`, see [test_contention.md](test_contention.md); its other users are in `tests/e2e/`), `tests/eventlines.py` (helper; `run_lines` is read through `DbEvents.run_lines` and `journal_file` is `StoreLayout(data_dir).journal_path`, see [test_writer.md](test_writer.md); the test files of milestones 4 and 5 that use it bring their own reshaping) |
-| 2 and 5 | `tests/test_cli.py`: the read commands and `backup`, mapped by milestone 2, and the write commands, mapped by milestone 5, both in [test_cli.md](test_cli.md) (milestone 0 already maps its command-contract subset, in `tests/scenario/TEST_MAP.md`) |
+| 2 and 5 | `tests/test_cli.py`: the read commands and `backup`, mapped by milestone 2, and the write commands, mapped by milestone 5, both in [test_cli.md](test_cli.md) (milestone 0 already maps its command-contract subset, in the deleted scenario tier's map, `git show c5930d8b~1:tests/scenario/TEST_MAP.md`) |
 | not brought over | `tests/test_export.py`, `tests/test_cli_export.py`, `tests/test_cli_migrate.py`, `tests/test_migrate.py`, `tests/store/test_legacy.py`, `tests/legacyhelpers.py` (helper; its `journal_line` and `write_journal` are reshaped in [test_journal.md](test_journal.md)) |
 | none | `tests/conftest.py` (helper), `tests/test_architecture_md.py`, `tests/test_audit_suite.py`, `tests/test_claude_md.py`, `tests/test_conftest_tiers.py`, `tests/test_package.py`, `tests/test_readme.py`, `tests/test_spelling.py`, `tests/test_tier_guards.py` |
 
@@ -1701,7 +1724,8 @@ README sets them aside as a judgement call (milestone-wide finding 3). `tests/co
 board, and that half runs on the real board ([test_fake_board.md](test_fake_board.md)).
 
 The `am` pin's `tests/e2e/` is not listed. Milestone 0 carried it as recordings or left it as the paid harness
-(`tests/scenario/TEST_MAP.md`).
+(`git show c5930d8b~1:tests/scenario/TEST_MAP.md`; the tier left with milestone M11 and its recordings are in
+`tests/recordings/`).
 
 ## Phase 03 done-when
 
@@ -1712,10 +1736,12 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
 1. **All eleven commands exist and every recording replays with identical results: met in part.** `uv run unlit
    --help` lists `run`, `status`, `runs`, `events`, `logs`, `watch`, `resume`, `pause`, `cancel`, `reset` and
    `backup`, and `uv run unlit <command> --help` exits 0 for each. The milestone design (§1) reads "identical" as
-   "after the masks and the recorded deviations": of the 70 scenario recordings, [replay.md](replay.md) has 3
-   `replayed` and 50 `deviation` rows, which match, and 17 `left` rows, which do not. The `left` groups and their
-   reasons are listed under "Milestone 5: the files mapped" above: 16 run their own checks against `unlit` but not
-   their form, and `board_down_comments` runs neither. The scenario tier was not run for this section; these counts
+   "after the masks and the recorded deviations": of the 70 scenario recordings, [replay.md](replay.md) had, at that
+   commit, 3 `replayed` and 50 `deviation` rows, which match, and 17 `left` rows, which do not; since milestone M11
+   (2026-12-22) all 70 rows are `left`. The `left` groups and their
+   reasons are listed under "Milestone 5: the files mapped" above: 16 ran their own checks against `unlit` but not
+   their form until the replay left with the scenario tier (milestone M11, owner decision 12-09), and
+   `board_down_comments` ran neither. The scenario tier was not run for this section; these counts
    are the rows [replay.md](replay.md) records for cards `77cfa7d5`, `39a191fc`, `7cdbb736`, `3c8f5d48`, `5ca8f66f`,
    `4b324ec4` and `4bde458b`, not a run made here. The maintainer accepted the 17 `left` rows on 2026-12-07.
 2. **The three gates pass on `main`, and CI passes: met on 2026-12-07.** Milestone 5 went to `dev` (#37), then to

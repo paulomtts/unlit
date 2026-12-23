@@ -22,8 +22,9 @@ is `tests/modules/workflow/domain/test_errors.py`.
 2. The workflow controller had no use case "write a card's status and roll it up" (milestone design §3).
    `WorkflowController.set_card_status` (card `8742a042`) is that use case. The rollup runs over the real board of a
    wired program in its integration tests ([test_rollup.md](test_rollup.md)) and the adapter's lock over the real board
-   (`A`). Closed by card `77cfa7d5`: the replay row `one_card_run` (deviation) rolls the subtask's `done` up to its story
-   and milestone on the real board.
+   (`A`). Closed by card `77cfa7d5`: the replay of `one_card_run`, which left with the scenario tier (milestone M11,
+   owner decision 12-09), rolled the subtask's `done` up to its story and milestone on the real board; the recording
+   stays in `tests/recordings`.
 3. `show` of an issue's or a document's id is refused by the adapter as `CardNotFoundError`, where `am` answered the
    issue as a card; see [engine-deviations.md](../engine-deviations.md). None, by design.
 4. A comment body holding `[[card-id]]` also makes a link ref on the real board; the port's records carry no refs, and

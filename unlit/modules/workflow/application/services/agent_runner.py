@@ -27,8 +27,11 @@ from unlit.modules.workflow.application.logic.limit_wait import (
     waited_warning,
     waiting_detail,
 )
+from unlit.modules.workflow.application.logic.near_limit import near_limit_warning
 from unlit.modules.workflow.application.logic.phase_role import base_role, phase_role
+from unlit.modules.workflow.application.logic.step_cost import cost_payload
 from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
+from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
 from unlit.modules.workflow.application.ports.role_files import RoleFiles
@@ -36,6 +39,7 @@ from unlit.modules.workflow.application.ports.sleeper import Sleeper
 from unlit.modules.workflow.application.ports.stop_check import StopCheck
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
 from unlit.modules.workflow.application.services.gate_evaluation import GateEvaluationService
+from unlit.modules.workflow.application.services.slot_wait import SlotWaitService
 from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, Adopted, RunnerSettings, Target, Verdict
 from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
@@ -49,13 +53,14 @@ from unlit.modules.workflow.domain.journal import AttemptRecord, PhaseRecord, Ph
 from unlit.modules.workflow.domain.phases import AgentPhase
 from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.roles import RoleBundle
+from unlit.modules.workflow.domain.slots import Seat
 
 
 class AgentRunnerService:
     """Runs one agent phase of a card to a terminal outcome.
 
     `warnings` starts empty and collects, across calls, every gate warning, every one-shot redispatch, every
-    usage-limit wait and every reused or declined recorded attempt.
+    usage-limit wait, every attempt that ran near its limit and every reused or declined recorded attempt.
     """
 
     def __init__(
@@ -71,6 +76,8 @@ class AgentRunnerService:
         sleeper: Sleeper,
         stop: StopCheck,
         recorded: RecordedRuns,
+        notices: Notices,
+        slots: SlotWaitService,
         cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._roles = roles
@@ -83,6 +90,8 @@ class AgentRunnerService:
         self._sleeper = sleeper
         self._stop = stop
         self._recorded = recorded
+        self._notices = notices
+        self._slots = slots
         self._cancelled = cancelled
         self.warnings: list[str] = []
 
@@ -106,13 +115,30 @@ class AgentRunnerService:
         the phase is recorded `done`; otherwise `failed` with the detail, and `AgentPhaseFailed` is raised carrying the
         outcome, the detail and any result the attempt made.
 
+        Each launch holds a governor slot of the class `agent` through the constructor's `slots`, at most
+        `settings.agents_max` of them in this process (`None` leaves the limit to the machine): the attempt's folder,
+        prompt and `started` record are made before the claim, its classification, gates, end record and near-limit
+        flag after the slot is given back. While the slot is withheld the phase is recorded `started` with the waiting
+        detail `slot_waiting_detail` gives, once per distinct text, and again with no detail when it is granted; a free
+        slot records nothing more, sleeps nothing and asks no stop. A stop asked for during that wait records the phase
+        `started` with `SLOT_INTERRUPTED_DETAIL` and raises `SlotWaitInterrupted`, a `LimitWaitInterrupted`, with
+        nothing launched and the attempt's last record `started`. The slot is given back when the launch ends or
+        raises. A usage-limit wait runs between attempts and holds no slot.
+
         Each brief carries `phase.instructions` and the engine notes of `phase.notes`; each attempt's timeout is the
         run's entry for the phase, else `phase.limit`, else the run's `harness_timeout`, else the default. A note name
-        that is no engine note fails the phase as any other exception after `started` does.
+        that is no engine note fails the phase as any other exception after `started` does. A launched attempt that did
+        not time out and ran at least `NEAR_LIMIT_SHARE` of its timeout, whatever its outcome, appends
+        `near_limit_warning` to `warnings` and records a `warning` notice with the code `step_near_limit`, that text,
+        its duration and its timeout, under the card's story and card, the phase and the attempt's number; a store that
+        refuses the notice changes nothing else. A launch that returned with a `usage`, whatever the attempt's outcome,
+        records one `step_cost` notice with `cost_payload("agent", usage)` under the card's story and card, the phase
+        and the attempt's number, once the slot is given back; a launch that raises, or one with no usage, records none.
 
-        After `started`: `JournalBusy` and `LimitWaitInterrupted` propagate with nothing more recorded; any other
-        `Exception` records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never redispatched; a
-        `BaseException` that is not an `Exception` propagates with nothing more recorded.
+        After `started`: `JournalBusy` and `LimitWaitInterrupted` (`SlotWaitInterrupted` included) propagate with
+        nothing more recorded; any other `Exception` (`SlotsRefused` from a claim the governor cannot decide included,
+        with nothing launched) records the phase `failed` with `"<class>: <text>"` and propagates unchanged, never
+        redispatched; a `BaseException` that is not an `Exception` propagates with nothing more recorded.
 
         Once `cancelled` (the constructor's) answers `True`, no attempt folder is opened, nothing is launched and
         nothing is recorded: `WalkCancelled` is raised instead, wherever the call is.
@@ -134,7 +160,7 @@ class AgentRunnerService:
         unknown_waits = 0
         try:
             while True:
-                n, verdict = self._attempt(phase, context, rendered, tuple(feedback), target, role, cwd)
+                n, verdict = self._attempt(phase, context, rendered, tuple(feedback), target, role, cwd, started_at)
                 if verdict.status == "ok":
                     self._record_phase(phase.name, "done", started_at, self._clock.now(), None)
                     return verdict.result
@@ -227,6 +253,7 @@ class AgentRunnerService:
         target: Target,
         role: RoleBundle,
         cwd: Path,
+        started_at: datetime,
     ) -> tuple[int, Verdict]:
         self._check_cancelled()
         n, folder = self._attempts.open_attempt(self._settings.run_folder / self._settings.card_id, phase.name)
@@ -249,7 +276,24 @@ class AgentRunnerService:
             phase.name,
             AttemptRecord(n, dispatch, "started", None, None, prompt_path, dispatch.result_path, stdout_path),
         )
-        end = self._launcher.launch(dispatch, mode=self._settings.launcher_mode, stdout_path=stdout_path)
+        seat = Seat(story_id=self._settings.story_id, card_id=self._settings.card_id, phase=phase.name, attempt=n)
+        with self._slots.holding(
+            "agent",
+            seat,
+            ceiling=self._settings.agents_max,
+            stop=self._stop,
+            waiting=lambda detail: self._record_phase(phase.name, "started", started_at, None, detail),
+        ):
+            end = self._launcher.launch(dispatch, mode=self._settings.launcher_mode, stdout_path=stdout_path)
+        if end.usage is not None:
+            self._notices.record_notice(
+                "step_cost",
+                cost_payload("agent", end.usage),
+                story_id=self._settings.story_id,
+                card_id=self._settings.card_id,
+                phase=phase.name,
+                attempt=n,
+            )
         verdict = self._attempts.classify(end, None if phase.result is None else dispatch.result_path, phase.result)
         if verdict.status == "ok":
             verdict = self._judge(phase, context, verdict)
@@ -259,7 +303,23 @@ class AgentRunnerService:
                 n, dispatch, verdict.status, end.exit_code, end.duration, prompt_path, dispatch.result_path, stdout_path
             ),
         )
+        if not end.timed_out:
+            self._flag_near_limit(phase.name, n, end.duration, dispatch.timeout)
         return n, verdict
+
+    def _flag_near_limit(self, phase_name: str, n: int, duration: float, timeout: float) -> None:
+        text = near_limit_warning(phase_name, n, duration, timeout)
+        if text is None:
+            return
+        self.warnings.append(text)
+        self._notices.record_notice(
+            "warning",
+            {"code": "step_near_limit", "text": text, "duration": duration, "timeout": timeout},
+            story_id=self._settings.story_id,
+            card_id=self._settings.card_id,
+            phase=phase_name,
+            attempt=n,
+        )
 
     def _judge(self, phase: AgentPhase, context: Mapping[str, Any], verdict: Verdict) -> Verdict:
         gates = self._gates.evaluate(phase, gate_values(context, phase.name, verdict.result), self.warnings)

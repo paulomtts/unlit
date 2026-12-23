@@ -1,9 +1,12 @@
+import threading
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
-from tests.fakes.edges import SANDBOX
+from tests.fakes.edges import SANDBOX, fake_edges, wired_app
 from tests.fakes.fake_git import FakeGitPort
+from tests.fakes.scripted_agent import ScriptedAgent
 from tests.modules.workflow.application.services.worktree_answers import (
     ANCESTOR,
     BASE,
@@ -279,3 +282,56 @@ def test_is_registered_propagates_a_failing_worktree_list():
 
     assert raised.value is failure
     assert w.fakes.git.calls == [list(LIST)]
+
+
+class Pausing:
+    """The real git edge `git`, which runs `during` once, in another thread and to its end, before its first
+    `worktree add`, and keeps what `during` returned or raised in `seen`."""
+
+    def __init__(self, git: GitPort, during: Callable[[], object]) -> None:
+        self._git = git
+        self._during = during
+        self.seen: list[object] = []
+
+    def run(self, argv: Sequence[str], *, timeout: float | None = None) -> str:
+        if not self.seen and "worktree" in argv and "add" in argv:
+            worker = threading.Thread(target=lambda: self.seen.append(self._caught()))
+            worker.start()
+            worker.join()
+        return self._git.run(argv, timeout=timeout)
+
+    def _caught(self) -> object:
+        try:
+            return self._during()
+        except RepositoryLockTimeoutError as error:
+            return error
+
+
+def a_story_run() -> Wired:
+    """A program of its own over the real git, as the process of one story run builds it."""
+    fakes = fake_edges(real_git=True)
+    app = wired_app(fakes)
+    return Wired(app.workflow, app, fakes, ScriptedAgent())
+
+
+def story_args(story: str) -> dict[str, str]:
+    return {"branch": f"m3/task-{story}", "base": BASE, "worktree": f"{REPO}/.claude/worktrees/m3/task-{story}", "repo_dir": REPO}
+
+
+def test_two_story_runs_on_one_repository_add_their_worktrees_one_at_a_time_under_its_git_lock():
+    first, second = a_story_run(), a_story_run()
+    git = first.fakes.git
+    Path(REPO).mkdir(parents=True, exist_ok=True)
+    git.run(["-C", REPO, "init", "-q", "-b", BASE])
+    git.run(["-C", REPO, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "root"])
+    second_run = service(second, second.fakes.git)
+    pausing = Pausing(git, lambda: second_run.ensure(**story_args("b1")))
+
+    added = service(first, pausing).ensure(**story_args("a1"))
+    retried = second_run.ensure(**story_args("b1"))
+
+    listed = git.run(["-C", REPO, "worktree", "list", "--porcelain"])
+    assert (
+        [(type(each), str(each)) for each in pausing.seen], added["created"], retried["created"],
+        [story_args(story)["worktree"] in listed for story in ("a1", "b1")],
+    ) == ([(RepositoryLockTimeoutError, str(BUSY))], True, True, [True, True])

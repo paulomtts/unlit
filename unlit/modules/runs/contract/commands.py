@@ -137,7 +137,8 @@ class ResumeRun:
     `isolation="none"` runs the rest direct. `harness_timeouts` are the `--harness-timeout` values as typed (each
     `SECONDS` or `PHASE=SECONDS`); when any is given they replace both recorded timeouts. With `verify_from_env` the
     suite is the JSON list `verify_json` holds and `verify` must be empty. `verify_json` is not in the command's
-    `repr`."""
+    `repr`. `max_concurrent` replaces the recorded concurrency, for a milestone run only; `max_limit_wait_hours`
+    replaces the recorded limit wait; `None` for either means not given."""
 
     run_id: str
     repo_dir: Path
@@ -147,6 +148,8 @@ class ResumeRun:
     harness_timeouts: tuple[str, ...] = ()
     verify_from_env: bool = False
     verify_json: str | None = field(default=None, repr=False)
+    max_concurrent: int | None = None
+    max_limit_wait_hours: float | None = None
 
 
 @dataclass(frozen=True)

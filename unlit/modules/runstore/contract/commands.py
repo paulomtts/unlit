@@ -249,6 +249,19 @@ class RecordAttempt:
 
 
 @dataclass(frozen=True)
+class RecordNotice:
+    """Record one notice event of `kind` with `payload` and the given coordinates in the run this process holds;
+    `kind` is one of `warning`, `governor_limit`, `step_cost`."""
+
+    kind: str
+    payload: Mapping[str, object]
+    story_id: str | None = None
+    card_id: str | None = None
+    phase: str | None = None
+    attempt: int | None = None
+
+
+@dataclass(frozen=True)
 class ShowCheckpoint:
     """Show the highest-`seq` checkpoint of the card `card_id` in the run this process holds; of reason `turn` only
     with `turn_only`."""
@@ -355,3 +368,12 @@ class PendingComments:
 
     run_id: str | None
     card_ids: tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class ShowStepCosts:
+    """Show the newest step costs of class `kind` on this machine, of every run and project, at most `limit` of them
+    read; `limit` is 1 to 500."""
+
+    kind: str
+    limit: int = 50

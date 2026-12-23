@@ -12,35 +12,27 @@ Abbreviations: `BS` is `tests/modules/runs/application/services/test_bases_servi
 1. `WorkflowSteps`, `SubtaskWalker` and `RunRecords` reach `workflow`'s and `runstore`'s controllers through
    `WorkflowControllerSteps`, `WorkflowSubtaskWalker` and `RunstoreRunRecords`, in `unlit/bootstrap/` (where importing
    both sides closes no import cycle, [test_runs.md](test_runs.md#findings) Finding 4; its tests lie in no tier), and
-   `runstore`'s contract has `RecordStory`. Closed by card `67fd98f3`:
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
-   builds a merged base, resolver included, through them.
+   `runstore`'s contract has `RecordStory`. Closed by card `67fd98f3`: a merged base, resolver included, was built
+   through them by the scenario test that proved it, which left with the scenario tier (milestone M11, owner decision
+   12-09).
 2. `bases` over real git (two tips merged, a relaunch re-merging nothing, a removed or `rm -rf`'d worktree re-added, a
    sha tip, a conflict left in progress then resolved, a resumed resolver) is proved here as the calls `bases` makes
    and the answers it reads. That git answers as scripted is proved by `workflow`'s `test_ensure_worktree`,
    `test_merge_tip`, `test_check_ref` and `test_run_git` tables and by the `git`-tier
    `test_git_cli.py::test_what_each_ensure_command_does_to_a_repository` and
-   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to end,
-   `tests/scenario/test_replay_runs.py::test_the_replay_matches_its_recording[resume_killed_milestone]` builds a clean
-   merged base and
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`
-   a conflicting one that the resolver finishes. A conflict left in progress and then continued by a resumed resolver
-   is
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_base_whose_resolver_does_not_finish_is_left_mid_merge_and_a_resume_continues_it`;
-   a relaunch that re-merges nothing after a person finished the merge, and adds back the removed worktree, is
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_relaunch_keeps_the_base_a_person_merged_and_adds_back_its_removed_worktree`.
+   `test_git_cli_integrate.py::test_what_each_integrate_command_does_to_a_repository`. End to end, the replay of
+   `resume_killed_milestone`, which left with the scenario tier (milestone M11, owner decision 12-09), built a clean
+   merged base; the recording stays in `tests/recordings`. A conflicting one that the resolver finishes, a conflict
+   left in progress and then continued by a resumed resolver, and a relaunch that re-merges nothing after a person
+   finished the merge and adds back the removed worktree were driven by the scenario tests that proved them, which
+   left with the scenario tier (milestone M11, owner decision 12-09).
    A tip given as a sha stays proved here alone. None, by design (a run hands `bases` the branches it names itself,
    never a sha).
 3. That the resolver's story, subtask and phases land in a real store in the order story, subtask, phase, with a `done`
-   checkpoint, is proved by
-   `tests/scenario/test_bootstrap_milestone_run.py::test_a_milestone_run_resolves_a_merged_base_and_an_integration_conflict_through_the_real_wiring`.
-   An `escalated` resolver checkpoint is proved by
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_base_whose_resolver_does_not_finish_is_left_mid_merge_and_a_resume_continues_it`,
-   a `parked` one, resumed at `verify`, by
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_a_resolver_paused_after_its_merge_is_parked_and_a_resume_continues_at_verify`,
-   and two bases in one run leaving one `bases` story by
-   `tests/scenario/test_bootstrap_resolver_paths.py::test_two_merged_bases_of_one_run_share_one_bases_story_and_the_run_replays_from_its_events`.
-   None, by design (the paths are driven end to end).
+   checkpoint, an `escalated` resolver checkpoint, a `parked` one resumed at `verify`, and two bases in one run leaving
+   one `bases` story were proved by the scenario tests that proved them, which left with the scenario tier (milestone
+   M11, owner decision 12-09). None, by design (the end-to-end proof left with the scenario tier, milestone M11, owner
+   decision 12-09).
 4. `build` is synchronous; running it off the event loop, and the two `am` tests that check every git and verify call
    runs off the loop thread, are the merged-base lane's. Closed by card `06229e10`.
 5. `build` takes no `run_id` and has no fallback to the store's id: the walker is bound to its run. None, by design.

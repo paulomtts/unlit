@@ -94,7 +94,7 @@ so and list the files. Remove the tree with `git worktree remove --force "$root"
 Workflow call errors (report the error first).
 
 Fixing a finding is a separate step that the maintainer or the shepherding session chooses; a fixed finding becomes
-a test or a scenario, so it stays closed.
+a test, so it stays closed.
 
 ## Notes
 
@@ -102,4 +102,4 @@ a test or a scenario, so it stays closed.
   select checks yourself: the workflow's Select phase reads the frontmatter.
 - A `mechanical` check with a guard other than `pending` is skipped unless you pass `includeGuarded: true`. A
   `judgment` check is never skipped for its guard: the guard holds only a pre-filter.
-- A finding in `tests/scenario/` is reported, never fixed: that folder is frozen.
+- A finding against a recording in `tests/recordings/` is reported, never fixed: the recordings stay as `am` made them.
