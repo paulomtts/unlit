@@ -649,7 +649,6 @@ stories that can run side by side. `critical_cards` and `lane_count` are their l
 and adds a blocker edge, implemented by `BoardPlanBoard` over the board module. Both are wired in
 `unlit/bootstrap/app.py`.
 
-
 ## Runs
 
 A run does each card with the flow `task`, or the flow `--workflow NAME` names; see [A workflow](#a-workflow).
