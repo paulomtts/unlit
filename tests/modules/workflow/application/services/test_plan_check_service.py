@@ -17,6 +17,7 @@ from unlit.modules.workflow.application.logic.plan_check import (
 from unlit.modules.workflow.application.logic.subtask_context import subtask_context
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 from unlit.modules.workflow.domain.board import Card
+from unlit.modules.workflow.domain.errors import GitError
 
 ROOT = REPO
 PLANS = ROOT / ".claude" / "plans"
@@ -25,8 +26,12 @@ CARD_UUID = "a32af745-0322-4a49-9dd9-44630af9632d"
 NOT_FOUND = {"found": False, "path": "", "validated": False}
 
 
-def service(files: dict[Path, bytes | str] | None = None, folders: tuple[Path, ...] = ()) -> PlanCheckService:
-    return PlanCheckService(wired(files=files, folders=folders).app.ports.workflow.files)
+def service(
+    files: dict[Path, bytes | str] | None = None, folders: tuple[Path, ...] = (),
+    git: dict[tuple[str, ...], str | GitError] | None = None,
+) -> PlanCheckService:
+    w = wired(files=files, folders=folders, git=git)
+    return PlanCheckService(w.app.ports.workflow.files, w.fakes.git)
 
 
 def plans(held: dict[str, bytes | str] | None = None) -> PlanCheckService:
@@ -202,7 +207,7 @@ def test_a_plan_gone_between_the_listing_and_the_read_is_unreadable_not_a_crash(
     plan = PLANS / "task-rows-a32af745.md"
     w = wired(folders=(PLANS,), links={plan: ROOT / "gone.md"})
 
-    assert PlanCheckService(w.app.ports.workflow.files).find_validated_plan("a32af745", PLANS) == {
+    assert PlanCheckService(w.app.ports.workflow.files, w.fakes.git).find_validated_plan("a32af745", PLANS) == {
         "found": True,
         "path": f"{plan}",
         "validated": False,
@@ -456,6 +461,28 @@ def test_a_plan_signed_for_another_text_is_discarded_with_its_spec():
 
     assert got == {"found": False, "path": "", "validated": False, "discarded": [PLAN_REL, SPEC_REL]}
     assert held() == {}
+
+
+NOTE_REL = "notes/rows.md"
+NOTED = {"title": "Rows", "description": f"new text\nOutput: note {NOTE_REL}"}
+ASKS_TRACKED = ("-C", str(WORKTREE), "ls-files", "--error-unmatch", "--", NOTE_REL)
+UNTRACKED = GitError(f"error: pathspec '{NOTE_REL}' did not match", argv=list(ASKS_TRACKED), exit_code=1)
+
+
+@pytest.mark.parametrize("plan, answer, kept", [
+    pytest.param(signed(OLD), UNTRACKED, False, id="a_stale_walk_removes_the_untracked_note"),
+    pytest.param(signed(OLD), "", True, id="a_note_git_tracks_is_kept"),
+    pytest.param(signed(OLD), GitError("fatal", argv=list(ASKS_TRACKED), exit_code=128), True,
+                 id="a_note_git_cannot_tell_about_is_kept"),
+    pytest.param(signed(NOTED), UNTRACKED, True, id="a_walk_that_discards_nothing_keeps_the_note"),
+])
+def test_a_stale_walk_removes_an_earlier_attempts_note(plan, answer, kept):
+    note = WORKTREE / NOTE_REL
+    checks = service({WRITTEN / NAME: plan, note: "old findings\n"}, folders=(ROOT,), git={ASKS_TRACKED: answer})
+
+    checks.find_validated_plan("a32af745", repo_dir=ROOT, worktree=WORKTREE, card_details=NOTED)
+
+    assert note.is_file() is kept
 
 
 def test_a_draft_never_validated_is_discarded():

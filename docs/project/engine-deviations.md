@@ -2274,9 +2274,12 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
 - **`am`.** A clean branch with zero commits always blocks at `implement` ("implementation produced nothing to
   ship").
 - **`unlit`.** A card whose description has exactly one line `Output: note <path>` (`note_path`; a path that starts
-  with `/` or has a `..` segment is no declaration) declares a note. Both review gates block a dirty tree first,
-  whatever the card declares. With zero commits, a note that exists in the worktree and is not empty gives the warning
-  `note card: no commit, note at <path>`; a missing or empty note blocks at `implement`. A card with commits is judged
+  with `/` or has a `..` or `.git` segment is no declaration) declares a note. Both review gates block a dirty tree
+  first, whatever the card declares. With zero commits, a note that exists in the worktree, is not empty and that git
+  does not track (`git ls-files --error-unmatch` fails) gives the warning `note card: no commit, note at <path>`; a
+  note git tracks blocks at `implement` (a file the card did not produce is no note), and so does a missing or empty
+  note. When `plan_check` discards a stale plan or spec on a fresh walk, it also deletes the card's note when git does
+  not track it, so an earlier attempt's note cannot stand in for this walk's. A card with commits is judged
   by its trailers as any card. The walk's results hold `"note": {"path": "<worktree>/<path>"}`, and the done comment
   names it on the line `note: <absolute path>`. The note stays in the card's worktree.
 - **Differs from.** No recording: every recorded card ends with commits. The `unlit` pins are
@@ -2284,12 +2287,15 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/workflow/application/logic/test_gates.py::test_the_note_rule_in_both_review_gates`;
   `tests/modules/workflow/application/services/test_agent_runner.py::test_the_review_gates_get_the_note_read_in_the_worktree`,
   `::test_an_unreadable_note_reads_as_missing_and_nothing_raises`,
-  `::test_adopting_a_recorded_review_reads_the_note_again` (same file);
+  `::test_adopting_a_recorded_review_reads_the_note_again`,
+  `::test_the_note_file_says_whether_git_tracks_the_note` (same file);
+  `tests/modules/workflow/application/services/test_plan_check_service.py::test_a_stale_walk_removes_an_earlier_attempts_note`;
   `tests/modules/workflow/application/services/test_walk_service.py::test_the_summary_names_the_declared_note`;
   `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_names_the_note_after_the_commits`;
   `tests/modules/runs/application/services/test_card_run_service.py::test_a_card_run_judges_the_declared_note`,
   `::test_the_done_comment_of_a_note_card_names_the_note`,
-  `::test_an_ignored_note_is_still_in_the_worktree_after_the_card_is_done` (same file).
+  `::test_an_ignored_note_is_still_in_the_worktree_after_the_card_is_done`,
+  `::test_a_note_card_cannot_name_a_file_it_did_not_produce` (same file).
 - **Commit.** `b63c1929` `feat(workflow): note_path reads the one Output: note line of a card`; `dbc8c0b2`
   `feat(workflow): the review gates pass a present note in place of commits`; `1c711e68` `feat(runs): the done comment
   names the note of a note card`; `62bc2819` `feat(workflow): the review gates get the declared note, read in the

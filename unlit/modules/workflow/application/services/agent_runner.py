@@ -33,6 +33,7 @@ from unlit.modules.workflow.application.logic.phase_role import base_role, phase
 from unlit.modules.workflow.application.logic.step_cost import cost_payload
 from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
 from unlit.modules.workflow.application.ports.files import Files
+from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
@@ -46,6 +47,7 @@ from unlit.modules.workflow.domain.dispatch import RESULT_NAME, STDOUT_NAME, Ado
 from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
     EngineError,
+    GitError,
     JournalBusy,
     LimitWaitInterrupted,
     RecordedRunUnreadable,
@@ -69,11 +71,13 @@ class AgentRunnerService:
 
     The gates of the phase named `NOTE_PHASE`, at each evaluation in `run` and in `adopt`, are bound with `note_file`
     set, over any `note_file` the context holds, when `note_path(context["card_details"])` declares a note and
-    `context["worktree"]` is not `None`: `{"path": str(<worktree> / <declared path>), "size": <size>}`, the note read
-    again through `files` at that evaluation. `<size>` is the file's length in bytes, or `None` when the real place of
-    the note path is not inside the real place of the worktree, when no regular file is there, or when reading it
-    raises an `OSError`; nothing about the note raises. Any other phase or card is bound from the context and the
-    result alone, and `files` is not called.
+    `context["worktree"]` is not `None`: `{"path": str(<worktree> / <declared path>), "size": <size>, "tracked":
+    <tracked>}`, the note read again through `files` at that evaluation. `<size>` is the file's length in bytes, or
+    `None` when the real place of the note path is not inside the real place of the worktree, when no regular file is
+    there, or when reading it raises an `OSError`. `<tracked>` is `None` unless `<size>` is above 0; then it is whether
+    `git -C <worktree> ls-files --error-unmatch -- <declared path>` succeeds through `git`: `True` when it does, `False`
+    when it fails with exit code 1, `None` on any other `GitError`. Nothing about the note raises. Any other phase or
+    card is bound from the context and the result alone, and neither `files` nor `git` is called.
     """
 
     def __init__(
@@ -92,6 +96,7 @@ class AgentRunnerService:
         notices: Notices,
         slots: SlotWaitService,
         files: Files,
+        git: GitPort,
         cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._roles = roles
@@ -107,6 +112,7 @@ class AgentRunnerService:
         self._notices = notices
         self._slots = slots
         self._files = files
+        self._git = git
         self._cancelled = cancelled
         self.warnings: list[str] = []
 
@@ -359,7 +365,16 @@ class AgentRunnerService:
 
     def _note_file(self, worktree: Path, declared: str) -> dict[str, Any]:
         path = worktree / declared
-        return {"path": str(path), "size": self._note_size(worktree, path)}
+        size = self._note_size(worktree, path)
+        tracked = self._note_tracked(worktree, declared) if size else None
+        return {"path": str(path), "size": size, "tracked": tracked}
+
+    def _note_tracked(self, worktree: Path, declared: str) -> bool | None:
+        try:
+            self._git.run(["-C", str(worktree), "ls-files", "--error-unmatch", "--", declared])
+        except GitError as error:
+            return False if error.exit_code == 1 else None
+        return True
 
     def _note_size(self, worktree: Path, path: Path) -> int | None:
         try:

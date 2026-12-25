@@ -23,7 +23,7 @@ def note_path(card_details: object) -> str | None:
     missing or `None` one reads as `""`, any other as `str(value)`. A declaration is a line (`str.splitlines`) that,
     stripped, is in full the case-sensitive `Output: note`, one or more spaces, and a path of one or more characters
     that are not whitespace. Exactly one declaration line names the note: none or several answer `None`, as does a path
-    that starts with `/` or has a `/`-separated segment that is exactly `..`.
+    that starts with `/` or has a `/`-separated segment that is exactly `..` or `.git`.
     """
     found = [
         match.group(1)
@@ -33,6 +33,7 @@ def note_path(card_details: object) -> str | None:
     if len(found) != 1:
         return None
     path = found[0]
-    if path.startswith("/") or ".." in path.split("/"):
+    segments = path.split("/")
+    if path.startswith("/") or ".." in segments or ".git" in segments:
         return None
     return path

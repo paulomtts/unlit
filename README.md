@@ -774,10 +774,12 @@ A run reads a card's title and description as they are now, not as they were whe
 - **A note card may end with no commit.** A card declares a note with one line of its description,
   `Output: note <path>`, the path relative to the card's worktree
   ([board contract, section 8](docs/project/board-contract.md#8-the-note-line)). A path that starts with `/` or has a
-  `..` segment is no declaration at all, and neither are two such lines: the card is then an ordinary card. A dirty
-  tree blocks first, whatever the card declares. With no commit, a card that declares a note ends `done` when the note
-  exists and is not empty: the run warns `note card: no commit, note at <path>`. A missing or empty note blocks at
-  `implement`. A card with commits is judged as any card. The done comment of a card that declares a note names it
+  `..` or `.git` segment is no declaration at all, and neither are two such lines: the card is then an ordinary card.
+  A dirty tree blocks first, whatever the card declares. With no commit, a card that declares a note ends `done` when
+  the note exists, is not empty and is not tracked by git (the card's own new file, ignored or not): the run warns
+  `note card: no commit, note at <path>`. A note git tracks blocks at `implement`, as does a missing or empty note.
+  When `plan_check` deletes a stale plan or spec because the card text changed, it also deletes the card's untracked
+  note, so a note an earlier attempt left cannot pass for this attempt's. A card with commits is judged as any card. The done comment of a card that declares a note names it
   on the line `note: <absolute path>`, the worktree joined with the declared path. The note stays in the card's
   worktree: the run does not commit or copy it.
 

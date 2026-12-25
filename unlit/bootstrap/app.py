@@ -704,7 +704,7 @@ def _workflow(
     rollup = RollupService(ports.board)
     declared = DeclaredWorkflowsService(
         worktree,
-        PlanCheckService(ports.files),
+        PlanCheckService(ports.files, git),
         DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, clock)),
         rollup,
         verify,
@@ -717,7 +717,7 @@ def _workflow(
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
             settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, notices=ports.journal,
-            slots=slot_wait, files=ports.files, cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, files=ports.files, git=git, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:

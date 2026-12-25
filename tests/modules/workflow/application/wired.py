@@ -232,7 +232,7 @@ def declared_parts(w: Wired, git: GitPort | None = None, lock: RepositoryLock | 
     git = w.fakes.git if git is None else git
     lock = ports.lock if lock is None else lock
     worktree = WorktreeService(git, ports.files, lock, StaleBaseService(git, lock))
-    plan_check = PlanCheckService(ports.files)
+    plan_check = PlanCheckService(ports.files, git)
     docs_commit = DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, w.fakes.clock))
     rollup = RollupService(ports.board)
     verify = VerifyService(runner, ports.logs, ports.journal)
@@ -266,7 +266,7 @@ def walk_service(w: Wired) -> WalkService:
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates,
             clock=fakes.clock, settings=settings, sleeper=fakes.sleeper, stop=stop, recorded=ports.recorded,
-            notices=ports.journal, slots=slot_wait, files=ports.files,
+            notices=ports.journal, slots=slot_wait, files=ports.files, git=fakes.git,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:

@@ -138,8 +138,10 @@ def _no_commits(branch: object, base_branch: object) -> dict[str, str]:
 
 
 def _note_present(note_file: object) -> bool:
-    """``True`` exactly when ``note_file`` is a mapping whose ``size`` is an ``int`` or ``float``, not a ``bool``,
-    finite, and greater than 0."""
+    """``True`` exactly when ``note_file`` is a mapping whose ``tracked`` is ``False`` and whose ``size`` is an ``int``
+    or ``float``, not a ``bool``, finite, and greater than 0."""
+    if _field(note_file, "tracked") is not False:
+        return False
     size = _field(note_file, "size")
     if isinstance(size, bool) or not isinstance(size, (int, float)):
         return False
@@ -150,13 +152,19 @@ def _note_present(note_file: object) -> bool:
 
 def _zero_commits(branch: object, base_branch: object, card_details: object, note_file: object) -> dict[str, str]:
     """The verdict of a clean branch with no commits on top of its base: ``_no_commits`` when the card declares no note
-    (``note_path``), ``{"warn": "note card: no commit, note at <path>"}`` when the declared note is present, else
-    blocked at ``implement`` naming the declared path."""
+    (``note_path``), ``{"warn": "note card: no commit, note at <path>"}`` when the declared note is present
+    (``_note_present``), blocked at ``implement`` saying git tracks it when ``note_file``'s ``tracked`` is ``True``,
+    else blocked at ``implement`` saying it is missing or empty."""
     path = note_path(card_details)
     if path is None:
         return _no_commits(branch, base_branch)
     if _note_present(note_file):
         return {"warn": f"note card: no commit, note at {path}"}
+    if _field(note_file, "tracked") is True:
+        return {
+            "blocked": "implement",
+            "detail": f"the card declares a note at {path}, but git tracks it: a note must be the card's own output",
+        }
     return {"blocked": "implement", "detail": f"the card declares a note at {path}, but it is missing or empty"}
 
 
@@ -172,9 +180,9 @@ def review_gate(
 
     A dirty tree blocks first, then unusable counts warn, whatever the card declares. Zero commits are blocked at
     ``implement`` unless ``card_details`` declares a note (``note_path``) and ``note_file`` is a mapping whose ``size``
-    is a finite number above 0, which is ``{"warn": "note card: no commit, note at <path>"}``; a declared note that is
-    not present is blocked at ``implement`` naming ``<path>``. Commits are judged by their trailers whatever the card
-    declares. It never raises."""
+    is a finite number above 0 and whose ``tracked`` is ``False``, which is ``{"warn": "note card: no commit, note at
+    <path>"}``; a declared note that git tracks, or that is not present, is blocked at ``implement`` naming
+    ``<path>``. Commits are judged by their trailers whatever the card declares. It never raises."""
     dirty = _dirty_tree(review)
     if dirty is not None:
         return dirty

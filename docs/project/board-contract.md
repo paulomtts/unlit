@@ -130,7 +130,7 @@ engine, not a board field: the board stores it as part of the text, and this con
 The engine reads it with `note_path`: a description line (`str.splitlines`) that, stripped, is in full the
 case-sensitive `Output: note`, one or more spaces, and a path of one or more characters that are not whitespace.
 Exactly one such line names the note; none, or several, name no note. A path that starts with `/`, or has a
-`/`-separated segment that is exactly `..`, names no note either: the card is then an ordinary card. The path is
+`/`-separated segment that is exactly `..` or `.git`, names no note either: the card is then an ordinary card. The path is
 relative to the card's worktree.
 
 ## 9. The `unlit` comments on a milestone card

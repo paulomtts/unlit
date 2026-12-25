@@ -703,12 +703,16 @@ def test_review_commits_and_review_agree_on_a_dirty_tree_and_on_no_commits(revie
 NOTE = {"description": "Output: note notes/e1.md"}
 NOTE_WARN = {"warn": "note card: no commit, note at notes/e1.md"}
 NOTE_MISSING = {"blocked": "implement", "detail": "the card declares a note at notes/e1.md, but it is missing or empty"}
+NOTE_TRACKED = {
+    "blocked": "implement",
+    "detail": "the card declares a note at notes/e1.md, but git tracks it: a note must be the card's own output",
+}
 NO_COMMIT_REVIEW = {"porcelain": "", "commit_count": 0, "tagged_count": 0}
 OMITTED = object()
 
 
-def note_of(size: object) -> dict[str, object]:
-    return {"path": "notes/e1.md", "size": size}
+def note_of(size: object, tracked: object = False) -> dict[str, object]:
+    return {"path": "notes/e1.md", "size": size, "tracked": tracked}
 
 
 def both(verdict: dict[str, str] | None) -> dict[str, dict[str, str] | None]:
@@ -721,6 +725,10 @@ def both(verdict: dict[str, str] | None) -> dict[str, dict[str, str] | None]:
 ])
 @pytest.mark.parametrize("review, card_details, note_file, verdicts", [
     pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(120), both(NOTE_WARN), id="note_present_no_commit_clean"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(120, True), both(NOTE_TRACKED), id="a_note_git_tracks_blocks"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(120, None), both(NOTE_MISSING), id="a_note_git_could_not_tell_blocks"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, {"path": "notes/e1.md", "size": 120}, both(NOTE_MISSING),
+                 id="a_note_file_with_no_tracked_blocks"),
     pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(None), both(NOTE_MISSING), id="note_declared_but_missing"),
     pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(0), both(NOTE_MISSING), id="note_declared_but_empty"),
     pytest.param({"porcelain": "?? notes/e1.md", "commit_count": 0, "tagged_count": 0}, NOTE, note_of(120),
@@ -741,7 +749,7 @@ def both(verdict: dict[str, str] | None) -> dict[str, dict[str, str] | None]:
     pytest.param(NO_COMMIT_REVIEW, NOTE, 120, both(NOTE_MISSING), id="a_note_file_that_is_not_a_mapping"),
     pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(0.5), both(NOTE_WARN), id="a_fractional_size_is_present"),
     pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(10**400), both(NOTE_WARN), id="a_huge_int_size_is_present"),
-    pytest.param(NO_COMMIT_REVIEW, NOTE, {"path": "elsewhere.md", "size": 120}, both(NOTE_WARN),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, {"path": "elsewhere.md", "size": 120, "tracked": False}, both(NOTE_WARN),
                  id="the_texts_name_the_declared_path"),
     pytest.param({"porcelain": "", "commit_count": None, "tagged_count": 0}, NOTE, note_of(120),
                  {"review_gate": unusable("null/0"), "review_commits_gate": unusable_count("null")},

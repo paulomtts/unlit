@@ -666,6 +666,29 @@ def test_a_card_run_judges_the_declared_note(declared, writes, expect):
     assert (list(answer.items()), rows(w)) == (list(expected_payload.items()), expected_rows)
 
 
+def tracked_note(path: str) -> str:
+    return (
+        "phase 'review' gate 'review_gate' failed: blocked=implement,"
+        f" detail=the card declares a note at {path}, but git tracks it: a note must be the card's own output"
+    )
+
+
+@pytest.mark.parametrize("declared, detail", [
+    pytest.param(".gitignore", lambda w: tracked_note(".gitignore"), id="a_file_git_tracks_is_no_note"),
+    pytest.param(".git", no_commits, id="the_git_file_of_a_linked_worktree_is_no_note"),
+])
+def test_a_note_card_cannot_name_a_file_it_did_not_produce(declared, detail):
+    w = a_note_card(writes=False)
+    described(w, f"The findings go to a note.\nOutput: note {declared}\n")
+
+    answer = run_card(w)
+
+    assert (list(answer.items()), rows(w)) == (
+        list(payload(w, "escalated", failed_phase="review", detail=detail(w)).items()),
+        ("escalated", "escalated", "escalated"),
+    )
+
+
 def test_the_done_comment_of_a_note_card_names_the_note():
     w = a_note_card()
 
