@@ -2089,7 +2089,11 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   (that run's `MilestoneStatuses.run_status` is `done` and the card is `done` or `merged`) or that run's `escalated`,
   `stopped` or `canceled`, else `escalated`; another run of the milestone, newer or older, is never read for it.
   `UNREADABLE_POLLS` reads in a row that raise end the wait `escalated`. A card run, a story run, another milestone's
-  run, or the adopted run holding a key of another open milestone still refuses the whole board.
+  run, or the adopted run holding a key of another open milestone still refuses the whole board, at launch
+  (`preflight`) only. At a re-read (`BoardPreflightService.reread`, `_judged_claims`) such a foreign claim sets only
+  that milestone aside, its reason `"ClaimedError: <message>"`, and the milestone is judged again at each pick; a
+  started milestone is left out of the claim check. A `ClaimedError` at dispatch (`BoardMilestoneService.dispatch`)
+  whose holder is the milestone's own milestone run is an adoption of that run, not an escalation.
 - **Differs from.** No recording: no board scenario holds a live run of one of its milestones. The `unlit` pins are
   `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_live_run_of_an_open_milestone_adopts_it_and_the_others_stay_as_they_are`,
   `::test_a_live_run_that_is_not_the_milestones_own_run_still_refuses_the_board`,
@@ -2102,9 +2106,184 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_an_adopted_run_that_ends_unclean_blocks_its_dependent_when_nothing_else_runs`,
   `::test_an_adopted_run_that_cannot_be_read_ends_the_wait_after_a_bounded_number_of_reads`,
   `::test_the_program_s_own_reader_judges_a_run_by_its_id` and
-  `::test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ended_done` (same file).
+  `::test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ended_done` (same file). At a re-read
+  and at dispatch they are
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_reread_leaves_a_started_milestone_out_of_the_claim_check`,
+  `::test_a_reread_adopts_a_milestone_whose_own_run_went_live` and
+  `::test_a_foreign_claim_sets_its_milestone_aside_and_the_others_join` (same file), and
+  `tests/modules/runs/application/services/test_live_board_service.py::test_a_claim_by_the_milestones_own_run_at_dispatch_is_an_adoption`
+  and `::test_a_foreign_claim_at_a_reread_sets_one_milestone_aside` (same file).
 - **Commit.** 7eb8f7d0, `feat(runs): a board preflight adopts an open milestone whose own run is live`; 8e2259e9,
   `feat(runs): MilestoneStatuses says whether a milestone's newest run is live`; 8e0cd077, `feat(runs): a board run
   waits for an adopted milestone instead of starting it`; 6799ace7, `test(runs): the adoption engine cases run on the
   program's own reader over real run rows`; 2580ecc0, `fix(runs): a board run waits for the adopted run by its id, not
-  the milestone's newest run`.
+  the milestone's newest run`; fc1658ea, `feat(runs): a claim by the milestone's own run at dispatch is an adoption`;
+  258344b3, `feat(runs): LiveBoardService waits for a milestone the re-read adopts`.
+
+## A board run re-reads the board at each pick
+
+- **`am`.** `run_board` reads the board once, at launch: a milestone added, canceled or re-linked while the board
+  runs is not seen until the next `run_board`.
+- **`unlit`.** `LiveBoardService` re-reads the board through `BoardPreflightService.reread` at each pick: at launch,
+  when a milestone run or an adopted wait ends, and every `BLOCKER_POLL_SECONDS` while a milestone runs. A new open
+  milestone that passes every launch check joins; one canceled, archived or closed before it started drops out with
+  its edges; a `blocked_by` change of a milestone not started takes effect at the next pick; a dependent not started
+  of a blocker marked `merged` moves to the base branch. A started milestone keeps the prefix and base it started with
+  and is never interrupted. A milestone that fails one check of its own is set aside alone and judged again at each
+  pick; only an unreadable board or a cycle freezes the whole board, keeping the last good plan. `board_plan_diff`
+  gives the report's `changes` (`joined`, `dropped`, `edges`, `base`), the loop adds `set_aside` and `frozen`, each
+  distinct reason once, and `board_change_comment` words one `unlit` comment on the milestone card for each `joined`,
+  `base` and `set_aside` change. With nothing running and nothing to start the loop ends; each milestone not started
+  is `blocked`, with `blocked_by` or `reason`.
+- **Differs from.** No recording: no board scenario changes the board while it runs. The `unlit` pins are
+  `tests/modules/runs/application/logic/test_board_plan_diff.py::test_board_plan_diff`;
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_reread_holds_a_milestone_added_since`,
+  `::test_a_reread_drops_a_milestone_canceled_since`,
+  `::test_a_reread_moves_a_dependent_to_the_base_branch_once_its_blocker_is_merged`,
+  `::test_a_started_milestone_keeps_its_prefix_and_base_after_a_title_edit`,
+  `::test_a_fresh_dependent_stacks_on_a_started_milestone_under_its_first_prefix`,
+  `::test_a_started_milestone_is_not_judged_for_the_blockers_it_gained`,
+  `::test_a_started_id_without_a_first_prefix_is_judged_as_a_fresh_milestone`,
+  `::test_a_reread_leaves_a_started_milestone_out_of_the_claim_check`,
+  `::test_a_reread_adopts_a_milestone_whose_own_run_went_live`,
+  `::test_a_reread_keeps_the_adopted_run_of_a_started_milestone`, `::test_a_reread_writes_nothing`,
+  `::test_a_misshapen_new_milestone_is_set_aside_and_the_others_join`,
+  `::test_a_milestone_with_an_open_outside_blocker_is_set_aside_alone`,
+  `::test_a_new_milestone_whose_prefix_clashes_with_a_started_one_is_set_aside`,
+  `::test_a_milestone_with_two_blockers_to_stack_on_is_set_aside_alone`,
+  `::test_a_foreign_claim_sets_its_milestone_aside_and_the_others_join`,
+  `::test_a_dependent_of_a_milestone_set_aside_keeps_its_edge`, `::test_a_cycle_between_milestones_still_raises`,
+  `::test_an_unreadable_board_still_raises`,
+  `::test_a_dependent_of_a_milestone_set_aside_for_its_prefix_is_set_aside_and_no_claim_is_asked`,
+  `::test_a_closed_blocker_root_without_a_prefix_sets_aside_only_the_dependents_that_need_it` (same file);
+  `tests/modules/runs/application/services/test_live_board_service.py::test_a_milestone_added_while_another_runs_joins_and_runs`,
+  `::test_a_not_started_milestone_canceled_meanwhile_is_never_run`,
+  `::test_a_started_milestone_canceled_on_the_board_keeps_its_entry`,
+  `::test_a_blocker_set_aside_by_the_reread_holds_its_dependent`,
+  `::test_a_running_blocker_closed_on_the_board_holds_its_dependent_until_its_run_ends_done`,
+  `::test_with_nothing_running_and_nothing_to_start_the_loop_ends_blocked`,
+  `::test_the_reread_runs_off_the_loop_while_a_milestone_runs`, `::test_a_started_milestone_is_dispatched_once`,
+  `::test_two_runs_ending_in_one_wake_are_both_recorded_before_the_next_pick`,
+  `::test_a_pause_left_pending_when_a_run_ends_is_cancelled_before_the_next_pick`,
+  `::test_a_base_exception_ends_the_loop_and_propagates`,
+  `::test_a_new_milestone_blocked_by_a_running_one_starts_after_it`,
+  `::test_an_edge_removed_meanwhile_lets_the_milestone_start`,
+  `::test_a_dependent_of_a_done_blocker_not_merged_stacks_on_its_integrate_branch`,
+  `::test_every_milestone_shares_one_semaphore`,
+  `::test_a_dependent_of_a_blocker_marked_merged_meanwhile_is_cut_from_the_base_branch`,
+  `::test_a_dependent_whose_blocker_did_not_end_done_is_blocked_when_nothing_runs`,
+  `::test_an_edge_added_meanwhile_holds_the_dependent_back`,
+  `::test_two_dependents_of_one_escalated_blocker_out_of_the_plan_ask_its_landing_once`,
+  `::test_a_blocker_that_did_not_end_done_keeps_its_dependent_blocked`,
+  `::test_a_claim_by_the_milestones_own_run_at_dispatch_is_an_adoption`,
+  `::test_a_misshapen_new_milestone_is_set_aside_and_the_rest_runs`,
+  `::test_a_set_aside_is_recorded_once_and_commented_on_its_card`,
+  `::test_a_milestone_repaired_meanwhile_joins_at_the_next_pick`,
+  `::test_a_foreign_claim_at_a_reread_sets_one_milestone_aside`,
+  `::test_a_comment_the_board_refuses_is_dropped_and_the_change_kept`,
+  `::test_a_pick_writes_its_comments_before_it_starts_a_milestone`,
+  `::test_a_set_aside_milestone_canceled_meanwhile_gets_no_entry`,
+  `::test_an_unreadable_board_keeps_the_last_good_plan_and_is_recorded_once`,
+  `::test_a_frozen_board_with_nothing_running_ends_blocked_with_the_reason`,
+  `::test_a_milestone_whose_own_run_went_live_meanwhile_is_adopted_not_started`,
+  `::test_a_dependent_of_an_adopted_milestone_still_waits_for_its_run`,
+  `::test_a_milestone_adopted_at_launch_is_waited_for_not_started` (same file);
+  `tests/modules/runs/application/logic/test_board_change_comment.py::test_board_change_comment`;
+  `tests/modules/runs/application/services/test_board_run_service.py::test_the_live_payload_lists_the_changes_and_the_joined_milestone_last`,
+  `::test_engine_without_a_prefix_reader_is_the_fixed_engine`,
+  `::test_run_takes_a_milestone_added_while_the_board_runs` (same file);
+  `tests/modules/runs/application/services/test_detach_board_service.py::test_a_detached_board_run_is_live`.
+- **Commit.** `cd38da85` `feat(runs): board_plan_diff lists the board-level changes between two board plans`;
+  `aca4b9ea` `feat(runs): reread runs the board preflight again, started milestones kept`; `e8f410cb` `feat(runs):
+  reread sets an unsound milestone aside alone`; `5e8d29d8` `refactor(runs): move the milestone waits out of
+  BoardRunService`; `e4afd5f1` `feat(runs): LiveBoardService re-reads the board at every pick`; `3daeb995`
+  `feat(runs): LiveBoardService cancels its running milestones on a BaseException`; `91cae00c` `test(runs):
+  LiveBoardService takes edges, base and prefix at each pick and shares one semaphore`; `0c01cb6a` `feat(runs):
+  LiveBoardService holds a dependent on a blocker that left the board unlanded`; `b5c6543f` `feat(runs):
+  board_change_comment words the card comment of a board change`; `fc1658ea` `feat(runs): a claim by the milestone's
+  own run at dispatch is an adoption`; `72db6319` `feat(runs): LiveBoardService records, comments and reports a
+  milestone the re-read sets aside`; `f229cd8c` `feat(runs): LiveBoardService freezes on a re-read that raises and
+  records it once`; `258344b3` `feat(runs): LiveBoardService waits for a milestone the re-read adopts`; `0034d6fd`
+  `feat(runs): BoardRunService.engine runs the live loop when given a prefix reader`; `92c5fdab` `feat(runs): run and
+  the detached board run use the live loop`.
+
+## A plan or checkpoint of another card text is not reused
+
+- **`am`.** A plan that holds the validated marker is reused, and a saved checkpoint is continued, whatever the card's
+  title and description say now.
+- **`unlit`.** `mark_validated` signs a plan with the line `<!-- task-pipeline: card-text <8 hex> -->`, the first 8 hex
+  digits of the SHA-256 of the card's title, a NUL and its description (`card_text_digest`). On a fresh walk
+  `PlanCheckService.find_validated_plan` keeps a plan of the card only when it holds the validated marker and its
+  card-text line matches the card now or it has none; every other plan of the card, an unreadable one included, is
+  deleted, and so is every spec of the card that no kept plan shares a name with. `DocsCommitService.commit_documents`
+  stages those deletions in the one documents commit. A checkpoint saved for another title or description is not
+  continued: the walk starts fresh and the lane records a `warning` notice `stale_checkpoint_dropped` naming the
+  checkpoint's `seq`, the card and the differing fields.
+- **Differs from.** No recording: no scenario rewords a card between two attempts. The `unlit` pins are
+  `tests/modules/workflow/application/logic/test_plan_check.py::test_card_text_digest`,
+  `::test_a_mapping_and_an_object_give_the_same_digest`, `::test_card_text_of`, `::test_is_current`,
+  `::test_the_suffix_with_a_digest_adds_the_card_text_line_once`, `::test_the_suffix_with_a_digest_is_applied_once`,
+  `::test_a_digest_that_is_not_eight_lowercase_hex_is_refused` (same file);
+  `tests/modules/workflow/application/services/test_plan_check_service.py::test_mark_validated_writes_the_card_text_line_once`,
+  `::test_a_plan_signed_for_another_text_is_discarded_with_its_spec`, `::test_a_draft_never_validated_is_discarded`,
+  `::test_a_plan_signed_for_this_text_is_kept_and_skips_to_docs_commit`,
+  `::test_a_plan_signed_before_the_digest_is_kept`, `::test_only_this_cards_documents_are_removed`,
+  `::test_without_a_worktree_nothing_is_removed`,
+  `::test_a_stale_plan_beside_a_current_plan_is_discarded_and_the_current_one_found`,
+  `::test_an_unreadable_plan_is_discarded`, `::test_a_worktree_with_no_documents_folders_answers_not_found`,
+  `::test_a_folder_named_like_a_plan_is_left_alone`, `::test_a_bad_card_id_raises_before_anything_is_removed`,
+  `::test_the_step_is_bound_by_name_with_the_card_details_the_walk_holds` (same file);
+  `tests/modules/workflow/adapters/test_disk_files.py::test_remove_deletes_a_file`,
+  `::test_remove_of_a_missing_file_raises` (same file);
+  `tests/modules/workflow/application/services/test_docs_commit_service.py::test_discarded_tracked_documents_are_deleted_in_the_documents_commit`,
+  `::test_a_discarded_path_the_reset_removed_is_skipped`, `::test_without_discarded_paths_the_commit_is_as_before`,
+  `::test_ignored_documents_leave_the_discarded_paths_alone`,
+  `::test_an_index_check_that_fails_propagates_before_any_add` (same file);
+  `tests/modules/workflow/application/services/test_stale_documents.py::test_a_stale_plan_committed_by_an_earlier_attempt_leaves_a_clean_tree_at_review`,
+  `::test_a_stale_spec_with_another_file_name_is_deleted_by_the_commit` (same file);
+  `tests/modules/workflow/application/services/test_task_declared.py::test_the_task_digest_did_not_change`,
+  `::test_docs_commit_takes_discarded_from_the_plan_check_result` (same file);
+  `tests/modules/runs/application/logic/test_checkpoint_card_text.py::test_checkpoint_card_text`,
+  `::test_stale_fields` (same file);
+  `tests/modules/runs/application/services/test_lane_service.py::test_a_checkpoint_saved_for_another_description_is_not_continued`,
+  `::test_a_resume_starts_a_reworded_card_afresh_and_records_why`,
+  `::test_a_checkpoint_of_the_same_text_is_continued_as_before`,
+  `::test_a_checkpoint_that_holds_no_card_is_continued_as_before` (same file).
+- **Commit.** `27e36c6b` `feat(workflow): plan_check.card_text_digest digests a card's title and description`;
+  `cd3ec6f9` `feat(workflow): plan_check reads a plan's card-text line and tells a current plan`; `98e1ce8c`
+  `feat(workflow): plan_check.marker_suffix signs a plan for a card-text digest once`; `3adbd67f` `feat(workflow):
+  Files.remove deletes a file and raises for a missing one`; `91a761e5` `feat(workflow): mark_validated signs a plan
+  for the card's title and description`; `c7f205b5` `feat(workflow): plan_check discards the card's stale plans and
+  specs on a fresh walk`; `c1151be7` `feat(workflow): discarded_paths reads the paths a plan_check answer discarded`;
+  `52407992` `feat(workflow): docs_commit stages the deletions plan_check left in its one documents commit`;
+  `16106c11` `test(workflow): on the real git a stale walk leaves a clean tree at review`; `06a31b82` `feat(runs):
+  checkpoint_card_text and stale_fields read the card a checkpoint was saved for`; `c5f403cd` `feat(runs): the lane
+  drops a checkpoint saved for another card text and records why`.
+
+## A card that shows its note may end with no commit
+
+- **`am`.** A clean branch with zero commits always blocks at `implement` ("implementation produced nothing to
+  ship").
+- **`unlit`.** A card whose description has exactly one line `Output: note <path>` (`note_path`; a path that starts
+  with `/` or has a `..` segment is no declaration) declares a note. Both review gates block a dirty tree first,
+  whatever the card declares. With zero commits, a note that exists in the worktree and is not empty gives the warning
+  `note card: no commit, note at <path>`; a missing or empty note blocks at `implement`. A card with commits is judged
+  by its trailers as any card. The walk's results hold `"note": {"path": "<worktree>/<path>"}`, and the done comment
+  names it on the line `note: <absolute path>`. The note stays in the card's worktree.
+- **Differs from.** No recording: every recorded card ends with commits. The `unlit` pins are
+  `tests/modules/workflow/application/logic/test_note_card.py::test_note_path`;
+  `tests/modules/workflow/application/logic/test_gates.py::test_the_note_rule_in_both_review_gates`;
+  `tests/modules/workflow/application/services/test_agent_runner.py::test_the_review_gates_get_the_note_read_in_the_worktree`,
+  `::test_an_unreadable_note_reads_as_missing_and_nothing_raises`,
+  `::test_adopting_a_recorded_review_reads_the_note_again` (same file);
+  `tests/modules/workflow/application/services/test_walk_service.py::test_the_summary_names_the_declared_note`;
+  `tests/modules/runs/application/logic/test_comments.py::test_a_done_comment_names_the_note_after_the_commits`;
+  `tests/modules/runs/application/services/test_card_run_service.py::test_a_card_run_judges_the_declared_note`,
+  `::test_the_done_comment_of_a_note_card_names_the_note`,
+  `::test_an_ignored_note_is_still_in_the_worktree_after_the_card_is_done` (same file).
+- **Commit.** `b63c1929` `feat(workflow): note_path reads the one Output: note line of a card`; `dbc8c0b2`
+  `feat(workflow): the review gates pass a present note in place of commits`; `1c711e68` `feat(runs): the done comment
+  names the note of a note card`; `62bc2819` `feat(workflow): the review gates get the declared note, read in the
+  worktree`; `c7658440` `feat(workflow): the walk's results name the note a card declares`; `020c39c6` `test(runs): a
+  note card's run reads its note, warns, and names it in the done comment`; `c16f767f` `test(workflow): an unreadable
+  note is a real refused file, not a mocked port`.
