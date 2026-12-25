@@ -1103,14 +1103,17 @@ def test_a_closed_blocker_root_without_a_prefix_sets_aside_only_the_dependents_t
     )
     pre = preflight(w)
     m1, m2, m3, m4 = (milestone(w, n) for n in (1, 2, 3, 4))
+    asked: list[str] = []
 
     def prefix_of(card: CardNode) -> str:
+        asked.append(card.id)
         if card.id in (m1, m3):
             raise LookupError(NO_PREFIX)
         return a_board_prefix(card)
 
     again = reread(w, pre, branch_prefix_of=prefix_of)
 
-    assert (again.set_aside, ids(again.plan.milestones), again.plan.bases, list(again.plan.prefixes)) == (
+    assert (again.set_aside, ids(again.plan.milestones), again.plan.bases, list(again.plan.prefixes), asked) == (
         {m2: f"ValueError: milestone {m2}'s blocker {m1} has no branch prefix (got None)"}, [m4], {m4: "main"}, [m2, m4],
+        [m2, m4, m1, m3],
     )
