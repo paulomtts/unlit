@@ -2082,12 +2082,14 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   milestone's own run, resumed by hand in another process.
 - **`unlit`.** `BoardPreflightService.preflight` adopts an open milestone whose claims are held by that milestone's own
   milestone run (its `milestone_id` is the milestone and it has no story) when no other run holds any of its keys;
-  `BoardPreflight.adopted` lists the adopted milestones in level order. `BoardRunService.engine` never starts or claims
-  an adopted milestone: its node reads `MilestoneStatuses.run_is_live` every `BLOCKER_POLL_SECONDS` while the run is
-  live, counting as running for the milestones that wait on other blockers, and then reports `"adopted": true` with
-  `done` (card `done` or `merged`, newest run `done`) or the newest run's `escalated`, `stopped` or `canceled`, else
-  `escalated`. `UNREADABLE_POLLS` reads in a row that raise end the wait `escalated`. A card run, a story run, another
-  milestone's run, or the adopted run holding a key of another open milestone still refuses the whole board.
+  `BoardPreflight.adopted` maps each adopted milestone, in level order, to the id of the run that holds its keys.
+  `BoardRunService.engine` never starts or claims an adopted milestone: its node starts at once, whatever its blockers,
+  reads `MilestoneStatuses.run_is_live` of that run by its id every `BLOCKER_POLL_SECONDS` while the run is live,
+  counting as running for the milestones that wait on other blockers, and then reports `"adopted": true` with `done`
+  (that run's `MilestoneStatuses.run_status` is `done` and the card is `done` or `merged`) or that run's `escalated`,
+  `stopped` or `canceled`, else `escalated`; another run of the milestone, newer or older, is never read for it.
+  `UNREADABLE_POLLS` reads in a row that raise end the wait `escalated`. A card run, a story run, another milestone's
+  run, or the adopted run holding a key of another open milestone still refuses the whole board.
 - **Differs from.** No recording: no board scenario holds a live run of one of its milestones. The `unlit` pins are
   `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_live_run_of_an_open_milestone_adopts_it_and_the_others_stay_as_they_are`,
   `::test_a_live_run_that_is_not_the_milestones_own_run_still_refuses_the_board`,
@@ -2095,7 +2097,14 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_a_milestone_run_holding_a_key_of_another_open_milestone_refuses_the_board`, and
   `tests/modules/runs/application/services/test_board_run_service.py::test_an_adopted_milestone_is_never_run_and_an_independent_one_runs`,
   `::test_a_dependent_of_an_adopted_milestone_waits_while_its_run_is_live_then_runs`,
+  `::test_an_adopted_older_run_is_waited_for_while_a_newer_run_of_its_milestone_has_ended`,
+  `::test_an_adopted_milestone_starts_waiting_before_its_open_blocker_is_run`,
   `::test_an_adopted_run_that_ends_unclean_blocks_its_dependent_when_nothing_else_runs`,
-  `::test_an_adopted_run_that_cannot_be_read_ends_the_wait_after_a_bounded_number_of_reads` and
+  `::test_an_adopted_run_that_cannot_be_read_ends_the_wait_after_a_bounded_number_of_reads`,
+  `::test_the_program_s_own_reader_judges_a_run_by_its_id` and
   `::test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ended_done` (same file).
-- **Commit.** 8e0cd077, `feat(runs): a board run waits for an adopted milestone instead of starting it`.
+- **Commit.** 7eb8f7d0, `feat(runs): a board preflight adopts an open milestone whose own run is live`; 8e2259e9,
+  `feat(runs): MilestoneStatuses says whether a milestone's newest run is live`; 8e0cd077, `feat(runs): a board run
+  waits for an adopted milestone instead of starting it`; 6799ace7, `test(runs): the adoption engine cases run on the
+  program's own reader over real run rows`; 2580ecc0, `fix(runs): a board run waits for the adopted run by its id, not
+  the milestone's newest run`.

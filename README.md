@@ -694,7 +694,8 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   another shell and its card and its run end `done`. When nothing else runs, it is reported `blocked`.
 - **A board run adopts a milestone that is already running.** When a milestone's own run is live (you resumed it by
   hand), `unlit run --board` does not refuse the board: it starts the other open milestones, checks every minute
-  whether that run is still live, and reports it `"adopted": true` with the status it ended with. Its dependents wait
+  whether that very run is still live (another run of the milestone, newer or older, does not count), and reports it
+  `"adopted": true` with the status that run ended with. Its dependents wait
   for it as for any milestone. Any other live run that holds a claim of the board still refuses the whole board.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
