@@ -109,4 +109,3 @@ class BoardMilestoneService:
         except Exception as error:
             return {"milestone_id": card.id, "status": "escalated", "error": f"{type(error).__name__}: {error}"}
         return {"milestone_id": card.id, "status": milestone_status(report), **report}
-
