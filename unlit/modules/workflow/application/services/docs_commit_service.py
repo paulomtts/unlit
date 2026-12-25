@@ -6,6 +6,7 @@ from unlit.modules.workflow.application.logic.docs_commit import (
     SUBJECT_TEMPLATE,
     TRAILER_PREFIX,
     branch_carries,
+    discarded_paths,
     missing_document,
     not_a_worktree,
     plan_hash,
@@ -32,6 +33,7 @@ class DocsCommitService:
 
     def commit_documents(
         self, card_details: object, spec_path: object, plan_path: object, worktree: object, base_branch: object,
+        plan_check: object = None,
     ) -> dict[str, object]:
         """Commit the spec and the plan at `spec_path` and `plan_path`, relative to `worktree`, under the subject
         `docs: add spec and plan for <title>` and the trailer `Plan-Hash: <hash>`, `<hash>` being the plan file's hash.
@@ -41,17 +43,24 @@ class DocsCommitService:
         documents, which are then hashed but never added or committed; `True` when they are committed, or already
         committed under a commit carrying this hash. A fourth key, `preserved_ref`, is present only when a branch whose
         commits all belong to an older plan was preserved under that ref and recreated at its base. Only the two
-        documents are committed; anything else in the index stays staged.
+        documents and the deletions below are committed; anything else in the index stays staged.
 
-        A bad argument, a worktree that is no existing absolute folder, a document outside the worktree or missing, is a
-        `ValueError` before any git command and before any file is read; a plan that cannot be read raises its `OSError`
-        before any git command. `PartlyIgnoredDocumentsError` when git ignores exactly one document, before anything is
-        written; `SharedStaleBranchError` when a branch of an older plan holds another branch's commits, before anything is
-        reset or committed; `UntaggedDocumentsError` when tracked documents have nothing to commit and no commit on the branch
-        carries the hash. Any other `GitError` propagates as it is."""
+        `plan_check` is the answer of the `plan_check` step. The paths `discarded_paths(plan_check)` gives that are
+        neither document are the candidates: their deletion does not make the worktree dirty for the retirement of a
+        stale branch; each one git still tracks is staged as deleted and committed in the one documents commit, and
+        each one git does not track is skipped. A discarded path equal to a document is committed as that document.
+        When git ignores both documents no candidate is looked at. With no candidates the git commands are those of a
+        call without `plan_check`.
+
+        A bad argument, a worktree that is no existing absolute folder, a document outside the worktree or missing, then
+        a `discarded` that `discarded_paths` refuses, is a `ValueError` before any git command and before any file is
+        read; a plan that cannot be read raises its `OSError` before any git command. `PartlyIgnoredDocumentsError` when
+        git ignores exactly one document, before anything is written; `SharedStaleBranchError` when a branch of an
+        older plan holds another branch's commits, before anything is reset or committed; `UntaggedDocumentsError` when
+        tracked documents and deletions have nothing to commit and no commit on the branch carries the hash. Any other `GitError` propagates as it is."""
         return self._commit(
             card_details, (("spec_path", spec_path), ("plan_path", plan_path)), "plan_path", worktree, base_branch,
-            SUBJECT_TEMPLATE, "commit_documents",
+            SUBJECT_TEMPLATE, "commit_documents", plan_check,
         )
 
     def commit_plan(self, card_details: object, plan_path: object, worktree: object, base_branch: object) -> dict[str, object]:
@@ -90,6 +99,7 @@ class DocsCommitService:
         base_branch: object,
         template: str,
         step: str,
+        plan_check: object = None,
     ) -> dict[str, object]:
         root = required_worktree(worktree, step=step)
         if not self._files.is_folder(Path(root)):
@@ -107,21 +117,24 @@ class DocsCommitService:
             if not self._files.is_file(path):
                 raise missing_document(field, path, step=step)
 
-        digest = plan_hash(self._files.read_bytes(located[hashed]))
         paths = tuple(relative.values())
+        candidates = tuple(path for path in discarded_paths(plan_check, step=step) if path not in paths)
+
+        digest = plan_hash(self._files.read_bytes(located[hashed]))
         flags = [(path, self._ignored(root, path)) for path in paths]
         ignored = [path for path, flag in flags if flag]
         tracked = [path for path, flag in flags if not flag]
         if ignored and tracked:
             raise PartlyIgnoredDocumentsError(ignored=ignored[0], tracked=tracked[0])
-        preserved = self._backfill.retire_stale_branch(root, base, digest, paths)
+        preserved = self._backfill.retire_stale_branch(root, base, digest, (*paths, *candidates))
         backfilled = self._backfill.backfill(root, base, digest)
         kept: dict[str, object] = {} if preserved is None else {"preserved_ref": preserved}
         if not tracked:
             return {"plan_hash": digest, "backfilled": backfilled, "documents_committed": False, **kept}
 
-        self._git.run(["-C", root, "add", "--", *paths])
-        staged = self._git.run(["-C", root, "diff", "--cached", "--name-only", "--", *paths])
+        staging = (*paths, *(path for path in candidates if self._tracked(root, path)))
+        self._git.run(["-C", root, "add", "--", *staging])
+        staged = self._git.run(["-C", root, "diff", "--cached", "--name-only", "--", *staging])
         if staged.strip() == "":
             if branch_carries(self._log(root), digest):
                 return {"plan_hash": digest, "backfilled": backfilled, "documents_committed": True, **kept}
@@ -129,7 +142,7 @@ class DocsCommitService:
                 plan_hash=digest, spec_path=relative.get("spec_path"), plan_path=relative.get("plan_path"),
             )
         self._git.run([
-            "-C", root, "commit", "-m", template.format(title=title), "-m", f"{TRAILER_PREFIX}{digest}", "--", *paths,
+            "-C", root, "commit", "-m", template.format(title=title), "-m", f"{TRAILER_PREFIX}{digest}", "--", *staging,
         ])
         return {"plan_hash": digest, "backfilled": backfilled, "documents_committed": True, **kept}
 
@@ -141,6 +154,9 @@ class DocsCommitService:
                 return False
             raise
         return True
+
+    def _tracked(self, root: str, path: str) -> bool:
+        return self._git.run(["-C", root, "ls-files", "--", path]).strip() != ""
 
     def _log(self, root: str) -> str:
         try:

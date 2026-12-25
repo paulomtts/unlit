@@ -3,11 +3,12 @@ gates over real dumped results, and the review brief it renders."""
 
 import inspect
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from tests.modules.workflow.application.wired import Declared, declared_parts, wired
+from tests.modules.workflow.application.wired import WT, Declared, declared_parts, wired
 from unlit.modules.workflow.application.logic.gates import (
     critic_blockers_gate,
     exploration_output_gate,
@@ -241,6 +242,20 @@ def test_docs_commit_sits_between_the_marker_and_the_coder():
     assert phase.skip_to is None
     names = workflow.phase_names
     assert names.index("mark_validated") < names.index("docs_commit") < names.index("implement")
+
+
+def test_docs_commit_takes_discarded_from_the_plan_check_result():
+    w = wired(files={WT / SPEC_PATH: "# spec\n", WT / PLAN_PATH: "# plan\n"}, folders=[WT])
+    run = declared_parts(w).service.task().phase("docs_commit").run
+    answer = {"found": False, "path": "", "validated": False, "discarded": 5}
+
+    with pytest.raises(ValueError, match="for discarded, got 5") as raised:
+        run(card_details=SimpleNamespace(title="Commit the deletions"), spec_path=SPEC_PATH, plan_path=PLAN_PATH,
+            worktree=str(WT), base_branch=BASE_BRANCH, plan_check=answer)
+
+    assert inspect.signature(run).parameters["plan_check"].default is None
+    assert str(raised.value) == "docs_commit.commit_documents needs a list of worktree-relative paths for discarded, got 5"
+    assert w.fakes.git.calls == []
 
 
 def test_mark_validated_stamps_the_plan_between_validation_and_implement():
