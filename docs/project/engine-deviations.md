@@ -2209,7 +2209,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   milestone the re-read sets aside`; `f229cd8c` `feat(runs): LiveBoardService freezes on a re-read that raises and
   records it once`; `258344b3` `feat(runs): LiveBoardService waits for a milestone the re-read adopts`; `0034d6fd`
   `feat(runs): BoardRunService.engine runs the live loop when given a prefix reader`; `92c5fdab` `feat(runs): run and
-  the detached board run use the live loop`.
+  the detached board run use the live loop`; `b1e90664` `fix(runs): the live board report keeps the launch levels and
+  adds a level per joined milestone`; `7447d5e8` `docs: narrow the stale checkpoint to story and milestone runs and
+  name every freeze cause`.
 
 ## A plan or checkpoint of another card text is not reused
 
@@ -2270,7 +2272,10 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `52407992` `feat(workflow): docs_commit stages the deletions plan_check left in its one documents commit`;
   `16106c11` `test(workflow): on the real git a stale walk leaves a clean tree at review`; `06a31b82` `feat(runs):
   checkpoint_card_text and stale_fields read the card a checkpoint was saved for`; `c5f403cd` `feat(runs): the lane
-  drops a checkpoint saved for another card text and records why`.
+  drops a checkpoint saved for another card text and records why`; `6fb63d8e` `fix(workflow): docs_commit finds the
+  card's deleted documents in git on every call`; `7447d5e8` `docs: narrow the stale checkpoint to story and milestone
+  runs and name every freeze cause`; `3361f542` `test(workflow): pin plan_check's card_details on the skip test and
+  keep two current plans`.
 
 ## A card that shows its note may end with no commit
 
@@ -2304,4 +2309,5 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   names the note of a note card`; `62bc2819` `feat(workflow): the review gates get the declared note, read in the
   worktree`; `c7658440` `feat(workflow): the walk's results name the note a card declares`; `020c39c6` `test(runs): a
   note card's run reads its note, warns, and names it in the done comment`; `c16f767f` `test(workflow): an unreadable
-  note is a real refused file, not a mocked port`.
+  note is a real refused file, not a mocked port`; `3ff41e54` `fix(workflow): a note card's note must be its own
+  untracked output`.
