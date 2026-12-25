@@ -62,8 +62,9 @@ UNAVAILABLE = (
 )
 SHAPE_RULE = "a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again"
 MISSHAPEN_MILESTONE = (
-    f'card shape: milestone "M" ({M}) has 1 problem(s) — subtask "Story 3 subtask 2" ({UUID(int=5)}) of story'
-    f' "Story 3" ({UUID(int=3)}) is not blocked by "Story 3 subtask 1" ({UUID(int=4)}), the subtask before it — {SHAPE_RULE}'
+    f'card shape: milestone "M" ({M}) has 1 problem(s) — subtasks "Story 3 subtask 1" ({UUID(int=4)}) and'
+    f' "Story 3 subtask 2" ({UUID(int=5)}) of story "Story 3" ({UUID(int=3)}) can run at the same time;'
+    f" block one of them by the other so the story is one chain — {SHAPE_RULE}"
 )
 MISSHAPEN_STORY = (
     f'card shape: milestone "M" ({M}) has 1 problem(s) — story "Story 3" ({UUID(int=3)}) has no subtask — {SHAPE_RULE}'

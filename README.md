@@ -743,8 +743,8 @@ every subtask after the first is blocked by the one just before it.
   whose live subtasks are all finished, is not checked.
 - A cycle among a story's subtasks is refused for itself, as before (`CensusOrderError`).
 
-The problem reads `subtask "<title>" (<id>) of story "<story title>" (<story id>) is not blocked by "<title before>"
-(<id before>), the subtask before it`.
+The problem names the two subtasks that would run at the same time, the earlier first: `subtasks "<title before>"
+(<id before>) and "<title>" (<id>) of story "<story title>" (<story id>) can run at the same time; block one of them by the other so the story is one chain`.
 
 **The depth rule.** Work sits exactly at milestone → story → subtask. It has two problems:
 
@@ -803,7 +803,7 @@ unlit run --milestone "Contract milestone" --branch-prefix m1 --dry-run
 prints one line on stdout and exits 3:
 
 ```
-{"error":{"message":"card shape: milestone \"Contract milestone\" (<milestone-id>) has 3 problem(s) \u2014 subtask \"Second subtask\" (<second-id>) of story \"Contract story\" (<story-id>) is not blocked by \"First subtask\" (<first-id>), the subtask before it; subtask \"Third subtask\" (<third-id>) of story \"Contract story\" (<story-id>) is not blocked by \"Second subtask\" (<second-id>), the subtask before it; subtask \"Fourth subtask\" (<fourth-id>) of story \"Contract story\" (<story-id>) is not blocked by \"Third subtask\" (<third-id>), the subtask before it \u2014 a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again","type":"CardShapeError"},"ok":false}
+{"error":{"message":"card shape: milestone \"Contract milestone\" (<milestone-id>) has 3 problem(s) \u2014 subtasks \"First subtask\" (<first-id>) and \"Second subtask\" (<second-id>) of story \"Contract story\" (<story-id>) can run at the same time; block one of them by the other so the story is one chain; subtasks \"Second subtask\" (<second-id>) and \"Third subtask\" (<third-id>) of story \"Contract story\" (<story-id>) can run at the same time; block one of them by the other so the story is one chain; subtasks \"Third subtask\" (<third-id>) and \"Fourth subtask\" (<fourth-id>) of story \"Contract story\" (<story-id>) can run at the same time; block one of them by the other so the story is one chain \u2014 a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again","type":"CardShapeError"},"ok":false}
 ```
 
 A run command prints compact JSON with sorted keys, written ASCII-only, so each `—` of the message reads `\u2014`.
@@ -819,9 +819,10 @@ unlit add --title T --parent <story-id>                             # give a sto
 unlit run --milestone "<M>" --branch-prefix <p> --dry-run           # see the plan once the board is right
 ```
 
-- *is not blocked by ..., the subtask before it*: `unlit block` the subtask by the one before it; the order a run takes
-  is the order the edges give. After canceling a subtask in the middle of a chain, block the next one by the one before
-  the canceled card.
+- *can run at the same time*: `unlit block` the later subtask by the earlier one; the order a run takes is the order
+  the edges give. After canceling a subtask in the middle of a chain, block the next one by the one before the
+  canceled card.
+- To insert a subtask in the middle of a chain: add it with `unlit add --title <title> --parent <story> --blocked-by <card before>`, then run `unlit block <card after> --by <new card>`, and only then `unlit check` (between the two steps the story is a fork and the check refuses it).
 - *has no subtask*: add a subtask under the story; or, when the "story" is really a subtask put under the milestone,
   move it under its story with `unlit update <card-id> --parent <story-id>` and chain it there; or cancel it.
 - *sits under subtask*, from any run, `run --card` included: move the card up to its story with `unlit update

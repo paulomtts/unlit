@@ -119,8 +119,9 @@ def wave_ids(levels: list[list[PlannedStory]]) -> list[list[str]]:
 def unchained(w: Wired, n: int) -> str:
     title = f"Story {n}"
     return (
-        f'subtask "{title} subtask 2" ({w.ids[f"{title} subtask 2"]}) of story "{title}" ({w.ids[title]}) '
-        f'is not blocked by "{title} subtask 1" ({w.ids[f"{title} subtask 1"]}), the subtask before it'
+        f'subtasks "{title} subtask 1" ({w.ids[f"{title} subtask 1"]}) and "{title} subtask 2" '
+        f'({w.ids[f"{title} subtask 2"]}) of story "{title}" ({w.ids[title]}) can run at the same time; '
+        "block one of them by the other so the story is one chain"
     )
 
 

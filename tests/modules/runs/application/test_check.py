@@ -96,8 +96,8 @@ def minted[T](value: T, ids: Mapping[str, str]) -> T:
 
 def unchained(n: int) -> str:
     return (
-        f'subtask "Story {n} subtask 2" (<Story {n} subtask 2>) of story "Story {n}" (<Story {n}>) '
-        f'is not blocked by "Story {n} subtask 1" (<Story {n} subtask 1>), the subtask before it'
+        f'subtasks "Story {n} subtask 1" (<Story {n} subtask 1>) and "Story {n} subtask 2" (<Story {n} subtask 2>) '
+        f'of story "Story {n}" (<Story {n}>) can run at the same time; block one of them by the other so the story is one chain'
     )
 
 

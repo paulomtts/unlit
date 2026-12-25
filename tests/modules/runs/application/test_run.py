@@ -374,8 +374,8 @@ UNDER_A_SUBTASK = (
 NO_SUBTASK = shape_refusal(MILESTONE_CARD, MILESTONE_TITLE, f'story "Story 3" ({card(7)}) has no subtask')
 UNCHAINED = shape_refusal(
     MILESTONE_CARD, MILESTONE_TITLE,
-    f'subtask "Story 3 subtask 2" ({card(9)}) of story "Story 3" ({card(7)}) is not blocked by "Story 3 subtask 1"'
-    f" ({card(8)}), the subtask before it",
+    f'subtasks "Story 3 subtask 1" ({card(8)}) and "Story 3 subtask 2" ({card(9)}) of story "Story 3" ({card(7)})'
+    " can run at the same time; block one of them by the other so the story is one chain",
 )
 TOO_DEEP = shape_refusal(
     M_901, "Milestone 901",

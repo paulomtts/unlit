@@ -19,8 +19,8 @@ def a_subtask(n: int, **extra: object) -> CardNode:
 
 def unchained(n: int, before: int) -> str:
     return (
-        f'subtask "{TITLES[n]}" ({an_id(n)}) of story "{STORY_TITLE}" ({an_id(9)}) '
-        f'is not blocked by "{TITLES[before]}" ({an_id(before)}), the subtask before it'
+        f'subtasks "{TITLES[before]}" ({an_id(before)}) and "{TITLES[n]}" ({an_id(n)}) '
+        f'of story "{STORY_TITLE}" ({an_id(9)}) can run at the same time; block one of them by the other so the story is one chain'
     )
 
 
@@ -73,9 +73,9 @@ def unchained(n: int, before: int) -> str:
     pytest.param(
         a_story(a_subtask(1), a_subtask(2)),
         [
-            'subtask "write the rows" (20000000-0000-4000-8000-000000000000) of story "Story: chain" '
-            '(90000000-0000-4000-8000-000000000000) is not blocked by "read the rows" '
-            '(10000000-0000-4000-8000-000000000000), the subtask before it',
+            'subtasks "read the rows" (10000000-0000-4000-8000-000000000000) and "write the rows" '
+            '(20000000-0000-4000-8000-000000000000) of story "Story: chain" '
+            '(90000000-0000-4000-8000-000000000000) can run at the same time; block one of them by the other so the story is one chain',
         ],
         id="two unlinked subtasks name the later and the one before it",
     ),
@@ -158,6 +158,16 @@ def unchained(n: int, before: int) -> str:
         a_story(a_subtask(1), a_subtask(2, blocked_by=[an_id(1)]), a_subtask(3, blocked_by=[an_id(1)])),
         [unchained(3, 2)],
         id="a subtask blocked by an earlier one but not the one just before is unchained",
+    ),
+    pytest.param(
+        a_story(
+            a_subtask(1),
+            a_subtask(2, blocked_by=[an_id(1)]),
+            a_subtask(3, blocked_by=[an_id(2)]),
+            a_subtask(4, blocked_by=[an_id(1)]),
+        ),
+        [unchained(4, 3)],
+        id="a subtask added last behind the first of a chain forks it and names the two that can run at once",
     ),
     pytest.param(
         a_story(a_subtask(1, status="someday"), a_subtask(2, status="someday"), status="in_review"),

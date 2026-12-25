@@ -26,6 +26,8 @@ A card whose stored status is not `todo` keeps that status.
 | `blocked_by` | list of card ids this card waits on | defaults to an empty list |
 | `created_at` | string, an ISO timestamp kept as the board printed it | yes (`None`) |
 
+A story's subtasks form one chain through `blocked_by`. To insert a subtask in the middle of a chain: add it with `unlit add --title <title> --parent <story> --blocked-by <card before>`, then run `unlit block <card after> --by <new card>`, and only then `unlit check` (between the two steps the story is a fork and the check refuses it).
+
 **Tree node** (returned by `tree` and `roots`): the same fields as a card, except `parent_id`, plus `children`.
 A node has no `parent_id`; its place under `children` carries the depth (milestone, story, subtask).
 

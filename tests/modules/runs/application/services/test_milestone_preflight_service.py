@@ -64,8 +64,8 @@ REFRESH = [["-C", str(REPO), "remote"], ["-C", str(REPO), "worktree", "prune"]]
 STORE_READS = 1
 """How often the real store reads the clock to judge the leases of one claim check."""
 UNCHAINED_STORY_2 = (
-    'subtask "Story 2 subtask 2" (<Story 2 subtask 2>) of story "Story 2" (<Story 2>) is not blocked by'
-    ' "Story 2 subtask 1" (<Story 2 subtask 1>), the subtask before it'
+    'subtasks "Story 2 subtask 1" (<Story 2 subtask 1>) and "Story 2 subtask 2" (<Story 2 subtask 2>) of story'
+    ' "Story 2" (<Story 2>) can run at the same time; block one of them by the other so the story is one chain'
 )
 DEEP_STORY_2 = (
     'card "Story 2 deep card" (<Story 2 deep card>) sits under subtask "Story 2 subtask 1" (<Story 2 subtask 1>)'

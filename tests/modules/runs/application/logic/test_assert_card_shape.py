@@ -34,8 +34,8 @@ def sits_under(card: int, subtask: int) -> str:
 
 def unchained(subtask: int, before: int, story: int) -> str:
     return (
-        f'subtask "subtask {subtask}" ({an_id(subtask)}) of story "story {story}" ({an_id(story)}) '
-        f'is not blocked by "subtask {before}" ({an_id(before)}), the subtask before it'
+        f'subtasks "subtask {before}" ({an_id(before)}) and "subtask {subtask}" ({an_id(subtask)}) '
+        f'of story "story {story}" ({an_id(story)}) can run at the same time; block one of them by the other so the story is one chain'
     )
 
 

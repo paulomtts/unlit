@@ -55,8 +55,8 @@ DEEP_4 = (
     'card "Story 4 deep card" (<Story 4 deep card>) sits under subtask "Story 4 subtask 1" (<Story 4 subtask 1>)'
 )
 UNCHAINED_5 = (
-    'subtask "Story 5 subtask 2" (<Story 5 subtask 2>) of story "Story 5" (<Story 5>) is not blocked by'
-    ' "Story 5 subtask 1" (<Story 5 subtask 1>), the subtask before it'
+    'subtasks "Story 5 subtask 1" (<Story 5 subtask 1>) and "Story 5 subtask 2" (<Story 5 subtask 2>) of story'
+    ' "Story 5" (<Story 5>) can run at the same time; block one of them by the other so the story is one chain'
 )
 
 
