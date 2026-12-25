@@ -689,6 +689,9 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   dependents wait. The run ends `escalated`, with no integrate branch, once no story runs and none can start.
   `unlit resume` picks up the stuck story and its dependents. `unlit pause` and `unlit cancel` still stop the whole
   run.
+- **A board run waits for a resumed blocker.** In `unlit run --board`, a milestone whose blocker escalated re-reads
+  the blocker every minute while other milestones of the board still run, and runs once you resume the blocker in
+  another shell and its card and its run end `done`. When nothing else runs, it is reported `blocked`.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
   and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the

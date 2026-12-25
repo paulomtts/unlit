@@ -5,6 +5,7 @@ from typing import Any
 
 from unlit.modules.runs.application.logic.milestone_status import milestone_status
 from unlit.modules.runs.application.ports.graph_runner import GraphNode, GraphRunner
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.domain.models import CheckConfig, Launcher
 from unlit.modules.runs.domain.preflight import BoardPreflight
@@ -14,16 +15,35 @@ MilestoneRun = Callable[..., Awaitable[dict[str, Any]]]
 """Runs one fresh milestone in the caller's event loop and answers its report, awaited with the keyword arguments of
 `MilestoneRunService.run_async` (`slots` included); production passes that very method."""
 
+Pause = Callable[[float], Awaitable[None]]
+"""Waits about the given number of seconds; cancelling it ends the wait. Production passes `asyncio.sleep`."""
+
+BLOCKER_POLL_SECONDS = 60.0
+"""How long a milestone waits between two re-reads of a blocker that did not end `done` in the board run."""
+
+LANDED = frozenset({"done", "merged"})
+"""The card statuses of a milestone that a re-read counts as landed."""
+
 
 class BoardRunService:
     """One run of every open milestone on the board: the board preflight, then each open milestone run through
-    `milestones` as one node of a graph run by `GraphRunner`, all their lanes sharing one slot budget. A board run has
-    no run row of its own: each milestone keeps its own. Construction does nothing."""
+    `milestones` as one node of a graph run by `GraphRunner`, all their lanes sharing one slot budget. A blocker that
+    did not end `done` in the board run is re-read through `MilestoneStatuses`, waiting with `pause` between re-reads.
+    A board run has no run row of its own: each milestone keeps its own. Construction does nothing."""
 
-    def __init__(self, preflight: BoardPreflightService, milestones: MilestoneRun, graph: GraphRunner) -> None:
+    def __init__(
+        self,
+        preflight: BoardPreflightService,
+        milestones: MilestoneRun,
+        graph: GraphRunner,
+        statuses: MilestoneStatuses,
+        pause: Pause,
+    ) -> None:
         self._preflight = preflight
         self._milestones = milestones
         self._graph = graph
+        self._statuses = statuses
+        self._pause = pause
 
     def run(
         self,
@@ -80,17 +100,31 @@ class BoardRunService:
     ) -> dict[str, Any]:
         """Run the open milestones `pre` approved, and answer `{"ok", "board": True, "levels", "milestones"}`.
 
-        Nothing is read from the board, no prefix or base is derived and no claim is checked; `pre` is not changed.
-        With no open milestone it answers `ok` true and no milestones, and starts no event loop. Otherwise one event
-        loop runs one node per open milestone, in `pre.milestones` order, under one `asyncio.Semaphore(
-        pre.max_concurrent)` that every milestone's lanes share. A milestone starts once every open milestone of its
-        `blocked_by` has ended; a blocker that is not open is satisfied. With a blocker that did not end `done` it is
-        not run and its entry is `{"milestone_id", "status": "blocked", "blocked_by": [those blockers, in order]}`.
-        Otherwise it is awaited through `milestones` with its id, `root=pre.root`, its own base from `pre.bases` and
-        prefix from `pre.prefixes`, the bound `pre.max_concurrent`, the shared semaphore as `slots`, and every run
-        argument given; its entry is `{"milestone_id", "status": milestone_status(report), **report}`. A milestone
-        that raises an `Exception`, a missing base or prefix included, is `{"milestone_id", "status": "escalated",
-        "error": "<type name>: <message>"}`, its siblings undisturbed and its dependents blocked on it.
+        No prefix or base is derived, no claim is checked and `pre` is not changed; the board and the records are read
+        only through `statuses`, as below. With no open milestone it answers `ok` true and no milestones, and starts no
+        event loop. Otherwise one event loop runs one node per open milestone, in `pre.milestones` order, under one
+        `asyncio.Semaphore(pre.max_concurrent)` that every milestone's lanes share. A milestone starts once every open
+        milestone of its `blocked_by` has ended; a blocker that is not open, or that ended `done`, is satisfied and is
+        never re-read.
+
+        A blocker that did not end `done` may have been resumed by another process since, so it is re-read through
+        `statuses`: its card on the board of `pre.root`, then, when the card is `done` or `merged`, its newest run. It
+        is satisfied when the card is `done` or `merged` and the newest run, if there is one, is `done`. A re-read that
+        raises an `Exception` counts as not satisfied for that re-read and is not raised. While a blocker is not
+        satisfied and some other milestone of this board run is inside its own run (awaited through `milestones`), the
+        milestone waits for `pause(BLOCKER_POLL_SECONDS)` or for any such run to end, whichever comes first, then
+        re-reads the blockers still not satisfied. When no milestone is inside its own run at a re-read, the waiting
+        milestone is not run and its entry is `{"milestone_id", "status": "blocked", "blocked_by": [those blockers, in
+        order]}`; its dependents judge it as any blocker that did not end `done`. The rule that keeps a board run from
+        waiting forever with nothing running: a waiting milestone never counts as inside its own run, and each
+        milestone enters its own run at most once, so once the last milestone run has ended every waiting milestone is
+        blocked at its next re-read, which that end wakes at once.
+
+        A milestone with every blocker satisfied is awaited through `milestones` with its id, `root=pre.root`, its own
+        base from `pre.bases` and prefix from `pre.prefixes`, the bound `pre.max_concurrent`, the shared semaphore as
+        `slots`, and every run argument given; its entry is `{"milestone_id", "status": milestone_status(report),
+        **report}`. A milestone that raises an `Exception`, a missing base or prefix included, is `{"milestone_id",
+        "status": "escalated", "error": "<type name>: <message>"}`, its siblings undisturbed.
 
         `levels` is `pre.levels_payload`, `milestones` holds one entry per open milestone in `pre.milestones` order,
         and `ok` is true only when every entry is `done`. A `BaseException` from a milestone that is not an
@@ -124,22 +158,41 @@ class BoardRunService:
         slots = asyncio.Semaphore(pre.max_concurrent)
         open_ids = {card.id for card in pre.milestones}
         entries: dict[str, dict[str, Any]] = {}
+        running = _Running()
 
         def node(card: CardNode) -> GraphNode:
             blockers = tuple(blocker for blocker in dict.fromkeys(card.blocked_by) if blocker in open_ids)
 
             async def work() -> str:
-                unclean = [blocker for blocker in blockers if entries[blocker]["status"] != "done"]
-                if unclean:
-                    entries[card.id] = {"milestone_id": card.id, "status": "blocked", "blocked_by": unclean}
+                unmet = [blocker for blocker in blockers if entries[blocker]["status"] != "done"]
+                while unmet:
+                    unmet = [blocker for blocker in unmet if not await self._landed(blocker, pre.root)]
+                    if not unmet or not running.count:
+                        break
+                    await running.until_one_ends(self._pause(BLOCKER_POLL_SECONDS))
+                if unmet:
+                    entries[card.id] = {"milestone_id": card.id, "status": "blocked", "blocked_by": unmet}
                 else:
-                    entries[card.id] = await self._dispatch(pre, card, given, slots)
+                    running.count += 1
+                    try:
+                        entries[card.id] = await self._dispatch(pre, card, given, slots)
+                    finally:
+                        running.ended()
                 return card.id
 
             return GraphNode(id=card.id, blockers=blockers, work=work)
 
         await self._graph.run([node(card) for card in pre.milestones])
         return entries
+
+    async def _landed(self, milestone_id: str, root: Path) -> bool:
+        try:
+            card = await asyncio.to_thread(self._statuses.card_status, milestone_id, root)
+            if card not in LANDED:
+                return False
+            return await asyncio.to_thread(self._statuses.latest_run_status, milestone_id, root) in (None, "done")
+        except Exception:
+            return False
 
     async def _dispatch(
         self, pre: BoardPreflight, card: CardNode, given: dict[str, Any], slots: asyncio.Semaphore,
@@ -156,3 +209,25 @@ class BoardRunService:
         except Exception as error:
             return {"milestone_id": card.id, "status": "escalated", "error": f"{type(error).__name__}: {error}"}
         return {"milestone_id": card.id, "status": milestone_status(report), **report}
+
+
+class _Running:
+    """How many milestones of one board run are inside their own run, and a wait for the next of them to end."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._ended = asyncio.Event()
+
+    def ended(self) -> None:
+        self.count -= 1
+        self._ended.set()
+        self._ended = asyncio.Event()
+
+    async def until_one_ends(self, pause: Awaitable[None]) -> None:
+        waits = [asyncio.ensure_future(pause), asyncio.ensure_future(self._ended.wait())]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for each in waits:
+                each.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)

@@ -2055,3 +2055,21 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   before its first mark reports the mark it re-applied), `080f65dd` (a board locked during `mark_done`, repaired at
   the end of the story).
 - **Milestone 5.** The replay need expect nothing.
+
+## A board run re-reads a blocker that did not end `done`
+
+- **`am`.** `run_board` never dispatches a milestone whose blocker did not finish `done` in the board's own process and
+  reports it `blocked` at once, so a blocker escalated, fixed by hand and resumed in another process (`unlit resume`)
+  never lets its dependents run in that board run.
+- **`unlit`.** `BoardRunService.engine` re-reads such a blocker through the `MilestoneStatuses` port (its card on the
+  board, then its newest milestone run): a card `done` or `merged` whose newest run, if any, is `done` satisfies it,
+  and the dependent runs on its own base and prefix. While a blocker is not satisfied the dependent re-reads it every
+  `BLOCKER_POLL_SECONDS`, or as soon as a milestone run of the board ends, but only while some other milestone of the
+  board is inside its own run; with none, it is `blocked` as before. A re-read that raises counts as not satisfied.
+  A blocker that ended `done` is never re-read.
+- **Differs from.** No recording: no board scenario resumes a milestone from another process. The `unlit` pins are
+  `tests/modules/runs/application/services/test_board_run_service.py::test_a_blocker_resumed_elsewhere_lets_its_dependent_run_once_after_the_re_read`,
+  `::test_an_unresumed_blocker_keeps_its_dependent_waiting_while_another_milestone_runs_then_blocks_it`,
+  `::test_a_blocker_that_ended_done_is_never_re_read`, `::test_a_re_read_that_raises_counts_as_not_landed`,
+  `::test_a_chain_behind_a_blocker_resumed_elsewhere_runs_in_order` and
+  `::test_the_program_s_own_re_read_blocks_a_dependent_whose_blocker_card_is_open` (same file).

@@ -1,6 +1,7 @@
 """The runs module's rig: the program as `bootstrap/` wires it, over the edge fakes, with real `git` in a sandbox
 repository copied from one template per test process, and its starting state written through the real CLI and the
 real run store."""
+import asyncio
 import contextlib
 import json
 import os
@@ -26,11 +27,12 @@ from tests.fakes.fake_processes import FakeProcesses
 from tests.fakes.scripted_agent import Play, ScriptedAgent
 from unlit.bootstrap.app import App
 from unlit.modules.runs.application.controller import RunsController
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
-from unlit.modules.runs.application.services.board_run_service import BoardRunService
+from unlit.modules.runs.application.services.board_run_service import BoardRunService, Pause
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
 from unlit.modules.runs.application.services.card_run_service import CardRunService, DriverFactory
@@ -92,6 +94,11 @@ WorkflowDigests = Callable[[int | None, Mapping[str, object] | None], Mapping[st
 """Answers each workflow's digest by name, for a run's cap and its task edits."""
 
 _FILES = count(1)
+
+
+async def endless(_seconds: float) -> None:
+    """A board run's pause that never ends on its own: a waiting milestone re-reads only when a milestone run ends."""
+    await asyncio.Event().wait()
 
 
 def git(repository: Path, *args: str) -> str:
@@ -298,8 +305,13 @@ class Wired:
         """A milestone run over `milestone_preflights()` and `engine(supervisors)`."""
         return MilestoneRunService(self.milestone_preflights(), self.engine(supervisors))
 
-    def board_runs(self) -> BoardRunService:
-        return BoardRunService(self.board_preflights(), self.milestone_runs().run_async, self.app.ports.runs.graph)
+    def board_runs(self, statuses: MilestoneStatuses | None = None, pause: Pause | None = None) -> BoardRunService:
+        """A board run over `board_preflights()` and `milestone_runs()`, re-reading blockers through `statuses` (the
+        program's own when `None`) and pausing with `pause` (`endless` when `None`)."""
+        return BoardRunService(
+            self.board_preflights(), self.milestone_runs().run_async, self.app.ports.runs.graph,
+            statuses or self.app.ports.runs.statuses, pause or endless,
+        )
 
     def card_runs(self) -> CardRunService:
         ports = self.app.ports.runs
