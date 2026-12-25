@@ -565,6 +565,22 @@ def test_a_stale_plan_beside_a_current_plan_is_discarded_and_the_current_one_fou
     assert sorted(held()) == [WRITTEN / current, SPECS / current]
 
 
+@pytest.mark.parametrize("first, second", [
+    pytest.param(NEW, NEW, id="both_signed_for_this_text"),
+    pytest.param(None, None, id="both_signed_before_the_digest"),
+    pytest.param(NEW, None, id="one_of_each"),
+])
+def test_two_current_plans_of_one_card_are_both_kept_and_the_later_name_found(first, second):
+    earlier, later = "a-rows-a32af745.md", "b-rows-a32af745.md"
+    checks = worktree_with({WRITTEN / earlier: signed(first), WRITTEN / later: signed(second)})
+    before = held()
+
+    got = fresh_walk(checks)
+
+    assert got == {"found": True, "path": f"{WRITTEN}/{later}", "validated": True, "discarded": []}
+    assert held() == before
+
+
 def test_an_unreadable_plan_is_discarded():
     checks = worktree_with({WRITTEN / NAME: b"\xff\xfe not utf-8\n" + VALIDATED_MARKER.encode()})
 

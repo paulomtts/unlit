@@ -2241,7 +2241,8 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_a_stale_plan_beside_a_current_plan_is_discarded_and_the_current_one_found`,
   `::test_an_unreadable_plan_is_discarded`, `::test_a_worktree_with_no_documents_folders_answers_not_found`,
   `::test_a_folder_named_like_a_plan_is_left_alone`, `::test_a_bad_card_id_raises_before_anything_is_removed`,
-  `::test_the_step_is_bound_by_name_with_the_card_details_the_walk_holds` (same file);
+  `::test_the_step_is_bound_by_name_with_the_card_details_the_walk_holds`,
+  `::test_two_current_plans_of_one_card_are_both_kept_and_the_later_name_found` (same file);
   `tests/modules/workflow/adapters/test_disk_files.py::test_remove_deletes_a_file`,
   `::test_remove_of_a_missing_file_raises` (same file);
   `tests/modules/workflow/application/services/test_docs_commit_service.py::test_discarded_tracked_documents_are_deleted_in_the_documents_commit`,
@@ -2252,7 +2253,7 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_a_stale_spec_with_another_file_name_is_deleted_by_the_commit`,
   `::test_a_deletion_an_earlier_plan_check_made_is_committed_after_a_second_plan_check`,
   `::test_a_flow_without_a_spec_commits_the_deletions_with_the_plan` (same file);
-  `tests/modules/workflow/application/services/test_task_declared.py::test_the_task_digest_did_not_change`,
+  `tests/modules/workflow/application/services/test_task_declared.py::test_plan_check_skips_forward_to_docs_commit_when_a_plan_exists`,
   `::test_docs_commit_takes_discarded_from_the_plan_check_result` (same file);
   `tests/modules/runs/application/logic/test_checkpoint_card_text.py::test_checkpoint_card_text`,
   `::test_stale_fields` (same file);
