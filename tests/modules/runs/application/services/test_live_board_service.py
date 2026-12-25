@@ -164,6 +164,54 @@ def adopted_done(card_id: str) -> dict[str, Any]:
     return {"milestone_id": card_id, "status": "done", "adopted": True}
 
 
+class OwnRun:
+    """The own milestone run of the card `title` of `w`'s board, live in another process.
+
+    `went_live` adds `seeds` to the board, noting each title's id in `ids`, and has that run hold `card:<its id>` under
+    a live lease of this process, handed off, its row recorded `started`. `ended` notes `log` as it is in `seen`, sets
+    the card's status to `card` when one is given, records the run as `status` under that very lease and releases it,
+    then ends every `waits` pause."""
+
+    def __init__(
+        self, w: Wired, title: str, seeds: Sequence[CardSeed] = (), status: str = "done", card: str | None = "done",
+        log: Log | None = None,
+    ) -> None:
+        self._w, self._title, self._seeds, self._status, self._card = w, title, seeds, status, card
+        self._log = log if log is not None else []
+        self._token = ""
+        self._over = asyncio.Event()
+        self.ids: dict[str, str] = dict(w.ids)
+        self.seen: Log = []
+
+    @property
+    def card_id(self) -> str:
+        return self.ids[self._title]
+
+    @property
+    def run_id(self) -> str:
+        return mint_run_id(self.card_id, NOW)
+
+    def went_live(self) -> None:
+        self.ids.update(added(self._w, self._seeds))
+        records = self._w.app.ports.runs.records
+        with records.hold(self.run_id, [card_claim(self.card_id)]) as token:
+            records.record_run(a_run(self.run_id, self.card_id, "started"))
+            records.hand_off(token)
+        self._token = token
+
+    def ended(self) -> None:
+        self.seen = list(self._log)
+        if self._card is not None:
+            set_status(self._w, self.card_id, self._card)
+        records = self._w.app.ports.runs.records
+        with records.adopt(self.run_id, self._token):
+            records.record_run(a_run(self.run_id, self.card_id, self._status))
+        self._over.set()
+
+    async def waits(self, _seconds: float) -> None:
+        await self._over.wait()
+
+
 class Reads:
     """`w`'s real `MilestoneStatuses`, noting in `asked` each milestone id whose card status is read; with `failing`,
     every `latest_run_status` and every `runs_milestone` raises `OSError` instead of reading."""
@@ -252,13 +300,15 @@ def acting(runs: Runs, *actions: Callable[[], object]) -> Pause:
 
 def live(
     w: Wired, runs: Runs, pause: Pause, preflights: BoardPreflightService | None = None,
-    statuses: MilestoneStatuses | None = None, board: RunsBoard | None = None,
+    statuses: MilestoneStatuses | None = None, board: RunsBoard | None = None, waits: Pause | None = None,
 ) -> LiveBoardService:
     """A `LiveBoardService` over `preflights` (`w.board_preflights()` when `None`), commenting through `board` (`w`'s
-    real board when `None`), and a `BoardMilestoneService` running each milestone through `runs` and reading through
-    `statuses` (`w`'s real ones when `None`), both pausing with `pause`."""
+    real board when `None`) and pausing with `pause`, and a `BoardMilestoneService` running each milestone through
+    `runs`, reading through `statuses` (`w`'s real ones when `None`) and pausing with `waits` (`pause` when `None`)."""
     reads = preflights if preflights is not None else w.board_preflights()
-    milestones = BoardMilestoneService(runs, statuses if statuses is not None else w.app.ports.runs.statuses, pause)
+    milestones = BoardMilestoneService(
+        runs, statuses if statuses is not None else w.app.ports.runs.statuses, waits if waits is not None else pause,
+    )
     return LiveBoardService(reads, milestones, board if board is not None else w.app.ports.runs.board, pause)
 
 
@@ -841,4 +891,48 @@ def test_a_frozen_board_with_nothing_running_ends_blocked_with_the_reason():
     assert (runs.log, answer["entries"], answer["order"], answer["changes"]) == (
         [("reread", "")], {m1: frozen(m1), m2: frozen(m2)}, [m1, m2],
         [{"change": "frozen", "milestone_id": "", "detail": f"BoardError: {FROZEN}"}],
+    )
+
+
+def test_a_milestone_whose_own_run_went_live_meanwhile_is_adopted_not_started():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    own = OwnRun(w, "Milestone 2", a_milestone(2), log=runs.log)
+
+    answer = ran(live(w, runs, acting(runs, own.went_live, own.ended), waits=own.waits), preflight(w))
+
+    m2 = own.card_id
+    assert (("run", m2) in runs.log, answer["order"], answer["entries"]) == (
+        False, [m1, m2], {m1: done(m1), m2: adopted_done(m2)},
+    )
+
+
+@pytest.mark.parametrize("status, card, expected", [
+    pytest.param("done", "done", lambda m2, m3: done(m3), id="adopted_run_ends_done"),
+    pytest.param("escalated", None, lambda m2, m3: blocked(m3, m2), id="adopted_run_ends_escalated"),
+])
+def test_a_dependent_of_an_adopted_milestone_still_waits_for_its_run(status, card, expected):
+    w = a_board((1, ()))
+    runs = Runs(gated=[milestone(w, 1)])
+    own = OwnRun(w, "Milestone 2", [*a_milestone(2), *a_milestone(3, (2,))], status=status, card=card, log=runs.log)
+
+    answer = ran(live(w, runs, acting(runs, own.went_live, own.ended), waits=own.waits), preflight(w))
+
+    m2, m3 = own.card_id, own.ids["Milestone 3"]
+    assert (("run", m3) in own.seen, ("run", m2) in runs.log, answer["entries"][m3]) == (False, False, expected(m2, m3))
+
+
+def test_a_milestone_adopted_at_launch_is_waited_for_not_started():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs()
+    own = OwnRun(w, "Milestone 1")
+    own.went_live()
+    pre = preflight(w)
+
+    answer = ran(live(w, runs, acting(runs, own.ended), waits=own.waits), pre)
+
+    assert (pre.adopted, runs.log, answer["entries"]) == (
+        {m1: own.run_id}, [("run", m2), ("end", m2)], {m1: adopted_done(m1), m2: done(m2)},
     )

@@ -25,8 +25,8 @@ class LiveBoardService:
     """A board run as a loop that reads the board again at every pick: a milestone added meanwhile joins, one that left
     the board before it started is never run, and a started one runs to its end whatever the board says. The board is
     read only through `preflight.reread`, on a worker thread, and `milestones.landed`, and written only by the comments
-    `board.comment_add` adds; each milestone runs through `milestones.dispatch`; every wait is `pause`. Construction
-    does nothing."""
+    `board.comment_add` adds; each milestone runs through `milestones.dispatch`, or is waited for through
+    `milestones.adopted` when another process already runs it; every wait is `pause`. Construction does nothing."""
 
     def __init__(
         self, preflight: BoardPreflightService, milestones: BoardMilestoneService, board: RunsBoard, pause: Pause,
@@ -49,16 +49,17 @@ class LiveBoardService:
         not appended before in this call, and takes the new plan and `set_aside`. For each change the pick appended whose
         `board_change_comment` is not `None`, in order, it writes that comment on the change's milestone card with
         `board.comment_add`, author `unlit`, on a worker thread, before it starts anything; a `BoardError` it raises is
-        dropped and not retried. Then it starts,
-        in plan order, each milestone of the plan that is not started, not a key of `plan.adopted`, and has no unmet
-        blocker. Its blockers are the distinct ids of its `blocked_by` in the new plan, an id given twice counting once.
-        A blocker with a `done` entry is met. One that has no entry is unmet when it was started (it still runs), is a
-        milestone of the plan, or is set aside by the re-read, and met otherwise. One whose entry is not `done` is unmet
-        when it is a milestone of the plan, and otherwise unless `milestones.landed(blocker, plan.root)` answers true;
-        `landed` is awaited at most once per distinct such blocker per pick, only for blockers of milestones not
-        started, and a read that fails answers false. A milestone's id is noted as started before its dispatch, so each
-        one is dispatched at most once per call, with the plan of its pick, its base and prefix included, `given` and
-        the one semaphore of `pre.max_concurrent` made for the call. The first pick is at launch.
+        dropped and not retried. Then it starts, in plan order, each milestone of the plan that is not started: one that is
+        a key of `plan.adopted` waits for that run with `milestones.adopted(id, plan.adopted[id], plan.root)`, its
+        blockers not consulted, and is never dispatched; any other is dispatched when it has no unmet blocker. Its
+        blockers are the distinct ids of its `blocked_by` in the new plan, an id given twice counting once. A blocker
+        with a `done` entry is met. One that has no entry is unmet when it was started (it still runs), is a milestone
+        of the plan, or is set aside by the re-read, and met otherwise. One whose entry is not `done` is unmet when it
+        is a milestone of the plan, and otherwise unless `milestones.landed(blocker, plan.root)` answers true; `landed`
+        is awaited at most once per distinct such blocker per pick, only for blockers of milestones not started, and a
+        read that fails answers false. A milestone's id is noted as started before its dispatch or its adopted wait, so
+        each one is started at most once per call; a dispatched one gets the plan of its pick, its base and prefix
+        included, `given` and the one semaphore of `pre.max_concurrent` made for the call. The first pick is at launch.
         While a milestone runs, the next pick comes when a run ends or `pause(BLOCKER_POLL_SECONDS)` ends, whichever
         comes first: every run that ended gives its entry and a pause still pending is cancelled and awaited before it.
         The loop ends at the first pick after which nothing runs. A started milestone the board drops is not
@@ -69,14 +70,14 @@ class LiveBoardService:
         plan and `set_aside` stay those of the last re-read that answered (`pre` and none before the first), and nothing
         is diffed, asked, commented or started; running milestones go on. A pick that answers ends the frozen state.
 
-        `entries` maps each started milestone to its dispatch entry. When the last pick's re-read answered, each
-        milestone of the last plan not started maps to `{"milestone_id", "status": "blocked", "blocked_by"}`, its unmet
-        blockers as the last pick judged them, `landed` not being asked again, in `blocked_by` order, each once, and
-        each milestone of the last `set_aside` not started to `{"milestone_id", "status": "blocked", "reason": <its
-        set_aside text>}`; when it raised, each of them maps to `{"milestone_id", "status": "blocked", "reason": <that
-        pick's frozen detail>}`. `order` is the started ids in start order, then the plan's blocked ids in plan order,
-        then those set-aside ids in `set_aside` order. `changes` holds every pick's changes in pick order and `plan` is
-        the last plan that answered.
+        `entries` maps each started milestone to its dispatch entry or its adopted wait's entry. When the last pick's
+        re-read answered, each milestone of the last plan not started maps to `{"milestone_id", "status": "blocked",
+        "blocked_by"}`, its unmet blockers as the last pick judged them, `landed` not being asked again, in
+        `blocked_by` order, each once, and each milestone of the last `set_aside` not started to `{"milestone_id",
+        "status": "blocked", "reason": <its set_aside text>}`; when it raised, each of them maps to `{"milestone_id",
+        "status": "blocked", "reason": <that pick's frozen detail>}`. `order` is the started ids in start order, then
+        the plan's blocked ids in plan order, then those set-aside ids in `set_aside` order. `changes` holds every
+        pick's changes in pick order and `plan` is the last plan that answered.
 
         An exception that escapes a pick or a run (a `BaseException` that is not an `Exception` from a milestone run, a
         re-read or a comment, the call itself being cancelled, or an `Exception` other than `BoardError` from
@@ -113,10 +114,16 @@ class LiveBoardService:
                     held |= await self._unlanded(plan, held, started, entries)
                     unmet = {card.id: _waits_on(card, held, entries) for card in plan.milestones if card.id not in started}
                     for card in plan.milestones:
-                        if card.id in started or card.id in plan.adopted or unmet[card.id]:
+                        if card.id in started:
+                            continue
+                        if card.id in plan.adopted:
+                            work = self._milestones.adopted(card.id, plan.adopted[card.id], plan.root)
+                        elif not unmet[card.id]:
+                            work = self._milestones.dispatch(plan, card, given, slots)
+                        else:
                             continue
                         started.append(card.id)
-                        running[asyncio.create_task(self._milestones.dispatch(plan, card, given, slots))] = card.id
+                        running[asyncio.create_task(work)] = card.id
                 if not running:
                     break
                 await self._wake(running)
