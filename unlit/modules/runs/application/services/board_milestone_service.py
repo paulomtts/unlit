@@ -6,6 +6,7 @@ from typing import Any
 from unlit.kernel.logic.canceled import canonical_status
 from unlit.modules.runs.application.logic.milestone_status import milestone_status
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
+from unlit.modules.runs.domain.errors import ClaimedError
 from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.published import CardNode
 
@@ -93,9 +94,12 @@ class BoardMilestoneService:
 
         `milestones` is awaited with the card id, `root=pre.root`, `base_branch=pre.bases[card.id]`,
         `branch_prefix=pre.prefixes[card.id]`, `slots` and every key of `given`; the entry is `{"milestone_id",
-        "status": milestone_status(report), **report}`. An `Exception`, a missing base or prefix included, answers
-        `{"milestone_id", "status": "escalated", "error": "<type name>: <message>"}`; a `BaseException` that is not an
-        `Exception` propagates.
+        "status": milestone_status(report), **report}`. A `ClaimedError` whose `run_id` `statuses.runs_milestone`, read
+        on a worker thread, says is a run of this very milestone answers `adopted(card.id, error.run_id, pre.root)`:
+        the wait for that run, its entry carrying `"adopted": True`. Any other `Exception`, a missing base or prefix, a
+        `ClaimedError` of another run and one whose read raises an `Exception` included, answers `{"milestone_id",
+        "status": "escalated", "error": "<type name>: <message>"}`; a `BaseException` that is not an `Exception`
+        propagates.
         """
         try:
             report = await self._milestones(
@@ -107,5 +111,13 @@ class BoardMilestoneService:
                 **given,
             )
         except Exception as error:
+            if isinstance(error, ClaimedError) and await self._runs_milestone(error.run_id, card.id, pre.root):
+                return await self.adopted(card.id, error.run_id, pre.root)
             return {"milestone_id": card.id, "status": "escalated", "error": f"{type(error).__name__}: {error}"}
         return {"milestone_id": card.id, "status": milestone_status(report), **report}
+
+    async def _runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
+        try:
+            return await asyncio.to_thread(self._statuses.runs_milestone, run_id, milestone_id, root)
+        except Exception:
+            return False

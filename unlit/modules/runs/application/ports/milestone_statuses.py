@@ -4,8 +4,8 @@ from typing import Protocol
 
 class MilestoneStatuses(Protocol):
     """Where a board run re-reads a milestone's real status, which another process may have changed: its card on the
-    board, its newest run in the records, and a given run by its id. Each call reads afresh and caches nothing; a
-    failure raises whatever the reader raises."""
+    board, its newest run in the records, and a given run by its id, whether live, its status or whose run it is. Each
+    call reads afresh and caches nothing; a failure raises whatever the reader raises."""
 
     def card_status(self, milestone_id: str, root: Path) -> str:
         """The status of the card `milestone_id` on the board of the repository at `root`, as the board stores it; an
@@ -25,4 +25,9 @@ class MilestoneStatuses(Protocol):
     def run_status(self, run_id: str, root: Path) -> str | None:
         """The status of the run `run_id` in the records of the repository at `root`, or `None` when they hold no such
         run."""
+        ...
+
+    def runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
+        """Whether the records of the repository at `root` hold the run `run_id` and it is a run of the milestone
+        `milestone_id` itself: its milestone is that id and it has no story. `False` when they hold no such run."""
         ...

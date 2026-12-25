@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import os
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
@@ -8,15 +9,19 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.fakes.edges import NOW, REPO
+from tests.fakes.edges import HERE, NOW, REPO
 from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, git, marked, wired
 from tests.modules.runs.builders import a_board_prefix, a_milestone_run
 from tests.modules.runs.graph_works import Killed
+from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService, Pause
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.errors import ClaimedError
+from unlit.modules.runs.domain.models import Run, RunConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight, BoardReread
 from unlit.modules.runs.domain.published import CardNode
 
@@ -81,9 +86,27 @@ def recorded(w: Wired, n: int, status: str) -> None:
         records.record_run(run)
 
 
+def a_run(run_id: str, card_id: str, status: str, story: str | None = None) -> Run:
+    """The run `run_id` of the milestone `card_id` in `REPO`, of its story `story` when one is given, as it reads
+    `status`."""
+    return a_milestone_run(run_id, card_id, status).model_copy(update={"repo_dir": REPO, "config": RunConfig(story_id=story)})
+
+
+def written(w: Wired, run: Run) -> None:
+    """`run` recorded in `w`'s store under a lease of its own, taken for the write and released after it."""
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+
+
+def adopted_done(card_id: str) -> dict[str, Any]:
+    """The entry of a milestone whose adopted run ended `done` with its card `done`."""
+    return {"milestone_id": card_id, "status": "done", "adopted": True}
+
+
 class Reads:
     """`w`'s real `MilestoneStatuses`, noting in `asked` each milestone id whose card status is read; with `failing`,
-    every `latest_run_status` raises `OSError` instead of reading."""
+    every `latest_run_status` and every `runs_milestone` raises `OSError` instead of reading."""
 
     def __init__(self, w: Wired, failing: bool = False) -> None:
         self._real = w.app.ports.runs.statuses
@@ -104,6 +127,11 @@ class Reads:
 
     def run_status(self, run_id: str, root: Path) -> str | None:
         return self._real.run_status(run_id, root)
+
+    def runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
+        if self._failing:
+            raise OSError("records unreadable")
+        return self._real.runs_milestone(run_id, milestone_id, root)
 
 
 class Runs:
@@ -563,3 +591,26 @@ def test_a_blocker_that_did_not_end_done_keeps_its_dependent_blocked(closing, fa
     assert (reads.asked, ("run", m2) in runs.log, answer["entries"][m2]) == (
         expected_asked(m1), False, blocked(m2, m1),
     )
+
+
+@pytest.mark.parametrize("holder_of, story, failing, adopted", [
+    pytest.param(1, None, False, True, id="own_milestone_run"),
+    pytest.param(1, "Story 1", False, False, id="a_story_run_of_the_milestone"),
+    pytest.param(2, None, False, False, id="another_milestones_run"),
+    pytest.param(1, None, True, False, id="ownership_read_raises"),
+])
+def test_a_claim_by_the_milestones_own_run_at_dispatch_is_an_adoption(holder_of, story, failing, adopted):
+    w = a_board((1, ()), (2, ()))
+    m1, holder = milestone(w, 1), milestone(w, holder_of)
+    run_id = mint_run_id(holder, NOW)
+    claimed = ClaimedError(ClaimHolder(key=card_claim(m1), run_id=run_id, pid=os.getpid(), host=HERE, heartbeat_at=NOW), NOW)
+    runs = Runs(gated=[m1], raises={m1: claimed})
+
+    def ended() -> None:
+        marked(w, "Milestone 1", "done")
+        written(w, a_run(run_id, holder, "done", story and w.ids[story]))
+
+    answer = ran(live(w, runs, acting(runs, ended), statuses=Reads(w, failing=failing)), preflight(w))
+
+    expected = adopted_done(m1) if adopted else {"milestone_id": m1, "status": "escalated", "error": f"ClaimedError: {claimed}"}
+    assert (runs.log.count(("run", m1)), answer["entries"][m1]) == (1, expected)
