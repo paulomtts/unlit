@@ -12,7 +12,17 @@ from typer.testing import CliRunner
 
 from tests.fakes.edges import HERE, NOW, REPO
 from tests.fakes.scripted_agent import Acts, Passes, Play
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, git, marked, wired
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    CardSeed,
+    Wired,
+    added,
+    endless,
+    events,
+    git,
+    marked,
+    wired,
+)
 from tests.modules.runs.builders import a_board_prefix, a_milestone_run
 from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.logic.board_change_comment import board_change_comment
@@ -129,17 +139,6 @@ def comments(w: Wired, card_id: str) -> list[tuple[str, str]]:
 def blocked_for(card_id: str, reason: str) -> dict[str, Any]:
     """The entry of a milestone not started when the loop ended, for `reason`."""
     return {"milestone_id": card_id, "status": "blocked", "reason": reason}
-
-
-class Commenting:
-    """A board whose `comment_add` notes `("comment", card_id)` in `log` and writes nothing."""
-
-    def __init__(self, log: Log) -> None:
-        self.log = log
-
-    def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
-        self.log.append(("comment", card_id))
-        return ""
 
 
 class Refused:
@@ -402,28 +401,46 @@ def nothing() -> None:
 def test_a_milestone_added_while_another_runs_joins_and_runs(blocked_by, expected_log):
     w = a_board((1, ()))
     m1 = milestone(w, 1)
-    runs = Runs(gated=[m1])
+    real = Real(w, gated=[m1])
     joined: dict[str, str] = {}
-    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2, blocked_by))))
+    pause = acting(real, lambda: joined.update(added(w, a_milestone(2, blocked_by))))
 
-    answer = ran(live(w, runs, pause), preflight(w))
+    answer = ran(live(w, real, pause), preflight(w))
 
     m2 = joined["Milestone 2"]
-    assert (answer["order"], answer["entries"], answer["changes"], runs.log) == (
-        [m1, m2], {m1: done(m1), m2: done(m2)}, [{"change": "joined", "milestone_id": m2, "detail": ""}],
-        expected_log(m1, m2),
+    assert (answer["order"], statuses_of(answer), answer["changes"], real.log, recorded_runs(w)) == (
+        [m1, m2], {m1: "done", m2: "done"}, [{"change": "joined", "milestone_id": m2, "detail": ""}],
+        expected_log(m1, m2), sorted(mint_run_id(each, NOW) for each in (m1, m2)),
+    )
+
+
+def test_a_milestone_added_while_another_holds_its_claims_runs_at_the_next_periodic_pick():
+    hold = Hold()
+    w = a_held_board(hold, (1, ()))
+    m1 = milestone(w, 1)
+    real = Real(w)
+    joined: dict[str, str] = {}
+
+    pause = holding(hold, lambda: joined.update(added(w, a_milestone(2))), None)
+
+    answer = ran(live(w, real, pause), preflight(w, max_concurrent=2))
+
+    m2 = joined["Milestone 2"]
+    assert (real.log, statuses_of(answer)) == (
+        [("run", m1), ("run", m2), ("end", m2), ("end", m1)], {m1: "done", m2: "done"},
     )
 
 
 def test_a_not_started_milestone_canceled_meanwhile_is_never_run():
     w = a_board((1, ()), (2, (1,)))
     m1, m2 = milestone(w, 1), milestone(w, 2)
-    runs = Runs(gated=[m1])
+    real = Real(w, gated=[m1])
 
-    answer = ran(live(w, runs, acting(runs, lambda: marked(w, "Milestone 2", "canceled"))), preflight(w))
+    answer = ran(live(w, real, acting(real, lambda: marked(w, "Milestone 2", "canceled"))), preflight(w))
 
-    assert (runs.log, answer["entries"], answer["order"], answer["changes"]) == (
-        [("run", m1), ("end", m1)], {m1: done(m1)}, [m1], [{"change": "dropped", "milestone_id": m2, "detail": ""}],
+    assert (real.log, statuses_of(answer), answer["order"], answer["changes"], recorded_runs(w)) == (
+        [("run", m1), ("end", m1)], {m1: "done"}, [m1], [{"change": "dropped", "milestone_id": m2, "detail": ""}],
+        [mint_run_id(m1, NOW)],
     )
 
 
@@ -601,11 +618,11 @@ def test_a_new_milestone_blocked_by_a_running_one_starts_after_it():
 def test_an_edge_removed_meanwhile_lets_the_milestone_start():
     w = a_board((1, ()), (2, (1,)))
     m1, m2 = milestone(w, 1), milestone(w, 2)
-    runs = Runs(gated=[m1])
+    real = Real(w, gated=[m1])
 
-    answer = ran(live(w, runs, acting(runs, lambda: edged(w, "unblock", "Milestone 2", "Milestone 1"))), preflight(w))
+    answer = ran(live(w, real, acting(real, lambda: edged(w, "unblock", "Milestone 2", "Milestone 1"))), preflight(w))
 
-    assert (runs.log, runs.calls[m2]["base_branch"], answer["changes"]) == (
+    assert (real.log, real.calls[m2]["base_branch"], answer["changes"]) == (
         [("run", m1), ("run", m2), ("end", m2), ("end", m1)], "main",
         [
             {"change": "edges", "milestone_id": m2, "detail": ""},
@@ -659,25 +676,28 @@ def test_every_milestone_shares_one_semaphore():
     )
 
 
-@pytest.mark.parametrize("report, resumed", [
-    pytest.param({"done": True}, False, id="ended_done"),
-    pytest.param({"escalated": True}, True, id="ended_escalated_then_landed_by_another_run"),
+@pytest.mark.parametrize("escalates, ended", [
+    pytest.param(False, lambda log, m1, m2: log.index(("end", m1)) < log.index(("run", m2)), id="ended_done"),
+    pytest.param(True, lambda log, m1, m2: ("end", m1) not in log, id="ended_escalated_then_landed_by_another_run"),
 ])
-def test_a_dependent_of_a_blocker_marked_merged_meanwhile_is_cut_from_the_base_branch(report, resumed):
+def test_a_dependent_of_a_blocker_marked_merged_meanwhile_is_cut_from_the_base_branch(escalates, ended):
     w = a_board((1, ()), (2, (1,)))
     m1, m2 = milestone(w, 1), milestone(w, 2)
-    runs = Runs(gated=[m1], reports={m1: report})
+    real = Real(w, gated=[m1])
 
     def merged() -> None:
-        marked(w, "Milestone 1", "merged")
-        if resumed:
+        if escalates:
+            second_subtask(w, 1)
             recorded(w, 1, "done")
+        marked(w, "Milestone 1", "merged")
 
-    answer = ran(live(w, runs, acting(runs, merged)), preflight(w))
+    answer = ran(live(w, real, acting(real, merged)), preflight(w))
 
-    assert (runs.log, answer["entries"][m2], runs.calls[m2]["base_branch"]) == (
-        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], done(m2), "main",
+    m2_base = {"change": "base", "milestone_id": m2, "detail": f"{integrate(w, 1)} -> main"}
+    assert (real.log[:2], ended(real.log, m1, m2), statuses_of(answer)[m2], real.calls[m2]["base_branch"]) == (
+        [("run", m1), ("end", m1)] if not escalates else [("run", m1), ("run", m2)], True, "done", "main",
     )
+    assert (m2_base in answer["changes"], comments(w, m2)[:1]) == (True, [(board_change_comment(m2_base), "unlit")])
 
 
 def test_a_dependent_whose_blocker_did_not_end_done_is_blocked_when_nothing_runs():
@@ -697,15 +717,16 @@ def test_a_dependent_whose_blocker_did_not_end_done_is_blocked_when_nothing_runs
 def test_an_edge_added_meanwhile_holds_the_dependent_back():
     w = a_board((1, ()), (2, ()), (3, (1,)))
     m2, m3 = milestone(w, 2), milestone(w, 3)
-    runs = Runs(gated=[milestone(w, 1)], reports={m2: {"escalated": True}})
+    real = Real(w, gated=[milestone(w, 1), m2])
 
     def edges() -> None:
+        second_subtask(w, 2)
         edged(w, "block", "Milestone 3", "Milestone 2")
         edged(w, "unblock", "Milestone 3", "Milestone 1")
 
-    answer = ran(live(w, runs, acting(runs, edges)), preflight(w))
+    answer = ran(live(w, real, acting(real, edges)), preflight(w))
 
-    assert (("run", m3) in runs.log, answer["entries"][m3]) == (False, blocked(m3, m2))
+    assert (("run", m3) in real.log, statuses_of(answer)[m2], answer["entries"][m3]) == (False, "escalated", blocked(m3, m2))
     assert {"change": "edges", "milestone_id": m3, "detail": m2} in answer["changes"]
 
 
@@ -774,15 +795,20 @@ def test_a_claim_by_the_milestones_own_run_at_dispatch_is_an_adoption(holder_of,
 def test_a_misshapen_new_milestone_is_set_aside_and_the_rest_runs():
     w = a_board((1, ()))
     m1 = milestone(w, 1)
-    runs = Runs(gated=[m1])
+    real = Real(w, gated=[m1])
     joined: dict[str, str] = {}
-    pause = acting(runs, lambda: joined.update(added(w, [*a_misshapen_milestone(2), *a_milestone(3)])))
+    pause = acting(real, lambda: joined.update(added(w, [*a_misshapen_milestone(2), *a_milestone(3)])))
 
-    answer = ran(live(w, runs, pause), preflight(w))
+    answer = ran(live(w, real, pause), preflight(w))
 
     m2, m3 = joined["Milestone 2"], joined["Milestone 3"]
-    assert (runs.log, answer["order"], answer["entries"][m2]) == (
+    change = {"change": "set_aside", "milestone_id": m2, "detail": shape_refused(joined, 2)}
+    assert (real.log, answer["order"], answer["entries"][m2], statuses_of(answer)[m3]) == (
         [("run", m1), ("run", m3), ("end", m3), ("end", m1)], [m1, m3, m2], blocked_for(m2, shape_refused(joined, 2)),
+        "done",
+    )
+    assert (comments(w, m2), recorded_runs(w)) == (
+        [(board_change_comment(change), "unlit")], sorted(mint_run_id(each, NOW) for each in (m1, m3)),
     )
 
 
@@ -862,14 +888,14 @@ def test_a_comment_the_board_refuses_is_dropped_and_the_change_kept():
 def test_a_pick_writes_its_comments_before_it_starts_a_milestone():
     w = a_board((1, ()))
     m1 = milestone(w, 1)
-    runs = Runs(gated=[m1])
+    real = Real(w, gated=[m1])
     joined: dict[str, str] = {}
-    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2))))
+    pause = acting(real, lambda: joined.update(added(w, a_milestone(2))))
 
-    ran(live(w, runs, pause, board=Commenting(runs.log)), preflight(w))
+    ran(live(w, real, pause), preflight(w))
 
     m2 = joined["Milestone 2"]
-    assert runs.log.index(("comment", m2)) < runs.log.index(("run", m2))
+    assert real.posted[m2] == [(board_change_comment({"change": "joined", "detail": ""}), "unlit")]
 
 
 def test_a_set_aside_milestone_canceled_meanwhile_gets_no_entry():
@@ -993,10 +1019,10 @@ def a_held_board(hold: Hold, *milestones: tuple[int, tuple[int, ...]]) -> Wired:
     return w
 
 
-def holding(hold: Hold, *actions: Callable[[], object]) -> Pause:
+def holding(hold: Hold, *actions: Callable[[], object] | None) -> Pause:
     """A pause whose `n`th call, for each of `actions`, waits on a worker thread until a milestone run is inside its
-    held launch (at most `HANG_GUARD` seconds), runs `actions[n]` and returns; every later call sets `hold.release` and
-    never ends on its own."""
+    held launch (at most `HANG_GUARD` seconds), then runs `actions[n]` and returns, or, for a `None`, never ends on its
+    own; every later call sets `hold.release` and never ends on its own."""
     calls: list[float] = []
 
     async def pause(seconds: float) -> None:
@@ -1007,7 +1033,11 @@ def holding(hold: Hold, *actions: Callable[[], object]) -> Pause:
             await endless(seconds)
             return
         await asyncio.to_thread(hold.inside.wait, HANG_GUARD)
-        actions[n]()
+        action = actions[n]
+        if action is None:
+            await endless(seconds)
+            return
+        action()
 
     return pause
 
@@ -1051,6 +1081,11 @@ def worktrees(w: Wired, card_id: str, prefix: str) -> list[str]:
         str(WORKTREES / f"{prefix}-integrate"),
         *(str(WORKTREES / prefix / f"task-{subtask.title.lower().replace(' ', '-')}-{subtask.id[:8]}") for subtask in subtasks),
     ]
+
+
+def recorded_runs(w: Wired) -> list[str]:
+    """Each run `w`'s store holds an event of, sorted."""
+    return sorted({run_id for run_id, _kind in events(w)})
 
 
 def statuses_of(answer: dict[str, Any]) -> dict[str, str]:
