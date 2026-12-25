@@ -21,7 +21,7 @@ from tests.modules.workflow.application.task_walk import (
     tasking,
     walk,
 )
-from tests.modules.workflow.application.wired import REPO, Wired, running, walk_service
+from tests.modules.workflow.application.wired import REPO, WT, Wired, running, walk_service
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.contract import AgentSettings, SubtaskSummary, WalkSubtask
 from unlit.modules.workflow.domain.errors import CheckpointMismatch, EngineError
@@ -96,3 +96,32 @@ def test_a_phase_limit_is_the_turns_launcher_timeout(agents, phase, seconds):
     summary = walked(w, agents=agents, task_edits=IMPLEMENT_90, stop=stop)
 
     assert (summary.status, launcher_timeout(w, phase)) == ("stopped", seconds)
+
+
+NOTE = "notes/e2.md"
+NOTE_CARD = CARD.model_copy(update={"description": f"The findings go to a note.\nOutput: note {NOTE}"})
+
+
+def a_fresh_walk(card: Any) -> tuple[Wired, dict[str, Any]]:
+    return tasking(), {"card": card}
+
+
+def a_walk_resumed_after_a_crash(card: Any) -> tuple[Wired, dict[str, Any]]:
+    w = tasking(plays={"plan": [Acts(crash), Passes()]})
+    headed(w)
+    with pytest.raises(Crash):
+        walk(w, card=card)
+    return w, {"card": card, "resume_from": saved(w)}
+
+
+@pytest.mark.parametrize("arrange, card, note", [
+    pytest.param(a_fresh_walk, NOTE_CARD, {"path": str(WT / NOTE)}, id="a note card's walk names its note"),
+    pytest.param(a_fresh_walk, CARD, None, id="a plain card's walk names no note"),
+    pytest.param(a_walk_resumed_after_a_crash, NOTE_CARD, {"path": str(WT / NOTE)}, id="a resumed walk names the note too"),
+])
+def test_the_summary_names_the_declared_note(arrange, card, note):
+    w, changes = arrange(card)
+
+    summary = walked(w, **changes)
+
+    assert summary.results.get("note") == note
