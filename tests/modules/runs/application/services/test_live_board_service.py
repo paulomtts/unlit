@@ -1,0 +1,962 @@
+import asyncio
+import contextlib
+import os
+import threading
+from collections.abc import Callable, Collection, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from tests.fakes.edges import HERE, NOW, REPO
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, git, marked, wired
+from tests.modules.runs.builders import a_board_prefix, a_milestone_run
+from tests.modules.runs.graph_works import Killed
+from unlit.modules.runs.application.logic.board_change_comment import board_change_comment
+from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.application.logic.run_id import mint_run_id
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
+from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService, Pause
+from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.errors import BoardError, ClaimedError
+from unlit.modules.runs.domain.models import Run, RunConfig
+from unlit.modules.runs.domain.preflight import BoardPreflight, BoardReread
+from unlit.modules.runs.domain.published import CardNode
+
+HANG_GUARD = 30.0
+"""Seconds after which a test that hangs fails; a guard only, never asserted on."""
+
+YIELDS = 100_000
+"""How often a scripted pause yields to the event loop, at most, while it waits for a milestone run to start."""
+
+GIVEN: dict[str, Any] = {"commands": ["true"]}
+"""The run keyword arguments every test hands to `run`."""
+
+LOCKED = "board locked"
+"""The message of a `BoardError` a test's board raises."""
+
+OTHER_RUN = "20260101T000000Z-0000beef"
+"""A run with no row in the store, holding a claim no milestone of the board owns."""
+
+Log = list[tuple[str, str]]
+
+
+def a_milestone(n: int, blocked_by: Sequence[int] = ()) -> list[CardSeed]:
+    """`Milestone <n>`, blocked by `Milestone <each>` of `blocked_by`, with `Story <n>` and its one subtask."""
+    return [
+        CardSeed(f"Milestone {n}", blocked_by=[f"Milestone {each}" for each in blocked_by]),
+        CardSeed(f"Story {n}", parent=f"Milestone {n}"),
+        CardSeed(f"Story {n} subtask 1", parent=f"Story {n}"),
+    ]
+
+
+def a_board(*milestones: tuple[int, tuple[int, ...]]) -> Wired:
+    """The program over `REPO` with `milestones` on its board, every card with its own short id; `REPO` is located."""
+    w = wired(cards=[seed for n, blocked_by in milestones for seed in a_milestone(n, blocked_by)], uuids=SPREAD_UUIDS, initialized=True)
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+def milestone(w: Wired, n: int) -> str:
+    return w.ids[f"Milestone {n}"]
+
+
+def preflight(w: Wired, max_concurrent: int = 1) -> BoardPreflight:
+    """The real launch plan of `w`'s board, with `max_concurrent` slots."""
+    return w.board_preflights().preflight(
+        root=REPO, base_branch="main", branch_prefix_of=a_board_prefix, max_concurrent=max_concurrent,
+    )
+
+
+def integrate(w: Wired, n: int) -> str:
+    """The integrate branch of `Milestone <n>` under `a_board_prefix`."""
+    return f"p{milestone(w, n)[:8]}-integrate"
+
+
+def edged(w: Wired, verb: str, title: str, blocker: str) -> None:
+    """Add (`verb` `"block"`) or remove (`"unblock"`) the edge from the card `title` to the card `blocker` of `w`'s
+    board through the program's own command; a non-zero exit fails the test with the command's output."""
+    with contextlib.chdir(w.repository):
+        result = CliRunner().invoke(w.app.cli, [verb, w.ids[title], "--by", w.ids[blocker]], obj=w.app)
+    assert result.exit_code == 0, result.output
+
+
+def set_status(w: Wired, card_id: str, status: str) -> None:
+    """Set the status of the card `card_id` of `w`'s board through the program's own `update`; a non-zero exit fails
+    the test with the command's output."""
+    with contextlib.chdir(w.repository):
+        result = CliRunner().invoke(w.app.cli, ["update", card_id, "--status", status], obj=w.app)
+    assert result.exit_code == 0, result.output
+
+
+def a_misshapen_milestone(n: int) -> list[CardSeed]:
+    """`a_milestone(n)` with `Story <n> deep card` under its one subtask, a shape a re-read sets aside."""
+    return [*a_milestone(n), CardSeed(f"Story {n} deep card", parent=f"Story {n} subtask 1")]
+
+
+def shape_refused(ids: Mapping[str, str], n: int) -> str:
+    """The `set_aside` text of `Milestone <n>` of `a_misshapen_milestone(n)`, each card's id read from `ids`."""
+    return (
+        f'CardShapeError: card shape: milestone "Milestone {n}" ({ids[f"Milestone {n}"]}) has 1 problem(s) — '
+        f'card "Story {n} deep card" ({ids[f"Story {n} deep card"]}) sits under subtask "Story {n} subtask 1" '
+        f'({ids[f"Story {n} subtask 1"]}) — a run drives the subtasks of a story, in the one order their blocked_by '
+        "edges give; fix the board and run again"
+    )
+
+
+def held(w: Wired, run_id: str, *claims: str) -> None:
+    """`run_id`, with no run row, holds `claims` under a live lease of this process, handed off."""
+    records = w.app.ports.runs.records
+    with records.hold(run_id, claims) as token:
+        records.hand_off(token)
+
+
+def comments(w: Wired, card_id: str) -> list[tuple[str, str]]:
+    """Each comment on the card `card_id` of `w`'s board as `(body, author)`, oldest first."""
+    board = w.app.ports.runs.board
+    return [(comment.body, comment.author) for comment in board.comment_list(card_id, repo_dir=w.repository)]
+
+
+def blocked_for(card_id: str, reason: str) -> dict[str, Any]:
+    """The entry of a milestone not started when the loop ended, for `reason`."""
+    return {"milestone_id": card_id, "status": "blocked", "reason": reason}
+
+
+class Commenting:
+    """A board whose `comment_add` notes `("comment", card_id)` in `log` and writes nothing."""
+
+    def __init__(self, log: Log) -> None:
+        self.log = log
+
+    def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
+        self.log.append(("comment", card_id))
+        return ""
+
+
+class Refused:
+    """A board whose `comment_add` notes the card id in `asked` and raises `BoardError(LOCKED)`."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
+        self.asked.append(card_id)
+        raise BoardError(LOCKED)
+
+
+def recorded(w: Wired, n: int, status: str) -> None:
+    """Record in `w`'s store one run of `Milestone <n>` itself, started at `NOW`, as it reads `status`."""
+    card = milestone(w, n)
+    run = a_milestone_run(mint_run_id(card, NOW), card, status).model_copy(update={"repo_dir": REPO})
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+
+
+def a_run(run_id: str, card_id: str, status: str, story: str | None = None) -> Run:
+    """The run `run_id` of the milestone `card_id` in `REPO`, of its story `story` when one is given, as it reads
+    `status`."""
+    return a_milestone_run(run_id, card_id, status).model_copy(update={"repo_dir": REPO, "config": RunConfig(story_id=story)})
+
+
+def written(w: Wired, run: Run) -> None:
+    """`run` recorded in `w`'s store under a lease of its own, taken for the write and released after it."""
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+
+
+def adopted_done(card_id: str) -> dict[str, Any]:
+    """The entry of a milestone whose adopted run ended `done` with its card `done`."""
+    return {"milestone_id": card_id, "status": "done", "adopted": True}
+
+
+class OwnRun:
+    """The own milestone run of the card `title` of `w`'s board, live in another process.
+
+    `went_live` adds `seeds` to the board, noting each title's id in `ids`, and has that run hold `card:<its id>` under
+    a live lease of this process, handed off, its row recorded `started`. `ended` notes `log` as it is in `seen`, sets
+    the card's status to `card` when one is given, records the run as `status` under that very lease and releases it,
+    then ends every `waits` pause."""
+
+    def __init__(
+        self, w: Wired, title: str, seeds: Sequence[CardSeed] = (), status: str = "done", card: str | None = "done",
+        log: Log | None = None,
+    ) -> None:
+        self._w, self._title, self._seeds, self._status, self._card = w, title, seeds, status, card
+        self._log = log if log is not None else []
+        self._token = ""
+        self._over = asyncio.Event()
+        self.ids: dict[str, str] = dict(w.ids)
+        self.seen: Log = []
+
+    @property
+    def card_id(self) -> str:
+        return self.ids[self._title]
+
+    @property
+    def run_id(self) -> str:
+        return mint_run_id(self.card_id, NOW)
+
+    def went_live(self) -> None:
+        self.ids.update(added(self._w, self._seeds))
+        records = self._w.app.ports.runs.records
+        with records.hold(self.run_id, [card_claim(self.card_id)]) as token:
+            records.record_run(a_run(self.run_id, self.card_id, "started"))
+            records.hand_off(token)
+        self._token = token
+
+    def ended(self) -> None:
+        self.seen = list(self._log)
+        if self._card is not None:
+            set_status(self._w, self.card_id, self._card)
+        records = self._w.app.ports.runs.records
+        with records.adopt(self.run_id, self._token):
+            records.record_run(a_run(self.run_id, self.card_id, self._status))
+        self._over.set()
+
+    async def waits(self, _seconds: float) -> None:
+        await self._over.wait()
+
+
+class Reads:
+    """`w`'s real `MilestoneStatuses`, noting in `asked` each milestone id whose card status is read; with `failing`,
+    every `latest_run_status` and every `runs_milestone` raises `OSError` instead of reading."""
+
+    def __init__(self, w: Wired, failing: bool = False) -> None:
+        self._real = w.app.ports.runs.statuses
+        self._failing = failing
+        self.asked: list[str] = []
+
+    def card_status(self, milestone_id: str, root: Path) -> str:
+        self.asked.append(milestone_id)
+        return self._real.card_status(milestone_id, root)
+
+    def latest_run_status(self, milestone_id: str, root: Path) -> str | None:
+        if self._failing:
+            raise OSError("records unreadable")
+        return self._real.latest_run_status(milestone_id, root)
+
+    def run_is_live(self, run_id: str, root: Path) -> bool:
+        return self._real.run_is_live(run_id, root)
+
+    def run_status(self, run_id: str, root: Path) -> str | None:
+        return self._real.run_status(run_id, root)
+
+    def runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
+        if self._failing:
+            raise OSError("records unreadable")
+        return self._real.runs_milestone(run_id, milestone_id, root)
+
+
+class Runs:
+    """The milestone-run edge. Each call notes `("run", id)` in `log` and its keyword arguments in `calls[id]`, awaits
+    the id's gate when the id is one of `gated`, then raises the id's exception of `raises`, or notes `("end", id)` and
+    answers the id's report of `reports` (`{"done": True}` by default). A call cancelled at its gate notes
+    `("cancelled", id)` and re-raises."""
+
+    def __init__(
+        self,
+        gated: Sequence[str] = (),
+        reports: Mapping[str, dict[str, Any]] | None = None,
+        raises: Mapping[str, BaseException] | None = None,
+    ) -> None:
+        self.log: Log = []
+        self.calls: dict[str, dict[str, Any]] = {}
+        self.gates = {card_id: asyncio.Event() for card_id in gated}
+        self.reports = dict(reports or {})
+        self.raises = dict(raises or {})
+
+    async def __call__(self, card_id: str, **given: Any) -> dict[str, Any]:
+        self.log.append(("run", card_id))
+        self.calls[card_id] = given
+        if card_id in self.gates:
+            try:
+                await self.gates[card_id].wait()
+            except asyncio.CancelledError:
+                self.log.append(("cancelled", card_id))
+                raise
+        if card_id in self.raises:
+            raise self.raises[card_id]
+        self.log.append(("end", card_id))
+        return self.reports.get(card_id, {"done": True})
+
+
+def acting(runs: Runs, *actions: Callable[[], object]) -> Pause:
+    """A pause whose `n`th call, for each of `actions`, yields to the loop until every gated id of `runs` has started
+    (at most `YIELDS` times), runs `actions[n]` and returns; every later call opens every gate of `runs` and never ends
+    on its own."""
+    calls: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        calls.append(seconds)
+        n = len(calls) - 1
+        if n >= len(actions):
+            for gate in runs.gates.values():
+                gate.set()
+            await endless(seconds)
+            return
+        for _ in range(YIELDS):
+            if all(("run", card_id) in runs.log for card_id in runs.gates):
+                break
+            await asyncio.sleep(0)
+        actions[n]()
+
+    return pause
+
+
+def live(
+    w: Wired, runs: Runs, pause: Pause, preflights: BoardPreflightService | None = None,
+    statuses: MilestoneStatuses | None = None, board: RunsBoard | None = None, waits: Pause | None = None,
+) -> LiveBoardService:
+    """A `LiveBoardService` over `preflights` (`w.board_preflights()` when `None`), commenting through `board` (`w`'s
+    real board when `None`) and pausing with `pause`, and a `BoardMilestoneService` running each milestone through
+    `runs`, reading through `statuses` (`w`'s real ones when `None`) and pausing with `waits` (`pause` when `None`)."""
+    reads = preflights if preflights is not None else w.board_preflights()
+    milestones = BoardMilestoneService(
+        runs, statuses if statuses is not None else w.app.ports.runs.statuses, waits if waits is not None else pause,
+    )
+    return LiveBoardService(reads, milestones, board if board is not None else w.app.ports.runs.board, pause)
+
+
+def ran(service: LiveBoardService, pre: BoardPreflight) -> dict[str, Any]:
+    """The answer of `service.run(pre, GIVEN, branch_prefix_of=a_board_prefix)` on a new event loop."""
+
+    async def guarded() -> dict[str, Any]:
+        return await asyncio.wait_for(service.run(pre, GIVEN, branch_prefix_of=a_board_prefix), HANG_GUARD)
+
+    return asyncio.run(guarded())
+
+
+def done(card_id: str) -> dict[str, Any]:
+    """The entry `dispatch` gives a milestone whose run answered `{"done": True}`."""
+    return {"milestone_id": card_id, "status": "done", "done": True}
+
+
+class Noting(BoardPreflightService):
+    """The real `BoardPreflightService` of `w`, whose `reread` notes its thread in `threads` and `("reread", "")` in
+    `log`, then answers what the real `reread` answers."""
+
+    def __init__(self, w: Wired, log: Log) -> None:
+        ports = w.app.ports.runs
+        super().__init__(ports.records, ports.board, ports.steps, w.fakes.clock)
+        self.log = log
+        self.threads: list[int] = []
+
+    def reread(
+        self, pre: BoardPreflight, *, branch_prefix_of: Callable[[CardNode], str], started: Collection[str],
+    ) -> BoardReread:
+        self.threads.append(threading.get_ident())
+        self.log.append(("reread", ""))
+        return super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
+
+
+FROZEN = "board unreadable"
+"""The message of the `BoardError` a `Refusing` re-read raises when no refusals are given."""
+
+
+class Refusing(Noting):
+    """`Noting`, whose `reread` at a pick (counted from 0) that is a key of `refusals` (every pick when `None`) notes
+    its thread and `("reread", "")`, then raises `BoardError` with that key's message (`FROZEN` when `None`) instead of
+    reading."""
+
+    def __init__(self, w: Wired, log: Log, refusals: Mapping[int, str] | None = None) -> None:
+        super().__init__(w, log)
+        self._refusals = refusals
+
+    def reread(
+        self, pre: BoardPreflight, *, branch_prefix_of: Callable[[CardNode], str], started: Collection[str],
+    ) -> BoardReread:
+        pick = len(self.threads)
+        if self._refusals is None or pick in self._refusals:
+            self.threads.append(threading.get_ident())
+            self.log.append(("reread", ""))
+            raise BoardError(FROZEN if self._refusals is None else self._refusals[pick])
+        return super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
+
+
+def frozen(card_id: str) -> dict[str, Any]:
+    """The entry of a milestone not started when the loop ended on a board whose re-read raised `BoardError(FROZEN)`."""
+    return blocked_for(card_id, f"BoardError: {FROZEN}")
+
+
+def nothing() -> None:
+    """A pause action that changes nothing."""
+
+
+@pytest.mark.parametrize("blocked_by, expected_log", [
+    pytest.param((), lambda m1, m2: [("run", m1), ("run", m2), ("end", m2), ("end", m1)], id="independent"),
+    pytest.param(
+        (1,), lambda m1, m2: [("run", m1), ("end", m1), ("run", m2), ("end", m2)], id="blocked_by_the_running_one",
+    ),
+])
+def test_a_milestone_added_while_another_runs_joins_and_runs(blocked_by, expected_log):
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2, blocked_by))))
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    assert (answer["order"], answer["entries"], answer["changes"], runs.log) == (
+        [m1, m2], {m1: done(m1), m2: done(m2)}, [{"change": "joined", "milestone_id": m2, "detail": ""}],
+        expected_log(m1, m2),
+    )
+
+
+def test_a_not_started_milestone_canceled_meanwhile_is_never_run():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1])
+
+    answer = ran(live(w, runs, acting(runs, lambda: marked(w, "Milestone 2", "canceled"))), preflight(w))
+
+    assert (runs.log, answer["entries"], answer["order"], answer["changes"]) == (
+        [("run", m1), ("end", m1)], {m1: done(m1)}, [m1], [{"change": "dropped", "milestone_id": m2, "detail": ""}],
+    )
+
+
+def test_a_started_milestone_canceled_on_the_board_keeps_its_entry():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+
+    answer = ran(live(w, runs, acting(runs, lambda: marked(w, "Milestone 1", "canceled"))), preflight(w))
+
+    assert (runs.log, answer["order"], answer["entries"], answer["changes"], answer["plan"].milestones) == (
+        [("run", m1), ("end", m1)], [m1], {m1: done(m1)}, [], [],
+    )
+
+
+def test_a_blocker_set_aside_by_the_reread_holds_its_dependent():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    seeds = [*a_milestone(2), CardSeed("Story 2 deep card", parent="Story 2 subtask 1"), *a_milestone(3, (2,))]
+
+    answer = ran(live(w, runs, acting(runs, lambda: joined.update(added(w, seeds)))), preflight(w))
+
+    m2, m3 = joined["Milestone 2"], joined["Milestone 3"]
+    assert (runs.log, answer["order"], answer["entries"]) == (
+        [("run", m1), ("end", m1)], [m1, m3, m2],
+        {
+            m1: done(m1), m3: {"milestone_id": m3, "status": "blocked", "blocked_by": [m2]},
+            m2: blocked_for(m2, shape_refused(joined, 2)),
+        },
+    )
+
+
+def test_a_running_blocker_closed_on_the_board_holds_its_dependent_until_its_run_ends_done():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1])
+
+    answer = ran(live(w, runs, acting(runs, lambda: marked(w, "Milestone 1", "done"))), preflight(w))
+
+    assert (runs.log, answer["order"], answer["entries"]) == (
+        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], [m1, m2], {m1: done(m1), m2: done(m2)},
+    )
+
+
+@pytest.mark.parametrize("milestones, reports, expected", [
+    pytest.param(
+        ((1, ()), (2, (1,))), {1: {"escalated": True}},
+        lambda m: (
+            {
+                m(1): {"milestone_id": m(1), "status": "escalated", "escalated": True},
+                m(2): {"milestone_id": m(2), "status": "blocked", "blocked_by": [m(1)]},
+            },
+            [m(1), m(2)],
+        ),
+        id="blocker_not_done",
+    ),
+    pytest.param((), {}, lambda m: ({}, []), id="empty_board"),
+])
+def test_with_nothing_running_and_nothing_to_start_the_loop_ends_blocked(milestones, reports, expected):
+    w = a_board(*milestones)
+    runs = Runs(reports={milestone(w, n): report for n, report in reports.items()})
+
+    answer = ran(live(w, runs, endless), preflight(w))
+
+    assert (answer["entries"], answer["order"], answer["changes"]) == (
+        *expected(lambda n: milestone(w, n)), [],
+    )
+
+
+def test_the_reread_runs_off_the_loop_while_a_milestone_runs():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    noting = Noting(w, runs.log)
+
+    ran(live(w, runs, acting(runs, nothing), noting), preflight(w))
+
+    loop = threading.get_ident()
+    during = runs.log[runs.log.index(("run", m1)):runs.log.index(("end", m1))]
+    assert (loop in noting.threads, len(noting.threads), ("reread", "") in during) == (False, 3, True)
+
+
+def test_a_started_milestone_is_dispatched_once():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    noting = Noting(w, runs.log)
+
+    answer = ran(live(w, runs, acting(runs, nothing, nothing, nothing), noting), preflight(w))
+
+    assert (runs.log.count(("run", m1)), len(noting.threads), answer["order"], answer["entries"]) == (
+        1, 3 + 1 + 1, [m1], {m1: done(m1)},
+    )
+
+
+def test_two_runs_ending_in_one_wake_are_both_recorded_before_the_next_pick():
+    w = a_board((1, ()), (2, ()), (3, (2,)))
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    runs = Runs(gated=[m1, m2])
+    noting = Noting(w, runs.log)
+
+    answer = ran(live(w, runs, acting(runs), noting), preflight(w))
+
+    assert (runs.log, answer["order"], answer["entries"]) == (
+        [
+            ("reread", ""), ("run", m1), ("run", m2), ("end", m1), ("end", m2),
+            ("reread", ""), ("run", m3), ("end", m3), ("reread", ""),
+        ],
+        [m1, m2, m3], {m1: done(m1), m2: done(m2), m3: done(m3)},
+    )
+
+
+def test_a_pause_left_pending_when_a_run_ends_is_cancelled_before_the_next_pick():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs()
+    noting = Noting(w, runs.log)
+
+    async def pause(seconds: float) -> None:
+        runs.log.append(("pause", "start"))
+        try:
+            await endless(seconds)
+        except asyncio.CancelledError:
+            runs.log.append(("pause", "cancelled"))
+            raise
+
+    answer = ran(live(w, runs, pause, noting), preflight(w))
+
+    assert (runs.log, answer["order"]) == (
+        [("reread", ""), ("run", m1), ("end", m1), ("pause", "start"), ("pause", "cancelled"), ("reread", "")], [m1],
+    )
+
+
+def test_a_base_exception_ends_the_loop_and_propagates():
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    killed = Killed()
+    runs = Runs(gated=[m2], raises={m1: killed})
+    service, pre = live(w, runs, endless), preflight(w)
+
+    async def guarded() -> tuple[BaseException, Log]:
+        with pytest.raises(Killed) as caught:
+            await asyncio.wait_for(service.run(pre, GIVEN, branch_prefix_of=a_board_prefix), HANG_GUARD)
+        return caught.value, list(runs.log)
+
+    raised, log = asyncio.run(guarded())
+
+    assert (raised is killed, log) == (True, [("run", m1), ("run", m2), ("cancelled", m2)])
+
+
+def blocked(card_id: str, *blockers: str) -> dict[str, Any]:
+    """The entry of a milestone not started when the loop ended, waiting on `blockers`."""
+    return {"milestone_id": card_id, "status": "blocked", "blocked_by": list(blockers)}
+
+
+def test_a_new_milestone_blocked_by_a_running_one_starts_after_it():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2, (1,)))))
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    given = runs.calls[m2]
+    assert (runs.log, answer["entries"], answer["changes"], given["base_branch"], given["branch_prefix"]) == (
+        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], {m1: done(m1), m2: done(m2)},
+        [{"change": "joined", "milestone_id": m2, "detail": ""}], integrate(w, 1), f"p{m2[:8]}",
+    )
+
+
+def test_an_edge_removed_meanwhile_lets_the_milestone_start():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1])
+
+    answer = ran(live(w, runs, acting(runs, lambda: edged(w, "unblock", "Milestone 2", "Milestone 1"))), preflight(w))
+
+    assert (runs.log, runs.calls[m2]["base_branch"], answer["changes"]) == (
+        [("run", m1), ("run", m2), ("end", m2), ("end", m1)], "main",
+        [
+            {"change": "edges", "milestone_id": m2, "detail": ""},
+            {"change": "base", "milestone_id": m2, "detail": f"{integrate(w, 1)} -> main"},
+        ],
+    )
+
+
+@pytest.mark.parametrize("branched, expected_base", [
+    pytest.param(True, lambda w: integrate(w, 1), id="integrate_branch_exists"),
+    pytest.param(False, lambda w: "main", id="no_integrate_branch"),
+])
+def test_a_dependent_of_a_done_blocker_not_merged_stacks_on_its_integrate_branch(branched, expected_base):
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1])
+
+    def closed() -> None:
+        marked(w, "Milestone 1", "done")
+        if branched:
+            git(REPO, "branch", integrate(w, 1), "main")
+
+    answer = ran(live(w, runs, acting(runs, closed)), preflight(w))
+
+    assert (runs.log, answer["entries"], runs.calls[m2]["base_branch"]) == (
+        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], {m1: done(m1), m2: done(m2)}, expected_base(w),
+    )
+
+
+def test_every_milestone_shares_one_semaphore():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2))))
+
+    ran(live(w, runs, pause), preflight(w, max_concurrent=2))
+
+    slots = runs.calls[m1]["slots"]
+    after_run = slots.locked()
+
+    async def acquired() -> list[bool]:
+        held = []
+        for _ in range(2):
+            await slots.acquire()
+            held.append(slots.locked())
+        return held
+
+    assert (slots is runs.calls[joined["Milestone 2"]]["slots"], after_run, asyncio.run(acquired())) == (
+        True, False, [False, True],
+    )
+
+
+@pytest.mark.parametrize("report, resumed", [
+    pytest.param({"done": True}, False, id="ended_done"),
+    pytest.param({"escalated": True}, True, id="ended_escalated_then_landed_by_another_run"),
+])
+def test_a_dependent_of_a_blocker_marked_merged_meanwhile_is_cut_from_the_base_branch(report, resumed):
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1], reports={m1: report})
+
+    def merged() -> None:
+        marked(w, "Milestone 1", "merged")
+        if resumed:
+            recorded(w, 1, "done")
+
+    answer = ran(live(w, runs, acting(runs, merged)), preflight(w))
+
+    assert (runs.log, answer["entries"][m2], runs.calls[m2]["base_branch"]) == (
+        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], done(m2), "main",
+    )
+
+
+@pytest.mark.parametrize("gated, actions", [
+    pytest.param(False, lambda w: (), id="card_still_open"),
+    pytest.param(
+        True, lambda w: (lambda: (marked(w, "Milestone 1", "merged"), recorded(w, 1, "escalated")),),
+        id="marked_merged_but_newest_run_not_done",
+    ),
+])
+def test_a_dependent_whose_blocker_did_not_end_done_is_blocked_when_nothing_runs(gated, actions):
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1] if gated else [], reports={m1: {"escalated": True}})
+
+    answer = ran(live(w, runs, acting(runs, *actions(w))), preflight(w))
+
+    assert (("run", m2) in runs.log, answer["order"], answer["entries"][m2]) == (False, [m1, m2], blocked(m2, m1))
+
+
+def test_an_edge_added_meanwhile_holds_the_dependent_back():
+    w = a_board((1, ()), (2, ()), (3, (1,)))
+    m2, m3 = milestone(w, 2), milestone(w, 3)
+    runs = Runs(gated=[milestone(w, 1)], reports={m2: {"escalated": True}})
+
+    def edges() -> None:
+        edged(w, "block", "Milestone 3", "Milestone 2")
+        edged(w, "unblock", "Milestone 3", "Milestone 1")
+
+    answer = ran(live(w, runs, acting(runs, edges)), preflight(w))
+
+    assert (("run", m3) in runs.log, answer["entries"][m3]) == (False, blocked(m3, m2))
+    assert {"change": "edges", "milestone_id": m3, "detail": m2} in answer["changes"]
+
+
+def test_two_dependents_of_one_escalated_blocker_out_of_the_plan_ask_its_landing_once():
+    w = a_board((1, ()), (2, (1,)), (3, (1,)))
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    runs = Runs(gated=[m1], reports={m1: {"escalated": True}})
+    reads = Reads(w)
+
+    def merged() -> None:
+        marked(w, "Milestone 1", "merged")
+        recorded(w, 1, "escalated")
+
+    answer = ran(live(w, runs, acting(runs, merged), statuses=reads), preflight(w))
+
+    assert (reads.asked, answer["order"], answer["entries"][m2], answer["entries"][m3]) == (
+        [m1], [m1, m2, m3], blocked(m2, m1), blocked(m3, m1),
+    )
+
+
+@pytest.mark.parametrize("closing, failing, expected_asked", [
+    pytest.param(("merged", "todo"), False, lambda m1: [], id="blocker_set_back_open_is_not_asked"),
+    pytest.param(("merged",), True, lambda m1: [m1], id="landing_read_raises"),
+])
+def test_a_blocker_that_did_not_end_done_keeps_its_dependent_blocked(closing, failing, expected_asked):
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1], reports={m1: {"escalated": True}})
+    reads = Reads(w, failing=failing)
+
+    def closed() -> None:
+        recorded(w, 1, "done")
+        for status in closing:
+            marked(w, "Milestone 1", status)
+
+    answer = ran(live(w, runs, acting(runs, closed), statuses=reads), preflight(w))
+
+    assert (reads.asked, ("run", m2) in runs.log, answer["entries"][m2]) == (
+        expected_asked(m1), False, blocked(m2, m1),
+    )
+
+
+@pytest.mark.parametrize("holder_of, story, failing, adopted", [
+    pytest.param(1, None, False, True, id="own_milestone_run"),
+    pytest.param(1, "Story 1", False, False, id="a_story_run_of_the_milestone"),
+    pytest.param(2, None, False, False, id="another_milestones_run"),
+    pytest.param(1, None, True, False, id="ownership_read_raises"),
+])
+def test_a_claim_by_the_milestones_own_run_at_dispatch_is_an_adoption(holder_of, story, failing, adopted):
+    w = a_board((1, ()), (2, ()))
+    m1, holder = milestone(w, 1), milestone(w, holder_of)
+    run_id = mint_run_id(holder, NOW)
+    claimed = ClaimedError(ClaimHolder(key=card_claim(m1), run_id=run_id, pid=os.getpid(), host=HERE, heartbeat_at=NOW), NOW)
+    runs = Runs(gated=[m1], raises={m1: claimed})
+
+    def ended() -> None:
+        marked(w, "Milestone 1", "done")
+        written(w, a_run(run_id, holder, "done", story and w.ids[story]))
+
+    answer = ran(live(w, runs, acting(runs, ended), statuses=Reads(w, failing=failing)), preflight(w))
+
+    expected = adopted_done(m1) if adopted else {"milestone_id": m1, "status": "escalated", "error": f"ClaimedError: {claimed}"}
+    assert (runs.log.count(("run", m1)), answer["entries"][m1]) == (1, expected)
+
+
+def test_a_misshapen_new_milestone_is_set_aside_and_the_rest_runs():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, [*a_misshapen_milestone(2), *a_milestone(3)])))
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    m2, m3 = joined["Milestone 2"], joined["Milestone 3"]
+    assert (runs.log, answer["order"], answer["entries"][m2]) == (
+        [("run", m1), ("run", m3), ("end", m3), ("end", m1)], [m1, m3, m2], blocked_for(m2, shape_refused(joined, 2)),
+    )
+
+
+def test_a_set_aside_is_recorded_once_and_commented_on_its_card():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_misshapen_milestone(2))), nothing, nothing)
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    change = {"change": "set_aside", "milestone_id": m2, "detail": shape_refused(joined, 2)}
+    assert (answer["changes"], comments(w, m2)) == ([change], [(board_change_comment(change), "unlit")])
+
+
+def test_a_milestone_repaired_meanwhile_joins_at_the_next_pick():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(
+        runs, lambda: joined.update(added(w, a_misshapen_milestone(2))),
+        lambda: set_status(w, joined["Story 2 deep card"], "canceled"),
+    )
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    changes = [
+        {"change": "set_aside", "milestone_id": m2, "detail": shape_refused(joined, 2)},
+        {"change": "joined", "milestone_id": m2, "detail": ""},
+    ]
+    assert (answer["changes"], comments(w, m2), answer["entries"][m2]) == (
+        changes, [(board_change_comment(change), "unlit") for change in changes], done(m2),
+    )
+
+
+def test_a_foreign_claim_at_a_reread_sets_one_milestone_aside():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+
+    def claimed() -> None:
+        joined.update(added(w, [*a_milestone(2), *a_milestone(3)]))
+        held(w, OTHER_RUN, card_claim(joined["Story 2"]))
+
+    answer = ran(live(w, runs, acting(runs, claimed, nothing)), preflight(w))
+
+    m2, m3 = joined["Milestone 2"], joined["Milestone 3"]
+    holder = ClaimHolder(key=card_claim(joined["Story 2"]), run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW)
+    reason = f"ClaimedError: {ClaimedError(holder, NOW)}"
+    assert (runs.log, answer["order"], answer["entries"][m2], answer["changes"]) == (
+        [("run", m1), ("run", m3), ("end", m3), ("end", m1)], [m1, m3, m2], blocked_for(m2, reason),
+        [{"change": "joined", "milestone_id": m3, "detail": ""}, {"change": "set_aside", "milestone_id": m2, "detail": reason}],
+    )
+
+
+def test_a_comment_the_board_refuses_is_dropped_and_the_change_kept():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    refused = Refused()
+    pause = acting(runs, lambda: joined.update(added(w, [*a_misshapen_milestone(2), *a_milestone(3)])))
+
+    answer = ran(live(w, runs, pause, board=refused), preflight(w))
+
+    m2, m3 = joined["Milestone 2"], joined["Milestone 3"]
+    assert (refused.asked, [change["change"] for change in answer["changes"]], answer["entries"][m3]) == (
+        [m3, m2], ["joined", "set_aside"], done(m3),
+    )
+
+
+def test_a_pick_writes_its_comments_before_it_starts_a_milestone():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2))))
+
+    ran(live(w, runs, pause, board=Commenting(runs.log)), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    assert runs.log.index(("comment", m2)) < runs.log.index(("run", m2))
+
+
+def test_a_set_aside_milestone_canceled_meanwhile_gets_no_entry():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(
+        runs, lambda: joined.update(added(w, a_misshapen_milestone(2))),
+        lambda: set_status(w, joined["Milestone 2"], "canceled"),
+    )
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    assert (answer["order"], answer["entries"], [change["change"] for change in answer["changes"]]) == (
+        [m1], {m1: done(m1)}, ["set_aside"],
+    )
+
+
+def test_an_unreadable_board_keeps_the_last_good_plan_and_is_recorded_once():
+    w = a_board((1, ()), (2, ()), (3, (1,)))
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    runs = Runs(gated=[m2])
+    refusing = Refusing(w, runs.log, {1: FROZEN, 2: FROZEN, 3: LOCKED})
+
+    answer = ran(live(w, runs, acting(runs, nothing, nothing, nothing, nothing), refusing), preflight(w))
+
+    rereads = [at for at, entry in enumerate(runs.log) if entry == ("reread", "")]
+    assert (answer["changes"], answer["entries"], rereads[4] < runs.log.index(("run", m3))) == (
+        [
+            {"change": "frozen", "milestone_id": "", "detail": f"BoardError: {FROZEN}"},
+            {"change": "frozen", "milestone_id": "", "detail": f"BoardError: {LOCKED}"},
+        ],
+        {m1: done(m1), m2: done(m2), m3: done(m3)}, True,
+    )
+
+
+def test_a_frozen_board_with_nothing_running_ends_blocked_with_the_reason():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs()
+
+    answer = ran(live(w, runs, endless, Refusing(w, runs.log)), preflight(w))
+
+    assert (runs.log, answer["entries"], answer["order"], answer["changes"]) == (
+        [("reread", "")], {m1: frozen(m1), m2: frozen(m2)}, [m1, m2],
+        [{"change": "frozen", "milestone_id": "", "detail": f"BoardError: {FROZEN}"}],
+    )
+
+
+def test_a_milestone_whose_own_run_went_live_meanwhile_is_adopted_not_started():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    own = OwnRun(w, "Milestone 2", a_milestone(2), log=runs.log)
+
+    answer = ran(live(w, runs, acting(runs, own.went_live, own.ended), waits=own.waits), preflight(w))
+
+    m2 = own.card_id
+    assert (("run", m2) in runs.log, answer["order"], answer["entries"]) == (
+        False, [m1, m2], {m1: done(m1), m2: adopted_done(m2)},
+    )
+
+
+@pytest.mark.parametrize("status, card, expected", [
+    pytest.param("done", "done", lambda m2, m3: done(m3), id="adopted_run_ends_done"),
+    pytest.param("escalated", None, lambda m2, m3: blocked(m3, m2), id="adopted_run_ends_escalated"),
+])
+def test_a_dependent_of_an_adopted_milestone_still_waits_for_its_run(status, card, expected):
+    w = a_board((1, ()))
+    runs = Runs(gated=[milestone(w, 1)])
+    own = OwnRun(w, "Milestone 2", [*a_milestone(2), *a_milestone(3, (2,))], status=status, card=card, log=runs.log)
+
+    answer = ran(live(w, runs, acting(runs, own.went_live, own.ended), waits=own.waits), preflight(w))
+
+    m2, m3 = own.card_id, own.ids["Milestone 3"]
+    assert (("run", m3) in own.seen, ("run", m2) in runs.log, answer["entries"][m3]) == (False, False, expected(m2, m3))
+
+
+def test_a_milestone_adopted_at_launch_is_waited_for_not_started():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs()
+    own = OwnRun(w, "Milestone 1")
+    own.went_live()
+    pre = preflight(w)
+
+    answer = ran(live(w, runs, acting(runs, own.ended), waits=own.waits), pre)
+
+    assert (pre.adopted, runs.log, answer["entries"]) == (
+        {m1: own.run_id}, [("run", m2), ("end", m2)], {m1: adopted_done(m1), m2: done(m2)},
+    )

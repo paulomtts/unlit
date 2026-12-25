@@ -31,6 +31,7 @@ from unlit.modules.runs.application.ports.milestone_statuses import MilestoneSta
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService, Pause
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
@@ -43,6 +44,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
     IntegrationFactory,
@@ -307,10 +309,17 @@ class Wired:
 
     def board_runs(self, statuses: MilestoneStatuses | None = None, pause: Pause | None = None) -> BoardRunService:
         """A board run over `board_preflights()` and `milestone_runs()`, re-reading blockers through `statuses` (the
-        program's own when `None`) and pausing with `pause` (`endless` when `None`)."""
+        program's own when `None`) and pausing with `pause` (`endless` when `None`); its live engine is a
+        `LiveBoardService` over `board_preflights()`, that same milestone run, the program's board and that pause."""
+        milestones = BoardMilestoneService(
+            self.milestone_runs().run_async, statuses or self.app.ports.runs.statuses, pause or endless,
+        )
         return BoardRunService(
-            self.board_preflights(), self.milestone_runs().run_async, self.app.ports.runs.graph,
-            statuses or self.app.ports.runs.statuses, pause or endless,
+            self.board_preflights(),
+            milestones,
+            self.app.ports.runs.graph,
+            pause or endless,
+            LiveBoardService(self.board_preflights(), milestones, self.app.ports.runs.board, pause or endless),
         )
 
     def card_runs(self) -> CardRunService:

@@ -97,3 +97,17 @@ class BoardPreflight:
     bases: dict[str, str]
     levels_payload: list[dict[str, Any]]
     adopted: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class BoardReread:
+    """What a re-read of a running board decided.
+
+    `plan` is the new board plan, as `BoardPreflight` holds one; a milestone the board run has started keeps in it the
+    prefix and base it started with. `set_aside` maps each open milestone the board run has not started and that is
+    not in `plan.milestones` to `"<error type name>: <message>"`, the refusal that left it out of this round. Equal by
+    value.
+    """
+
+    plan: BoardPreflight
+    set_aside: dict[str, str]

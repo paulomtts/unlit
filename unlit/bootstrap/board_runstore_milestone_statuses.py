@@ -35,6 +35,10 @@ class BoardRunstoreMilestoneStatuses:
         entry = self._run(run_id, root)
         return None if entry is None else str(entry["status"])
 
+    def runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
+        entry = self._run(run_id, root)
+        return entry is not None and entry["milestone_id"] == milestone_id and entry["story_id"] is None
+
     def _run(self, run_id: str, root: Path) -> dict[str, object] | None:
         return next((each for each in self._listed(root) if each["id"] == run_id), None)
 

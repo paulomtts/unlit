@@ -3,55 +3,45 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from unlit.kernel.logic.canceled import canonical_status
-from unlit.modules.runs.application.logic.milestone_status import milestone_status
 from unlit.modules.runs.application.ports.graph_runner import GraphNode, GraphRunner
-from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
+from unlit.modules.runs.application.services.board_milestone_service import (
+    BLOCKER_POLL_SECONDS,
+    BoardMilestoneService,
+    Pause,
+)
+from unlit.modules.runs.application.services.board_milestone_service import ENDED as ENDED
+from unlit.modules.runs.application.services.board_milestone_service import LANDED as LANDED
+from unlit.modules.runs.application.services.board_milestone_service import UNREADABLE_POLLS as UNREADABLE_POLLS
+from unlit.modules.runs.application.services.board_milestone_service import MilestoneRun as MilestoneRun
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.domain.models import CheckConfig, Launcher
 from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.published import CardNode
 
-MilestoneRun = Callable[..., Awaitable[dict[str, Any]]]
-"""Runs one fresh milestone in the caller's event loop and answers its report, awaited with the keyword arguments of
-`MilestoneRunService.run_async` (`slots` included); production passes that very method."""
-
-Pause = Callable[[float], Awaitable[None]]
-"""Waits about the given number of seconds; cancelling it ends the wait. Production passes `asyncio.sleep`."""
-
-BLOCKER_POLL_SECONDS = 60.0
-"""How long a milestone waits between two re-reads of a blocker that did not end `done` in the board run."""
-
-LANDED = frozenset({"done", "merged"})
-"""The card statuses of a milestone that a re-read counts as landed."""
-
-UNREADABLE_POLLS = 3
-"""How many reads in a row of an adopted milestone's run may raise before the board stops waiting for that run."""
-
-ENDED = frozenset({"escalated", "stopped", "canceled"})
-"""The run statuses an adopted milestone's entry keeps as they are; any other status that is not `done` is `escalated`."""
-
 
 class BoardRunService:
     """One run of every open milestone on the board: the board preflight, then each open milestone run through
-    `milestones` as one node of a graph run by `GraphRunner`, all their lanes sharing one slot budget. A blocker that
-    did not end `done` in the board run is re-read through `MilestoneStatuses`, waiting with `pause` between re-reads,
-    and a milestone the preflight adopted is waited for the same way instead of being run. A board run has no run row
-    of its own: each milestone keeps its own. Construction does nothing."""
+    `milestones`, the `BoardMilestoneService` it is given, as one node of a graph run by `GraphRunner`, all their lanes
+    sharing one slot budget, or, when the engine is given a prefix reader, through `live`, the loop that reads the
+    board again at every pick. A blocker that did not end `done` in the board run is re-read through that service's
+    `MilestoneStatuses`, waiting with `pause` between re-reads, and a milestone the preflight adopted is waited for the
+    same way instead of being run. A board run has no run row of its own: each milestone keeps its own. Construction
+    does nothing."""
 
     def __init__(
         self,
         preflight: BoardPreflightService,
-        milestones: MilestoneRun,
+        milestones: BoardMilestoneService,
         graph: GraphRunner,
-        statuses: MilestoneStatuses,
         pause: Pause,
+        live: LiveBoardService,
     ) -> None:
         self._preflight = preflight
         self._milestones = milestones
         self._graph = graph
-        self._statuses = statuses
         self._pause = pause
+        self._live = live
 
     def run(
         self,
@@ -73,14 +63,15 @@ class BoardRunService:
         """Run every open milestone of the board of the repository at `root`, and answer the board's payload.
 
         The board preflight runs first with `root`, `base_branch`, `branch_prefix_of` and `max_concurrent`; its
-        refusals propagate unchanged and no milestone starts. Then it answers what `engine` answers for that preflight
-        and the run arguments.
+        refusals propagate unchanged and no milestone starts. Then it answers what `engine` answers for that preflight,
+        `branch_prefix_of` and the run arguments: the live engine.
         """
         pre = self._preflight.preflight(
             root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent,
         )
         return self.engine(
             pre,
+            branch_prefix_of=branch_prefix_of,
             commands=commands,
             allow_no_verification=allow_no_verification,
             launcher=launcher,
@@ -96,6 +87,7 @@ class BoardRunService:
         self,
         pre: BoardPreflight,
         *,
+        branch_prefix_of: Callable[[CardNode], str] | None = None,
         commands: Sequence[str] = (),
         allow_no_verification: bool = False,
         launcher: Launcher | None = None,
@@ -106,27 +98,39 @@ class BoardRunService:
         checks: CheckConfig | None = None,
         task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
-        """Run the open milestones `pre` approved, and answer `{"ok", "board": True, "levels", "milestones"}`.
+        """Run the open milestones `pre` approved, and answer the board's payload: with `branch_prefix_of` the live
+        engine below, without it the fixed engine, which answers `{"ok", "board": True, "levels", "milestones"}` as the
+        rest of this docstring states and never calls `live`.
 
-        No prefix or base is derived, no claim is checked and `pre` is not changed; the board and the records are read
-        only through `statuses`, as below. With no open milestone it answers `ok` true and no milestones, and starts no
-        event loop. Otherwise one event loop runs one node per open milestone, in `pre.milestones` order, under one
-        `asyncio.Semaphore(pre.max_concurrent)` that every milestone's lanes share. A milestone starts once every open
-        milestone of its `blocked_by` has ended; a blocker that is not open, or that ended `done`, is satisfied and is
-        never re-read.
+        The live engine runs `live.run(pre, given, branch_prefix_of=branch_prefix_of)` in one event loop, `given` being
+        the run arguments with `max_concurrent` taken from `pre.max_concurrent`; the graph is not used, and it runs
+        even when `pre` has no open milestone, so it must not be called inside a running event loop. It answers
+        `{"ok", "board": True, "levels", "milestones", "changes"}`, keys in that order: `levels` is the
+        `levels_payload` of the loop's last plan, `milestones` holds the loop's entries, first those of `pre.milestones`
+        that have one, in that order, then those of every other id of the loop's `order`, in that order, `changes` is
+        the loop's `changes`, and `ok` is true only when every entry is `done`. Whatever `live.run` raises propagates
+        unchanged, with no answer.
+
+        No prefix or base is derived, no claim is checked and `pre` is not changed; the board and the records are
+        read only through `statuses`, the statuses of the `BoardMilestoneService` it is given, as below. With no open
+        milestone it answers `ok` true and no milestones, and starts no event loop. Otherwise one event loop runs one
+        node per open milestone, in `pre.milestones` order, under one `asyncio.Semaphore(pre.max_concurrent)` that
+        every milestone's lanes share. A milestone starts once every open milestone of its `blocked_by` has ended; a
+        blocker that is not open, or that ended `done`, is satisfied and is never re-read.
 
         A blocker that did not end `done` may have been resumed by another process since, so it is re-read through
-        `statuses`: its card on the board of `pre.root`, then, when the card is `done` or `merged`, its newest run. It
-        is satisfied when the card is `done` or `merged` and the newest run, if there is one, is `done`. A re-read that
-        raises an `Exception` counts as not satisfied for that re-read and is not raised. While a blocker is not
-        satisfied and some other milestone of this board run is inside its own run (awaited through `milestones`), the
-        milestone waits for `pause(BLOCKER_POLL_SECONDS)` or for any such run to end, whichever comes first, then
-        re-reads the blockers still not satisfied. When no milestone is inside its own run at a re-read, the waiting
-        milestone is not run and its entry is `{"milestone_id", "status": "blocked", "blocked_by": [those blockers, in
-        order]}`; its dependents judge it as any blocker that did not end `done`. The rule that keeps a board run from
-        waiting forever with nothing running: a waiting milestone never counts as inside its own run, and each
-        milestone enters its own run at most once, so once the last milestone run has ended every waiting milestone is
-        blocked at its next re-read, which that end wakes at once.
+        `statuses`: its card on the board of `pre.root`, then, when the card is `done` or `merged`, its newest run.
+        It is satisfied when the card is `done` or `merged` and the newest run, if there is one, is `done`. A re-read
+        that raises an `Exception` counts as not satisfied for that re-read and is not raised. While a blocker is not
+        satisfied and some other milestone of this board run is inside its own run (awaited through `milestones`, the
+        milestone run of the `BoardMilestoneService`), the milestone waits for `pause(BLOCKER_POLL_SECONDS)` or for
+        any such run to end, whichever comes first, then re-reads the blockers still not satisfied. When no milestone
+        is inside its own run at a re-read, the waiting milestone is not run and its entry is `{"milestone_id",
+        "status": "blocked", "blocked_by": [those blockers, in order]}`; its dependents judge it as any blocker that
+        did not end `done`. The rule that keeps a board run from waiting forever with nothing running: a waiting
+        milestone never counts as inside its own run, and each milestone enters its own run at most once, so once the
+        last milestone run has ended every waiting milestone is blocked at its next re-read, which that end wakes at
+        once.
 
         A milestone with every blocker satisfied is awaited through `milestones` with its id, `root=pre.root`, its own
         base from `pre.bases` and prefix from `pre.prefixes`, the bound `pre.max_concurrent`, the shared semaphore as
@@ -152,8 +156,6 @@ class BoardRunService:
         `Exception` ends the run: every other running milestone is cancelled and that exception propagates, with no
         answer.
         """
-        if not pre.milestones:
-            return {"ok": True, "board": True, "levels": pre.levels_payload, "milestones": []}
         given: dict[str, Any] = {
             "commands": commands,
             "allow_no_verification": allow_no_verification,
@@ -166,6 +168,10 @@ class BoardRunService:
             "checks": checks,
             "task_edits": task_edits,
         }
+        if branch_prefix_of is not None:
+            return _live_payload(pre, asyncio.run(self._live.run(pre, given, branch_prefix_of=branch_prefix_of)))
+        if not pre.milestones:
+            return {"ok": True, "board": True, "levels": pre.levels_payload, "milestones": []}
         entries = asyncio.run(self._board(pre, given))
         milestones = [entries[card.id] for card in pre.milestones]
         return {
@@ -189,7 +195,7 @@ class BoardRunService:
             async def work() -> str:
                 unmet = [blocker for blocker in blockers if entries[blocker]["status"] != "done"]
                 while unmet:
-                    unmet = [blocker for blocker in unmet if not await self._landed(blocker, pre.root)]
+                    unmet = [blocker for blocker in unmet if not await self._milestones.landed(blocker, pre.root)]
                     if not unmet or not running.count:
                         break
                     await running.until_one_ends(self._pause(BLOCKER_POLL_SECONDS))
@@ -198,7 +204,7 @@ class BoardRunService:
                 else:
                     running.count += 1
                     try:
-                        entries[card.id] = await self._dispatch(pre, card, given, slots)
+                        entries[card.id] = await self._milestones.dispatch(pre, card, given, slots)
                     finally:
                         running.ended()
                 return card.id
@@ -208,64 +214,13 @@ class BoardRunService:
         async def adopted(card: CardNode) -> str:
             running.count += 1
             try:
-                entries[card.id] = await self._adopted(card.id, pre.adopted[card.id], pre.root)
+                entries[card.id] = await self._milestones.adopted(card.id, pre.adopted[card.id], pre.root)
             finally:
                 running.ended()
             return card.id
 
         await self._graph.run([node(card) for card in pre.milestones])
         return entries
-
-    async def _landed(self, milestone_id: str, root: Path) -> bool:
-        try:
-            card = await asyncio.to_thread(self._statuses.card_status, milestone_id, root)
-            if card not in LANDED:
-                return False
-            return await asyncio.to_thread(self._statuses.latest_run_status, milestone_id, root) in (None, "done")
-        except Exception:
-            return False
-
-    async def _adopted(self, milestone_id: str, run_id: str, root: Path) -> dict[str, Any]:
-        unreadable = 0
-        while True:
-            try:
-                live = await asyncio.to_thread(self._statuses.run_is_live, run_id, root)
-                unreadable = 0
-            except Exception as error:
-                unreadable += 1
-                if unreadable >= UNREADABLE_POLLS:
-                    return {
-                        "milestone_id": milestone_id, "status": "escalated", "adopted": True,
-                        "error": f"{type(error).__name__}: {error}",
-                    }
-                live = True
-            if not live:
-                break
-            await self._pause(BLOCKER_POLL_SECONDS)
-        try:
-            status = canonical_status(await asyncio.to_thread(self._statuses.run_status, run_id, root))
-            card = await asyncio.to_thread(self._statuses.card_status, milestone_id, root) if status == "done" else None
-        except Exception:
-            status, card = None, None
-        if card in LANDED:
-            return {"milestone_id": milestone_id, "status": "done", "adopted": True}
-        return {"milestone_id": milestone_id, "status": status if status in ENDED else "escalated", "adopted": True}
-
-    async def _dispatch(
-        self, pre: BoardPreflight, card: CardNode, given: dict[str, Any], slots: asyncio.Semaphore,
-    ) -> dict[str, Any]:
-        try:
-            report = await self._milestones(
-                card.id,
-                root=pre.root,
-                base_branch=pre.bases[card.id],
-                branch_prefix=pre.prefixes[card.id],
-                slots=slots,
-                **given,
-            )
-        except Exception as error:
-            return {"milestone_id": card.id, "status": "escalated", "error": f"{type(error).__name__}: {error}"}
-        return {"milestone_id": card.id, "status": milestone_status(report), **report}
 
 
 class _Running:
@@ -288,3 +243,17 @@ class _Running:
             for each in waits:
                 each.cancel()
             await asyncio.gather(*waits, return_exceptions=True)
+
+
+def _live_payload(pre: BoardPreflight, answer: dict[str, Any]) -> dict[str, Any]:
+    entries = answer["entries"]
+    launched = [card.id for card in pre.milestones if card.id in entries]
+    joined = [card_id for card_id in dict.fromkeys(answer["order"]) if card_id not in launched]
+    milestones = [entries[card_id] for card_id in [*launched, *joined]]
+    return {
+        "ok": all(entry["status"] == "done" for entry in milestones),
+        "board": True,
+        "levels": answer["plan"].levels_payload,
+        "milestones": milestones,
+        "changes": answer["changes"],
+    }
