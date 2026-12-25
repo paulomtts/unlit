@@ -1,3 +1,4 @@
+import hashlib
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,6 +14,8 @@ WRITTEN_PLANS = Path("docs") / "superpowers" / "plans"
 
 _MD = ".md"
 _SHORT_ID = re.compile(r"[0-9a-f]{8}")
+_CARD_TEXT_LINE = re.compile(r"<!-- task-pipeline: card-text ([0-9a-f]{8}) -->")
+_DIGEST = re.compile(r"[0-9a-f]{8}")
 
 
 def matches_card(filename: object, card: str) -> bool:
@@ -43,6 +46,36 @@ def card_short_id(card: object) -> str:
         return short_id(card)
     raw = card.get("id") if isinstance(card, Mapping) else getattr(card, "id", None)
     return short_id(raw)
+
+
+def _text_field(card_details: object, name: str) -> str:
+    raw = card_details.get(name) if isinstance(card_details, Mapping) else getattr(card_details, name, None)
+    return "" if raw is None else str(raw)
+
+
+def card_text_digest(card_details: object) -> str:
+    """The first eight lowercase hex digits of the SHA-256 of the UTF-8 bytes of the card's title, a NUL, and its
+    description. Each is the mapping key of that name when `card_details` is a mapping, else the attribute of that name;
+    a missing or `None` value reads as `""`, any other as `str(value)`, nothing stripped."""
+    text = f"{_text_field(card_details, 'title')}\0{_text_field(card_details, 'description')}"
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def card_text_of(text: str) -> str | None:
+    """The eight hex digits of the last line of `text` that, stripped of surrounding whitespace, is exactly
+    `<!-- task-pipeline: card-text <8 lowercase hex> -->`; `None` when no line is. `\\r\\n` line ends read as `\\n`."""
+    found = None
+    for line in text.splitlines():
+        match = _CARD_TEXT_LINE.fullmatch(line.strip())
+        if match:
+            found = match.group(1)
+    return found
+
+
+def is_current(text: str, digest: str) -> bool:
+    """Whether a plan holding `text` is signed off for the card text of `digest`: it holds `VALIDATED_MARKER` and either
+    has no card-text line or its `card_text_of` is `digest`."""
+    return VALIDATED_MARKER in text and card_text_of(text) in (None, digest)
 
 
 def plans_directory(plans_dir: object | None, repo_dir: object | None, worktree: object | None = None) -> str:
@@ -84,10 +117,21 @@ def resolved_plan_path(plan_path: object, worktree: object | None) -> Path:
     return Path(root) / path
 
 
-def marker_suffix(text: str) -> str:
-    """What to append to a plan holding `text` to sign it off: nothing when `text` already holds `VALIDATED_MARKER`,
-    else the marker as a line of its own, preceded by a line break when `text` is not empty and does not end with one."""
-    if VALIDATED_MARKER in text:
+def marker_suffix(text: str, digest: str | None = None) -> str:
+    """What to append to a plan holding `text` to sign it off: the `VALIDATED_MARKER` line unless `text` already holds the
+    marker, then, when `digest` is given and `card_text_of(text)` is not `digest`, the line
+    `<!-- task-pipeline: card-text <digest> -->`. Each appended line ends with a line break, and one line break goes
+    before the first when `text` is not empty and does not end with one; `""` when nothing is appended. Appending the
+    suffix and asking again gives `""`. A `ValueError` when `digest` is given and is not exactly eight lowercase hex
+    digits."""
+    if digest is not None and not (isinstance(digest, str) and _DIGEST.fullmatch(digest)):
+        raise ValueError(f"plan_check.marker_suffix needs an 8-hex digest, got {digest!r}")
+    lines = []
+    if VALIDATED_MARKER not in text:
+        lines.append(VALIDATED_MARKER)
+    if digest is not None and card_text_of(text) != digest:
+        lines.append(f"<!-- task-pipeline: card-text {digest} -->")
+    if not lines:
         return ""
     separator = "\n" if text and not text.endswith("\n") else ""
-    return f"{separator}{VALIDATED_MARKER}\n"
+    return separator + "".join(f"{line}\n" for line in lines)

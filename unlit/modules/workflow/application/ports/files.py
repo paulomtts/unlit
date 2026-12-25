@@ -56,3 +56,8 @@ class Files(Protocol):
         link or is missing. Only the last part of `path` is asked about: the links of its folders are followed. Never
         raises for a missing path."""
         ...
+
+    def remove(self, path: Path) -> None:
+        """Delete the file at `path`. A missing path raises `FileNotFoundError` with the message the file system gives,
+        `[Errno 2] No such file or directory: '<path>'`; any other `OSError` deleting it reaches the caller as it is."""
+        ...

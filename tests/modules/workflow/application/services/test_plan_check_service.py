@@ -8,9 +8,15 @@ import pytest
 
 from tests.modules.workflow.application.wired import REPO, wired
 from unlit.modules.workflow.application.logic.binding import bind_arguments
-from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER, has_validated_plan
+from unlit.modules.workflow.application.logic.plan_check import (
+    VALIDATED_MARKER,
+    card_text_digest,
+    has_validated_plan,
+    is_current,
+)
 from unlit.modules.workflow.application.logic.subtask_context import subtask_context
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
+from unlit.modules.workflow.domain.board import Card
 
 ROOT = REPO
 PLANS = ROOT / ".claude" / "plans"
@@ -400,3 +406,180 @@ def test_a_plans_dir_wins_over_the_worktree():
     found = checks.find_validated_plan("a32af745", PLANS, repo_dir=ROOT, worktree=WORKTREE)
 
     assert found["path"] == f"{PLANS}/task-rows-a32af745.md"
+
+
+OLD = {"title": "Rows", "description": "old text"}
+NEW = {"title": "Rows", "description": "new text"}
+
+
+def card_text_line(details: dict[str, str]) -> str:
+    return f"<!-- task-pipeline: card-text {card_text_digest(details)} -->\n"
+
+
+def test_mark_validated_writes_the_card_text_line_once():
+    checks = service({PLAN: "# plan\n"})
+
+    first = checks.mark_validated(PLAN, card_details=NEW)
+    second = checks.mark_validated(PLAN, card_details=NEW)
+
+    text = PLAN.read_text(encoding="utf-8")
+    assert (first, second) == ({"path": f"{PLAN}", "appended": True}, {"path": f"{PLAN}", "appended": False})
+    assert text == f"# plan\n{VALIDATED_MARKER}\n{card_text_line(NEW)}"
+    assert text.count("card-text") == 1
+    assert is_current(text, card_text_digest(NEW)) is True
+
+
+SPECS = WORKTREE / "docs" / "superpowers" / "specs"
+NAME = "task-rows-a32af745.md"
+PLAN_REL = f"docs/superpowers/plans/{NAME}"
+SPEC_REL = f"docs/superpowers/specs/{NAME}"
+
+
+def signed(details: dict[str, str] | None) -> str:
+    """A plan signed off for the text of `details`; with `None`, signed before the card-text line existed."""
+    return f"# plan\n{VALIDATED_MARKER}\n" + ("" if details is None else card_text_line(details))
+
+
+def worktree_with(documents: dict[Path, bytes | str], folders: tuple[Path, ...] = ()) -> PlanCheckService:
+    return service(documents, folders=(ROOT, *folders))
+
+
+def fresh_walk(checks: PlanCheckService, card: object = "a32af745") -> dict[str, object]:
+    """The plan_check step as a fresh walk in `WORKTREE` calls it, for the card text `NEW`."""
+    return checks.find_validated_plan(card, repo_dir=ROOT, worktree=WORKTREE, card_details=NEW)
+
+
+def test_a_plan_signed_for_another_text_is_discarded_with_its_spec():
+    checks = worktree_with({WRITTEN / NAME: signed(OLD), SPECS / NAME: "# spec\n"})
+
+    got = fresh_walk(checks)
+
+    assert got == {"found": False, "path": "", "validated": False, "discarded": [PLAN_REL, SPEC_REL]}
+    assert held() == {}
+
+
+def test_a_draft_never_validated_is_discarded():
+    checks = worktree_with({WRITTEN / NAME: "# plan\ndraft\n", SPECS / NAME: "# spec\n"})
+
+    got = fresh_walk(checks)
+
+    assert got == {"found": False, "path": "", "validated": False, "discarded": [PLAN_REL, SPEC_REL]}
+    assert held() == {}
+
+
+def test_a_plan_signed_for_this_text_is_kept_and_skips_to_docs_commit():
+    checks = worktree_with({WRITTEN / NAME: signed(NEW), SPECS / NAME: "# spec\n"})
+    before = held()
+
+    got = fresh_walk(checks)
+
+    assert got == {"found": True, "path": f"{WRITTEN}/{NAME}", "validated": True, "discarded": []}
+    assert got == {**checks.find_validated_plan("a32af745", repo_dir=ROOT, worktree=WORKTREE), "discarded": []}
+    assert has_validated_plan(got) is True
+    assert held() == before
+
+
+def test_a_plan_signed_before_the_digest_is_kept():
+    checks = worktree_with({WRITTEN / NAME: signed(None), SPECS / NAME: "# spec\n"})
+    before = held()
+
+    got = fresh_walk(checks)
+
+    assert (has_validated_plan(got), got["discarded"], held()) == (True, [], before)
+
+
+def test_only_this_cards_documents_are_removed():
+    others = {
+        WRITTEN / "task-rows-deadbeef.md": signed(OLD),
+        SPECS / "task-rows-deadbeef.md": "# other spec\n",
+        WRITTEN / "notes.md": "# notes\n",
+        WORKTREE / "docs" / NAME: "# outside the folders\n",
+        PLANS / NAME: signed(OLD),
+    }
+    checks = worktree_with({WRITTEN / NAME: signed(OLD), SPECS / NAME: "# spec\n", **others})
+    kept = {path: body for path, body in held().items() if path not in (WRITTEN / NAME, SPECS / NAME)}
+
+    got = fresh_walk(checks)
+
+    assert (got["discarded"], held()) == ([PLAN_REL, SPEC_REL], kept)
+
+
+@pytest.mark.parametrize("given, folder", [
+    pytest.param({"worktree": None, "card_details": NEW}, PLANS, id="no_worktree"),
+    pytest.param({"worktree": "   ", "card_details": NEW}, PLANS, id="blank_worktree"),
+    pytest.param({"worktree": WORKTREE}, WRITTEN, id="no_card_details"),
+    pytest.param({"worktree": WORKTREE, "card_details": NEW, "plans_dir": WRITTEN}, WRITTEN, id="plans_dir_given"),
+])
+def test_without_a_worktree_nothing_is_removed(given, folder):
+    checks = worktree_with({WRITTEN / NAME: signed(OLD), SPECS / NAME: "# spec\n", PLANS / NAME: signed(OLD)})
+    before = held()
+    plain = {key: value for key, value in given.items() if key != "card_details"}
+
+    got = checks.find_validated_plan("a32af745", repo_dir=ROOT, **given)
+
+    assert got == {"found": True, "path": f"{folder}/{NAME}", "validated": True}
+    assert got == checks.find_validated_plan("a32af745", repo_dir=ROOT, **plain)
+    assert ("discarded" in got, held()) == (False, before)
+
+
+def test_a_stale_plan_beside_a_current_plan_is_discarded_and_the_current_one_found():
+    current, stale = "a-rows-a32af745.md", "z-rows-a32af745.md"
+    checks = worktree_with({
+        WRITTEN / current: signed(NEW), SPECS / current: "# spec a\n",
+        WRITTEN / stale: signed(OLD), SPECS / stale: "# spec z\n",
+    })
+
+    got = fresh_walk(checks)
+
+    assert got == {
+        "found": True, "path": f"{WRITTEN}/{current}", "validated": True,
+        "discarded": [f"docs/superpowers/plans/{stale}", f"docs/superpowers/specs/{stale}"],
+    }
+    assert sorted(held()) == [WRITTEN / current, SPECS / current]
+
+
+def test_an_unreadable_plan_is_discarded():
+    checks = worktree_with({WRITTEN / NAME: b"\xff\xfe not utf-8\n" + VALIDATED_MARKER.encode()})
+
+    got = fresh_walk(checks)
+
+    assert (got, held()) == ({"found": False, "path": "", "validated": False, "discarded": [PLAN_REL]}, {})
+
+
+def test_a_worktree_with_no_documents_folders_answers_not_found():
+    checks = worktree_with({}, folders=(WORKTREE,))
+
+    assert fresh_walk(checks) == {"found": False, "path": "", "validated": False, "discarded": []}
+
+
+def test_a_folder_named_like_a_plan_is_left_alone():
+    folder = WRITTEN / "x-a32af745.md"
+    checks = worktree_with({WRITTEN / NAME: signed(NEW)}, folders=(folder,))
+
+    got = fresh_walk(checks)
+
+    assert got == {"found": True, "path": f"{WRITTEN}/{NAME}", "validated": True, "discarded": []}
+    assert (folder.is_dir(), sorted(held())) == (True, [WRITTEN / NAME])
+
+
+def test_a_bad_card_id_raises_before_anything_is_removed():
+    checks = worktree_with({WRITTEN / NAME: signed(OLD), SPECS / NAME: "# spec\n"})
+    before = held()
+
+    with pytest.raises(ValueError, match="not a card id") as raised:
+        fresh_walk(checks, "A32AF745")
+
+    assert (str(raised.value), held()) == ("not a card id: 'A32AF745'", before)
+
+
+def test_the_step_is_bound_by_name_with_the_card_details_the_walk_holds():
+    facts = SimpleNamespace(card_id="a32af745", branch="b", base_branch="main", worktree_path=str(WORKTREE))
+    card = Card(id=CARD_UUID, title="Rows", status="todo", description="new text")
+    table = subtask_context(facts, ROOT, card=card)
+    checks = worktree_with({WRITTEN / NAME: signed(OLD), SPECS / NAME: "# spec\n"})
+
+    kwargs = bind_arguments(checks.find_validated_plan, table, None, phase="plan_check", function="find_validated_plan")
+
+    assert (kwargs["card_details"], kwargs["worktree"]) == (card, str(WORKTREE))
+    assert checks.find_validated_plan(**kwargs)["discarded"] == [PLAN_REL, SPEC_REL]
+    assert held() == {}

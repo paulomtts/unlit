@@ -58,3 +58,7 @@ class DiskFiles(Files):
         if not path.is_symlink():
             return None
         return str(path.readlink())
+
+    def remove(self, path: Path) -> None:
+        """The file at `path` deleted; `FileNotFoundError` when it is missing, and any other `OSError` as it is."""
+        path.unlink()

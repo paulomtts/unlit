@@ -239,3 +239,23 @@ def test_a_link_to_itself_is_neither_a_file_nor_a_folder_and_is_not_read(tmp_pat
     assert (files.is_folder(path), files.is_file(path), files.link_target(path)) == (False, False, str(path))
     with pytest.raises(FileNotFoundError):
         files.read_bytes(path)
+
+
+def test_remove_deletes_a_file(tmp_path):
+    plan = tmp_path / "task-a32af745.md"
+    plan.write_text("# plan\n", encoding="utf-8")
+    sibling = tmp_path / "task-deadbeef.md"
+    sibling.write_text("# other\n", encoding="utf-8")
+
+    disk().remove(plan)
+
+    assert (plan.exists(), sibling.read_text(encoding="utf-8")) == (False, "# other\n")
+
+
+def test_remove_of_a_missing_file_raises(tmp_path):
+    gone = tmp_path / "gone.md"
+
+    with pytest.raises(FileNotFoundError, match="No such file or directory") as raised:
+        disk().remove(gone)
+
+    assert str(raised.value) == f"[Errno 2] No such file or directory: '{gone}'"

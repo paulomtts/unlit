@@ -10,7 +10,7 @@ from unlit.modules.runs.application.logic.comments import (
     compose_done,
     compose_escalated,
 )
-from unlit.modules.runs.application.logic.continuable_checkpoint import is_continuable
+from unlit.modules.runs.application.logic.continuable_checkpoint import is_continuable, stale_fields
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -26,6 +26,7 @@ from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import BaseFailed
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
+from unlit.modules.runs.domain.published import Card
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, RunCheckpoint
 from unlit.modules.runs.domain.stack import RootPlan
 from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
@@ -44,8 +45,11 @@ class LaneService:
     through one recorder per call, built by `recorders` over `records`. Every comment the lane leaves goes through
     `comments`, the run's poster, after the outcome it reports is recorded. A lane with a pending entry ends, however it
     ends, by writing again through `marks` the marks its board missed for every subtask of its story, their warnings
-    last on its outcome. The lane is synchronous and takes no concurrency slot: the caller holds one around `run` when
-    the lane runs work. Construction does nothing.
+    last on its outcome. A checkpoint a subtask would be continued from (the plan's when resuming, else its open one) is
+    not handed on when it was saved for another title or description of the subtask's card than the board shows: that
+    subtask's walk starts afresh, and one `warning` notice `stale_checkpoint_dropped` naming the checkpoint's `seq`, the
+    card and the differing `fields` is recorded at the card first. The lane is synchronous and takes no concurrency slot:
+    the caller holds one around `run` when the lane runs work. Construction does nothing.
     """
 
     def __init__(
@@ -247,7 +251,8 @@ class LaneService:
         card = self._board.show(subtask.id, repo_dir=repo_dir)
         parent = self._board.show(story_id, repo_dir=repo_dir)
         row = recorder.started(subtask_id=subtask.id, first=first)
-        checkpoint = plan.checkpoints.get(subtask.id) if plan.resuming else self._open_checkpoint(subtask.id, task_digest)
+        chosen = plan.checkpoints.get(subtask.id) if plan.resuming else self._open_checkpoint(subtask.id, task_digest)
+        checkpoint = self._unless_stale(chosen, card, story_id)
         result = self._driver.drive(
             card=card, parent=parent, subtask=row, repo_dir=repo_dir, commands=commands,
             allow_no_verification=allow_no_verification, stop=stop, resume_from=checkpoint,
@@ -273,6 +278,22 @@ class LaneService:
         found = self._records.latest_open_checkpoint(card_id, CARD_WORKFLOW)
         if found is not None and is_continuable(found.digest, found.agent, task_digest):
             return found
+        return None
+
+    def _unless_stale(self, checkpoint: RunCheckpoint | None, card: Card, story_id: str) -> RunCheckpoint | None:
+        if not isinstance(checkpoint, RunCheckpoint):
+            return checkpoint
+        fields = stale_fields(checkpoint.agent, card.title, card.description)
+        if not fields:
+            return checkpoint
+        text = (
+            f"dropped checkpoint {checkpoint.seq} of card {card.id}: it was saved for another {' and '.join(fields)};"
+            " the walk starts afresh"
+        )
+        self._records.record_notice(
+            "warning", {"code": "stale_checkpoint_dropped", "text": text, "fields": list(fields)},
+            story_id=story_id, card_id=card.id,
+        )
         return None
 
 
