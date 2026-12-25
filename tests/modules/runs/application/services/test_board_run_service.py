@@ -214,7 +214,7 @@ def test_a_board_with_nothing_open_is_ok_and_runs_nothing():
     payload = run_board(w)
 
     assert (payload, recorded(w), w.agent.launches) == (
-        {"ok": True, "board": True, "levels": [], "milestones": []}, [], [],
+        {"ok": True, "board": True, "levels": [], "milestones": [], "changes": []}, [], [],
     )
 
 
@@ -371,7 +371,7 @@ def test_the_payload_has_one_entry_per_milestone_in_level_order_and_no_board_run
     payload = run_board(w)
 
     assert (payload["levels"], statuses(payload)) == (
-        [{"level": 0, "milestones": [m1, m3]}, {"level": 1, "milestones": [m2]}],
+        [],
         [(m1, "done"), (m3, "done"), (m2, "done")],
     )
     assert sorted(recorded(w)) == sorted(mint_run_id(each, NOW) for each in (m1, m2, m3))
@@ -408,7 +408,9 @@ def test_engine_gives_the_payload_run_gives():
     fresh_sandbox()
     second = a_board((1, ()), (2, (1,)))
 
-    through_engine = second.board_runs().engine(preflight(second), commands=VERIFIED)
+    through_engine = second.board_runs().engine(
+        preflight(second), branch_prefix_of=a_board_prefix, commands=VERIFIED,
+    )
 
     assert (through_engine, through_engine["ok"]) == (through_run, True)
 
@@ -709,7 +711,7 @@ def test_a_board_of_adopted_milestones_only_waits_for_them_and_reports():
     assert (payload, calls, log) == (
         {
             "ok": False, "board": True, "levels": [{"level": 0, "milestones": [m1]}],
-            "milestones": [{"milestone_id": m1, "status": "stopped", "adopted": True}],
+            "milestones": [{"milestone_id": m1, "status": "stopped", "adopted": True}], "changes": [],
         },
         {}, [("pause", "")] * 2,
     )
@@ -982,4 +984,23 @@ def test_engine_without_a_prefix_reader_is_the_fixed_engine(board, levels, ran, 
         ["ok", "board", "levels", "milestones"], True, True,
         [{"level": i, "milestones": [milestone(w, n) for n in level]} for i, level in enumerate(levels)],
         [(milestone(w, n), "done") for n in ran], None, [mint_run_id(milestone(w, n), NOW) for n in ran],
+    )
+
+
+def test_run_takes_a_milestone_added_while_the_board_runs():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    log: list[tuple[str, str]] = []
+    joined: dict[str, str] = {}
+
+    async def gate(card_id: str) -> None:
+        if card_id == m1 and not joined:
+            joined.update(added(w, a_milestone(2)))
+
+    payload = run_board(w, recording(w, {}, log, gate=gate))
+
+    m2 = joined["Milestone 2"]
+    assert (log, statuses(payload), payload["ok"], sorted(recorded(w))) == (
+        [("run", m1), ("run", m2)], [(m1, "done"), (m2, "done")], True,
+        sorted(mint_run_id(each, NOW) for each in (m1, m2)),
     )

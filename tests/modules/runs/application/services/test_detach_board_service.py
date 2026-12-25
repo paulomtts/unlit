@@ -234,10 +234,12 @@ def test_the_board_child_reports_an_escalated_milestone_inside_an_ok_envelope(ra
     first, second = w.ids["Milestone 1"], w.ids["Milestone 2"]
     written = report()
     entries = written["data"]["milestones"]
-    assert (written["ok"], written["data"]["ok"], [entry["milestone_id"] for entry in entries], entries[0]["status"],
-            entries[0]["error"].startswith(error), entries[1]) == (
-        True, False, [first, second], "escalated", True,
-        {"milestone_id": second, "status": "blocked", "blocked_by": [first]},
+    reason = entries[0].get("reason", "")
+    assert (written["ok"], written["data"]["ok"], [entry["milestone_id"] for entry in entries], sorted(entries[0]),
+            entries[0]["status"], reason.startswith(error), entries[1],
+            {"change": "set_aside", "milestone_id": first, "detail": reason} in written["data"]["changes"]) == (
+        True, False, [first, second], ["milestone_id", "reason", "status"], "blocked", True,
+        {"milestone_id": second, "status": "blocked", "blocked_by": [first]}, True,
     ), entries
 
 
@@ -261,7 +263,8 @@ def test_a_board_with_nothing_open_still_hands_off():
     the_child(w)
 
     assert (payload["levels"], w.fakes.detacher.signals, report(), events(w), w.agent.launches) == (
-        [], ["go"], {"ok": True, "data": {"ok": True, "board": True, "levels": [], "milestones": []}}, [], [],
+        [], ["go"],
+        {"ok": True, "data": {"ok": True, "board": True, "levels": [], "milestones": [], "changes": []}}, [], [],
     )
 
 
@@ -289,3 +292,21 @@ def test_a_refused_board_detach_raises_and_lets_nothing_go():
         ("BlockingIOError", "[Errno 11] Resource temporarily unavailable"), [LOG], [], [LOG.name],
     )
 
+
+
+def test_a_detached_board_run_is_live():
+    w = a_board((1, ()))
+    first = w.ids["Milestone 1"]
+    returned = detach_board(w, **VERIFIED)
+    second = added(w, a_milestone(2))["Milestone 2"]
+
+    the_child(w)
+
+    data = report()["data"]
+    assert (
+        [(entry["milestone_id"], entry["status"]) for entry in data["milestones"]], data["ok"], data["changes"],
+        returned["levels"],
+    ) == (
+        [(first, "done"), (second, "done")], True, [{"change": "joined", "milestone_id": second, "detail": ""}],
+        [{"level": 0, "milestones": [first]}],
+    )

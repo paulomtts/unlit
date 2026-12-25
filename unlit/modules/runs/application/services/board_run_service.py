@@ -63,14 +63,15 @@ class BoardRunService:
         """Run every open milestone of the board of the repository at `root`, and answer the board's payload.
 
         The board preflight runs first with `root`, `base_branch`, `branch_prefix_of` and `max_concurrent`; its
-        refusals propagate unchanged and no milestone starts. Then it answers what `engine` answers for that preflight
-        and the run arguments.
+        refusals propagate unchanged and no milestone starts. Then it answers what `engine` answers for that preflight,
+        `branch_prefix_of` and the run arguments: the live engine.
         """
         pre = self._preflight.preflight(
             root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent,
         )
         return self.engine(
             pre,
+            branch_prefix_of=branch_prefix_of,
             commands=commands,
             allow_no_verification=allow_no_verification,
             launcher=launcher,
