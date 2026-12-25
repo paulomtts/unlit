@@ -371,7 +371,7 @@ def test_the_payload_has_one_entry_per_milestone_in_level_order_and_no_board_run
     payload = run_board(w)
 
     assert (payload["levels"], statuses(payload)) == (
-        [],
+        [{"level": 0, "milestones": [m1, m3]}, {"level": 1, "milestones": [m2]}],
         [(m1, "done"), (m3, "done"), (m2, "done")],
     )
     assert sorted(recorded(w)) == sorted(mint_run_id(each, NOW) for each in (m1, m2, m3))
@@ -961,8 +961,48 @@ def test_the_live_payload_lists_the_changes_and_the_joined_milestone_last():
 
     m3 = joined["Milestone 3"]
     assert (list(payload), payload["ok"], payload["levels"], statuses(payload), payload["changes"]) == (
-        ["ok", "board", "levels", "milestones", "changes"], True, [], [(m1, "done"), (m2, "done"), (m3, "done")],
-        [{"change": "joined", "milestone_id": m3, "detail": ""}],
+        ["ok", "board", "levels", "milestones", "changes"], True,
+        [{"level": 0, "milestones": [m1, m2]}, {"level": 1, "milestones": [m3]}],
+        [(m1, "done"), (m2, "done"), (m3, "done")], [{"change": "joined", "milestone_id": m3, "detail": ""}],
+    )
+
+
+def test_milestones_joined_one_after_another_each_get_a_level_after_the_launch_levels():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    joined: dict[str, str] = {}
+
+    async def gate(card_id: str) -> None:
+        if card_id == m1 and not joined:
+            joined.update(added(w, a_milestone(3)))
+        elif card_id == m2 and "Milestone 4" not in joined:
+            joined.update(added(w, a_milestone(4)))
+
+    payload = recording(w, {}, gate=gate).engine(preflight(w), branch_prefix_of=a_board_prefix, commands=VERIFIED)
+
+    m3, m4 = joined["Milestone 3"], joined["Milestone 4"]
+    assert (payload["levels"], [change["milestone_id"] for change in payload["changes"]]) == (
+        [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}, {"level": 2, "milestones": [m3]},
+         {"level": 3, "milestones": [m4]}],
+        [m3, m4],
+    )
+
+
+def test_a_milestone_that_joins_and_ends_blocked_keeps_its_level():
+    w = a_board((1, ()), commands=FAILING)
+    m1 = milestone(w, 1)
+    joined: dict[str, str] = {}
+
+    async def gate(card_id: str) -> None:
+        if card_id == m1 and not joined:
+            joined.update(added(w, a_milestone(2, (1,))))
+
+    payload = recording(w, {}, gate=gate).engine(preflight(w), branch_prefix_of=a_board_prefix, commands=VERIFIED)
+
+    m2 = joined["Milestone 2"]
+    assert (payload["ok"], payload["levels"], statuses(payload)) == (
+        False, [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}],
+        [(m1, "escalated"), (m2, "blocked")],
     )
 
 

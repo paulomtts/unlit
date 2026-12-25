@@ -105,10 +105,12 @@ class BoardRunService:
         The live engine runs `live.run(pre, given, branch_prefix_of=branch_prefix_of)` in one event loop, `given` being
         the run arguments with `max_concurrent` taken from `pre.max_concurrent`; the graph is not used, and it runs
         even when `pre` has no open milestone, so it must not be called inside a running event loop. It answers
-        `{"ok", "board": True, "levels", "milestones", "changes"}`, keys in that order: `levels` is the
-        `levels_payload` of the loop's last plan, `milestones` holds the loop's entries, first those of `pre.milestones`
-        that have one, in that order, then those of every other id of the loop's `order`, in that order, `changes` is
-        the loop's `changes`, and `ok` is true only when every entry is `done`. Whatever `live.run` raises propagates
+        `{"ok", "board": True, "levels", "milestones", "changes"}`, keys in that order: `levels` is
+        `pre.levels_payload`, then one level `{"level": <the next number>, "milestones": [<id>]}` for each milestone of a
+        `joined` change of `changes` that has an entry and is in no earlier level, in the order of its first such
+        change; `milestones` holds the loop's entries, first those of `pre.milestones` that have one, in that order, then
+        those of every other id of the loop's `order`, in that order; `changes` is the loop's `changes`, and `ok` is
+        true only when every entry is `done`. Whatever `live.run` raises propagates
         unchanged, with no answer.
 
         No prefix or base is derived, no claim is checked and `pre` is not changed; the board and the records are
@@ -245,6 +247,16 @@ class _Running:
             await asyncio.gather(*waits, return_exceptions=True)
 
 
+def _levels(launch: list[dict[str, Any]], changes: list[dict[str, Any]], entries: dict[str, Any]) -> list[dict[str, Any]]:
+    seen = {card_id for level in launch for card_id in level["milestones"]}
+    joined = [
+        change["milestone_id"] for change in changes
+        if change["change"] == "joined" and change["milestone_id"] in entries and change["milestone_id"] not in seen
+    ]
+    later = [{"level": len(launch) + i, "milestones": [card_id]} for i, card_id in enumerate(dict.fromkeys(joined))]
+    return [*launch, *later]
+
+
 def _live_payload(pre: BoardPreflight, answer: dict[str, Any]) -> dict[str, Any]:
     entries = answer["entries"]
     launched = [card.id for card in pre.milestones if card.id in entries]
@@ -253,7 +265,7 @@ def _live_payload(pre: BoardPreflight, answer: dict[str, Any]) -> dict[str, Any]
     return {
         "ok": all(entry["status"] == "done" for entry in milestones),
         "board": True,
-        "levels": answer["plan"].levels_payload,
+        "levels": _levels(pre.levels_payload, answer["changes"], entries),
         "milestones": milestones,
         "changes": answer["changes"],
     }

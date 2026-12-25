@@ -2134,7 +2134,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   gives the report's `changes` (`joined`, `dropped`, `edges`, `base`), the loop adds `set_aside` and `frozen`, each
   distinct reason once, and `board_change_comment` words one `unlit` comment on the milestone card for each `joined`,
   `base` and `set_aside` change. With nothing running and nothing to start the loop ends; each milestone not started
-  is `blocked`, with `blocked_by` or `reason`.
+  is `blocked`, with `blocked_by` or `reason`. The report's `levels` are the launch levels, as the fixed engine and
+  the detached start report them, then one level per milestone that joined later, in join order, its number following
+  the last.
 - **Differs from.** No recording: no board scenario changes the board while it runs. The `unlit` pins are
   `tests/modules/runs/application/logic/test_board_plan_diff.py::test_board_plan_diff`;
   `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_reread_holds_a_milestone_added_since`,
@@ -2191,7 +2193,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `tests/modules/runs/application/logic/test_board_change_comment.py::test_board_change_comment`;
   `tests/modules/runs/application/services/test_board_run_service.py::test_the_live_payload_lists_the_changes_and_the_joined_milestone_last`,
   `::test_engine_without_a_prefix_reader_is_the_fixed_engine`,
-  `::test_run_takes_a_milestone_added_while_the_board_runs` (same file);
+  `::test_run_takes_a_milestone_added_while_the_board_runs`,
+  `::test_milestones_joined_one_after_another_each_get_a_level_after_the_launch_levels`,
+  `::test_a_milestone_that_joins_and_ends_blocked_keeps_its_level` (same file);
   `tests/modules/runs/application/services/test_detach_board_service.py::test_a_detached_board_run_is_live`.
 - **Commit.** `cd38da85` `feat(runs): board_plan_diff lists the board-level changes between two board plans`;
   `aca4b9ea` `feat(runs): reread runs the board preflight again, started milestones kept`; `e8f410cb` `feat(runs):

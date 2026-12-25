@@ -261,7 +261,7 @@ def board_report(branch_prefix: str | None = None) -> dict[str, object]:
     return {
         "ok": True,
         "board": True,
-        "levels": [],
+        "levels": [{"level": 0, "milestones": [M_901]}],
         "milestones": [{
             "milestone_id": M_901,
             "status": "done",
