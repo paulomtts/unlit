@@ -2215,15 +2215,18 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   digits of the SHA-256 of the card's title, a NUL and its description (`card_text_digest`). On a fresh walk
   `PlanCheckService.find_validated_plan` keeps a plan of the card only when it holds the validated marker and its
   card-text line matches the card now or it has none; every other plan of the card, an unreadable one included, is
-  deleted, and so is every spec of the card that no kept plan shares a name with. `DocsCommitService.commit_documents`
-  stages those deletions in the one documents commit. A checkpoint saved for another title or description is not
+  deleted, and so is every spec of the card that no kept plan shares a name with. `DocsCommitService.commit_documents`,
+  `commit_plan` and `commit_spec` stage those deletions in the one documents commit: the paths the `plan_check` answer
+  discarded, and every plan or spec of the card that git tracks and the worktree no longer holds, so a deletion an
+  earlier `plan_check` made is committed even when a second `plan_check` of a fresh walk discarded nothing. A checkpoint saved for another title or description is not
   continued: the walk starts fresh and the lane records a `warning` notice `stale_checkpoint_dropped` naming the
   checkpoint's `seq`, the card and the differing fields.
 - **Differs from.** No recording: no scenario rewords a card between two attempts. The `unlit` pins are
   `tests/modules/workflow/application/logic/test_plan_check.py::test_card_text_digest`,
   `::test_a_mapping_and_an_object_give_the_same_digest`, `::test_card_text_of`, `::test_is_current`,
   `::test_the_suffix_with_a_digest_adds_the_card_text_line_once`, `::test_the_suffix_with_a_digest_is_applied_once`,
-  `::test_a_digest_that_is_not_eight_lowercase_hex_is_refused` (same file);
+  `::test_a_digest_that_is_not_eight_lowercase_hex_is_refused`,
+  `::test_card_documents_keeps_the_cards_plans_and_specs_in_listing_order` (same file);
   `tests/modules/workflow/application/services/test_plan_check_service.py::test_mark_validated_writes_the_card_text_line_once`,
   `::test_a_plan_signed_for_another_text_is_discarded_with_its_spec`, `::test_a_draft_never_validated_is_discarded`,
   `::test_a_plan_signed_for_this_text_is_kept_and_skips_to_docs_commit`,
@@ -2240,7 +2243,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_ignored_documents_leave_the_discarded_paths_alone`,
   `::test_an_index_check_that_fails_propagates_before_any_add` (same file);
   `tests/modules/workflow/application/services/test_stale_documents.py::test_a_stale_plan_committed_by_an_earlier_attempt_leaves_a_clean_tree_at_review`,
-  `::test_a_stale_spec_with_another_file_name_is_deleted_by_the_commit` (same file);
+  `::test_a_stale_spec_with_another_file_name_is_deleted_by_the_commit`,
+  `::test_a_deletion_an_earlier_plan_check_made_is_committed_after_a_second_plan_check`,
+  `::test_a_flow_without_a_spec_commits_the_deletions_with_the_plan` (same file);
   `tests/modules/workflow/application/services/test_task_declared.py::test_the_task_digest_did_not_change`,
   `::test_docs_commit_takes_discarded_from_the_plan_check_result` (same file);
   `tests/modules/runs/application/logic/test_checkpoint_card_text.py::test_checkpoint_card_text`,

@@ -4,6 +4,7 @@ from pathlib import Path
 from unlit.modules.workflow.application.logic.plan_check import (
     VALIDATED_MARKER,
     WRITTEN_PLANS,
+    WRITTEN_SPECS,
     card_short_id,
     card_text_digest,
     is_current,
@@ -14,8 +15,6 @@ from unlit.modules.workflow.application.logic.plan_check import (
     resolved_plan_path,
 )
 from unlit.modules.workflow.application.ports.files import Files
-
-_WRITTEN_SPECS = Path("docs") / "superpowers" / "specs"
 
 
 class PlanCheckService:
@@ -68,7 +67,7 @@ class PlanCheckService:
         return {"found": True, "path": path, "validated": VALIDATED_MARKER in text}
 
     def _current_plan(self, short: str, digest: str, root: Path) -> dict[str, object]:
-        plans, specs = root / WRITTEN_PLANS, root / _WRITTEN_SPECS
+        plans, specs = root / WRITTEN_PLANS, root / WRITTEN_SPECS
         kept: list[str] = []
         discarded: list[str] = []
         for name in self._documents(plans, short):
@@ -81,7 +80,7 @@ class PlanCheckService:
             if name in kept:
                 continue
             self._files.remove(specs / name)
-            discarded.append((_WRITTEN_SPECS / name).as_posix())
+            discarded.append((WRITTEN_SPECS / name).as_posix())
         if not kept:
             return {"found": False, "path": "", "validated": False, "discarded": discarded}
         return {"found": True, "path": os.path.join(str(plans), kept[-1]), "validated": True, "discarded": discarded}

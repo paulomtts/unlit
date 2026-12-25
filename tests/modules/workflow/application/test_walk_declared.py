@@ -280,6 +280,7 @@ def test_a_spec_without_a_plan_is_committed_and_the_review_counts_its_tags():
                                                _WT)
     git = {
         **task_git(),
+        docs_commit_answers.listed(_WT): f"{SPEC_PATH}\n",
         docs_commit_answers.add_one(SPEC_PATH, _WT): "",
         docs_commit_answers.staged_one(SPEC_PATH, _WT): f"{SPEC_PATH}\n",
         committed: "",

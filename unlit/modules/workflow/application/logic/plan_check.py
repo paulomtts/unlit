@@ -12,6 +12,9 @@ no pattern is matched."""
 WRITTEN_PLANS = Path("docs") / "superpowers" / "plans"
 """Where the plan phase writes a card's plan, relative to its worktree."""
 
+WRITTEN_SPECS = Path("docs") / "superpowers" / "specs"
+"""Where the spec phase writes a card's spec, relative to its worktree."""
+
 _MD = ".md"
 _SHORT_ID = re.compile(r"[0-9a-f]{8}")
 _CARD_TEXT_LINE = re.compile(r"<!-- task-pipeline: card-text ([0-9a-f]{8}) -->")
@@ -25,6 +28,18 @@ def matches_card(filename: object, card: str) -> bool:
     if not name.endswith(_MD):
         return False
     return name[: -len(_MD)].split("-")[-1] == card
+
+
+def card_documents(listing: str, card: str) -> tuple[str, ...]:
+    """The lines of `listing`, worktree-relative POSIX paths one per line, that name a file directly in `WRITTEN_PLANS`
+    or `WRITTEN_SPECS` whose name `matches_card` holds for `card`; in listing order, blank lines skipped."""
+    folders = {WRITTEN_PLANS.as_posix(), WRITTEN_SPECS.as_posix()}
+    found = []
+    for line in listing.splitlines():
+        parent, _, name = line.strip().rpartition("/")
+        if parent in folders and matches_card(name, card):
+            found.append(line.strip())
+    return tuple(found)
 
 
 def pick_plan(filenames: object, card: str) -> str | None:

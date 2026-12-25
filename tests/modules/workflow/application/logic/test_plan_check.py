@@ -5,6 +5,7 @@ import pytest
 
 from unlit.modules.workflow.application.logic.plan_check import (
     VALIDATED_MARKER,
+    card_documents,
     card_short_id,
     card_text_digest,
     card_text_of,
@@ -51,6 +52,19 @@ def test_the_newest_matching_plan_wins():
     names = ["2026-01-task-rows-a32af745.md", "2026-08-task-rows-a32af745.md", "task-other-deadbeef.md"]
 
     assert pick_plan(names, "a32af745") == "2026-08-task-rows-a32af745.md"
+
+
+def test_card_documents_keeps_the_cards_plans_and_specs_in_listing_order():
+    listing = "\n".join([
+        "docs/superpowers/specs/old-5a1ed0c5.md",
+        "docs/superpowers/plans/other-0badc0de.md",
+        "docs/superpowers/plans/deep/x-5a1ed0c5.md",
+        "",
+        "notes/x-5a1ed0c5.md",
+        "docs/superpowers/plans/new-5a1ed0c5.md",
+    ])
+    assert card_documents(listing, "5a1ed0c5") == (
+        "docs/superpowers/specs/old-5a1ed0c5.md", "docs/superpowers/plans/new-5a1ed0c5.md")
 
 
 def test_pick_plan_is_none_when_nothing_matches():
