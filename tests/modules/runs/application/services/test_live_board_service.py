@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import dataclasses
 import os
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -10,6 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.fakes.edges import HERE, NOW, REPO
+from tests.fakes.scripted_agent import Acts, Passes, Play
 from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, git, marked, wired
 from tests.modules.runs.builders import a_board_prefix, a_milestone_run
 from tests.modules.runs.graph_works import Killed
@@ -18,7 +20,7 @@ from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
-from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService, Pause
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService, MilestoneRun, Pause
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.domain.claims import ClaimHolder
@@ -38,6 +40,9 @@ GIVEN: dict[str, Any] = {"commands": ["true"]}
 
 LOCKED = "board locked"
 """The message of a `BoardError` a test's board raises."""
+
+WORKTREES = REPO / ".claude/worktrees"
+"""The folder a milestone run makes its worktrees in."""
 
 OTHER_RUN = "20260101T000000Z-0000beef"
 """A run with no row in the store, holding a claim no milestone of the board owns."""
@@ -286,7 +291,7 @@ class Runs:
         return self.reports.get(card_id, {"done": True})
 
 
-def acting(runs: Runs, *actions: Callable[[], object]) -> Pause:
+def acting(runs: "Runs | Real", *actions: Callable[[], object]) -> Pause:
     """A pause whose `n`th call, for each of `actions`, yields to the loop until every gated id of `runs` has started
     (at most `YIELDS` times), runs `actions[n]` and returns; every later call opens every gate of `runs` and never ends
     on its own."""
@@ -310,7 +315,7 @@ def acting(runs: Runs, *actions: Callable[[], object]) -> Pause:
 
 
 def live(
-    w: Wired, runs: Runs, pause: Pause, preflights: BoardPreflightService | None = None,
+    w: Wired, runs: MilestoneRun, pause: Pause, preflights: BoardPreflightService | None = None,
     statuses: MilestoneStatuses | None = None, board: RunsBoard | None = None, waits: Pause | None = None,
 ) -> LiveBoardService:
     """A `LiveBoardService` over `preflights` (`w.board_preflights()` when `None`), commenting through `board` (`w`'s
@@ -675,19 +680,16 @@ def test_a_dependent_of_a_blocker_marked_merged_meanwhile_is_cut_from_the_base_b
     )
 
 
-@pytest.mark.parametrize("gated, actions", [
-    pytest.param(False, lambda w: (), id="card_still_open"),
-    pytest.param(
-        True, lambda w: (lambda: (marked(w, "Milestone 1", "merged"), recorded(w, 1, "escalated")),),
-        id="marked_merged_but_newest_run_not_done",
-    ),
-])
-def test_a_dependent_whose_blocker_did_not_end_done_is_blocked_when_nothing_runs(gated, actions):
+def test_a_dependent_whose_blocker_did_not_end_done_is_blocked_when_nothing_runs():
     w = a_board((1, ()), (2, (1,)))
     m1, m2 = milestone(w, 1), milestone(w, 2)
-    runs = Runs(gated=[m1] if gated else [], reports={m1: {"escalated": True}})
+    runs = Runs(gated=[m1], reports={m1: {"escalated": True}})
 
-    answer = ran(live(w, runs, acting(runs, *actions(w))), preflight(w))
+    def merged() -> None:
+        marked(w, "Milestone 1", "merged")
+        recorded(w, 1, "escalated")
+
+    answer = ran(live(w, runs, acting(runs, merged)), preflight(w))
 
     assert (("run", m2) in runs.log, answer["order"], answer["entries"][m2]) == (False, [m1, m2], blocked(m2, m1))
 
@@ -960,3 +962,252 @@ def test_a_milestone_adopted_at_launch_is_waited_for_not_started():
     assert (pre.adopted, runs.log, answer["entries"]) == (
         {m1: own.run_id}, [("run", m2), ("end", m2)], {m1: adopted_done(m1), m2: done(m2)},
     )
+
+
+def titled(card: CardNode) -> str:
+    """A branch prefix read from the card's title: `p-` and the title, lower case, its spaces as dashes."""
+    return "p-" + card.title.lower().replace(" ", "-")
+
+
+class Hold:
+    """The agent's first `explore`: it sets `inside`, then waits on its run's worker thread until `release` is set (at
+    most `HANG_GUARD` seconds) and passes; every later `explore` passes."""
+
+    def __init__(self) -> None:
+        self.inside = threading.Event()
+        self.release = threading.Event()
+
+    def held(self) -> None:
+        self.inside.set()
+        self.release.wait(HANG_GUARD)
+
+    def plays(self) -> dict[str, list[Play]]:
+        return {"explore": [Acts(self.held), Passes()]}
+
+
+def a_held_board(hold: Hold, *milestones: tuple[int, tuple[int, ...]]) -> Wired:
+    """`a_board(*milestones)` whose agent plays `hold.plays()`."""
+    seeds = [seed for n, blocked_by in milestones for seed in a_milestone(n, blocked_by)]
+    w = wired(cards=seeds, plays=hold.plays(), uuids=SPREAD_UUIDS, initialized=True)
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+def holding(hold: Hold, *actions: Callable[[], object]) -> Pause:
+    """A pause whose `n`th call, for each of `actions`, waits on a worker thread until a milestone run is inside its
+    held launch (at most `HANG_GUARD` seconds), runs `actions[n]` and returns; every later call sets `hold.release` and
+    never ends on its own."""
+    calls: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        calls.append(seconds)
+        n = len(calls) - 1
+        if n >= len(actions):
+            hold.release.set()
+            await endless(seconds)
+            return
+        await asyncio.to_thread(hold.inside.wait, HANG_GUARD)
+        actions[n]()
+
+    return pause
+
+
+class Real:
+    """The program's own milestone run of `w`, behind a gate for each id of `gated`: a call notes `("run", id)` in `log`,
+    its keyword arguments in `calls[id]` and the comments on the card in `posted[id]`, makes the folders `worktrees`
+    names known to the command runner, awaits the id's gate, then runs the milestone and notes `("end", id)`.
+    A call cancelled at its gate notes `("cancelled", id)` and re-raises."""
+
+    def __init__(self, w: Wired, gated: Sequence[str] = ()) -> None:
+        self._w = w
+        self._run = w.milestone_runs().run_async
+        self.log: Log = []
+        self.calls: dict[str, dict[str, Any]] = {}
+        self.posted: dict[str, list[tuple[str, str]]] = {}
+        self.gates = {card_id: asyncio.Event() for card_id in gated}
+
+    async def __call__(self, card_id: str, **given: Any) -> dict[str, Any]:
+        self.log.append(("run", card_id))
+        self.calls[card_id] = given
+        self.posted[card_id] = comments(self._w, card_id)
+        self._w.fakes.commands.directories.update(worktrees(self._w, card_id, given["branch_prefix"]))
+        if card_id in self.gates:
+            try:
+                await self.gates[card_id].wait()
+            except asyncio.CancelledError:
+                self.log.append(("cancelled", card_id))
+                raise
+        report = await self._run(card_id, **given)
+        self.log.append(("end", card_id))
+        return report
+
+
+def worktrees(w: Wired, card_id: str, prefix: str) -> list[str]:
+    """The integrate worktree of the milestone `card_id` of `w`'s board under `prefix`, and the worktree of each of its
+    subtasks, as a milestone run names them."""
+    tree = w.app.ports.runs.board.tree(card_id, repo_dir=w.repository)
+    subtasks = [subtask for story in tree.children for subtask in story.children]
+    return [
+        str(WORKTREES / f"{prefix}-integrate"),
+        *(str(WORKTREES / prefix / f"task-{subtask.title.lower().replace(' ', '-')}-{subtask.id[:8]}") for subtask in subtasks),
+    ]
+
+
+def statuses_of(answer: dict[str, Any]) -> dict[str, str]:
+    """Each milestone of `answer["entries"]` with the status of its entry."""
+    return {card_id: entry["status"] for card_id, entry in answer["entries"].items()}
+
+
+def renamed(w: Wired, title: str, new_title: str) -> None:
+    """Retitle the card `title` of `w`'s board `new_title` through the program's own `update`."""
+    with contextlib.chdir(w.repository):
+        result = CliRunner().invoke(w.app.cli, ["update", w.ids[title], "--title", new_title], obj=w.app)
+    assert result.exit_code == 0, result.output
+
+
+def test_a_started_milestone_keeps_the_prefix_and_base_of_its_start_while_its_claims_are_held():
+    hold = Hold()
+    w = a_held_board(hold, (1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    real = Real(w)
+    service = live(w, real, holding(hold, lambda: renamed(w, "Milestone 1", "Milestone one")))
+    pre = w.board_preflights().preflight(root=REPO, base_branch="main", branch_prefix_of=titled, max_concurrent=1)
+
+    answer = asyncio.run(asyncio.wait_for(service.run(pre, GIVEN, branch_prefix_of=titled), HANG_GUARD))
+
+    assert (statuses_of(answer), answer["changes"], real.calls[m2]["base_branch"]) == (
+        {m1: "done", m2: "done"}, [], "p-milestone-1-integrate",
+    )
+
+
+
+def away() -> None:
+    """Move `REPO` aside, so that the run store refuses to read its runs and claims."""
+    REPO.rename(REPO.with_name("away"))
+
+
+def back() -> None:
+    """Move `REPO` back from where `away` put it."""
+    REPO.with_name("away").rename(REPO)
+
+
+def second_subtask(w: Wired, n: int) -> None:
+    """Give `Story <n>` of `w`'s board a second subtask with no edge to the first, so that a run of `Milestone <n>`
+    escalates."""
+    added(w, [CardSeed(f"Story {n} subtask 2", parent=f"Story {n}")])
+
+
+def test_a_board_that_froze_and_recovered_blocks_a_dependent_on_its_blocker_not_on_the_freeze():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    real = Real(w, gated=[m1])
+
+    def frozen() -> None:
+        second_subtask(w, 1)
+        away()
+
+    answer = ran(live(w, real, acting(real, frozen, back)), preflight(w))
+
+    assert ([change["change"] for change in answer["changes"]], statuses_of(answer), answer["entries"][m2]) == (
+        ["frozen"], {m1: "escalated", m2: "blocked"}, blocked(m2, m1),
+    )
+
+
+def test_a_freeze_after_a_set_aside_gives_the_set_aside_milestone_the_frozen_reason():
+    w = a_board((1, ()), (3, (1,)))
+    m1, m3 = milestone(w, 1), milestone(w, 3)
+    real = Real(w, gated=[m1])
+    joined: dict[str, str] = {}
+
+    try:
+        answer = ran(live(w, real, acting(real, lambda: joined.update(added(w, a_misshapen_milestone(2))), away)), preflight(w))
+    finally:
+        back()
+
+    m2 = joined["Milestone 2"]
+    frozen_detail = answer["changes"][-1]["detail"]
+    assert ([change["change"] for change in answer["changes"]], answer["order"], answer["entries"][m2]) == (
+        ["set_aside", "frozen"], [m1, m3, m2], blocked_for(m2, frozen_detail),
+    )
+    assert (answer["entries"][m3], frozen_detail.startswith("RecordsRefusedError: ")) == (blocked_for(m3, frozen_detail), True)
+
+
+class Killing(Noting):
+    """`Noting`, whose every `reread` after the first notes its thread and `("reread", "")`, then raises `killed`."""
+
+    def __init__(self, w: Wired, log: Log, killed: BaseException) -> None:
+        super().__init__(w, log)
+        self._killed = killed
+
+    def reread(
+        self, pre: BoardPreflight, *, branch_prefix_of: Callable[[CardNode], str], started: Collection[str],
+    ) -> BoardReread:
+        if self.threads:
+            self.threads.append(threading.get_ident())
+            self.log.append(("reread", ""))
+            raise self._killed
+        return super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
+
+
+def test_a_base_exception_from_the_reread_cancels_the_running_milestones_and_propagates():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    real = Real(w, gated=[m1])
+    killed = Killed()
+    service, pre = live(w, real, acting(real, nothing), Killing(w, real.log, killed)), preflight(w)
+
+    async def guarded() -> BaseException:
+        with pytest.raises(Killed) as caught:
+            await asyncio.wait_for(service.run(pre, GIVEN, branch_prefix_of=a_board_prefix), HANG_GUARD)
+        return caught.value
+
+    raised = asyncio.run(guarded())
+
+    assert (raised is killed, real.log) == (True, [("reread", ""), ("run", m1), ("reread", ""), ("cancelled", m1)])
+
+
+class Doubling(Noting):
+    """`Noting`, whose `reread` answers the real plan with each milestone's `blocked_by` given twice."""
+
+    def reread(
+        self, pre: BoardPreflight, *, branch_prefix_of: Callable[[CardNode], str], started: Collection[str],
+    ) -> BoardReread:
+        reread = super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
+        cards = [card.model_copy(update={"blocked_by": [*card.blocked_by, *card.blocked_by]}) for card in reread.plan.milestones]
+        return dataclasses.replace(reread, plan=dataclasses.replace(reread.plan, milestones=cards))
+
+
+def test_a_blocker_named_twice_is_named_once_in_the_dependents_blocked_entry():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    real = Real(w, gated=[m1])
+
+    answer = ran(live(w, real, acting(real, lambda: second_subtask(w, 1)), Doubling(w, real.log)), preflight(w))
+
+    assert (statuses_of(answer), answer["entries"][m2]) == ({m1: "escalated", m2: "blocked"}, blocked(m2, m1))
+
+
+def test_a_blocker_that_ended_done_is_never_asked_whether_it_landed():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    reads = Reads(w)
+
+    answer = ran(live(w, Real(w), endless, statuses=reads), preflight(w))
+
+    assert (reads.asked, statuses_of(answer)) == ([], {m1: "done", m2: "done"})
+
+
+def test_an_unlanded_blocker_of_a_started_dependent_is_never_asked_whether_it_landed():
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    real = Real(w, gated=[m1, m2])
+    reads = Reads(w)
+
+    def blocked_meanwhile() -> None:
+        edged(w, "block", "Milestone 2", "Milestone 1")
+        second_subtask(w, 1)
+        marked(w, "Milestone 1", "merged")
+
+    answer = ran(live(w, real, acting(real, blocked_meanwhile), statuses=reads), preflight(w))
+
+    assert (reads.asked, statuses_of(answer)) == ([], {m1: "escalated", m2: "done"})
