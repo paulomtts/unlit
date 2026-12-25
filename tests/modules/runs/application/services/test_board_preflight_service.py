@@ -881,8 +881,8 @@ def test_a_started_milestone_is_not_judged_for_the_blockers_it_gained(monkeypatc
     assert (asked, list(again.plan.prefixes), again.plan.bases[m3], again.plan.levels_payload, traced()) == (
         [m1, m2], [m1, m2, m3], "main", [{"level": 0, "milestones": [m1, m2]}, {"level": 1, "milestones": [m3]}], [],
     )
-    with pytest.raises(MilestoneBlockersError):
-        reread(w, pre)
+    judged = reread(w, pre)
+    assert (judged.set_aside[m3].startswith("MilestoneBlockersError: "), m3 in ids(judged.plan.milestones)) == (True, False)
 
 
 def test_a_started_id_without_a_first_prefix_is_judged_as_a_fresh_milestone():
@@ -905,9 +905,9 @@ def test_a_reread_leaves_a_started_milestone_out_of_the_claim_check():
     again = reread(w, pre, started={m1})
 
     assert (ids(again.plan.milestones), again.plan.adopted, again.set_aside) == ([m1, m2], {}, {})
-    with pytest.raises(ClaimedError) as caught:
-        reread(w, pre)
-    assert (caught.value.key, caught.value.run_id) == (card_claim(m1), OTHER_RUN)
+    judged = reread(w, pre)
+    holder = ClaimHolder(key=card_claim(m1), run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW)
+    assert (judged.set_aside, ids(judged.plan.milestones)) == ({m1: f"ClaimedError: {ClaimedError(holder, NOW)}"}, [m2])
 
 
 def test_a_reread_adopts_a_milestone_whose_own_run_went_live():
@@ -942,3 +942,175 @@ def test_a_reread_writes_nothing(monkeypatch):
 
     assert (strays(), traced(), m3 in ids(again.plan.milestones)) == ([], [lookup(integrate(w, 1))], True)
     assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
+
+
+@pytest.mark.parametrize("shape", ["deep card", "unchained"], ids=["deep-card", "subtask-cycle"])
+def test_a_misshapen_new_milestone_is_set_aside_and_the_others_join(shape):
+    w = two_independent()
+    pre = preflight(w)
+    w = replace(w, ids={**w.ids, **added(w, a_misshapen_milestone(3, shape))})
+    if shape == "unchained":
+        blocked_into_a_cycle(w, "Story 3 subtask 1", "Story 3 subtask 2")
+        blocked_into_a_cycle(w, "Story 3 subtask 2", "Story 3 subtask 1")
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+
+    again = reread(w, pre)
+
+    if shape == "deep card":
+        assert again.set_aside == {m3: "CardShapeError: " + named(shape_refusal(3, deep_card(3)), w)}
+    else:
+        assert (list(again.set_aside), again.set_aside[m3].startswith("CensusOrderError: ")) == ([m3], True)
+    assert (ids(again.plan.milestones), again.plan.levels_payload, list(again.plan.bases), again.plan.adopted) == (
+        [m1, m2], [{"level": 0, "milestones": [m1, m2]}], [m1, m2], {},
+    )
+
+
+def test_a_milestone_with_an_open_outside_blocker_is_set_aside_alone():
+    w = two_independent()
+    pre = preflight(w)
+    story = CardSeed("Story 3", parent="Milestone 3", blocked_by=["Story 1"])
+    m3 = added(w, [CardSeed("Milestone 3"), story, CardSeed("Story 3 subtask 1", parent="Story 3")])["Milestone 3"]
+
+    again = reread(w, pre)
+
+    reason, tail = again.set_aside[m3], "— they are in another milestone; run them first"
+    assert (list(again.set_aside), reason.startswith("StoryBlockedError: "), reason.endswith(tail), ids(again.plan.milestones)) == (
+        [m3], True, True, [milestone(w, 1), milestone(w, 2)],
+    )
+
+
+@pytest.mark.parametrize("row", ["shared-with-a-started-one", "shared-with-an-earlier-new-one", "blank", "derivation-raises"])
+def test_a_new_milestone_whose_prefix_clashes_with_a_started_one_is_set_aside(row):
+    w = a_chain()
+    pre = preflight(w)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    m3 = added(w, a_milestone(3))["Milestone 3"]
+    first, second = pre.prefixes[m1], pre.prefixes[m2]
+    given, expected = {
+        "shared-with-a-started-one": (second, f"ValueError: milestones {m2} and {m3} share the branch prefix {second!r}"),
+        "shared-with-an-earlier-new-one": (first, f"ValueError: milestones {m1} and {m3} share the branch prefix {first!r}"),
+        "blank": ("", f"ValueError: milestone {m3} has no branch prefix (got '')"),
+        "derivation-raises": (LookupError(NO_PREFIX), f"LookupError: {NO_PREFIX}"),
+    }[row]
+    started = set() if row == "shared-with-an-earlier-new-one" else {m2}
+    asked: list[str] = []
+
+    def prefix_of(card: CardNode) -> str:
+        asked.append(card.id)
+        if card.id == m3 and isinstance(given, Exception):
+            raise given
+        return given if card.id == m3 else a_board_prefix(card)
+
+    again = reread(w, pre, started=started, branch_prefix_of=prefix_of)
+
+    assert (again.set_aside, ids(again.plan.milestones), m3 in again.plan.prefixes, m3 in again.plan.bases, asked) == (
+        {m3: expected}, [m1, m2], False, False, [m1, m3] if started else [m1, m3, m2],
+    )
+    assert (again.plan.prefixes[m2], again.plan.bases[m2]) == (pre.prefixes[m2], pre.bases[m2])
+
+
+def test_a_milestone_with_two_blockers_to_stack_on_is_set_aside_alone():
+    w = two_independent()
+    pre = preflight(w)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    m3 = added(w, a_milestone(3, ["Milestone 1", "Milestone 2"]))["Milestone 3"]
+
+    again = reread(w, pre)
+
+    assert (again.set_aside, ids(again.plan.milestones), list(again.plan.bases)) == (
+        {m3: f"MilestoneBlockersError: milestone {m3} is blocked by 2 milestones that are not landed ({m1}, {m2});"
+             " a milestone stacks on at most one: chain them (A <- B <- C)"},
+        [m1, m2], [m1, m2],
+    )
+
+
+@pytest.mark.parametrize("milestone_of, story", [
+    pytest.param(None, None, id="a-card-run"),
+    pytest.param(1, "Story 1", id="a-story-run"),
+    pytest.param(2, None, id="another-milestones-run"),
+])
+def test_a_foreign_claim_sets_its_milestone_aside_and_the_others_join(milestone_of, story):
+    w = two_independent()
+    pre = preflight(w)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    key = card_claim(w.ids["Story 1"])
+    a_live_run(w, OTHER_RUN, [key], milestone_of and milestone(w, milestone_of), story and w.ids[story])
+    if milestone_of != 2:
+        a_live_run(w, ADOPTED_RUN, own_keys(w, 2), m2)
+
+    again = reread(w, pre)
+
+    holder = ClaimHolder(key=key, run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW)
+    assert (again.set_aside, ids(again.plan.milestones), again.plan.adopted) == (
+        {m1: f"ClaimedError: {ClaimedError(holder, NOW)}"}, [m2], {} if milestone_of == 2 else {m2: ADOPTED_RUN},
+    )
+    with pytest.raises(ClaimedError):
+        preflight(w)
+
+
+def test_a_dependent_of_a_milestone_set_aside_keeps_its_edge():
+    w = a_chain()
+    pre = preflight(w)
+    added(w, [CardSeed("Story 1 deep card", parent="Story 1 subtask 1")])
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+
+    again = reread(w, pre)
+
+    assert (list(again.set_aside), again.set_aside[m1].startswith("CardShapeError: ")) == ([m1], True)
+    assert (
+        ids(again.plan.milestones), again.plan.milestones[0].blocked_by, again.plan.bases, again.plan.levels_payload,
+        again.plan.prefixes[m1],
+    ) == ([m2], [m1], {m2: integrate(w, 1)}, [{"level": 0, "milestones": [m2]}], pre.prefixes[m1])
+
+
+def test_a_cycle_between_milestones_still_raises():
+    w = two_independent()
+    pre = preflight(w)
+    blocked_into_a_cycle(w, "Milestone 1", "Milestone 2")
+    blocked_into_a_cycle(w, "Milestone 2", "Milestone 1")
+
+    refused(w, DependencyCycleError, lambda w: reread(w, pre))
+
+
+def test_an_unreadable_board_still_raises():
+    w = wired(now=NOW)
+    pre = BoardPreflight(REPO, "main", 1, levels=[], milestones=[], prefixes={}, bases={}, levels_payload=[])
+
+    assert str(refused(w, BoardError, lambda w: reread(w, pre))) == NO_BOARD
+
+
+def test_a_dependent_of_a_milestone_set_aside_for_its_prefix_is_set_aside_and_no_claim_is_asked():
+    w = a_board(a_milestone(1), a_milestone(2, ["Milestone 1"]), a_milestone(3))
+    pre = preflight(w)
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    every_card_held(w)
+    reads = w.fakes.clock.reads
+
+    again = reread(w, pre, started={m3}, branch_prefix_of=lambda card: "" if card.id == m1 else a_board_prefix(card))
+
+    assert (list(again.set_aside.items()), ids(again.plan.milestones), list(again.plan.bases), w.fakes.clock.reads) == (
+        [
+            (m1, f"ValueError: milestone {m1} has no branch prefix (got '')"),
+            (m2, f"ValueError: milestone {m2}'s blocker {m1} has no branch prefix (got None)"),
+        ],
+        [m3], [m3], reads,
+    )
+
+
+def test_a_closed_blocker_root_without_a_prefix_sets_aside_only_the_dependents_that_need_it():
+    w = a_board(
+        a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]), a_milestone(3, status="merged"), a_milestone(4, ["Milestone 3"]),
+    )
+    pre = preflight(w)
+    m1, m2, m3, m4 = (milestone(w, n) for n in (1, 2, 3, 4))
+
+    def prefix_of(card: CardNode) -> str:
+        if card.id in (m1, m3):
+            raise LookupError(NO_PREFIX)
+        return a_board_prefix(card)
+
+    again = reread(w, pre, branch_prefix_of=prefix_of)
+
+    assert (again.set_aside, ids(again.plan.milestones), again.plan.bases, list(again.plan.prefixes)) == (
+        {m2: f"ValueError: milestone {m2}'s blocker {m1} has no branch prefix (got None)"}, [m4], {m4: "main"}, [m2, m4],
+    )
