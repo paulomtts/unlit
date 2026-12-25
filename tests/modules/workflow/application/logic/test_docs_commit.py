@@ -11,6 +11,7 @@ from unlit.modules.workflow.application.logic.docs_commit import (
     SUBJECT_TEMPLATE,
     TRAILER_PREFIX,
     branch_carries,
+    discarded_paths,
     excluded_range,
     is_stamped,
     linear_range,
@@ -123,6 +124,13 @@ def test_trailer_rule(message, expected):
     pytest.param(lambda: required_base_branch(""), f"{P} needs a non-empty base_branch, got ''", id="an empty base"),
     pytest.param(lambda: required_base_branch("   "), f"{P} needs a non-empty base_branch, got '   '", id="a blank base"),
     pytest.param(lambda: required_base_branch(None), f"{P} needs a non-empty base_branch, got None", id="a none base"),
+    pytest.param(lambda: discarded_paths({"discarded": "docs/a.md"}),
+                 f"{P} needs a list of worktree-relative paths for discarded, got 'docs/a.md'", id="a discarded that is not a list"),
+    pytest.param(lambda: discarded_paths({"discarded": ["docs/a.md", 7]}), f"{P} needs a path string for discarded, got 7",
+                 id="a discarded item that is not a path"),
+    pytest.param(lambda: discarded_paths({"discarded": ["/etc/passwd"]}, step="commit_spec"),
+                 "docs_commit.commit_spec needs a worktree-relative discarded, but '/etc/passwd' is absolute; `git add --` would "
+                 "stage a file outside the run", id="an absolute discarded item names the step"),
 ])
 def test_a_bad_argument_is_refused(check, message):
     with pytest.raises(ValueError, match=re.escape(message)) as raised:
@@ -138,6 +146,14 @@ def test_a_bad_argument_is_refused(check, message):
     pytest.param(lambda: required_worktree(Path("/abs/wt")), "/abs/wt", id="a worktree path is accepted"),
     pytest.param(lambda: required_title(SimpleNamespace(title="  Spaced  ")), "  Spaced  ", id="a title keeps its padding"),
     pytest.param(lambda: required_base_branch(" main "), "main", id="a padded base is stripped"),
+    pytest.param(lambda: discarded_paths(None), (), id="no plan_check answer"),
+    pytest.param(lambda: discarded_paths("skipped"), (), id="a plan_check answer that is not a mapping"),
+    pytest.param(lambda: discarded_paths({"found": True, "path": "p", "validated": True}), (), id="an answer with no discarded"),
+    pytest.param(lambda: discarded_paths({"discarded": None}), (), id="a none discarded"),
+    pytest.param(lambda: discarded_paths({"discarded": []}), (), id="an empty discarded"),
+    pytest.param(lambda: discarded_paths({"discarded": [" docs/b.md ", Path("docs/a.md"), "docs/b.md"]}),
+                 ("docs/b.md", "docs/a.md"), id="discarded paths stripped in order once each"),
+    pytest.param(lambda: discarded_paths({"discarded": ("docs/a.md",)}), ("docs/a.md",), id="a discarded tuple"),
 ])
 def test_a_good_argument_is_kept(check, kept):
     assert check() == kept
