@@ -293,7 +293,6 @@ def test_a_refused_board_detach_raises_and_lets_nothing_go():
     )
 
 
-
 def test_a_detached_board_run_is_live():
     w = a_board((1, ()))
     first = w.ids["Milestone 1"]
