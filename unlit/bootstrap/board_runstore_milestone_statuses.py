@@ -22,21 +22,25 @@ class BoardRunstoreMilestoneStatuses:
         return self._board.show(milestone_id, repo_dir=root).status
 
     def latest_run_status(self, milestone_id: str, root: Path) -> str | None:
-        entry = self._newest(milestone_id, root)
+        own = (each for each in self._listed(root) if each["milestone_id"] == milestone_id and each["story_id"] is None)
+        entry = next(own, None)
         return None if entry is None else str(entry["status"])
 
-    def run_is_live(self, milestone_id: str, root: Path) -> bool:
-        entry = self._newest(milestone_id, root)
+    def run_is_live(self, run_id: str, root: Path) -> bool:
+        entry = self._run(run_id, root)
         lease = None if entry is None else cast(dict[str, object] | None, entry["lease"])
         return lease is not None and lease["live"] is True
 
-    def _newest(self, milestone_id: str, root: Path) -> dict[str, object] | None:
+    def run_status(self, run_id: str, root: Path) -> str | None:
+        entry = self._run(run_id, root)
+        return None if entry is None else str(entry["status"])
+
+    def _run(self, run_id: str, root: Path) -> dict[str, object] | None:
+        return next((each for each in self._listed(root) if each["id"] == run_id), None)
+
+    def _listed(self, root: Path) -> list[dict[str, object]]:
         match self._runstore.runs(ListRuns(repo_dir=root, all_projects=False, limit=None, before=None)):
             case RunsShown(data):
-                listed = cast(list[dict[str, object]], data["runs"])
+                return cast(list[dict[str, object]], data["runs"])
             case RunsRefused(kind, message):
                 raise RecordsRefusedError(kind, message)
-        for entry in listed:
-            if entry["milestone_id"] == milestone_id and entry["story_id"] is None:
-                return entry
-        return None

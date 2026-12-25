@@ -84,8 +84,8 @@ class BoardPreflight:
     `levels` are the open milestones' dependency levels and `milestones` is `levels` flattened in level order. `prefixes`
     holds each open milestone's branch prefix, then each of its direct blocker roots'; `bases` the branch each open
     milestone stacks on. `levels_payload` is the run's `levels` value, one `{"level": i, "milestones": [ids]}` per level.
-    `adopted` holds the open milestones, in level order, whose own milestone run was live when the claims were checked:
-    the engine waits for that run instead of starting one; empty by default. A board run has no run id. Equal by value.
+    `adopted` maps each open milestone whose own milestone run was live when the claims were checked, in level order, to
+    the id of that run: the engine waits for that run instead of starting one; empty by default. A board run has no run id. Equal by value.
     """
 
     root: Path
@@ -96,4 +96,4 @@ class BoardPreflight:
     prefixes: dict[str, str]
     bases: dict[str, str]
     levels_payload: list[dict[str, Any]]
-    adopted: list[str] = field(default_factory=list)
+    adopted: dict[str, str] = field(default_factory=dict)

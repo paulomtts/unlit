@@ -71,15 +71,15 @@ class BoardPreflightService:
 
         `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
-        [ids]}` per level; `adopted` the adopted milestones in level order. With nothing open every collection is empty
-        and the claims are not asked.
+        [ids]}` per level; `adopted` maps each adopted milestone, in level order, to the id of the run that holds its
+        keys. With nothing open every collection is empty and the claims are not asked.
         """
         pre = self.read(root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent)
         adopted = self._adopted(pre)
         return replace(pre, adopted=adopted) if adopted else pre
 
-    def _adopted(self, pre: BoardPreflight) -> list[str]:
-        adopted: list[str] = []
+    def _adopted(self, pre: BoardPreflight) -> dict[str, str]:
+        adopted: dict[str, str] = {}
         rest = list(pre.milestones)
         while rest:
             holder = self._records.live_claim(board_claims(rest, pre.prefixes), excluding=None)
@@ -93,7 +93,7 @@ class BoardPreflightService:
             other = self._records.live_claim(own[card.id], excluding=holder.run_id)
             if other is not None:
                 raise ClaimedError(other, self._clock.now())
-            adopted.append(card.id)
+            adopted[card.id] = holder.run_id
             rest = rest[index + 1:]
         return adopted
 

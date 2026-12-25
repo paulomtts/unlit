@@ -722,6 +722,23 @@ def test_a_dependent_of_an_adopted_milestone_waits_while_its_run_is_live_then_ru
     )
 
 
+def test_an_adopted_older_run_is_waited_for_while_a_newer_run_of_its_milestone_has_ended():
+    w = a_board((1, ()), (2, (1,)))
+    run = a_live_milestone_run(w, 1)
+    a_run_row(w, 1, "escalated", 1)
+    a_tip(f"{a_prefix(milestone(w, 1))}-integrate")
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    pre = preflight(w)
+    log: list[tuple[str, str]] = []
+
+    payload = recording(w, {}, log, pause=ending(w, 1, run, "done", 2, log)).engine(pre, commands=VERIFIED)
+
+    assert (pre.adopted, statuses(payload), payload["milestones"][0], log) == (
+        {m1: run[0]}, [(m1, "done"), (m2, "done")], {"milestone_id": m1, "status": "done", "adopted": True},
+        [("pause", ""), ("pause", ""), ("run", m2)],
+    )
+
+
 def test_an_adopted_milestone_starts_waiting_before_its_open_blocker_is_run():
     w = a_board((1, ()), (2, (1,)))
     run = a_live_milestone_run(w, 2)
@@ -858,23 +875,26 @@ def test_one_readable_read_restarts_the_count_of_unreadable_ones():
     )
 
 
-@pytest.mark.parametrize("rows, live", [
-    pytest.param("live", True, id="a-live-run"),
-    pytest.param("dead", False, id="a-run-whose-lease-is-gone"),
-    pytest.param("none", False, id="no-run"),
-    pytest.param("live-then-dead", False, id="the-newest-run-decides"),
-    pytest.param("live-then-stale", False, id="a-lease-past-the-stale-limit"),
+@pytest.mark.parametrize("given, live, status", [
+    pytest.param("live", True, "started", id="a-live-run"),
+    pytest.param("released", False, "started", id="a-run-whose-lease-is-gone"),
+    pytest.param("stale", False, "started", id="a-lease-past-the-stale-limit"),
+    pytest.param("newer", True, "started", id="a-newer-ended-run-of-its-milestone-does-not-decide"),
+    pytest.param("unknown", False, None, id="no-such-run"),
 ])
-def test_the_program_s_own_reader_says_whether_the_newest_milestone_run_is_live(rows, live):
+def test_the_program_s_own_reader_judges_a_run_by_its_id(given, live, status):
     w = a_board((1, ()))
-    if rows.startswith("live"):
-        a_live_milestone_run(w, 1)
-    if rows.endswith("dead"):
-        a_run_row(w, 1, "escalated", 1)
-    if rows.endswith("stale"):
+    run_id, token = a_live_milestone_run(w, 1)
+    if given == "released":
+        w.app.ports.runs.records.release_handed_off(run_id, token)
+    if given == "stale":
         w.fakes.clock.advance(PAST_STALE)
+    if given == "newer":
+        a_run_row(w, 1, "escalated", 1)
+    asked = OTHER_RUN if given == "unknown" else run_id
+    reader = w.app.ports.runs.statuses
 
-    assert w.app.ports.runs.statuses.run_is_live(milestone(w, 1), REPO) is live
+    assert (reader.run_is_live(asked, REPO), reader.run_status(asked, REPO)) == (live, status)
 
 
 def test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ended_done():
@@ -887,7 +907,7 @@ def test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ende
     payload = recording(w, {}, pause=ending(w, 1, run, "done", log=log)).engine(pre, commands=VERIFIED)
 
     assert (pre.adopted, statuses(payload), payload["milestones"][0], log) == (
-        [milestone(w, 1)], [(milestone(w, 1), "done"), (milestone(w, 2), "done")],
+        {milestone(w, 1): run[0]}, [(milestone(w, 1), "done"), (milestone(w, 2), "done")],
         {"milestone_id": milestone(w, 1), "status": "done", "adopted": True}, [("pause", "")],
     )
 
@@ -915,4 +935,4 @@ def test_a_live_adopted_run_counts_as_running_for_a_milestone_waiting_on_another
 
     payload = w.board_runs(pause=pause).engine(pre, commands=VERIFIED)
 
-    assert (pre.adopted, statuses(payload)) == ([m1], [(m1, "escalated"), (m2, "escalated"), (m3, "done")])
+    assert (pre.adopted, statuses(payload)) == ({m1: run[0]}, [(m1, "escalated"), (m2, "escalated"), (m3, "done")])

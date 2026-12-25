@@ -713,7 +713,7 @@ def test_a_live_run_of_an_open_milestone_adopts_it_and_the_others_stay_as_they_a
     pre = preflight(w)
 
     assert (pre.adopted, pre, expected.adopted, trail(w)) == (
-        [milestone(w, 1)], replace(expected, adopted=[milestone(w, 1)]), [], before,
+        {milestone(w, 1): ADOPTED_RUN}, replace(expected, adopted={milestone(w, 1): ADOPTED_RUN}), {}, before,
     )
 
 
@@ -721,7 +721,7 @@ def test_read_never_adopts():
     w = a_chain()
     a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
 
-    assert read(w).adopted == []
+    assert read(w).adopted == {}
 
 
 def test_every_open_milestone_with_its_own_live_run_is_adopted_in_level_order():
@@ -729,7 +729,7 @@ def test_every_open_milestone_with_its_own_live_run_is_adopted_in_level_order():
     a_live_run(w, OTHER_RUN, own_keys(w, 2), milestone(w, 2))
     a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
 
-    assert preflight(w).adopted == [milestone(w, 1), milestone(w, 2)]
+    assert list(preflight(w).adopted.items()) == [(milestone(w, 1), ADOPTED_RUN), (milestone(w, 2), OTHER_RUN)]
 
 
 @pytest.mark.parametrize("milestone_of, story", [
