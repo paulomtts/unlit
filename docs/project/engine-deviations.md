@@ -2074,3 +2074,28 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_a_chain_behind_a_blocker_resumed_elsewhere_runs_in_order` and
   `::test_the_program_s_own_re_read_blocks_a_dependent_whose_blocker_card_is_open` (same file).
 - **Commit.** 3742074c, `fix(runs): a board run re-reads a blocker that did not end done`.
+
+## A board run adopts a milestone whose own run is live
+
+- **`am`.** `run_board` makes one `cli.refuse_claimed` over every open milestone's claims before any milestone starts:
+  a key that any other live run holds refuses the whole board with `ClaimedError`, even when that run is the
+  milestone's own run, resumed by hand in another process.
+- **`unlit`.** `BoardPreflightService.preflight` adopts an open milestone whose claims are held by that milestone's own
+  milestone run (its `milestone_id` is the milestone and it has no story) when no other run holds any of its keys;
+  `BoardPreflight.adopted` lists the adopted milestones in level order. `BoardRunService.engine` never starts or claims
+  an adopted milestone: its node reads `MilestoneStatuses.run_is_live` every `BLOCKER_POLL_SECONDS` while the run is
+  live, counting as running for the milestones that wait on other blockers, and then reports `"adopted": true` with
+  `done` (card `done` or `merged`, newest run `done`) or the newest run's `escalated`, `stopped` or `canceled`, else
+  `escalated`. `UNREADABLE_POLLS` reads in a row that raise end the wait `escalated`. A card run, a story run, another
+  milestone's run, or the adopted run holding a key of another open milestone still refuses the whole board.
+- **Differs from.** No recording: no board scenario holds a live run of one of its milestones. The `unlit` pins are
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_live_run_of_an_open_milestone_adopts_it_and_the_others_stay_as_they_are`,
+  `::test_a_live_run_that_is_not_the_milestones_own_run_still_refuses_the_board`,
+  `::test_another_run_on_a_key_of_a_milestone_with_its_own_live_run_refuses_the_board` and
+  `::test_a_milestone_run_holding_a_key_of_another_open_milestone_refuses_the_board`, and
+  `tests/modules/runs/application/services/test_board_run_service.py::test_an_adopted_milestone_is_never_run_and_an_independent_one_runs`,
+  `::test_a_dependent_of_an_adopted_milestone_waits_while_its_run_is_live_then_runs`,
+  `::test_an_adopted_run_that_ends_unclean_blocks_its_dependent_when_nothing_else_runs`,
+  `::test_an_adopted_run_that_cannot_be_read_ends_the_wait_after_a_bounded_number_of_reads` and
+  `::test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ended_done` (same file).
+- **Commit.** COMMIT_PENDING.

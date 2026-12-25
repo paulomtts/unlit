@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from unlit.kernel.logic.canceled import canonical_status
 from unlit.modules.runs.application.logic.milestone_status import milestone_status
 from unlit.modules.runs.application.ports.graph_runner import GraphNode, GraphRunner
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
@@ -24,12 +25,19 @@ BLOCKER_POLL_SECONDS = 60.0
 LANDED = frozenset({"done", "merged"})
 """The card statuses of a milestone that a re-read counts as landed."""
 
+UNREADABLE_POLLS = 3
+"""How many reads in a row of an adopted milestone's run may raise before the board stops waiting for that run."""
+
+ENDED = frozenset({"escalated", "stopped", "canceled"})
+"""The run statuses an adopted milestone's entry keeps as they are; any other status that is not `done` is `escalated`."""
+
 
 class BoardRunService:
     """One run of every open milestone on the board: the board preflight, then each open milestone run through
     `milestones` as one node of a graph run by `GraphRunner`, all their lanes sharing one slot budget. A blocker that
-    did not end `done` in the board run is re-read through `MilestoneStatuses`, waiting with `pause` between re-reads.
-    A board run has no run row of its own: each milestone keeps its own. Construction does nothing."""
+    did not end `done` in the board run is re-read through `MilestoneStatuses`, waiting with `pause` between re-reads,
+    and a milestone the preflight adopted is waited for the same way instead of being run. A board run has no run row
+    of its own: each milestone keeps its own. Construction does nothing."""
 
     def __init__(
         self,
@@ -126,6 +134,18 @@ class BoardRunService:
         **report}`. A milestone that raises an `Exception`, a missing base or prefix included, is `{"milestone_id",
         "status": "escalated", "error": "<type name>: <message>"}`, its siblings undisturbed.
 
+        A milestone of `pre.adopted` already has its own live run in another process: it is never awaited through
+        `milestones` and takes no claim. Its node starts at once, whatever its blockers, and counts as inside its own
+        run until its wait ends. It reads `statuses.run_is_live` and, while that is true, waits `pause(BLOCKER_POLL_SECONDS)`
+        and reads again; a read that raises an `Exception` counts as live for that read, but `UNREADABLE_POLLS` such
+        reads in a row end the wait with `{"milestone_id", "status": "escalated", "adopted": True, "error": "<type
+        name>: <message>"}` of the last. Once the run is not live its entry is `{"milestone_id", "status", "adopted":
+        True}`: `done` when it is satisfied as a re-read blocker is, else the newest run's status when it is one of
+        `ENDED`, else `escalated`, a status read that raises included. Its dependents judge the entry as any other.
+        The wait never outlasts the run: a lease is live only while its process heartbeats, so a run whose process is
+        gone stops being live within the store's stale limit, and a live run that never ends is the owner's to stop or
+        cancel, which ends its lease.
+
         `levels` is `pre.levels_payload`, `milestones` holds one entry per open milestone in `pre.milestones` order,
         and `ok` is true only when every entry is `done`. A `BaseException` from a milestone that is not an
         `Exception` ends the run: every other running milestone is cancelled and that exception propagates, with no
@@ -161,6 +181,8 @@ class BoardRunService:
         running = _Running()
 
         def node(card: CardNode) -> GraphNode:
+            if card.id in pre.adopted:
+                return GraphNode(id=card.id, blockers=(), work=lambda: adopted(card))
             blockers = tuple(blocker for blocker in dict.fromkeys(card.blocked_by) if blocker in open_ids)
 
             async def work() -> str:
@@ -182,6 +204,14 @@ class BoardRunService:
 
             return GraphNode(id=card.id, blockers=blockers, work=work)
 
+        async def adopted(card: CardNode) -> str:
+            running.count += 1
+            try:
+                entries[card.id] = await self._adopted(card.id, pre.root)
+            finally:
+                running.ended()
+            return card.id
+
         await self._graph.run([node(card) for card in pre.milestones])
         return entries
 
@@ -193,6 +223,31 @@ class BoardRunService:
             return await asyncio.to_thread(self._statuses.latest_run_status, milestone_id, root) in (None, "done")
         except Exception:
             return False
+
+    async def _adopted(self, milestone_id: str, root: Path) -> dict[str, Any]:
+        unreadable = 0
+        while True:
+            try:
+                live = await asyncio.to_thread(self._statuses.run_is_live, milestone_id, root)
+                unreadable = 0
+            except Exception as error:
+                unreadable += 1
+                if unreadable >= UNREADABLE_POLLS:
+                    return {
+                        "milestone_id": milestone_id, "status": "escalated", "adopted": True,
+                        "error": f"{type(error).__name__}: {error}",
+                    }
+                live = True
+            if not live:
+                break
+            await self._pause(BLOCKER_POLL_SECONDS)
+        if await self._landed(milestone_id, root):
+            return {"milestone_id": milestone_id, "status": "done", "adopted": True}
+        try:
+            latest = canonical_status(await asyncio.to_thread(self._statuses.latest_run_status, milestone_id, root))
+        except Exception:
+            latest = None
+        return {"milestone_id": milestone_id, "status": latest if latest in ENDED else "escalated", "adopted": True}
 
     async def _dispatch(
         self, pre: BoardPreflight, card: CardNode, given: dict[str, Any], slots: asyncio.Semaphore,
