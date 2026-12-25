@@ -27,12 +27,18 @@ from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
-from unlit.modules.runs.application.services.board_run_service import BLOCKER_POLL_SECONDS, BoardRunService, Pause
+from unlit.modules.runs.application.services.board_run_service import (
+    BLOCKER_POLL_SECONDS,
+    BoardRunService,
+    Pause,
+)
 from unlit.modules.runs.domain.errors import ClaimedError
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight
 
 HANG_GUARD = 30.0
+PAST_STALE = 31.0
+"""Seconds past which a lease that no longer heartbeats is no longer live in the store."""
 OTHER_RUN = "20260930T075900Z-0000beef"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
@@ -139,14 +145,21 @@ def recording(
 
 class Scripted:
     """A `MilestoneStatuses` answering `(card status, newest run status)` per milestone id from `answers` as it is at
-    the call, `("todo", None)` for any other id, noting each read in `log`; with `fails`, every read raises it."""
+    the call, `("todo", None)` for any other id, and whether the newest run is live from the front of `live`'s list for
+    the id, its last answer kept, `False` for any other id; it notes each read in `log`; with `fails`, every read
+    raises it."""
 
     def __init__(
-        self, log: list[tuple[str, str]], answers: dict[str, tuple[str, str | None]], fails: Exception | None = None,
+        self,
+        log: list[tuple[str, str]],
+        answers: dict[str, tuple[str, str | None]],
+        fails: Exception | None = None,
+        live: dict[str, list[bool]] | None = None,
     ) -> None:
         self.log = log
         self.answers = answers
         self.fails = fails
+        self.live = live or {}
 
     def card_status(self, milestone_id: str, root: Path) -> str:
         self.log.append(("card", milestone_id))
@@ -159,6 +172,13 @@ class Scripted:
         if self.fails is not None:
             raise self.fails
         return self.answers.get(milestone_id, ("todo", None))[1]
+
+    def run_is_live(self, milestone_id: str, root: Path) -> bool:
+        self.log.append(("live", milestone_id))
+        if self.fails is not None:
+            raise self.fails
+        answers = self.live.get(milestone_id, [False])
+        return answers.pop(0) if len(answers) > 1 else answers[0]
 
 
 def resumed_elsewhere(w: Wired) -> Scripted:
@@ -614,3 +634,38 @@ def test_the_program_s_own_re_read_lets_a_dependent_run_when_the_blocker_card_is
     payload = recording(w, {}).engine(pre, commands=VERIFIED)
 
     assert statuses(payload)[1] == (milestone(w, 2), "done")
+
+
+def a_live_milestone_run(w: Wired, n: int) -> tuple[str, str]:
+    """A run of `Milestone <n>` started an hour before `NOW`, recorded `started` in the real store and holding its
+    milestone card under a live lease of this process, as its id and lease token."""
+    card = milestone(w, n)
+    at = NOW - timedelta(hours=1)
+    run = Run(
+        id=mint_run_id(card, at), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=a_prefix(card),
+        status="started", started_at=at, milestone_id=card,
+    )
+    records = w.app.ports.runs.records
+    with records.hold(run.id, (card_claim(card),)) as token:
+        records.record_run(run)
+        records.hand_off(token)
+    return run.id, token
+
+
+@pytest.mark.parametrize("rows, live", [
+    pytest.param("live", True, id="a-live-run"),
+    pytest.param("dead", False, id="a-run-whose-lease-is-gone"),
+    pytest.param("none", False, id="no-run"),
+    pytest.param("live-then-dead", False, id="the-newest-run-decides"),
+    pytest.param("live-then-stale", False, id="a-lease-past-the-stale-limit"),
+])
+def test_the_program_s_own_reader_says_whether_the_newest_milestone_run_is_live(rows, live):
+    w = a_board((1, ()))
+    if rows.startswith("live"):
+        a_live_milestone_run(w, 1)
+    if rows.endswith("dead"):
+        a_run_row(w, 1, "escalated", 1)
+    if rows.endswith("stale"):
+        w.fakes.clock.advance(PAST_STALE)
+
+    assert w.app.ports.runs.statuses.run_is_live(milestone(w, 1), REPO) is live

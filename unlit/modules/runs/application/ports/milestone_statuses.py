@@ -16,3 +16,9 @@ class MilestoneStatuses(Protocol):
         """The status of the newest run of the milestone `milestone_id` itself (not a story's run inside it, not a
         card's) in the records of the repository at `root`, or `None` when it has none."""
         ...
+
+    def run_is_live(self, milestone_id: str, root: Path) -> bool:
+        """Whether the newest run of the milestone `milestone_id` itself, as `latest_run_status` picks it, holds a lease
+        that is live at the time of the read in the records of the repository at `root`; `False` when it has no run or
+        its run has no lease."""
+        ...
