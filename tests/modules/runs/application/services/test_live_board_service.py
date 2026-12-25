@@ -1,12 +1,14 @@
 import asyncio
+import contextlib
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.fakes.edges import REPO
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, marked, wired
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, git, marked, wired
 from tests.modules.runs.builders import a_board_prefix
 from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService, Pause
@@ -47,15 +49,31 @@ def milestone(w: Wired, n: int) -> str:
     return w.ids[f"Milestone {n}"]
 
 
-def preflight(w: Wired) -> BoardPreflight:
-    """The real launch plan of `w`'s board."""
-    return w.board_preflights().preflight(root=REPO, base_branch="main", branch_prefix_of=a_board_prefix)
+def preflight(w: Wired, max_concurrent: int = 1) -> BoardPreflight:
+    """The real launch plan of `w`'s board, with `max_concurrent` slots."""
+    return w.board_preflights().preflight(
+        root=REPO, base_branch="main", branch_prefix_of=a_board_prefix, max_concurrent=max_concurrent,
+    )
+
+
+def integrate(w: Wired, n: int) -> str:
+    """The integrate branch of `Milestone <n>` under `a_board_prefix`."""
+    return f"p{milestone(w, n)[:8]}-integrate"
+
+
+def edged(w: Wired, verb: str, title: str, blocker: str) -> None:
+    """Add (`verb` `"block"`) or remove (`"unblock"`) the edge from the card `title` to the card `blocker` of `w`'s
+    board through the program's own command; a non-zero exit fails the test with the command's output."""
+    with contextlib.chdir(w.repository):
+        result = CliRunner().invoke(w.app.cli, [verb, w.ids[title], "--by", w.ids[blocker]], obj=w.app)
+    assert result.exit_code == 0, result.output
 
 
 class Runs:
-    """The milestone-run edge. Each call notes `("run", id)` in `log`, awaits the id's gate when the id is one of
-    `gated`, then raises the id's exception of `raises`, or notes `("end", id)` and answers the id's report of
-    `reports` (`{"done": True}` by default). A call cancelled at its gate notes `("cancelled", id)` and re-raises."""
+    """The milestone-run edge. Each call notes `("run", id)` in `log` and its keyword arguments in `calls[id]`, awaits
+    the id's gate when the id is one of `gated`, then raises the id's exception of `raises`, or notes `("end", id)` and
+    answers the id's report of `reports` (`{"done": True}` by default). A call cancelled at its gate notes
+    `("cancelled", id)` and re-raises."""
 
     def __init__(
         self,
@@ -64,12 +82,14 @@ class Runs:
         raises: Mapping[str, BaseException] | None = None,
     ) -> None:
         self.log: Log = []
+        self.calls: dict[str, dict[str, Any]] = {}
         self.gates = {card_id: asyncio.Event() for card_id in gated}
         self.reports = dict(reports or {})
         self.raises = dict(raises or {})
 
     async def __call__(self, card_id: str, **given: Any) -> dict[str, Any]:
         self.log.append(("run", card_id))
+        self.calls[card_id] = given
         if card_id in self.gates:
             try:
                 await self.gates[card_id].wait()
@@ -326,3 +346,86 @@ def test_a_base_exception_ends_the_loop_and_propagates():
     raised, log = asyncio.run(guarded())
 
     assert (raised is killed, log) == (True, [("run", m1), ("run", m2), ("cancelled", m2)])
+
+
+def blocked(card_id: str, *blockers: str) -> dict[str, Any]:
+    """The entry of a milestone not started when the loop ended, waiting on `blockers`."""
+    return {"milestone_id": card_id, "status": "blocked", "blocked_by": list(blockers)}
+
+
+def test_a_new_milestone_blocked_by_a_running_one_starts_after_it():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2, (1,)))))
+
+    answer = ran(live(w, runs, pause), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    given = runs.calls[m2]
+    assert (runs.log, answer["entries"], answer["changes"], given["base_branch"], given["branch_prefix"]) == (
+        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], {m1: done(m1), m2: done(m2)},
+        [{"change": "joined", "milestone_id": m2, "detail": ""}], integrate(w, 1), f"p{m2[:8]}",
+    )
+
+
+def test_an_edge_removed_meanwhile_lets_the_milestone_start():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1])
+
+    answer = ran(live(w, runs, acting(runs, lambda: edged(w, "unblock", "Milestone 2", "Milestone 1"))), preflight(w))
+
+    assert (runs.log, runs.calls[m2]["base_branch"], answer["changes"]) == (
+        [("run", m1), ("run", m2), ("end", m2), ("end", m1)], "main",
+        [
+            {"change": "edges", "milestone_id": m2, "detail": ""},
+            {"change": "base", "milestone_id": m2, "detail": f"{integrate(w, 1)} -> main"},
+        ],
+    )
+
+
+@pytest.mark.parametrize("branched, expected_base", [
+    pytest.param(True, lambda w: integrate(w, 1), id="integrate_branch_exists"),
+    pytest.param(False, lambda w: "main", id="no_integrate_branch"),
+])
+def test_a_dependent_of_a_done_blocker_not_merged_stacks_on_its_integrate_branch(branched, expected_base):
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs(gated=[m1])
+
+    def closed() -> None:
+        marked(w, "Milestone 1", "done")
+        if branched:
+            git(REPO, "branch", integrate(w, 1), "main")
+
+    answer = ran(live(w, runs, acting(runs, closed)), preflight(w))
+
+    assert (runs.log, answer["entries"], runs.calls[m2]["base_branch"]) == (
+        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], {m1: done(m1), m2: done(m2)}, expected_base(w),
+    )
+
+
+def test_every_milestone_shares_one_semaphore():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2))))
+
+    ran(live(w, runs, pause), preflight(w, max_concurrent=2))
+
+    slots = runs.calls[m1]["slots"]
+    after_run = slots.locked()
+
+    async def acquired() -> list[bool]:
+        held = []
+        for _ in range(2):
+            await slots.acquire()
+            held.append(slots.locked())
+        return held
+
+    assert (slots is runs.calls[joined["Milestone 2"]]["slots"], after_run, asyncio.run(acquired())) == (
+        True, False, [False, True],
+    )
