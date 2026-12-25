@@ -1,3 +1,4 @@
+import contextlib
 import os
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -5,9 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.fakes.edges import DATA, HERE, REPO, fresh_sandbox
-from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
+from tests.fakes.scripted_agent import Acts, Answers, Play, ScriptedAgent
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     TASK_PHASES,
@@ -583,3 +585,102 @@ def test_a_canceled_card_run_relaunches_its_own_flow(task_edits, flow):
     answer = controlled(w, "cancel", task_edits=task_edits)
 
     assert w.posts()[SUBTASK] == [cancel_comment(w, parked_before(answer), flow)]
+
+
+NOTE = "notes/e2.md"
+NOTE_TEXT = "The findings of this card.\n"
+NOTE_CARD = f"The findings go to a note, not to code.\nOutput: note {NOTE}\n"
+ZERO_COMMITS = Answers({"commit_count": 0, "tagged_count": 0, "porcelain": ""})
+NOTE_WARNING = f"phase 'review' gate 'review_gate' warned: note card: no commit, note at {NOTE}"
+NOTE_MISSING = (
+    "phase 'review' gate 'review_gate' failed: blocked=implement,"
+    f" detail=the card declares a note at {NOTE}, but it is missing or empty"
+)
+
+
+def no_commits(w: Wired) -> str:
+    return (
+        "phase 'review' gate 'review_gate' failed: blocked=implement,"
+        f" detail=branch {branch_of(w)} has no commits on top of main — implementation produced nothing to ship."
+    )
+
+
+def described(w: Wired, text: str) -> None:
+    """The subtask's description set to `text` through the real command line, as a person sets it."""
+    with contextlib.chdir(w.repository):
+        result = CliRunner().invoke(w.app.cli, ["update", w.ids[SUBTASK], "--description", text], obj=w.app)
+    assert result.exit_code == 0, result.output
+
+
+def wrote_the_note(w: Wired) -> None:
+    """In the card's worktree: `notes/` ignored by `.gitignore`, and the note written there."""
+    worktree = worktree_of(w)
+    with (worktree / ".gitignore").open("a", encoding="utf-8") as ignore:
+        ignore.write("notes/\n")
+    (worktree / "notes").mkdir()
+    (worktree / NOTE).write_text(NOTE_TEXT, encoding="utf-8")
+
+
+def a_note_card(*, declared: bool = True, writes: bool = True) -> Wired:
+    """The board of `a_board`; with `declared` the subtask declares `NOTE`; with `writes` its `implement` writes the
+    ignored note before committing; its `review` answers zero commits and a clean tree."""
+    w = a_board()
+    if declared:
+        described(w, NOTE_CARD)
+    if writes:
+        w.agent.plays["implement"] = [Acts(lambda: wrote_the_note(w))]
+    w.agent.plays["review"] = [ZERO_COMMITS]
+    return w
+
+
+def note_done_comment(w: Wired) -> str:
+    lines = done_comment(w).split("\n")
+    lines[lines.index("commits: 2")] = f"commits: 0\nnote: {worktree_of(w) / NOTE}"
+    return "\n".join(lines)
+
+
+def ends_done_with_the_note_warning(w: Wired) -> tuple[dict[str, Any], tuple[str, ...]]:
+    return payload(w, "done", warnings=[NOTE_WARNING]), ("done", "done", "done")
+
+
+def ends_escalated_without_the_note(w: Wired) -> tuple[dict[str, Any], tuple[str, ...]]:
+    return payload(w, "escalated", failed_phase="review", detail=NOTE_MISSING), ("escalated", "escalated", "escalated")
+
+
+def ends_escalated_with_no_commits(w: Wired) -> tuple[dict[str, Any], tuple[str, ...]]:
+    return payload(w, "escalated", failed_phase="review", detail=no_commits(w)), ("escalated", "escalated", "escalated")
+
+
+@pytest.mark.parametrize("declared, writes, expect", [
+    pytest.param(True, True, ends_done_with_the_note_warning,
+                 id="a_note_card_with_its_note_and_no_commit_ends_done_with_a_warning"),
+    pytest.param(True, False, ends_escalated_without_the_note, id="a_note_card_without_its_note_escalates_at_review"),
+    pytest.param(False, False, ends_escalated_with_no_commits, id="a_plain_card_with_no_commit_still_escalates_at_review"),
+])
+def test_a_card_run_judges_the_declared_note(declared, writes, expect):
+    w = a_note_card(declared=declared, writes=writes)
+
+    answer = run_card(w)
+
+    expected_payload, expected_rows = expect(w)
+    assert (list(answer.items()), rows(w)) == (list(expected_payload.items()), expected_rows)
+
+
+def test_the_done_comment_of_a_note_card_names_the_note():
+    w = a_note_card()
+
+    run_card(w)
+
+    assert w.posts()[SUBTASK] == [note_done_comment(w)]
+
+
+def test_an_ignored_note_is_still_in_the_worktree_after_the_card_is_done():
+    w = a_note_card()
+
+    run_card(w)
+
+    worktree = worktree_of(w)
+    assert (
+        (worktree / NOTE).read_text(encoding="utf-8"),
+        "!! notes/" in git(worktree, "status", "--porcelain", "--ignored").splitlines(),
+    ) == (NOTE_TEXT, True)

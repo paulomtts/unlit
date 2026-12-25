@@ -717,7 +717,7 @@ def _workflow(
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
             settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, notices=ports.journal,
-            slots=slot_wait, cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, files=ports.files, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:

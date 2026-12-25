@@ -266,7 +266,7 @@ def walk_service(w: Wired) -> WalkService:
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates,
             clock=fakes.clock, settings=settings, sleeper=fakes.sleeper, stop=stop, recorded=ports.recorded,
-            notices=ports.journal, slots=slot_wait,
+            notices=ports.journal, slots=slot_wait, files=ports.files,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
