@@ -126,6 +126,17 @@ def blocked_for(card_id: str, reason: str) -> dict[str, Any]:
     return {"milestone_id": card_id, "status": "blocked", "reason": reason}
 
 
+class Commenting:
+    """A board whose `comment_add` notes `("comment", card_id)` in `log` and writes nothing."""
+
+    def __init__(self, log: Log) -> None:
+        self.log = log
+
+    def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
+        self.log.append(("comment", card_id))
+        return ""
+
+
 class Refused:
     """A board whose `comment_add` notes the card id in `asked` and raises `BoardError(LOCKED)`."""
 
@@ -844,6 +855,19 @@ def test_a_comment_the_board_refuses_is_dropped_and_the_change_kept():
     assert (refused.asked, [change["change"] for change in answer["changes"]], answer["entries"][m3]) == (
         [m3, m2], ["joined", "set_aside"], done(m3),
     )
+
+
+def test_a_pick_writes_its_comments_before_it_starts_a_milestone():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    joined: dict[str, str] = {}
+    pause = acting(runs, lambda: joined.update(added(w, a_milestone(2))))
+
+    ran(live(w, runs, pause, board=Commenting(runs.log)), preflight(w))
+
+    m2 = joined["Milestone 2"]
+    assert runs.log.index(("comment", m2)) < runs.log.index(("run", m2))
 
 
 def test_a_set_aside_milestone_canceled_meanwhile_gets_no_entry():
