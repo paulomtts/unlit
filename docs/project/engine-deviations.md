@@ -2222,9 +2222,11 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   deleted, and so is every spec of the card that no kept plan shares a name with. `DocsCommitService.commit_documents`,
   `commit_plan` and `commit_spec` stage those deletions in the one documents commit: the paths the `plan_check` answer
   discarded, and every plan or spec of the card that git tracks and the worktree no longer holds, so a deletion an
-  earlier `plan_check` made is committed even when a second `plan_check` of a fresh walk discarded nothing. A checkpoint saved for another title or description is not
-  continued: the walk starts fresh and the lane records a `warning` notice `stale_checkpoint_dropped` naming the
-  checkpoint's `seq`, the card and the differing fields.
+  earlier `plan_check` made is committed even when a second `plan_check` of a fresh walk discarded nothing. In a story
+  or milestone run (`LaneService`), a checkpoint saved for another title or description is not continued: the walk
+  starts fresh and the lane records a `warning` notice `stale_checkpoint_dropped` naming the checkpoint's `seq`, the
+  card and the differing fields. `unlit resume` of a card run (`TaskResumeService`) still continues the saved
+  checkpoint, whatever the card text is now.
 - **Differs from.** No recording: no scenario rewords a card between two attempts. The `unlit` pins are
   `tests/modules/workflow/application/logic/test_plan_check.py::test_card_text_digest`,
   `::test_a_mapping_and_an_object_give_the_same_digest`, `::test_card_text_of`, `::test_is_current`,

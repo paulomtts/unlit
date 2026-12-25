@@ -740,8 +740,9 @@ claimed by a milestone run:
   blocker's), two blockers to stack on, or a claim held by another live run. The other milestones go on, and a
   milestone that waits on it keeps waiting. It is judged again at every pick, so a milestone you repair joins at the
   next pick. The reason is recorded once for each distinct text.
-- **Only two faults freeze the board.** An unreadable board, or a cycle between milestones, freezes the whole board:
-  the last good plan stays, running milestones go on, and nothing new starts. The reason is recorded once for each
+- **A re-read that raises freezes the board.** The causes are an unreadable board, a cycle between milestones and a
+  failed git lookup of a blocker's integrate branch. The whole board freezes: the last good plan stays, running
+  milestones go on, and nothing new starts. The reason is recorded once for each
   distinct text. The next pick that reads the board ends the freeze.
 - **Adoption at a pick.** A milestone whose own run went live in another process is adopted and waited for, not
   started. When a milestone is dispatched and its own milestone run holds the claim, that is an adoption too, not an
@@ -750,10 +751,13 @@ claimed by a milestone run:
   started is `blocked`, with `blocked_by` (its unmet blockers), or with `reason` when it is set aside or the board is
   frozen.
 - **Records.** The report gets `changes`: a list of `{"change", "milestone_id", "detail"}`. `change` is one of
-  `joined`, `dropped`, `edges`, `base`, `set_aside` and `frozen`; `milestone_id` is `""` for `frozen`. A `joined`,
+  `joined`, `dropped`, `edges`, `base`, `set_aside` and `frozen`; `milestone_id` is `""` for `frozen`. A milestone
+  the re-read sets aside leaves the plan, so it is listed as `dropped` and also as `set_aside`; once you repair it, it
+  is `joined` again. A `joined`,
   `base` or `set_aside` change also adds one comment by `unlit` on the milestone card, so `unlit show <milestone>`
   shows it ([board contract, section 9](docs/project/board-contract.md#9-the-unlit-comments-on-a-milestone-card)).
-  In the report's `milestones`, the milestones that joined come after the launch ones.
+  In the report's `milestones`, the milestones that joined come after the launch ones. The report's `levels` are the
+  levels of the launch, then one level for each milestone that joined later, in the order they joined.
 
 ### Card text a run reads
 
@@ -767,10 +771,11 @@ A run reads a card's title and description as they are now, not as they were whe
   deleted: one signed for another text, a draft never validated, and one that cannot be read. So is every spec of the
   card in `docs/superpowers/specs` that no kept plan shares a name with. The deletions go into the one documents
   commit (`docs_commit`).
-- **A checkpoint of another card text is dropped.** When a subtask would continue from a checkpoint saved for another
-  title or description of its card, the run drops the checkpoint and the walk starts fresh. The run records a warning
-  `stale_checkpoint_dropped` that names the checkpoint, the card and the fields that differ (`title`,
-  `description`).
+- **A checkpoint of another card text is dropped.** When a subtask of a story or milestone run would continue from a
+  checkpoint saved for another title or description of its card, the run drops the checkpoint and the walk starts
+  fresh. The run records a warning `stale_checkpoint_dropped` that names the checkpoint, the card and the fields that
+  differ (`title`, `description`). `unlit resume` of a card run (`unlit run --card`) still continues the saved
+  checkpoint, whatever the card says now.
 - **A note card may end with no commit.** A card declares a note with one line of its description,
   `Output: note <path>`, the path relative to the card's worktree
   ([board contract, section 8](docs/project/board-contract.md#8-the-note-line)). A path that starts with `/` or has a
