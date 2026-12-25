@@ -28,9 +28,11 @@ from unlit.modules.workflow.application.logic.limit_wait import (
     waiting_detail,
 )
 from unlit.modules.workflow.application.logic.near_limit import near_limit_warning
+from unlit.modules.workflow.application.logic.note_card import note_path
 from unlit.modules.workflow.application.logic.phase_role import base_role, phase_role
 from unlit.modules.workflow.application.logic.step_cost import cost_payload
 from unlit.modules.workflow.application.ports.agent_launcher import AgentLauncher
+from unlit.modules.workflow.application.ports.files import Files
 from unlit.modules.workflow.application.ports.notices import Notices
 from unlit.modules.workflow.application.ports.phase_journal import PhaseJournal
 from unlit.modules.workflow.application.ports.recorded_runs import RecordedRuns
@@ -55,12 +57,23 @@ from unlit.modules.workflow.domain.prompt import RenderedPrompt
 from unlit.modules.workflow.domain.roles import RoleBundle
 from unlit.modules.workflow.domain.slots import Seat
 
+NOTE_PHASE = "review"
+"""The phase whose gates are bound with `note_file` for a card that declares a note."""
+
 
 class AgentRunnerService:
     """Runs one agent phase of a card to a terminal outcome.
 
     `warnings` starts empty and collects, across calls, every gate warning, every one-shot redispatch, every
     usage-limit wait, every attempt that ran near its limit and every reused or declined recorded attempt.
+
+    The gates of the phase named `NOTE_PHASE`, at each evaluation in `run` and in `adopt`, are bound with `note_file`
+    set, over any `note_file` the context holds, when `note_path(context["card_details"])` declares a note and
+    `context["worktree"]` is not `None`: `{"path": str(<worktree> / <declared path>), "size": <size>}`, the note read
+    again through `files` at that evaluation. `<size>` is the file's length in bytes, or `None` when the real place of
+    the note path is not inside the real place of the worktree, when no regular file is there, or when reading it
+    raises an `OSError`; nothing about the note raises. Any other phase or card is bound from the context and the
+    result alone, and `files` is not called.
     """
 
     def __init__(
@@ -78,6 +91,7 @@ class AgentRunnerService:
         recorded: RecordedRuns,
         notices: Notices,
         slots: SlotWaitService,
+        files: Files,
         cancelled: Callable[[], bool] | None = None,
     ) -> None:
         self._roles = roles
@@ -92,6 +106,7 @@ class AgentRunnerService:
         self._recorded = recorded
         self._notices = notices
         self._slots = slots
+        self._files = files
         self._cancelled = cancelled
         self.warnings: list[str] = []
 
@@ -220,7 +235,7 @@ class AgentRunnerService:
         verdict = self._attempts.read_result(None if phase.result is None else attempt.result_path, phase.result)
         if verdict.status != "ok":
             return self._decline(phase.name, attempt.n, source_run, verdict.detail or verdict.status)
-        gates = self._gates.evaluate(phase, gate_values(context, phase.name, verdict.result), self.warnings)
+        gates = self._gates.evaluate(phase, self._gate_values(context, phase.name, verdict.result), self.warnings)
         if gates.kind == "fail" and gates.detail is not None:
             return self._decline(phase.name, attempt.n, source_run, gates.detail["message"])
         if gates.kind == "broken" and gates.detail is not None:
@@ -322,7 +337,7 @@ class AgentRunnerService:
         )
 
     def _judge(self, phase: AgentPhase, context: Mapping[str, Any], verdict: Verdict) -> Verdict:
-        gates = self._gates.evaluate(phase, gate_values(context, phase.name, verdict.result), self.warnings)
+        gates = self._gates.evaluate(phase, self._gate_values(context, phase.name, verdict.result), self.warnings)
         if gates.kind == "fail" and gates.detail is not None:
             return Verdict("gate_failed", detail=gates.detail["message"], result=verdict.result)
         if gates.kind == "broken" and gates.detail is not None:
@@ -333,6 +348,28 @@ class AgentRunnerService:
                 result=verdict.result,
             )
         return verdict
+
+    def _gate_values(self, context: Mapping[str, Any], phase_name: str, result: Any) -> dict[str, Any]:
+        values = gate_values(context, phase_name, result)
+        declared = note_path(context.get("card_details")) if phase_name == NOTE_PHASE else None
+        worktree = context.get("worktree")
+        if declared is not None and worktree is not None:
+            values["note_file"] = self._note_file(Path(worktree), declared)
+        return values
+
+    def _note_file(self, worktree: Path, declared: str) -> dict[str, Any]:
+        path = worktree / declared
+        return {"path": str(path), "size": self._note_size(worktree, path)}
+
+    def _note_size(self, worktree: Path, path: Path) -> int | None:
+        try:
+            if not self._files.real_path(path).is_relative_to(self._files.real_path(worktree)):
+                return None
+            if not self._files.is_file(path):
+                return None
+            return len(self._files.read_bytes(path))
+        except OSError:
+            return None
 
     def _check_cancelled(self) -> None:
         if self._cancelled is not None and self._cancelled():
