@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,9 +13,11 @@ from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
     Wired,
+    added,
     blocked_into_a_cycle,
     events,
     git,
+    marked,
     wired,
 )
 from tests.modules.runs.builders import a_board_prefix
@@ -32,7 +34,7 @@ from unlit.modules.runs.domain.errors import (
     WorkflowStepError,
 )
 from unlit.modules.runs.domain.models import Run, RunConfig
-from unlit.modules.runs.domain.preflight import BoardPreflight
+from unlit.modules.runs.domain.preflight import BoardPreflight, BoardReread
 from unlit.modules.runs.domain.published import CardNode
 
 NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
@@ -140,6 +142,21 @@ def preflight(w: Wired, **overrides: object) -> BoardPreflight:
 
 def read(w: Wired, **overrides: object) -> BoardPreflight:
     return w.board_preflights().read(**arguments(**overrides))
+
+
+def reread(w: Wired, pre: BoardPreflight, started: Collection[str] = (), **overrides: object) -> BoardReread:
+    kwargs = {"branch_prefix_of": a_board_prefix, **overrides}
+    return w.board_preflights().reread(pre, started=started, **kwargs)
+
+
+def edited(asked: list[str], card_id: str) -> Callable[[CardNode], str]:
+    """`a_board_prefix`, except `"edited"` for the card `card_id`, recording in `asked` each card id it is asked about."""
+
+    def prefix_of(card: CardNode) -> str:
+        asked.append(card.id)
+        return "edited" if card.id == card_id else a_board_prefix(card)
+
+    return prefix_of
 
 
 def trail(w: Wired) -> tuple[object, ...]:
@@ -777,3 +794,151 @@ def test_a_milestone_run_holding_a_key_of_another_open_milestone_refuses_the_boa
         preflight(w)
 
     assert (caught.value.key, caught.value.run_id) == (key, ADOPTED_RUN)
+
+
+def test_a_reread_holds_a_milestone_added_since():
+    w = two_independent()
+    pre = preflight(w)
+    new = added(w, a_milestone(3, ["Milestone 1"]))
+    m1, m2, m3 = milestone(w, 1), milestone(w, 2), new["Milestone 3"]
+
+    again = reread(w, pre)
+
+    card = next(card for card in again.plan.milestones if card.id == m3)
+    assert (
+        ids(again.plan.milestones), again.plan.levels_payload, again.plan.bases[m3], again.plan.prefixes[m3],
+        again.set_aside,
+    ) == (
+        [m1, m2, m3], [{"level": 0, "milestones": [m1, m2]}, {"level": 1, "milestones": [m3]}], integrate(w, 1),
+        a_board_prefix(card), {},
+    )
+
+
+def test_a_reread_drops_a_milestone_canceled_since():
+    w = two_independent()
+    pre = preflight(w)
+    marked(w, "Milestone 2", "canceled")
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+
+    again = reread(w, pre)
+
+    listed = [card_id for entry in again.plan.levels_payload for card_id in entry["milestones"]]
+    assert (ids(again.plan.milestones), list(again.plan.prefixes), list(again.plan.bases), listed, again.set_aside) == (
+        [m1], [m1], [m1], [m1], {},
+    )
+    assert m2 in pre.prefixes
+
+
+def test_a_reread_moves_a_dependent_to_the_base_branch_once_its_blocker_is_merged():
+    w = a_chain()
+    pre = preflight(w)
+    marked(w, "Milestone 1", "merged")
+    m2 = milestone(w, 2)
+
+    again = reread(w, pre)
+
+    assert (pre.bases[m2], again.plan.bases, ids(again.plan.milestones)) == (integrate(w, 1), {m2: "main"}, [m2])
+
+
+def test_a_started_milestone_keeps_its_prefix_and_base_after_a_title_edit():
+    w = a_chain()
+    pre = preflight(w)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    asked: list[str] = []
+
+    again = reread(w, pre, started={m2}, branch_prefix_of=edited(asked, m2))
+
+    assert (again.plan.prefixes[m2], again.plan.bases[m2], asked) == (pre.prefixes[m2], integrate(w, 1), [m1])
+    assert pre.bases[m2] == integrate(w, 1)
+
+
+def test_a_fresh_dependent_stacks_on_a_started_milestone_under_its_first_prefix():
+    w = a_chain()
+    pre = preflight(w)
+    m2 = milestone(w, 2)
+    m3 = added(w, a_milestone(3, ["Milestone 2"]))["Milestone 3"]
+    asked: list[str] = []
+
+    again = reread(w, pre, started={m2}, branch_prefix_of=edited(asked, m2))
+
+    assert (again.plan.bases[m3], again.plan.bases[m2], m2 in asked) == (
+        f"{pre.prefixes[m2]}-integrate", pre.bases[m2], False,
+    )
+
+
+def test_a_started_milestone_is_not_judged_for_the_blockers_it_gained(monkeypatch):
+    w = a_board(a_milestone(1), a_milestone(2), a_milestone(3), a_milestone(4, status="done"))
+    branched(w, 4)
+    pre = preflight(w)
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    for blocker in ("Milestone 1", "Milestone 2", "Milestone 4"):
+        blocked_into_a_cycle(w, "Milestone 3", blocker)
+    asked: list[str] = []
+    trace_git(monkeypatch)
+
+    again = reread(w, pre, started={m3}, branch_prefix_of=edited(asked, m3))
+
+    assert (asked, list(again.plan.prefixes), again.plan.bases[m3], again.plan.levels_payload, traced()) == (
+        [m1, m2], [m1, m2, m3], "main", [{"level": 0, "milestones": [m1, m2]}, {"level": 1, "milestones": [m3]}], [],
+    )
+    with pytest.raises(MilestoneBlockersError):
+        reread(w, pre)
+
+
+def test_a_started_id_without_a_first_prefix_is_judged_as_a_fresh_milestone():
+    w = two_independent()
+    pre = preflight(w)
+    m3 = added(w, a_milestone(3))["Milestone 3"]
+    asked: list[str] = []
+
+    again = reread(w, pre, started={m3}, branch_prefix_of=edited(asked, m3))
+
+    assert (again.plan.prefixes[m3], m3 in asked) == ("edited", True)
+
+
+def test_a_reread_leaves_a_started_milestone_out_of_the_claim_check():
+    w = two_independent()
+    pre = preflight(w)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    held(w, card_claim(m1))
+
+    again = reread(w, pre, started={m1})
+
+    assert (ids(again.plan.milestones), again.plan.adopted, again.set_aside) == ([m1, m2], {}, {})
+    with pytest.raises(ClaimedError) as caught:
+        reread(w, pre)
+    assert (caught.value.key, caught.value.run_id) == (card_claim(m1), OTHER_RUN)
+
+
+def test_a_reread_adopts_a_milestone_whose_own_run_went_live():
+    w = two_independent()
+    pre = preflight(w)
+    a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
+
+    again = reread(w, pre)
+
+    assert (pre.adopted, again.plan.adopted, again.set_aside) == ({}, {milestone(w, 1): ADOPTED_RUN}, {})
+
+
+def test_a_reread_keeps_the_adopted_run_of_a_started_milestone():
+    w = two_independent()
+    m1 = milestone(w, 1)
+    pre = replace(preflight(w), adopted={m1: ADOPTED_RUN})
+
+    kept, judged = reread(w, pre, started={m1}), reread(w, pre)
+
+    assert (kept.plan.adopted, judged.plan.adopted) == ({m1: ADOPTED_RUN}, {})
+
+
+def test_a_reread_writes_nothing(monkeypatch):
+    w = a_board(a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]))
+    branched(w, 1)
+    pre = preflight(w)
+    m3 = added(w, a_milestone(3))["Milestone 3"]
+    before, reads = trail(w), w.fakes.clock.reads
+    trace_git(monkeypatch)
+
+    again = reread(w, pre)
+
+    assert (strays(), traced(), m3 in ids(again.plan.milestones)) == ([], [lookup(integrate(w, 1))], True)
+    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
