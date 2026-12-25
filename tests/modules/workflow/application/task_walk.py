@@ -34,7 +34,7 @@ from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.docs_commit import SUBJECT_TEMPLATE, TRAILER_PREFIX, plan_hash
 from unlit.modules.workflow.application.logic.document_paths import document_paths
-from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER
+from unlit.modules.workflow.application.logic.plan_check import card_text_digest, marker_suffix
 from unlit.modules.workflow.contract import (
     Adoption,
     AgentSettings,
@@ -110,7 +110,8 @@ SPEC_PATH = _DOCUMENTS["spec_path"]
 PLAN_PATH = _DOCUMENTS["plan_path"]
 """The plan's path relative to `WT`, as the real `task` workflow names it for `CARD`."""
 
-PLAN_HASH = plan_hash(f"The scripted plan at {PLAN_PATH}.\n{VALIDATED_MARKER}\n".encode("utf-8"))
+SCRIPTED_PLAN = f"The scripted plan at {PLAN_PATH}.\n"
+PLAN_HASH = plan_hash((SCRIPTED_PLAN + marker_suffix(SCRIPTED_PLAN, card_text_digest(CARD))).encode("utf-8"))
 """The hash of the plan's bytes once the scripted planner wrote it and `mark_validated` signed it off."""
 
 _REPO = str(REPO)

@@ -8,7 +8,12 @@ import pytest
 
 from tests.modules.workflow.application.wired import REPO, wired
 from unlit.modules.workflow.application.logic.binding import bind_arguments
-from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER, has_validated_plan
+from unlit.modules.workflow.application.logic.plan_check import (
+    VALIDATED_MARKER,
+    card_text_digest,
+    has_validated_plan,
+    is_current,
+)
 from unlit.modules.workflow.application.logic.subtask_context import subtask_context
 from unlit.modules.workflow.application.services.plan_check_service import PlanCheckService
 
@@ -400,3 +405,24 @@ def test_a_plans_dir_wins_over_the_worktree():
     found = checks.find_validated_plan("a32af745", PLANS, repo_dir=ROOT, worktree=WORKTREE)
 
     assert found["path"] == f"{PLANS}/task-rows-a32af745.md"
+
+
+OLD = {"title": "Rows", "description": "old text"}
+NEW = {"title": "Rows", "description": "new text"}
+
+
+def card_text_line(details: dict[str, str]) -> str:
+    return f"<!-- task-pipeline: card-text {card_text_digest(details)} -->\n"
+
+
+def test_mark_validated_writes_the_card_text_line_once():
+    checks = service({PLAN: "# plan\n"})
+
+    first = checks.mark_validated(PLAN, card_details=NEW)
+    second = checks.mark_validated(PLAN, card_details=NEW)
+
+    text = PLAN.read_text(encoding="utf-8")
+    assert (first, second) == ({"path": f"{PLAN}", "appended": True}, {"path": f"{PLAN}", "appended": False})
+    assert text == f"# plan\n{VALIDATED_MARKER}\n{card_text_line(NEW)}"
+    assert text.count("card-text") == 1
+    assert is_current(text, card_text_digest(NEW)) is True

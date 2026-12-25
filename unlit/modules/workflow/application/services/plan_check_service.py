@@ -4,6 +4,7 @@ from pathlib import Path
 from unlit.modules.workflow.application.logic.plan_check import (
     VALIDATED_MARKER,
     card_short_id,
+    card_text_digest,
     marker_suffix,
     pick_plan,
     plans_directory,
@@ -47,15 +48,20 @@ class PlanCheckService:
             return {"found": True, "path": path, "validated": False, "error": f"could not read {path}: {error}"}
         return {"found": True, "path": path, "validated": VALIDATED_MARKER in text}
 
-    def mark_validated(self, plan_path: object, worktree: object | None = None) -> dict[str, object]:
-        """Append `VALIDATED_MARKER` as the plan's last line unless it already holds it: `{"path": <path>, "appended":
-        <whether anything was written>}`; a plan already holding it keeps its bytes.
+    def mark_validated(
+        self, plan_path: object, worktree: object | None = None, card_details: object | None = None,
+    ) -> dict[str, object]:
+        """Append `VALIDATED_MARKER` as the plan's last line unless it already holds it and, when `card_details` is given,
+        then the line `<!-- task-pipeline: card-text <card_text_digest(card_details)> -->` unless the plan's last
+        card-text line is already that digest: `{"path": <path>, "appended": <whether anything was written>}`; a plan
+        needing neither keeps its bytes.
 
         A blank `plan_path`, or a relative one with a blank `worktree`, raises `ValueError` before anything is read;
         any error reading the plan, `UnicodeDecodeError` included, reaches the caller and nothing is written.
         """
         path = resolved_plan_path(plan_path, worktree)
-        suffix = marker_suffix(self._files.read_text(path))
+        digest = None if card_details is None else card_text_digest(card_details)
+        suffix = marker_suffix(self._files.read_text(path), digest)
         if suffix == "":
             return {"path": str(path), "appended": False}
         self._files.append_text(path, suffix)
