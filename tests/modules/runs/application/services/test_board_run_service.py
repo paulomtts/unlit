@@ -34,6 +34,7 @@ from unlit.modules.runs.application.services.board_run_service import (
     BoardRunService,
     Pause,
 )
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.domain.errors import ClaimedError
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight
@@ -127,10 +128,12 @@ def recording(
     statuses: MilestoneStatuses | None = None,
     pause: Pause | None = None,
     gate: Callable[[str], Awaitable[None]] | None = None,
+    loop: Pause = endless,
 ) -> BoardRunService:
     """`w.board_runs(statuses, pause)` whose every milestone is run by the real milestone run, its keyword arguments
     noted first in `calls` under its id and `("run", id)` appended to `log`; with `gate`, the run then awaits
-    `gate(id)` before it starts."""
+    `gate(id)` before it starts. Its live engine shares that milestone run and waits between picks with `loop`, which
+    with `endless` wakes only when a run ends."""
     real = w.milestone_runs().run_async
 
     async def milestones(card_id: str, **given: Any) -> dict[str, Any]:
@@ -141,11 +144,13 @@ def recording(
             await gate(card_id)
         return await real(card_id, **given)
 
+    shared = BoardMilestoneService(milestones, statuses or w.app.ports.runs.statuses, pause or endless)
     return BoardRunService(
         w.board_preflights(),
-        BoardMilestoneService(milestones, statuses or w.app.ports.runs.statuses, pause or endless),
+        shared,
         w.app.ports.runs.graph,
         pause or endless,
+        LiveBoardService(w.board_preflights(), shared, w.app.ports.runs.board, loop),
     )
 
 
@@ -939,3 +944,42 @@ def test_a_live_adopted_run_counts_as_running_for_a_milestone_waiting_on_another
     payload = w.board_runs(pause=pause).engine(pre, commands=VERIFIED)
 
     assert (pre.adopted, statuses(payload)) == ({m1: run[0]}, [(m1, "escalated"), (m2, "escalated"), (m3, "done")])
+
+
+def test_the_live_payload_lists_the_changes_and_the_joined_milestone_last():
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    joined: dict[str, str] = {}
+
+    async def gate(card_id: str) -> None:
+        if card_id == m1 and not joined:
+            joined.update(added(w, a_milestone(3)))
+
+    payload = recording(w, {}, gate=gate).engine(preflight(w), branch_prefix_of=a_board_prefix, commands=VERIFIED)
+
+    m3 = joined["Milestone 3"]
+    assert (list(payload), payload["ok"], payload["levels"], statuses(payload), payload["changes"]) == (
+        ["ok", "board", "levels", "milestones", "changes"], True, [], [(m1, "done"), (m2, "done"), (m3, "done")],
+        [{"change": "joined", "milestone_id": m3, "detail": ""}],
+    )
+
+
+@pytest.mark.parametrize("board, levels, ran, later", [
+    pytest.param(((1, ()), (2, (1,))), [[1], [2]], [1, 2], 3, id="a_milestone_added_after_the_preflight"),
+    pytest.param((), [], [], 1, id="an_empty_preflight"),
+])
+def test_engine_without_a_prefix_reader_is_the_fixed_engine(board, levels, ran, later):
+    w = a_board(*board)
+    pre = preflight(w)
+    late = added(w, a_milestone(later))[f"Milestone {later}"]
+
+    payload = w.board_runs().engine(pre, commands=VERIFIED)
+
+    assert (
+        list(payload), payload["ok"], payload["board"], payload["levels"], statuses(payload),
+        w.run(mint_run_id(late, NOW)), recorded(w),
+    ) == (
+        ["ok", "board", "levels", "milestones"], True, True,
+        [{"level": i, "milestones": [milestone(w, n) for n in level]} for i, level in enumerate(levels)],
+        [(milestone(w, n), "done") for n in ran], None, [mint_run_id(milestone(w, n), NOW) for n in ran],
+    )

@@ -14,6 +14,7 @@ from unlit.modules.runs.application.services.board_milestone_service import LAND
 from unlit.modules.runs.application.services.board_milestone_service import UNREADABLE_POLLS as UNREADABLE_POLLS
 from unlit.modules.runs.application.services.board_milestone_service import MilestoneRun as MilestoneRun
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.domain.models import CheckConfig, Launcher
 from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.published import CardNode
@@ -22,7 +23,8 @@ from unlit.modules.runs.domain.published import CardNode
 class BoardRunService:
     """One run of every open milestone on the board: the board preflight, then each open milestone run through
     `milestones`, the `BoardMilestoneService` it is given, as one node of a graph run by `GraphRunner`, all their lanes
-    sharing one slot budget. A blocker that did not end `done` in the board run is re-read through that service's
+    sharing one slot budget, or, when the engine is given a prefix reader, through `live`, the loop that reads the
+    board again at every pick. A blocker that did not end `done` in the board run is re-read through that service's
     `MilestoneStatuses`, waiting with `pause` between re-reads, and a milestone the preflight adopted is waited for the
     same way instead of being run. A board run has no run row of its own: each milestone keeps its own. Construction
     does nothing."""
@@ -33,11 +35,13 @@ class BoardRunService:
         milestones: BoardMilestoneService,
         graph: GraphRunner,
         pause: Pause,
+        live: LiveBoardService,
     ) -> None:
         self._preflight = preflight
         self._milestones = milestones
         self._graph = graph
         self._pause = pause
+        self._live = live
 
     def run(
         self,
@@ -82,6 +86,7 @@ class BoardRunService:
         self,
         pre: BoardPreflight,
         *,
+        branch_prefix_of: Callable[[CardNode], str] | None = None,
         commands: Sequence[str] = (),
         allow_no_verification: bool = False,
         launcher: Launcher | None = None,
@@ -92,7 +97,18 @@ class BoardRunService:
         checks: CheckConfig | None = None,
         task_edits: Mapping[str, object] | None = None,
     ) -> dict[str, Any]:
-        """Run the open milestones `pre` approved, and answer `{"ok", "board": True, "levels", "milestones"}`.
+        """Run the open milestones `pre` approved, and answer the board's payload: with `branch_prefix_of` the live
+        engine below, without it the fixed engine, which answers `{"ok", "board": True, "levels", "milestones"}` as the
+        rest of this docstring states and never calls `live`.
+
+        The live engine runs `live.run(pre, given, branch_prefix_of=branch_prefix_of)` in one event loop, `given` being
+        the run arguments with `max_concurrent` taken from `pre.max_concurrent`; the graph is not used, and it runs
+        even when `pre` has no open milestone, so it must not be called inside a running event loop. It answers
+        `{"ok", "board": True, "levels", "milestones", "changes"}`, keys in that order: `levels` is the
+        `levels_payload` of the loop's last plan, `milestones` holds the loop's entries, first those of `pre.milestones`
+        that have one, in that order, then those of every other id of the loop's `order`, in that order, `changes` is
+        the loop's `changes`, and `ok` is true only when every entry is `done`. Whatever `live.run` raises propagates
+        unchanged, with no answer.
 
         No prefix or base is derived, no claim is checked and `pre` is not changed; the board and the records are
         read only through `statuses`, the statuses of the `BoardMilestoneService` it is given, as below. With no open
@@ -139,8 +155,6 @@ class BoardRunService:
         `Exception` ends the run: every other running milestone is cancelled and that exception propagates, with no
         answer.
         """
-        if not pre.milestones:
-            return {"ok": True, "board": True, "levels": pre.levels_payload, "milestones": []}
         given: dict[str, Any] = {
             "commands": commands,
             "allow_no_verification": allow_no_verification,
@@ -153,6 +167,10 @@ class BoardRunService:
             "checks": checks,
             "task_edits": task_edits,
         }
+        if branch_prefix_of is not None:
+            return _live_payload(pre, asyncio.run(self._live.run(pre, given, branch_prefix_of=branch_prefix_of)))
+        if not pre.milestones:
+            return {"ok": True, "board": True, "levels": pre.levels_payload, "milestones": []}
         entries = asyncio.run(self._board(pre, given))
         milestones = [entries[card.id] for card in pre.milestones]
         return {
@@ -224,3 +242,17 @@ class _Running:
             for each in waits:
                 each.cancel()
             await asyncio.gather(*waits, return_exceptions=True)
+
+
+def _live_payload(pre: BoardPreflight, answer: dict[str, Any]) -> dict[str, Any]:
+    entries = answer["entries"]
+    launched = [card.id for card in pre.milestones if card.id in entries]
+    joined = [card_id for card_id in dict.fromkeys(answer["order"]) if card_id not in launched]
+    milestones = [entries[card_id] for card_id in [*launched, *joined]]
+    return {
+        "ok": all(entry["status"] == "done" for entry in milestones),
+        "board": True,
+        "levels": answer["plan"].levels_payload,
+        "milestones": milestones,
+        "changes": answer["changes"],
+    }

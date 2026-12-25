@@ -136,6 +136,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
@@ -817,9 +818,10 @@ def _runs(
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)
+    board_milestones = BoardMilestoneService(milestones.run_async, ports.statuses, asyncio.sleep)
     board_runs = BoardRunService(
-        board_preflights, BoardMilestoneService(milestones.run_async, ports.statuses, asyncio.sleep), ports.graph,
-        asyncio.sleep,
+        board_preflights, board_milestones, ports.graph, asyncio.sleep,
+        LiveBoardService(board_preflights, board_milestones, ports.board, asyncio.sleep),
     )
     task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
 
