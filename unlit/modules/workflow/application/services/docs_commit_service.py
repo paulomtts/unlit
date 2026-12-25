@@ -57,7 +57,8 @@ class DocsCommitService:
         read; a plan that cannot be read raises its `OSError` before any git command. `PartlyIgnoredDocumentsError` when
         git ignores exactly one document, before anything is written; `SharedStaleBranchError` when a branch of an
         older plan holds another branch's commits, before anything is reset or committed; `UntaggedDocumentsError` when
-        tracked documents and deletions have nothing to commit and no commit on the branch carries the hash. Any other `GitError` propagates as it is."""
+        tracked documents and deletions have nothing to commit and no commit on the branch carries the hash. Any other
+        `GitError` propagates as it is."""
         return self._commit(
             card_details, (("spec_path", spec_path), ("plan_path", plan_path)), "plan_path", worktree, base_branch,
             SUBJECT_TEMPLATE, "commit_documents", plan_check,
