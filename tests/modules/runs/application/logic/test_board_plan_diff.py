@@ -116,6 +116,13 @@ def a_change(change: str, milestone_id: str, detail: str = "") -> dict[str, str]
         id="a_card_given_twice_is_read_once_at_its_first_place",
     ),
     pytest.param(
+        a_plan(a_milestone("m1"), a_milestone("m2", "m1"), a_milestone("m2")),
+        a_plan(a_milestone("m1"), a_milestone("m2", "m1")),
+        [],
+        [],
+        id="an_old_card_given_twice_is_read_at_its_first_place",
+    ),
+    pytest.param(
         replace(a_plan(a_milestone("m1"), a_milestone("m2")), bases={}),
         a_plan(a_milestone("m1"), a_milestone("m2"), bases={"m2": "m1-integrate"}),
         [],
