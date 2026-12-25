@@ -121,3 +121,32 @@ The apply reads the last line of a description that is exactly `Plan-Key: <value
 a card with no such line is not one of its cards. When two cards carry the same key, it keeps the first in the
 board's tree order, a card before the cards below it. The `<slug>` names one milestone for good: it is unique on the board and never
 reused for another milestone.
+
+## 8. The note line
+
+A card's `description` is free text to the board. The line `Output: note <path>` in it is a convention of the run
+engine, not a board field: the board stores it as part of the text, and this contract has no note field
+([README, Card text a run reads](../../README.md#card-text-a-run-reads)).
+The engine reads it with `note_path`: a description line (`str.splitlines`) that, stripped, is in full the
+case-sensitive `Output: note`, one or more spaces, and a path of one or more characters that are not whitespace.
+Exactly one such line names the note; none, or several, name no note. A path that starts with `/`, or has a
+`/`-separated segment that is exactly `..`, names no note either: the card is then an ordinary card. The path is
+relative to the card's worktree.
+
+## 9. The `unlit` comments on a milestone card
+
+A board run (`unlit run --board`) writes one comment on a milestone's card for each `joined`, `base` and `set_aside`
+change it records ([README, A board run follows the board](../../README.md#a-board-run-follows-the-board)), in the
+order it records them and before it starts any milestone of that pick. It adds each one through `comment_add`, author
+`unlit`. A comment is never retried: a `BoardError` from `comment_add` is dropped and the change stays recorded,
+because `comment_add` is not safe to repeat (section 3). The bodies, verbatim from `board_change_comment`:
+
+| change | body |
+|---|---|
+| `joined` | `unlit: this milestone joined the running board run.` |
+| `base` | `unlit: the board run moved this milestone's base: <old> -> <new>.` |
+| `set_aside` | `unlit: the board run set this milestone aside: <reason>`, a new line, then `It is judged again at every pick.` |
+
+A body is at most `comments.CAP` (1500) characters. When it would be longer, only the detail (`<old> -> <new>` or
+`<reason>`) is cut: its head is kept and followed by `comments.ELLIPSIS` (`…`), so that the body is exactly `CAP`
+characters. No other change (`dropped`, `edges`, `frozen`) gets a comment.
