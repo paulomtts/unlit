@@ -31,6 +31,7 @@ from unlit.modules.runs.application.ports.milestone_statuses import MilestoneSta
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService, Pause
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
@@ -309,8 +310,12 @@ class Wired:
         """A board run over `board_preflights()` and `milestone_runs()`, re-reading blockers through `statuses` (the
         program's own when `None`) and pausing with `pause` (`endless` when `None`)."""
         return BoardRunService(
-            self.board_preflights(), self.milestone_runs().run_async, self.app.ports.runs.graph,
-            statuses or self.app.ports.runs.statuses, pause or endless,
+            self.board_preflights(),
+            BoardMilestoneService(
+                self.milestone_runs().run_async, statuses or self.app.ports.runs.statuses, pause or endless,
+            ),
+            self.app.ports.runs.graph,
+            pause or endless,
         )
 
     def card_runs(self) -> CardRunService:

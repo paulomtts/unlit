@@ -27,6 +27,7 @@ from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_run_service import (
     BLOCKER_POLL_SECONDS,
     UNREADABLE_POLLS,
@@ -141,7 +142,9 @@ def recording(
         return await real(card_id, **given)
 
     return BoardRunService(
-        w.board_preflights(), milestones, w.app.ports.runs.graph, statuses or w.app.ports.runs.statuses,
+        w.board_preflights(),
+        BoardMilestoneService(milestones, statuses or w.app.ports.runs.statuses, pause or endless),
+        w.app.ports.runs.graph,
         pause or endless,
     )
 

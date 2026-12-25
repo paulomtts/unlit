@@ -122,6 +122,7 @@ from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
@@ -816,7 +817,10 @@ def _runs(
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)
-    board_runs = BoardRunService(board_preflights, milestones.run_async, ports.graph, ports.statuses, asyncio.sleep)
+    board_runs = BoardRunService(
+        board_preflights, BoardMilestoneService(milestones.run_async, ports.statuses, asyncio.sleep), ports.graph,
+        asyncio.sleep,
+    )
     task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
 
     return ports, RunsController(
