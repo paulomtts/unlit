@@ -7,7 +7,9 @@ from unlit.modules.workflow.application.logic.plan_check import (
     VALIDATED_MARKER,
     card_short_id,
     card_text_digest,
+    card_text_of,
     has_validated_plan,
+    is_current,
     marker_suffix,
     matches_card,
     pick_plan,
@@ -163,3 +165,57 @@ def test_a_mapping_and_an_object_give_the_same_digest():
     as_object = SimpleNamespace(title="Fix the parser", description="Rows keep order.")
 
     assert card_text_digest(as_mapping) == card_text_digest(as_object) == "493748e0"
+
+
+
+@pytest.mark.parametrize("text, digest", [
+    pytest.param("# plan\nno line here\n", None, id="no line gives none"),
+    pytest.param("# plan\n<!-- task-pipeline: card-text 493748e0 -->\n", "493748e0", id="one line gives its hex"),
+    pytest.param(
+        "<!-- task-pipeline: card-text ca4f8554 -->\n# plan\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        "493748e0",
+        id="two lines give the last one",
+    ),
+    pytest.param("# plan\n  \t<!-- task-pipeline: card-text 493748e0 -->  \n", "493748e0", id="surrounding whitespace is stripped"),
+    pytest.param("# plan\r\n<!-- task-pipeline: card-text 493748e0 -->\r\nend\r\n", "493748e0", id="crlf line ends read as lf"),
+    pytest.param("<!-- task-pipeline: card-text 493748e0 -->", "493748e0", id="a line with no trailing newline"),
+    pytest.param(
+        "the plan writes `<!-- task-pipeline: card-text 493748e0 -->` when signed\n", None, id="the marker quoted in prose is not a line"
+    ),
+    pytest.param("<!-- task-pipeline: card-text 493748E0 -->\n", None, id="uppercase hex is not a line"),
+    pytest.param("<!-- task-pipeline: card-text 493748e -->\n", None, id="seven digits are not a line"),
+    pytest.param("<!-- task-pipeline: card-text 493748e01 -->\n", None, id="nine digits are not a line"),
+    pytest.param("<!-- task-pipeline: card-text 4937zze0 -->\n", None, id="non hex digits are not a line"),
+    pytest.param("", None, id="empty text gives none"),
+])
+def test_card_text_of(text, digest):
+    assert card_text_of(text) == digest
+
+
+@pytest.mark.parametrize("text, digest, current", [
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        "493748e0",
+        True,
+        id="validated_same_digest",
+    ),
+    pytest.param("# plan\n<!-- task-pipeline: validated -->\n", "493748e0", True, id="validated_no_digest"),
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text ca4f8554 -->\n",
+        "493748e0",
+        False,
+        id="validated_other_digest",
+    ),
+    pytest.param("# plan\n<!-- task-pipeline: card-text 493748e0 -->\n", "493748e0", False, id="not_validated"),
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text ca4f8554 -->\n"
+        "<!-- task-pipeline: card-text 493748e0 -->\n",
+        "493748e0",
+        True,
+        id="validated_last_digest_wins",
+    ),
+    pytest.param("", "493748e0", False, id="an empty plan is not current"),
+    pytest.param("# plan\n<!-- task-pipeline: validated -->\n", "", True, id="any digest string never raises"),
+])
+def test_is_current(text, digest, current):
+    assert is_current(text, digest) is current

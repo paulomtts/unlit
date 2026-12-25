@@ -14,6 +14,7 @@ WRITTEN_PLANS = Path("docs") / "superpowers" / "plans"
 
 _MD = ".md"
 _SHORT_ID = re.compile(r"[0-9a-f]{8}")
+_CARD_TEXT_LINE = re.compile(r"<!-- task-pipeline: card-text ([0-9a-f]{8}) -->")
 
 
 def matches_card(filename: object, card: str) -> bool:
@@ -57,6 +58,23 @@ def card_text_digest(card_details: object) -> str:
     a missing or `None` value reads as `""`, any other as `str(value)`, nothing stripped."""
     text = f"{_text_field(card_details, 'title')}\0{_text_field(card_details, 'description')}"
     return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def card_text_of(text: str) -> str | None:
+    """The eight hex digits of the last line of `text` that, stripped of surrounding whitespace, is exactly
+    `<!-- task-pipeline: card-text <8 lowercase hex> -->`; `None` when no line is. `\\r\\n` line ends read as `\\n`."""
+    found = None
+    for line in text.splitlines():
+        match = _CARD_TEXT_LINE.fullmatch(line.strip())
+        if match:
+            found = match.group(1)
+    return found
+
+
+def is_current(text: str, digest: str) -> bool:
+    """Whether a plan holding `text` is signed off for the card text of `digest`: it holds `VALIDATED_MARKER` and either
+    has no card-text line or its `card_text_of` is `digest`."""
+    return VALIDATED_MARKER in text and card_text_of(text) in (None, digest)
 
 
 def plans_directory(plans_dir: object | None, repo_dir: object | None, worktree: object | None = None) -> str:
