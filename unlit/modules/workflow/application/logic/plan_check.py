@@ -1,3 +1,4 @@
+import hashlib
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -43,6 +44,19 @@ def card_short_id(card: object) -> str:
         return short_id(card)
     raw = card.get("id") if isinstance(card, Mapping) else getattr(card, "id", None)
     return short_id(raw)
+
+
+def _text_field(card_details: object, name: str) -> str:
+    raw = card_details.get(name) if isinstance(card_details, Mapping) else getattr(card_details, name, None)
+    return "" if raw is None else str(raw)
+
+
+def card_text_digest(card_details: object) -> str:
+    """The first eight lowercase hex digits of the SHA-256 of the UTF-8 bytes of the card's title, a NUL, and its
+    description. Each is the mapping key of that name when `card_details` is a mapping, else the attribute of that name;
+    a missing or `None` value reads as `""`, any other as `str(value)`, nothing stripped."""
+    text = f"{_text_field(card_details, 'title')}\0{_text_field(card_details, 'description')}"
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
 
 
 def plans_directory(plans_dir: object | None, repo_dir: object | None, worktree: object | None = None) -> str:

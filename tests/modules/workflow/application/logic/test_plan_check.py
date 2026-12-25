@@ -1,10 +1,12 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from unlit.modules.workflow.application.logic.plan_check import (
     VALIDATED_MARKER,
     card_short_id,
+    card_text_digest,
     has_validated_plan,
     marker_suffix,
     matches_card,
@@ -129,3 +131,35 @@ def test_the_plan_path_is_absolute_as_given_or_rooted_at_the_worktree(plan_path,
 ])
 def test_the_suffix_is_empty_for_a_marked_text_and_ends_every_other_with_the_marker_line(text, suffix):
     assert marker_suffix(text) == suffix
+
+
+
+@pytest.mark.parametrize("card_details, digest", [
+    pytest.param({"title": "Fix the parser", "description": "Rows keep order."}, "493748e0", id="a mapping is read by its keys"),
+    pytest.param(
+        SimpleNamespace(title="Fix the parser", description="Rows keep order."), "493748e0", id="an object is read by its attributes"
+    ),
+    pytest.param({"title": "Fix the parser", "description": None}, "778b90d1", id="a none description reads as empty"),
+    pytest.param({"title": "Fix the parser", "description": ""}, "778b90d1", id="an empty description"),
+    pytest.param({"title": "Fix the parser"}, "778b90d1", id="a missing description reads as empty"),
+    pytest.param(
+        SimpleNamespace(title="Fix the parser", description=None), "778b90d1", id="a none description attribute reads as empty"
+    ),
+    pytest.param({"title": "Fix the parser", "description": "Rows keep order!"}, "ca4f8554", id="a changed description changes it"),
+    pytest.param({"title": "Fix the parser ", "description": "Rows keep order."}, "55ea166d", id="a trailing title space changes it"),
+    pytest.param({"title": "Fix the parse", "description": "rRows keep order."}, "f316a22e", id="moving a letter across changes it"),
+    pytest.param({"title": "a", "description": "b\nc"}, "214df3f6", id="a newline in the description"),
+    pytest.param({"title": "a\nb", "description": "c"}, "896144d1", id="the same newline moved into the title differs"),
+    pytest.param(None, "6e340b9c", id="none card details read as empty text"),
+    pytest.param({}, "6e340b9c", id="a mapping with no keys reads as empty text"),
+    pytest.param(object(), "6e340b9c", id="an object without the attributes reads as empty text"),
+])
+def test_card_text_digest(card_details, digest):
+    assert card_text_digest(card_details) == digest
+
+
+def test_a_mapping_and_an_object_give_the_same_digest():
+    as_mapping = {"title": "Fix the parser", "description": "Rows keep order."}
+    as_object = SimpleNamespace(title="Fix the parser", description="Rows keep order.")
+
+    assert card_text_digest(as_mapping) == card_text_digest(as_object) == "493748e0"
