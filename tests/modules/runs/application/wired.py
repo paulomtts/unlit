@@ -429,6 +429,12 @@ def added(w: Wired, cards: Sequence[CardSeed]) -> dict[str, str]:
     return {seed.title: ids[seed.title] for seed in cards}
 
 
+def marked(w: Wired, title: str, status: str) -> None:
+    """Set the status of the card `title` of `w`'s board through the program's own `update`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "update", w.ids[title], "--status", status)
+
+
 def a_lease_row(w: Wired, holder: LeaseHolder) -> None:
     """The `run_leases` row of `holder`'s run in `w`'s repository's project, open and beating at
     `holder.heartbeat_at`, written straight into the store."""

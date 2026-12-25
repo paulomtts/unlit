@@ -2073,3 +2073,4 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_a_blocker_that_ended_done_is_never_re_read`, `::test_a_re_read_that_raises_counts_as_not_landed`,
   `::test_a_chain_behind_a_blocker_resumed_elsewhere_runs_in_order` and
   `::test_the_program_s_own_re_read_blocks_a_dependent_whose_blocker_card_is_open` (same file).
+- **Commit.** 3742074c, `fix(runs): a board run re-reads a blocker that did not end done`.

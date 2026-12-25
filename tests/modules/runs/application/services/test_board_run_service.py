@@ -1,5 +1,6 @@
 import asyncio
 import threading
+from datetime import timedelta
 from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +19,7 @@ from tests.modules.runs.application.wired import (
     added,
     endless,
     events,
+    marked,
     wired,
 )
 from tests.modules.runs.builders import a_board_prefix
@@ -27,7 +29,7 @@ from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.services.board_run_service import BLOCKER_POLL_SECONDS, BoardRunService, Pause
 from unlit.modules.runs.domain.errors import ClaimedError
-from unlit.modules.runs.domain.models import CheckConfig, Run
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight
 
 HANG_GUARD = 30.0
@@ -553,3 +555,62 @@ def test_the_program_s_own_re_read_blocks_a_dependent_whose_blocker_card_is_open
     payload = w.board_runs().engine(pre, commands=VERIFIED)
 
     assert payload["milestones"][1] == {"milestone_id": milestone(w, 2), "status": "blocked", "blocked_by": [milestone(w, 1)]}
+
+
+def a_run_row(w: Wired, n: int, status: str, hours: int, story: str | None = None) -> None:
+    """Record in the real store a run of `Milestone <n>` as it reads `status`, started `hours` after `NOW`; with `story`
+    it is a run of that story only."""
+    at = NOW + timedelta(hours=hours)
+    card = milestone(w, n)
+    run = Run(
+        id=mint_run_id(card, at), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=a_prefix(card),
+        status=status, started_at=at, milestone_id=card, config=RunConfig(story_id=story),
+    )
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+
+
+def after_a_resume_elsewhere(w: Wired, *rows: tuple[str, int, str | None]) -> BoardPreflight:
+    """The preflight of `w`'s board with `Milestone 1` escalating when run, its card then `done` and its integrate
+    branch left in `REPO`, and each of `rows` (a status, the hours after `NOW`, a story) recorded as a run of it."""
+    pre = misshapen_first(w)
+    marked(w, "Milestone 1", "done")
+    a_tip(f"{a_prefix(milestone(w, 1))}-integrate")
+    for status, hours, story in rows:
+        a_run_row(w, 1, status, hours, story)
+    return pre
+
+
+def test_the_program_s_own_re_read_lets_a_dependent_run_when_the_blocker_was_resumed_elsewhere():
+    w = a_board((1, ()), (2, (1,)))
+    pre = after_a_resume_elsewhere(w, ("done", 1, None))
+
+    payload = recording(w, {}).engine(pre, commands=VERIFIED)
+
+    assert statuses(payload) == [(milestone(w, 1), "escalated"), (milestone(w, 2), "done")]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param((("done", 1, None), ("escalated", 2, None)), id="the-newest-milestone-run-decides"),
+        pytest.param((("escalated", 1, None), ("done", 2, "story-id")), id="a-story-run-is-not-the-milestones-run"),
+    ],
+)
+def test_the_program_s_own_re_read_keeps_a_dependent_blocked_by_the_blockers_real_runs(rows):
+    w = a_board((1, ()), (2, (1,)))
+    pre = after_a_resume_elsewhere(w, *rows)
+
+    payload = recording(w, {}).engine(pre, commands=VERIFIED)
+
+    assert statuses(payload)[1] == (milestone(w, 2), "blocked")
+
+
+def test_the_program_s_own_re_read_lets_a_dependent_run_when_the_blocker_card_is_done_and_has_no_run():
+    w = a_board((1, ()), (2, (1,)))
+    pre = after_a_resume_elsewhere(w)
+
+    payload = recording(w, {}).engine(pre, commands=VERIFIED)
+
+    assert statuses(payload)[1] == (milestone(w, 2), "done")
