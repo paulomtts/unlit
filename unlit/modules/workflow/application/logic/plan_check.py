@@ -15,6 +15,7 @@ WRITTEN_PLANS = Path("docs") / "superpowers" / "plans"
 _MD = ".md"
 _SHORT_ID = re.compile(r"[0-9a-f]{8}")
 _CARD_TEXT_LINE = re.compile(r"<!-- task-pipeline: card-text ([0-9a-f]{8}) -->")
+_DIGEST = re.compile(r"[0-9a-f]{8}")
 
 
 def matches_card(filename: object, card: str) -> bool:
@@ -116,10 +117,21 @@ def resolved_plan_path(plan_path: object, worktree: object | None) -> Path:
     return Path(root) / path
 
 
-def marker_suffix(text: str) -> str:
-    """What to append to a plan holding `text` to sign it off: nothing when `text` already holds `VALIDATED_MARKER`,
-    else the marker as a line of its own, preceded by a line break when `text` is not empty and does not end with one."""
-    if VALIDATED_MARKER in text:
+def marker_suffix(text: str, digest: str | None = None) -> str:
+    """What to append to a plan holding `text` to sign it off: the `VALIDATED_MARKER` line unless `text` already holds the
+    marker, then, when `digest` is given and `card_text_of(text)` is not `digest`, the line
+    `<!-- task-pipeline: card-text <digest> -->`. Each appended line ends with a line break, and one line break goes
+    before the first when `text` is not empty and does not end with one; `""` when nothing is appended. Appending the
+    suffix and asking again gives `""`. A `ValueError` when `digest` is given and is not exactly eight lowercase hex
+    digits."""
+    if digest is not None and not (isinstance(digest, str) and _DIGEST.fullmatch(digest)):
+        raise ValueError(f"plan_check.marker_suffix needs an 8-hex digest, got {digest!r}")
+    lines = []
+    if VALIDATED_MARKER not in text:
+        lines.append(VALIDATED_MARKER)
+    if digest is not None and card_text_of(text) != digest:
+        lines.append(f"<!-- task-pipeline: card-text {digest} -->")
+    if not lines:
         return ""
     separator = "\n" if text and not text.endswith("\n") else ""
-    return f"{separator}{VALIDATED_MARKER}\n"
+    return separator + "".join(f"{line}\n" for line in lines)

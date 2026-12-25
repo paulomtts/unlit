@@ -219,3 +219,79 @@ def test_card_text_of(text, digest):
 ])
 def test_is_current(text, digest, current):
     assert is_current(text, digest) is current
+
+
+
+@pytest.mark.parametrize("text, digest, suffix", [
+    pytest.param(
+        "",
+        "493748e0",
+        "<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        id="an empty plan gains the marker and the card-text line",
+    ),
+    pytest.param(
+        "# plan\n",
+        "493748e0",
+        "<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        id="a plan ending with a newline gains both lines",
+    ),
+    pytest.param(
+        "# plan",
+        "493748e0",
+        "\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        id="a plan with no trailing newline gains one before both lines",
+    ),
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->\n",
+        "493748e0",
+        "<!-- task-pipeline: card-text 493748e0 -->\n",
+        id="a marked plan with no card-text line gains only the card-text line",
+    ),
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        "493748e0",
+        "",
+        id="a plan marked with this digest gains nothing",
+    ),
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text ca4f8554 -->\n",
+        "493748e0",
+        "<!-- task-pipeline: card-text 493748e0 -->\n",
+        id="a plan marked with another digest gains the new line",
+    ),
+    pytest.param(
+        "# plan\n<!-- task-pipeline: validated -->",
+        "493748e0",
+        "\n<!-- task-pipeline: card-text 493748e0 -->\n",
+        id="a marked plan with no trailing newline gains one before the card-text line",
+    ),
+])
+def test_the_suffix_with_a_digest_adds_the_card_text_line_once(text, digest, suffix):
+    assert marker_suffix(text, digest) == suffix
+
+
+@pytest.mark.parametrize("text", [
+    pytest.param("", id="empty"),
+    pytest.param("# plan", id="no trailing newline"),
+    pytest.param("# plan\n<!-- task-pipeline: validated -->\n<!-- task-pipeline: card-text ca4f8554 -->\n", id="another digest"),
+])
+def test_the_suffix_with_a_digest_is_applied_once(text):
+    signed = text + marker_suffix(text, "493748e0")
+
+    assert marker_suffix(signed, "493748e0") == ""
+    assert card_text_of(signed) == "493748e0"
+    assert VALIDATED_MARKER in signed
+
+
+@pytest.mark.parametrize("digest", [
+    pytest.param("ABCDEF12", id="uppercase"),
+    pytest.param("1234567", id="seven digits"),
+    pytest.param("123456789", id="nine digits"),
+    pytest.param("zzzzzzzz", id="non hex"),
+    pytest.param("", id="empty"),
+])
+def test_a_digest_that_is_not_eight_lowercase_hex_is_refused(digest):
+    with pytest.raises(ValueError, match="plan_check.marker_suffix needs an 8-hex digest") as raised:
+        marker_suffix("# plan\n<!-- task-pipeline: validated -->\n", digest)
+    assert str(raised.value).startswith("plan_check.marker_suffix needs an 8-hex digest")
+    assert repr(digest) in str(raised.value)
