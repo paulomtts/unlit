@@ -5,6 +5,8 @@ import math
 import re
 from collections.abc import Iterable, Mapping
 
+from unlit.modules.workflow.application.logic.note_card import note_path
+
 
 def verification_gate(
     suite_cmds: list[str],
@@ -135,12 +137,44 @@ def _no_commits(branch: object, base_branch: object) -> dict[str, str]:
     }
 
 
+def _note_present(note_file: object) -> bool:
+    """``True`` exactly when ``note_file`` is a mapping whose ``size`` is an ``int`` or ``float``, not a ``bool``,
+    finite, and greater than 0."""
+    size = _field(note_file, "size")
+    if isinstance(size, bool) or not isinstance(size, (int, float)):
+        return False
+    if isinstance(size, float) and not math.isfinite(size):
+        return False
+    return size > 0
+
+
+def _zero_commits(branch: object, base_branch: object, card_details: object, note_file: object) -> dict[str, str]:
+    """The verdict of a clean branch with no commits on top of its base: ``_no_commits`` when the card declares no note
+    (``note_path``), ``{"warn": "note card: no commit, note at <path>"}`` when the declared note is present, else
+    blocked at ``implement`` naming the declared path."""
+    path = note_path(card_details)
+    if path is None:
+        return _no_commits(branch, base_branch)
+    if _note_present(note_file):
+        return {"warn": f"note card: no commit, note at {path}"}
+    return {"blocked": "implement", "detail": f"the card declares a note at {path}, but it is missing or empty"}
+
+
 def review_gate(
     review: object,
     branch: object,
     base_branch: object,
+    card_details: object = None,
+    note_file: object = None,
 ) -> dict[str, str] | None:
-    """``None`` to proceed, a blocked verdict to stop, or a ``warn`` dict when the counts are unusable."""
+    """``None`` to proceed, a blocked verdict to stop, or a ``warn`` dict when the counts are unusable or a present note
+    stands in for commits.
+
+    A dirty tree blocks first, then unusable counts warn, whatever the card declares. Zero commits are blocked at
+    ``implement`` unless ``card_details`` declares a note (``note_path``) and ``note_file`` is a mapping whose ``size``
+    is a finite number above 0, which is ``{"warn": "note card: no commit, note at <path>"}``; a declared note that is
+    not present is blocked at ``implement`` naming ``<path>``. Commits are judged by their trailers whatever the card
+    declares. It never raises."""
     dirty = _dirty_tree(review)
     if dirty is not None:
         return dirty
@@ -155,7 +189,7 @@ def review_gate(
             f"({_js_text(raw_commit)}/{_js_text(raw_tagged)}) — Plan-Hash gate skipped"
         }
     if commit_count == 0:
-        return _no_commits(branch, base_branch)
+        return _zero_commits(branch, base_branch, card_details, note_file)
     if tagged_count < commit_count:
         return {
             "blocked": "implement",
@@ -172,15 +206,17 @@ def review_commits_gate(
     review: object,
     branch: object,
     base_branch: object,
+    card_details: object = None,
+    note_file: object = None,
 ) -> dict[str, str] | None:
-    """``None`` to proceed, a blocked verdict to stop, or a ``warn`` dict when the commit count is unusable; the trailer
-    count is never read.
+    """``None`` to proceed, a blocked verdict to stop, or a ``warn`` dict when the commit count is unusable or a present
+    note stands in for commits; the trailer count is never read.
 
     A ``porcelain`` that is not empty once read as text and stripped is ``review_gate``'s dirty-tree verdict, whatever the
     count. Else a ``commit_count`` (or, when that is missing or ``None``, ``commitCount``) that is not a whole number is
     ``{"warn": "review did not report a usable commit count (<value>)"}``, ``<value>`` the raw field as JS text; a count
-    of 0 is ``review_gate``'s no-commit verdict naming ``branch`` and ``base_branch``; any other count is ``None``. A
-    ``review`` that is not a mapping has no porcelain and no count. It never raises."""
+    of 0 is ``review_gate``'s zero-commit verdict for ``branch``, ``base_branch``, ``card_details`` and ``note_file``;
+    any other count is ``None``. A ``review`` that is not a mapping has no porcelain and no count. It never raises."""
     dirty = _dirty_tree(review)
     if dirty is not None:
         return dirty
@@ -189,7 +225,7 @@ def review_commits_gate(
     if not _is_integer(commit_count):
         return {"warn": f"review did not report a usable commit count ({_js_text(raw_commit)})"}
     if commit_count == 0:
-        return _no_commits(branch, base_branch)
+        return _zero_commits(branch, base_branch, card_details, note_file)
     return None
 
 

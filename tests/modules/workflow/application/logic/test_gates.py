@@ -698,3 +698,56 @@ def test_review_commits_and_review_agree_on_a_dirty_tree_and_on_no_commits(revie
 
     assert review_commits_gate(review, BRANCH, BASE) == verdict
     assert verdict is not None and "blocked" in verdict
+
+
+NOTE = {"description": "Output: note notes/e1.md"}
+NOTE_WARN = {"warn": "note card: no commit, note at notes/e1.md"}
+NOTE_MISSING = {"blocked": "implement", "detail": "the card declares a note at notes/e1.md, but it is missing or empty"}
+NO_COMMIT_REVIEW = {"porcelain": "", "commit_count": 0, "tagged_count": 0}
+OMITTED = object()
+
+
+def note_of(size: object) -> dict[str, object]:
+    return {"path": "notes/e1.md", "size": size}
+
+
+def both(verdict: dict[str, str] | None) -> dict[str, dict[str, str] | None]:
+    return {"review_gate": verdict, "review_commits_gate": verdict}
+
+
+@pytest.mark.parametrize("gate", [
+    pytest.param(review_gate, id="review_gate"),
+    pytest.param(review_commits_gate, id="review_commits_gate"),
+])
+@pytest.mark.parametrize("review, card_details, note_file, verdicts", [
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(120), both(NOTE_WARN), id="note_present_no_commit_clean"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(None), both(NOTE_MISSING), id="note_declared_but_missing"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(0), both(NOTE_MISSING), id="note_declared_but_empty"),
+    pytest.param({"porcelain": "?? notes/e1.md", "commit_count": 0, "tagged_count": 0}, NOTE, note_of(120),
+                 both(dirty("?? notes/e1.md")), id="note_dirty_tree"),
+    pytest.param({"porcelain": "", "commit_count": 3, "tagged_count": 2}, NOTE, note_of(120),
+                 {"review_gate": untagged(2, 3), "review_commits_gate": None}, id="note_with_untagged_commits"),
+    pytest.param({"porcelain": "", "commit_count": 3, "tagged_count": 3}, NOTE, note_of(120), both(None),
+                 id="note_with_tagged_commits_proceeds"),
+    pytest.param(NO_COMMIT_REVIEW, {"description": "no note here"}, note_of(120), both(NO_COMMITS), id="plain_card_no_commit"),
+    pytest.param(NO_COMMIT_REVIEW, None, note_of(120), both(NO_COMMITS), id="no_card_details_no_commit"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, OMITTED, both(NOTE_MISSING), id="note_file_omitted"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(True), both(NOTE_MISSING), id="a_true_size_is_not_a_size"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of("120"), both(NOTE_MISSING), id="a_text_size_is_not_a_size"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(math.nan), both(NOTE_MISSING), id="a_nan_size_is_not_a_size"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(math.inf), both(NOTE_MISSING), id="an_infinite_size_is_not_a_size"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(-5), both(NOTE_MISSING), id="a_negative_size_is_not_a_size"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, {"path": "notes/e1.md"}, both(NOTE_MISSING), id="a_note_file_with_no_size"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, 120, both(NOTE_MISSING), id="a_note_file_that_is_not_a_mapping"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(0.5), both(NOTE_WARN), id="a_fractional_size_is_present"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, note_of(10**400), both(NOTE_WARN), id="a_huge_int_size_is_present"),
+    pytest.param(NO_COMMIT_REVIEW, NOTE, {"path": "elsewhere.md", "size": 120}, both(NOTE_WARN),
+                 id="the_texts_name_the_declared_path"),
+    pytest.param({"porcelain": "", "commit_count": None, "tagged_count": 0}, NOTE, note_of(120),
+                 {"review_gate": unusable("null/0"), "review_commits_gate": unusable_count("null")},
+                 id="unusable_count_with_a_note_still_warns"),
+])
+def test_the_note_rule_in_both_review_gates(gate, review, card_details, note_file, verdicts):
+    extra = {} if note_file is OMITTED else {"note_file": note_file}
+
+    assert gate(review, BRANCH, BASE, card_details=card_details, **extra) == verdicts[gate.__name__]
