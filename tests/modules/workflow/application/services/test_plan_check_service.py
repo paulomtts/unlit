@@ -504,19 +504,20 @@ def test_only_this_cards_documents_are_removed():
     assert (got["discarded"], held()) == ([PLAN_REL, SPEC_REL], kept)
 
 
-@pytest.mark.parametrize("given", [
-    pytest.param({"worktree": None, "card_details": NEW}, id="no_worktree"),
-    pytest.param({"worktree": "   ", "card_details": NEW}, id="blank_worktree"),
-    pytest.param({"worktree": WORKTREE}, id="no_card_details"),
-    pytest.param({"worktree": WORKTREE, "card_details": NEW, "plans_dir": WRITTEN}, id="plans_dir_given"),
+@pytest.mark.parametrize("given, folder", [
+    pytest.param({"worktree": None, "card_details": NEW}, PLANS, id="no_worktree"),
+    pytest.param({"worktree": "   ", "card_details": NEW}, PLANS, id="blank_worktree"),
+    pytest.param({"worktree": WORKTREE}, WRITTEN, id="no_card_details"),
+    pytest.param({"worktree": WORKTREE, "card_details": NEW, "plans_dir": WRITTEN}, WRITTEN, id="plans_dir_given"),
 ])
-def test_without_a_worktree_nothing_is_removed(given):
+def test_without_a_worktree_nothing_is_removed(given, folder):
     checks = worktree_with({WRITTEN / NAME: signed(OLD), SPECS / NAME: "# spec\n", PLANS / NAME: signed(OLD)})
     before = held()
     plain = {key: value for key, value in given.items() if key != "card_details"}
 
     got = checks.find_validated_plan("a32af745", repo_dir=ROOT, **given)
 
+    assert got == {"found": True, "path": f"{folder}/{NAME}", "validated": True}
     assert got == checks.find_validated_plan("a32af745", repo_dir=ROOT, **plain)
     assert ("discarded" in got, held()) == (False, before)
 
