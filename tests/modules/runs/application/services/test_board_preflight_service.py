@@ -1,6 +1,7 @@
 import json
 import os
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ from unlit.modules.runs.domain.errors import (
     StoryBlockedError,
     WorkflowStepError,
 )
+from unlit.modules.runs.domain.models import Run, RunConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight
 from unlit.modules.runs.domain.published import CardNode
 
@@ -678,3 +680,100 @@ def test_read_refuses_what_preflight_refuses_before_the_claim_check(make, overri
     refusals = [refused(w, error, call, **overrides) for call in (read, preflight)]
 
     assert [(type(refusal), str(refusal)) for refusal in refusals] == [(error, str(refusals[0]))] * 2
+
+
+ADOPTED_RUN = "20260930T075800Z-0000cafe"
+
+
+def a_live_run(
+    w: Wired, run_id: str, keys: Sequence[str], milestone_id: str | None, story: str | None = None,
+) -> None:
+    """`run_id` holds `keys` under a live lease of this process, its run row recorded as a run of the milestone
+    `milestone_id` (a task run when `None`), of its story `story` only when one is given."""
+    records = w.app.ports.runs.records
+    with records.hold(run_id, keys) as token:
+        records.record_run(Run(
+            id=run_id, workflow="task" if milestone_id is None else "milestone", repo_dir=REPO, base_branch="main",
+            branch_prefix="p", status="started", started_at=NOW, milestone_id=milestone_id,
+            config=RunConfig(story_id=story),
+        ))
+        records.hand_off(token)
+
+
+def own_keys(w: Wired, n: int) -> list[str]:
+    return [card_claim(milestone(w, n)), card_claim(w.ids[f"Story {n}"]), branch_claim(integrate(w, n))]
+
+
+def test_a_live_run_of_an_open_milestone_adopts_it_and_the_others_stay_as_they_are():
+    w = a_board(a_milestone(1), a_milestone(2), a_milestone(3, ["Milestone 1"]))
+    expected = preflight(w)
+    a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
+    before = trail(w)
+
+    pre = preflight(w)
+
+    assert (pre.adopted, pre, expected.adopted, trail(w)) == (
+        [milestone(w, 1)], replace(expected, adopted=[milestone(w, 1)]), [], before,
+    )
+
+
+def test_read_never_adopts():
+    w = a_chain()
+    a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
+
+    assert read(w).adopted == []
+
+
+def test_every_open_milestone_with_its_own_live_run_is_adopted_in_level_order():
+    w = a_board(a_milestone(2), a_milestone(1), edges=[("Milestone 2", "Milestone 1")])
+    a_live_run(w, OTHER_RUN, own_keys(w, 2), milestone(w, 2))
+    a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
+
+    assert preflight(w).adopted == [milestone(w, 1), milestone(w, 2)]
+
+
+@pytest.mark.parametrize("milestone_of, story", [
+    pytest.param(None, None, id="a-card-run"),
+    pytest.param(1, "Story 1", id="a-story-run"),
+    pytest.param(2, None, id="another-milestones-run"),
+])
+def test_a_live_run_that_is_not_the_milestones_own_run_still_refuses_the_board(milestone_of, story):
+    w = two_independent()
+    key = card_claim(w.ids["Story 1"])
+    a_live_run(
+        w, OTHER_RUN, [key], None if milestone_of is None else milestone(w, milestone_of),
+        None if story is None else w.ids[story],
+    )
+
+    with pytest.raises(ClaimedError) as caught:
+        preflight(w)
+
+    holder = ClaimHolder(key=key, run_id=OTHER_RUN, pid=os.getpid(), host=HERE, heartbeat_at=NOW)
+    assert str(caught.value) == str(ClaimedError(holder, NOW))
+
+
+def test_another_run_on_a_key_of_a_milestone_with_its_own_live_run_refuses_the_board():
+    w = two_independent()
+    key = card_claim(w.ids["Story 1"])
+    a_live_run(w, ADOPTED_RUN, [card_claim(milestone(w, 1))], milestone(w, 1))
+    a_live_run(w, OTHER_RUN, [key], None)
+
+    with pytest.raises(ClaimedError) as caught:
+        preflight(w)
+
+    assert (caught.value.key, caught.value.run_id) == (key, OTHER_RUN)
+
+
+@pytest.mark.parametrize("edges", [
+    pytest.param([], id="the-run-s-own-milestone-first"),
+    pytest.param([("Milestone 1", "Milestone 2")], id="the-other-milestone-first"),
+])
+def test_a_milestone_run_holding_a_key_of_another_open_milestone_refuses_the_board(edges):
+    w = a_board(a_milestone(1), a_milestone(2), edges=edges)
+    key = card_claim(w.ids["Story 2"])
+    a_live_run(w, ADOPTED_RUN, [card_claim(milestone(w, 1)), key], milestone(w, 1))
+
+    with pytest.raises(ClaimedError) as caught:
+        preflight(w)
+
+    assert (caught.value.key, caught.value.run_id) == (key, ADOPTED_RUN)

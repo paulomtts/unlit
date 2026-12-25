@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 from unlit.kernel.time import Clock
@@ -6,6 +7,7 @@ from unlit.modules.runs.application.logic.assert_card_shape import assert_card_s
 from unlit.modules.runs.application.logic.board_claims import board_claims
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
+from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
@@ -54,18 +56,50 @@ class BoardPreflightService:
         first open milestone in level order with a story it would run whose blocker elsewhere on the board is open, as
         `assert_no_open_outside_blockers` judges it, the open milestones it waits for through `blocked_by`, directly or
         through other open milestones, never judged; then, only when a milestone is open, `ClaimedError`, the clock
-        read once, when another run's live lease holds one of the open milestones' claim keys, asked in level order.
+        read once, when another run's live lease holds one of the open milestones' claim keys, asked in level order,
+        unless that run adopts the milestone, as below.
+
+        The claims are asked once over every open milestone's keys in level order; when none is held that is the only
+        read. When one is held, the first open milestone in level order whose own keys hold it is judged: the holder's
+        run, read through `RunRecords.load_run`, is that milestone's own milestone run (its `milestone_id` is the
+        milestone and it has no story) and no other run's live lease holds any of the milestone's own keys, then the
+        milestone is adopted and the claims are asked again over the keys of the open milestones after it in level
+        order, a key it shares with a later milestone being judged for that later one. Any other holder is
+        `ClaimedError` with that holder, the clock read once: a card run, a story run, another milestone's run, or the
+        adopted run itself when it holds a key of a later milestone. With nothing adopted before it, the refusal names
+        the holder of the first held key over every open milestone's keys in level order.
 
         `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
-        [ids]}` per level. With nothing open every collection is empty and the claims are not asked.
+        [ids]}` per level; `adopted` the adopted milestones in level order. With nothing open every collection is empty
+        and the claims are not asked.
         """
         pre = self.read(root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent)
-        if pre.milestones:
-            holder = self._records.live_claim(board_claims(pre.milestones, pre.prefixes), excluding=None)
-            if holder is not None:
+        adopted = self._adopted(pre)
+        return replace(pre, adopted=adopted) if adopted else pre
+
+    def _adopted(self, pre: BoardPreflight) -> list[str]:
+        adopted: list[str] = []
+        rest = list(pre.milestones)
+        while rest:
+            holder = self._records.live_claim(board_claims(rest, pre.prefixes), excluding=None)
+            if holder is None:
+                return adopted
+            own = {card.id: milestone_claims(card.id, flatten_milestone(card).stories, pre.prefixes[card.id]) for card in rest}
+            index = next(at for at, card in enumerate(rest) if holder.key in own[card.id])
+            card = rest[index]
+            if not self._runs_milestone(holder.run_id, card.id):
                 raise ClaimedError(holder, self._clock.now())
-        return pre
+            other = self._records.live_claim(own[card.id], excluding=holder.run_id)
+            if other is not None:
+                raise ClaimedError(other, self._clock.now())
+            adopted.append(card.id)
+            rest = rest[index + 1:]
+        return adopted
+
+    def _runs_milestone(self, run_id: str, milestone_id: str) -> bool:
+        run = self._records.load_run(run_id)
+        return run is not None and run.milestone_id == milestone_id and run.config.story_id is None
 
     def read(
         self,
