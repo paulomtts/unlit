@@ -211,6 +211,14 @@ def test_no_agent_phase_precedes_the_worktree_phase():
     assert names.index("worktree") < min(agent_indexes)
 
 
+def test_the_task_digest_did_not_change():
+    parts = built()
+    workflow = parts.service.task()
+    assert workflow.digest() == TASK_DIGEST
+    assert workflow.phase("plan_check").run == parts.plan_check.find_validated_plan
+    assert "card_details" in inspect.signature(workflow.phase("plan_check").run).parameters
+
+
 def test_plan_check_skips_forward_to_docs_commit_when_a_plan_exists():
     parts = built()
     phase = parts.service.task().phase("plan_check")
