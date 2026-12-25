@@ -43,12 +43,13 @@ class LiveBoardService:
         "plan"}`.
 
         A pick re-reads the board with `preflight.reread` on a worker thread, given the current plan (`pre` at first),
-        `branch_prefix_of` and the ids started so far. It appends to `changes` `board_plan_diff` of the current and the
-        new plan, then, in `set_aside` order, `{"change": "set_aside", "milestone_id", "detail": <its set_aside text>}`
-        for each milestone the re-read set aside whose id and text were not appended before in this call, and takes the
-        new plan and `set_aside`. For each change the pick appended whose `board_change_comment` is not `None`, in
-        order, it writes that comment on the change's milestone card with `board.comment_add`, author `unlit`, on a
-        worker thread, before it starts anything; a `BoardError` it raises is dropped and not retried. Then it starts,
+        `branch_prefix_of` and the ids started so far. When the re-read answers, the pick appends to `changes`
+        `board_plan_diff` of the current and the new plan, then, in `set_aside` order, `{"change": "set_aside",
+        "milestone_id", "detail": <its set_aside text>}` for each milestone the re-read set aside whose id and text were
+        not appended before in this call, and takes the new plan and `set_aside`. For each change the pick appended whose
+        `board_change_comment` is not `None`, in order, it writes that comment on the change's milestone card with
+        `board.comment_add`, author `unlit`, on a worker thread, before it starts anything; a `BoardError` it raises is
+        dropped and not retried. Then it starts,
         in plan order, each milestone of the plan that is not started, not a key of `plan.adopted`, and has no unmet
         blocker. Its blockers are the distinct ids of its `blocked_by` in the new plan, an id given twice counting once.
         A blocker with a `done` entry is met. One that has no entry is unmet when it was started (it still runs), is a
@@ -63,21 +64,29 @@ class LiveBoardService:
         The loop ends at the first pick after which nothing runs. A started milestone the board drops is not
         interrupted.
 
-        `entries` maps each started milestone to its dispatch entry, each milestone of the last plan not started to
-        `{"milestone_id", "status": "blocked", "blocked_by"}`, its unmet blockers as the last pick judged them, `landed`
-        not being asked again, in `blocked_by` order, each once, and each milestone of the last `set_aside` not started
-        to `{"milestone_id", "status": "blocked", "reason": <its set_aside text>}`. `order` is the started ids in start
-        order, then the plan's blocked ids in plan order, then those set-aside ids in `set_aside` order. `changes` holds
-        every pick's changes in pick order and `plan` is the last plan.
+        When the re-read raises an `Exception`, the board is frozen for that pick: `{"change": "frozen", "milestone_id":
+        "", "detail": "<type name>: <message>"}` is appended when that detail was not appended before in this call, the
+        plan and `set_aside` stay those of the last re-read that answered (`pre` and none before the first), and nothing
+        is diffed, asked, commented or started; running milestones go on. A pick that answers ends the frozen state.
+
+        `entries` maps each started milestone to its dispatch entry. When the last pick's re-read answered, each
+        milestone of the last plan not started maps to `{"milestone_id", "status": "blocked", "blocked_by"}`, its unmet
+        blockers as the last pick judged them, `landed` not being asked again, in `blocked_by` order, each once, and
+        each milestone of the last `set_aside` not started to `{"milestone_id", "status": "blocked", "reason": <its
+        set_aside text>}`; when it raised, each of them maps to `{"milestone_id", "status": "blocked", "reason": <that
+        pick's frozen detail>}`. `order` is the started ids in start order, then the plan's blocked ids in plan order,
+        then those set-aside ids in `set_aside` order. `changes` holds every pick's changes in pick order and `plan` is
+        the last plan that answered.
 
         An exception that escapes a pick or a run (a `BaseException` that is not an `Exception` from a milestone run, a
-        re-read or a comment, the call itself being cancelled, a refusal `reread` raises, or an `Exception` other than
-        `BoardError` from `comment_add`) cancels every running milestone and the pending pause, awaits their end and
-        propagates unchanged; nothing is answered.
+        re-read or a comment, the call itself being cancelled, or an `Exception` other than `BoardError` from
+        `comment_add`) cancels every running milestone and the pending pause, awaits their end and propagates unchanged;
+        nothing is answered.
         """
         slots = asyncio.Semaphore(pre.max_concurrent)
         plan = pre
         set_aside: Mapping[str, str] = {}
+        frozen: str | None = None
         started: list[str] = []
         entries: Entries = {}
         changes: list[dict[str, str]] = []
@@ -86,22 +95,28 @@ class LiveBoardService:
         unmet: dict[str, list[str]] = {}
         try:
             while True:
-                reread = await asyncio.to_thread(
-                    self._preflight.reread, plan, branch_prefix_of=branch_prefix_of, started=tuple(started),
-                )
-                aside = [_change("set_aside", card_id, reason) for card_id, reason in reread.set_aside.items()]
-                picked = [*board_plan_diff(plan, reread.plan, started), *_fresh(aside, seen)]
-                changes.extend(picked)
-                plan, set_aside = reread.plan, reread.set_aside
-                await self._comment(picked, plan.root)
-                held = _held(plan, set_aside, started, entries)
-                held |= await self._unlanded(plan, held, started, entries)
-                unmet = {card.id: _waits_on(card, held, entries) for card in plan.milestones if card.id not in started}
-                for card in plan.milestones:
-                    if card.id in started or card.id in plan.adopted or unmet[card.id]:
-                        continue
-                    started.append(card.id)
-                    running[asyncio.create_task(self._milestones.dispatch(plan, card, given, slots))] = card.id
+                try:
+                    reread = await asyncio.to_thread(
+                        self._preflight.reread, plan, branch_prefix_of=branch_prefix_of, started=tuple(started),
+                    )
+                except Exception as error:
+                    frozen = f"{type(error).__name__}: {error}"
+                    changes.extend(_fresh([_change("frozen", "", frozen)], seen))
+                else:
+                    frozen = None
+                    aside = [_change("set_aside", card_id, reason) for card_id, reason in reread.set_aside.items()]
+                    picked = [*board_plan_diff(plan, reread.plan, started), *_fresh(aside, seen)]
+                    changes.extend(picked)
+                    plan, set_aside = reread.plan, reread.set_aside
+                    await self._comment(picked, plan.root)
+                    held = _held(plan, set_aside, started, entries)
+                    held |= await self._unlanded(plan, held, started, entries)
+                    unmet = {card.id: _waits_on(card, held, entries) for card in plan.milestones if card.id not in started}
+                    for card in plan.milestones:
+                        if card.id in started or card.id in plan.adopted or unmet[card.id]:
+                            continue
+                        started.append(card.id)
+                        running[asyncio.create_task(self._milestones.dispatch(plan, card, given, slots))] = card.id
                 if not running:
                     break
                 await self._wake(running)
@@ -116,9 +131,9 @@ class LiveBoardService:
         blocked = [card.id for card in plan.milestones if card.id not in started]
         aside_ids = [card_id for card_id in set_aside if card_id not in started]
         for card_id in blocked:
-            entries[card_id] = _blocked(card_id, "blocked_by", unmet[card_id])
+            entries[card_id] = _blocked(card_id, "blocked_by", unmet[card_id]) if frozen is None else _blocked(card_id, "reason", frozen)
         for card_id in aside_ids:
-            entries[card_id] = _blocked(card_id, "reason", set_aside[card_id])
+            entries[card_id] = _blocked(card_id, "reason", set_aside[card_id] if frozen is None else frozen)
         return {"entries": entries, "order": [*started, *blocked, *aside_ids], "changes": changes, "plan": plan}
 
     async def _comment(self, changes: Iterable[Mapping[str, str]], root: Path) -> None:

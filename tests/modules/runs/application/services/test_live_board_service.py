@@ -294,6 +294,35 @@ class Noting(BoardPreflightService):
         return super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
 
 
+FROZEN = "board unreadable"
+"""The message of the `BoardError` a `Refusing` re-read raises when no refusals are given."""
+
+
+class Refusing(Noting):
+    """`Noting`, whose `reread` at a pick (counted from 0) that is a key of `refusals` (every pick when `None`) notes
+    its thread and `("reread", "")`, then raises `BoardError` with that key's message (`FROZEN` when `None`) instead of
+    reading."""
+
+    def __init__(self, w: Wired, log: Log, refusals: Mapping[int, str] | None = None) -> None:
+        super().__init__(w, log)
+        self._refusals = refusals
+
+    def reread(
+        self, pre: BoardPreflight, *, branch_prefix_of: Callable[[CardNode], str], started: Collection[str],
+    ) -> BoardReread:
+        pick = len(self.threads)
+        if self._refusals is None or pick in self._refusals:
+            self.threads.append(threading.get_ident())
+            self.log.append(("reread", ""))
+            raise BoardError(FROZEN if self._refusals is None else self._refusals[pick])
+        return super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
+
+
+def frozen(card_id: str) -> dict[str, Any]:
+    """The entry of a milestone not started when the loop ended on a board whose re-read raised `BoardError(FROZEN)`."""
+    return blocked_for(card_id, f"BoardError: {FROZEN}")
+
+
 def nothing() -> None:
     """A pause action that changes nothing."""
 
@@ -781,4 +810,35 @@ def test_a_set_aside_milestone_canceled_meanwhile_gets_no_entry():
 
     assert (answer["order"], answer["entries"], [change["change"] for change in answer["changes"]]) == (
         [m1], {m1: done(m1)}, ["set_aside"],
+    )
+
+
+def test_an_unreadable_board_keeps_the_last_good_plan_and_is_recorded_once():
+    w = a_board((1, ()), (2, ()), (3, (1,)))
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    runs = Runs(gated=[m2])
+    refusing = Refusing(w, runs.log, {1: FROZEN, 2: FROZEN, 3: LOCKED})
+
+    answer = ran(live(w, runs, acting(runs, nothing, nothing, nothing, nothing), refusing), preflight(w))
+
+    rereads = [at for at, entry in enumerate(runs.log) if entry == ("reread", "")]
+    assert (answer["changes"], answer["entries"], rereads[4] < runs.log.index(("run", m3))) == (
+        [
+            {"change": "frozen", "milestone_id": "", "detail": f"BoardError: {FROZEN}"},
+            {"change": "frozen", "milestone_id": "", "detail": f"BoardError: {LOCKED}"},
+        ],
+        {m1: done(m1), m2: done(m2), m3: done(m3)}, True,
+    )
+
+
+def test_a_frozen_board_with_nothing_running_ends_blocked_with_the_reason():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    runs = Runs()
+
+    answer = ran(live(w, runs, endless, Refusing(w, runs.log)), preflight(w))
+
+    assert (runs.log, answer["entries"], answer["order"], answer["changes"]) == (
+        [("reread", "")], {m1: frozen(m1), m2: frozen(m2)}, [m1, m2],
+        [{"change": "frozen", "milestone_id": "", "detail": f"BoardError: {FROZEN}"}],
     )
