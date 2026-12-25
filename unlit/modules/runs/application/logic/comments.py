@@ -160,7 +160,8 @@ def compose_done(
     """A subtask's done comment, read from the walk's `results` by phase.
 
     Each line is present only when its source is: the branch always; the resume point, the review's commit count,
-    the Plan-Hash (`implement`'s, else `docs_commit`'s), the spec path, the plan path (`plan`'s, else
+    the note path (the `path` of `results["note"]`, when a non-empty string, with every `[[` broken), the Plan-Hash
+    (`implement`'s, else `docs_commit`'s), the spec path, the plan path (`plan`'s, else
     `plan_check`'s), the verify commands that passed, and the number of review findings fixed. When `results` has
     no `verify` entry, `verified: nothing (this flow has no verify step)` stands where the verify commands would.
     Then one `advice (<step>): <text>` line per own step that advised, in the order of `results`: an entry whose
@@ -175,6 +176,9 @@ def compose_done(
     commits = _field(review, "commit_count")
     if commits is not None:
         lines.append(f"commits: {commits}")
+    note = _field(results.get("note"), "path")
+    if isinstance(note, str) and note:
+        lines.append(f"note: {_unlink(note)}")
     plan_hash = _field(results.get("implement"), "plan_hash") or _field(results.get("docs_commit"), "plan_hash")
     if plan_hash:
         lines.append(f"Plan-Hash: {plan_hash}")
