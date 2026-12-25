@@ -49,6 +49,10 @@ class LiveBoardService:
         `{"milestone_id", "status": "blocked", "blocked_by"}`, its open blockers without a `done` entry, in `blocked_by`
         order, each once. `order` is the started ids in start order, then the blocked ids in plan order. `changes` holds
         every pick's changes in pick order and `plan` is the last plan.
+
+        An exception that escapes a pick or a run (a `BaseException` that is not an `Exception` from a milestone run,
+        the call itself being cancelled, or a refusal `reread` raises) cancels every running milestone and the pending
+        pause, awaits their end and propagates unchanged; nothing is answered.
         """
         slots = asyncio.Semaphore(pre.max_concurrent)
         plan = pre
@@ -57,24 +61,30 @@ class LiveBoardService:
         entries: Entries = {}
         changes: list[dict[str, str]] = []
         running: dict[asyncio.Task[dict[str, Any]], str] = {}
-        while True:
-            reread = await asyncio.to_thread(
-                self._preflight.reread, plan, branch_prefix_of=branch_prefix_of, started=tuple(started),
-            )
-            changes.extend(board_plan_diff(plan, reread.plan, started))
-            plan, set_aside = reread.plan, reread.set_aside
-            held = _held(plan, set_aside, started, entries)
-            for card in plan.milestones:
-                if card.id in started or card.id in plan.adopted or _waits_on(card, held, entries):
-                    continue
-                started.append(card.id)
-                running[asyncio.create_task(self._milestones.dispatch(plan, card, given, slots))] = card.id
-            if not running:
-                break
-            await self._wake(running)
-            for task in [task for task in running if task.done()]:
-                entries[running[task]] = task.result()
-                del running[task]
+        try:
+            while True:
+                reread = await asyncio.to_thread(
+                    self._preflight.reread, plan, branch_prefix_of=branch_prefix_of, started=tuple(started),
+                )
+                changes.extend(board_plan_diff(plan, reread.plan, started))
+                plan, set_aside = reread.plan, reread.set_aside
+                held = _held(plan, set_aside, started, entries)
+                for card in plan.milestones:
+                    if card.id in started or card.id in plan.adopted or _waits_on(card, held, entries):
+                        continue
+                    started.append(card.id)
+                    running[asyncio.create_task(self._milestones.dispatch(plan, card, given, slots))] = card.id
+                if not running:
+                    break
+                await self._wake(running)
+                for task in [task for task in running if task.done()]:
+                    entries[running[task]] = task.result()
+                    del running[task]
+        except BaseException:
+            for task in running:
+                task.cancel()
+            await asyncio.gather(*running, return_exceptions=True)
+            raise
         held = _held(plan, set_aside, started, entries)
         blocked = [card for card in plan.milestones if card.id not in started]
         for card in blocked:

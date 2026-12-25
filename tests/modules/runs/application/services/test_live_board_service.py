@@ -1,5 +1,6 @@
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+import threading
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 import pytest
@@ -7,10 +8,12 @@ import pytest
 from tests.fakes.edges import REPO
 from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, endless, marked, wired
 from tests.modules.runs.builders import a_board_prefix
+from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService, Pause
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
-from unlit.modules.runs.domain.preflight import BoardPreflight
+from unlit.modules.runs.domain.preflight import BoardPreflight, BoardReread
+from unlit.modules.runs.domain.published import CardNode
 
 HANG_GUARD = 30.0
 """Seconds after which a test that hangs fails; a guard only, never asserted on."""
@@ -123,6 +126,28 @@ def done(card_id: str) -> dict[str, Any]:
     return {"milestone_id": card_id, "status": "done", "done": True}
 
 
+class Noting(BoardPreflightService):
+    """The real `BoardPreflightService` of `w`, whose `reread` notes its thread in `threads` and `("reread", "")` in
+    `log`, then answers what the real `reread` answers."""
+
+    def __init__(self, w: Wired, log: Log) -> None:
+        ports = w.app.ports.runs
+        super().__init__(ports.records, ports.board, ports.steps, w.fakes.clock)
+        self.log = log
+        self.threads: list[int] = []
+
+    def reread(
+        self, pre: BoardPreflight, *, branch_prefix_of: Callable[[CardNode], str], started: Collection[str],
+    ) -> BoardReread:
+        self.threads.append(threading.get_ident())
+        self.log.append(("reread", ""))
+        return super().reread(pre, branch_prefix_of=branch_prefix_of, started=started)
+
+
+def nothing() -> None:
+    """A pause action that changes nothing."""
+
+
 @pytest.mark.parametrize("blocked_by, expected_log", [
     pytest.param((), lambda m1, m2: [("run", m1), ("run", m2), ("end", m2), ("end", m1)], id="independent"),
     pytest.param(
@@ -220,3 +245,84 @@ def test_with_nothing_running_and_nothing_to_start_the_loop_ends_blocked(milesto
     assert (answer["entries"], answer["order"], answer["changes"]) == (
         *expected(lambda n: milestone(w, n)), [],
     )
+
+
+def test_the_reread_runs_off_the_loop_while_a_milestone_runs():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    noting = Noting(w, runs.log)
+
+    ran(live(w, runs, acting(runs, nothing), noting), preflight(w))
+
+    loop = threading.get_ident()
+    during = runs.log[runs.log.index(("run", m1)):runs.log.index(("end", m1))]
+    assert (loop in noting.threads, len(noting.threads), ("reread", "") in during) == (False, 3, True)
+
+
+def test_a_started_milestone_is_dispatched_once():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs(gated=[m1])
+    noting = Noting(w, runs.log)
+
+    answer = ran(live(w, runs, acting(runs, nothing, nothing, nothing), noting), preflight(w))
+
+    assert (runs.log.count(("run", m1)), len(noting.threads), answer["order"], answer["entries"]) == (
+        1, 3 + 1 + 1, [m1], {m1: done(m1)},
+    )
+
+
+def test_two_runs_ending_in_one_wake_are_both_recorded_before_the_next_pick():
+    w = a_board((1, ()), (2, ()), (3, (2,)))
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    runs = Runs(gated=[m1, m2])
+    noting = Noting(w, runs.log)
+
+    answer = ran(live(w, runs, acting(runs), noting), preflight(w))
+
+    assert (runs.log, answer["order"], answer["entries"]) == (
+        [
+            ("reread", ""), ("run", m1), ("run", m2), ("end", m1), ("end", m2),
+            ("reread", ""), ("run", m3), ("end", m3), ("reread", ""),
+        ],
+        [m1, m2, m3], {m1: done(m1), m2: done(m2), m3: done(m3)},
+    )
+
+
+def test_a_pause_left_pending_when_a_run_ends_is_cancelled_before_the_next_pick():
+    w = a_board((1, ()))
+    m1 = milestone(w, 1)
+    runs = Runs()
+    noting = Noting(w, runs.log)
+
+    async def pause(seconds: float) -> None:
+        runs.log.append(("pause", "start"))
+        try:
+            await endless(seconds)
+        except asyncio.CancelledError:
+            runs.log.append(("pause", "cancelled"))
+            raise
+
+    answer = ran(live(w, runs, pause, noting), preflight(w))
+
+    assert (runs.log, answer["order"]) == (
+        [("reread", ""), ("run", m1), ("end", m1), ("pause", "start"), ("pause", "cancelled"), ("reread", "")], [m1],
+    )
+
+
+def test_a_base_exception_ends_the_loop_and_propagates():
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    killed = Killed()
+    runs = Runs(gated=[m2], raises={m1: killed})
+    service, pre = live(w, runs, endless), preflight(w)
+
+    async def guarded() -> tuple[BaseException, Log]:
+        with pytest.raises(Killed) as caught:
+            await asyncio.wait_for(service.run(pre, GIVEN, branch_prefix_of=a_board_prefix), HANG_GUARD)
+        return caught.value, list(runs.log)
+
+    raised, log = asyncio.run(guarded())
+
+    assert (raised is killed, log) == (True, [("run", m1), ("run", m2), ("cancelled", m2)])
