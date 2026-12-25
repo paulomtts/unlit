@@ -135,7 +135,6 @@ def test_the_suffix_is_empty_for_a_marked_text_and_ends_every_other_with_the_mar
     assert marker_suffix(text) == suffix
 
 
-
 @pytest.mark.parametrize("card_details, digest", [
     pytest.param({"title": "Fix the parser", "description": "Rows keep order."}, "493748e0", id="a mapping is read by its keys"),
     pytest.param(
@@ -165,7 +164,6 @@ def test_a_mapping_and_an_object_give_the_same_digest():
     as_object = SimpleNamespace(title="Fix the parser", description="Rows keep order.")
 
     assert card_text_digest(as_mapping) == card_text_digest(as_object) == "493748e0"
-
 
 
 @pytest.mark.parametrize("text, digest", [
@@ -219,7 +217,6 @@ def test_card_text_of(text, digest):
 ])
 def test_is_current(text, digest, current):
     assert is_current(text, digest) is current
-
 
 
 @pytest.mark.parametrize("text, digest, suffix", [
