@@ -2098,4 +2098,4 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_an_adopted_run_that_ends_unclean_blocks_its_dependent_when_nothing_else_runs`,
   `::test_an_adopted_run_that_cannot_be_read_ends_the_wait_after_a_bounded_number_of_reads` and
   `::test_the_program_s_own_reader_lets_a_dependent_run_once_the_adopted_run_ended_done` (same file).
-- **Commit.** COMMIT_PENDING.
+- **Commit.** 8e0cd077, `feat(runs): a board run waits for an adopted milestone instead of starting it`.
