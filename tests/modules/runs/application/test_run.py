@@ -217,7 +217,7 @@ def asked(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: objec
 
 CARD, STORY = RunCard(STORY_1_FIRST, PREFIX), RunStory(STORY_1, PREFIX)
 WHOLE = RunMilestone(MILESTONE_CARD, PREFIX)
-NOTHING_OPEN = {"ok": True, "board": True, "levels": [], "milestones": []}
+NOTHING_OPEN = {"ok": True, "board": True, "levels": [], "milestones": [], "changes": []}
 CARD_REPORT = {
     "run_id": CARD_RUN,
     "card_id": STORY_1_FIRST,
@@ -261,7 +261,7 @@ def board_report(branch_prefix: str | None = None) -> dict[str, object]:
     return {
         "ok": True,
         "board": True,
-        "levels": [{"level": 0, "milestones": [M_901]}],
+        "levels": [],
         "milestones": [{
             "milestone_id": M_901,
             "status": "done",
@@ -275,6 +275,7 @@ def board_report(branch_prefix: str | None = None) -> dict[str, object]:
                 "branch": integration, "worktree": worktree(integration), "merged": [STORY_51], "resolved": [],
             },
         }],
+        "changes": [],
     }
 
 
