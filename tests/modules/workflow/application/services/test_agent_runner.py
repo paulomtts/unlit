@@ -5,7 +5,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 
@@ -303,8 +302,7 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
                 files: Mapping[Path, str] | None = None, settings: RunnerSettings = SETTINGS_AT, role: str = "explorer",
                 clock: FakeClock | None = None, sleeper: FakeSleeper | None = None, stop: StopSignal | None = None,
                 cancelled: Callable[[], bool] | None = None, source: Source | None = None,
-                notices: Notices | None = None, governed: str | None = None,
-                reads: Callable[[Any], Any] | None = None) -> WiredRig:
+                notices: Notices | None = None, governed: str | None = None) -> WiredRig:
     w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper, governed=governed)
     ports = w.app.ports.workflow
     if source is not None:
@@ -325,7 +323,7 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
                                recorded=ports.recorded, cancelled=cancelled,
                                notices=ports.journal if notices is None else notices,
                                slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper),
-                               files=ports.files if reads is None else reads(ports.files))
+                               files=ports.files)
     return WiredRig(agent, w, touched, ports.roles.load(role), clock)
 
 
@@ -1617,11 +1615,9 @@ def test_the_review_gates_get_the_note_read_in_the_worktree(stack, arrange, phas
 
 
 def test_an_unreadable_note_reads_as_missing_and_nothing_raises(stack):
-    def refusing(real: Any) -> Mock:
-        return Mock(wraps=real, **{"read_bytes.side_effect": PermissionError(13, "Permission denied")})
-
-    rig = a_wired_rig(stack, (EXITS_0,), reads=refusing)
+    rig = a_wired_rig(stack, (EXITS_0,))
     a_note()
+    NOTE_AT.chmod(0)
 
     rig.agent.run(review_phase(), DECLARED, RENDERED)
 
