@@ -47,6 +47,8 @@ STORE_READS = 1
 LIVE_READ = 1
 """How often the real store reads the clock to list the live milestone runs, read once when the board holds a milestone
 that is finished but not landed."""
+PAST_STALE = 31.0
+"""Seconds past which a lease that no longer heartbeats is no longer live in the store."""
 
 
 def a_milestone(n: int, blocked_by: Sequence[str] = (), status: str | None = None) -> list[CardSeed]:
@@ -685,6 +687,10 @@ def a_misshapen_board() -> Wired:
     return a_board(a_misshapen_milestone(1, "unchained"))
 
 
+def a_misshapen_board_beside_a_done_milestone() -> Wired:
+    return a_board(a_milestone(1, status="done"), a_misshapen_milestone(2, "unchained"))
+
+
 @pytest.mark.parametrize("make, overrides, error, reads", [
     pytest.param(a_claimed(two_independent), {"max_concurrent": 0}, ValueError, 0, id="bound-zero"),
     pytest.param(a_claimed(two_independent), {"base_branch": ""}, ValueError, 0, id="blank-base"),
@@ -695,6 +701,10 @@ def a_misshapen_board() -> Wired:
     pytest.param(a_claimed(two_open_blockers), {}, MilestoneBlockersError, 0, id="two-open-blockers"),
     pytest.param(a_failing_lookup, {}, WorkflowStepError, LIVE_READ, id="a-failing-lookup"),
     pytest.param(a_claimed(a_misshapen_board), {}, CardShapeError, 0, id="a-misshapen-milestone"),
+    pytest.param(
+        a_claimed(a_misshapen_board_beside_a_done_milestone), {}, CardShapeError, LIVE_READ,
+        id="a-misshapen-milestone-beside-a-done-unlanded-one",
+    ),
 ])
 def test_read_refuses_what_preflight_refuses_before_the_claim_check(make, overrides, error, reads):
     w = make()
@@ -709,14 +719,15 @@ ADOPTED_RUN = "20260930T075800Z-0000cafe"
 
 def a_live_run(
     w: Wired, run_id: str, keys: Sequence[str], milestone_id: str | None, story: str | None = None,
+    started_at: datetime = NOW,
 ) -> None:
     """`run_id` holds `keys` under a live lease of this process, its run row recorded as a run of the milestone
-    `milestone_id` (a task run when `None`), of its story `story` only when one is given."""
+    `milestone_id` (a task run when `None`) started at `started_at`, of its story `story` only when one is given."""
     records = w.app.ports.runs.records
     with records.hold(run_id, keys) as token:
         records.record_run(Run(
             id=run_id, workflow="task" if milestone_id is None else "milestone", repo_dir=REPO, base_branch="main",
-            branch_prefix="p", status="started", started_at=NOW, milestone_id=milestone_id,
+            branch_prefix="p", status="started", started_at=started_at, milestone_id=milestone_id,
             config=RunConfig(story_id=story),
         ))
         records.hand_off(token)
@@ -935,19 +946,32 @@ def a_finished_blocker(status: str) -> Wired:
 
 @pytest.mark.parametrize("status", ["in_progress", "done"])
 @pytest.mark.parametrize("keys", [own_keys, lambda w, n: []], ids=["holding-its-keys", "holding-no-key"])
-def test_a_finished_milestone_with_its_own_live_run_is_adopted_and_its_dependent_stacks_on_it(status, keys):
+def test_a_finished_milestone_with_its_own_live_run_is_adopted_and_its_dependent_stacks_on_it(status, keys, monkeypatch):
     w = a_finished_blocker(status)
     m1, m2 = milestone(w, 1), milestone(w, 2)
     a_live_run(w, ADOPTED_RUN, keys(w, 1), m1)
+    trace_git(monkeypatch)
 
     pre, preview = preflight(w), read(w)
 
     assert (
         [ids(level) for level in pre.levels], pre.levels_payload, pre.adopted, pre.bases, preview.levels_payload,
+        traced(),
     ) == (
         [[m1], [m2]], [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}], {m1: ADOPTED_RUN},
-        {m1: "main", m2: integrate(w, 1)}, pre.levels_payload,
+        {m1: "main", m2: integrate(w, 1)}, pre.levels_payload, [],
     )
+
+
+def test_of_two_live_own_runs_of_a_finished_milestone_the_newest_is_adopted():
+    w = a_finished_blocker("done")
+    m1 = milestone(w, 1)
+    a_live_run(w, OTHER_RUN, [], m1)
+    a_live_run(w, ADOPTED_RUN, [], m1, started_at=NOW + timedelta(seconds=1))
+
+    pre = preflight(w)
+
+    assert (ids(pre.milestones), pre.adopted) == ([m1, milestone(w, 2)], {m1: ADOPTED_RUN})
 
 
 def a_story_run(w: Wired) -> None:
@@ -956,6 +980,13 @@ def a_story_run(w: Wired) -> None:
 
 def an_ended_run(w: Wired) -> None:
     a_run_written(w, ADOPTED_RUN, milestone(w, 1))
+
+
+def a_stale_run(w: Wired) -> None:
+    """`ADOPTED_RUN` holds the keys of `Milestone 1` as its run, under a lease that stopped heartbeating long enough ago
+    to be live no more."""
+    a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1))
+    w.fakes.clock.advance(PAST_STALE)
 
 
 def a_run_written(w: Wired, run_id: str, milestone_id: str) -> None:
@@ -971,6 +1002,7 @@ def a_run_written(w: Wired, run_id: str, milestone_id: str) -> None:
 @pytest.mark.parametrize("status, given", [
     pytest.param("done", lambda w: None, id="done-with-no-run"),
     pytest.param("done", an_ended_run, id="done-with-a-run-no-longer-live"),
+    pytest.param("done", a_stale_run, id="done-with-a-run-whose-lease-went-stale"),
     pytest.param("done", a_story_run, id="done-with-a-live-story-run"),
     pytest.param("in_progress", lambda w: None, id="every-card-done-with-no-run"),
     pytest.param("merged", lambda w: a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1)), id="merged-live"),
@@ -988,7 +1020,7 @@ def test_a_finished_milestone_without_its_own_live_run_or_landed_stays_closed(st
     assert (pre.levels_payload, pre.adopted, pre.bases) == ([{"level": 0, "milestones": [m2]}], {}, {m2: base})
 
 
-def test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended():
+def test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended(monkeypatch):
     w = a_finished_blocker("done")
     m1, m2 = milestone(w, 1), milestone(w, 2)
     pre = preflight(w)
@@ -998,14 +1030,31 @@ def test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_
             id=ADOPTED_RUN, workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix="p",
             status="started", started_at=NOW, milestone_id=m1,
         ))
+        trace_git(monkeypatch)
         live = reread(w, pre)
+        looked_up = traced()
     ended = reread(w, live.plan, started={m1})
 
     assert (
-        pre.levels_payload, live.plan.levels_payload, live.plan.adopted, live.plan.bases, ended.plan.levels_payload,
+        pre.levels_payload, live.plan.levels_payload, live.plan.adopted, live.plan.bases, looked_up,
+        ended.plan.levels_payload,
     ) == (
         [{"level": 0, "milestones": [m2]}], [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}],
-        {m1: ADOPTED_RUN}, {m1: "main", m2: integrate(w, 1)}, [{"level": 0, "milestones": [m2]}],
+        {m1: ADOPTED_RUN}, {m1: "main", m2: integrate(w, 1)}, [], [{"level": 0, "milestones": [m2]}],
+    )
+
+
+def test_a_reread_adopts_a_finished_milestone_through_its_own_live_run_holding_none_of_its_keys(monkeypatch):
+    w = a_finished_blocker("done")
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    pre = preflight(w)
+    a_live_run(w, ADOPTED_RUN, [], m1)
+    trace_git(monkeypatch)
+
+    again = reread(w, pre)
+
+    assert ([ids(level) for level in again.plan.levels], again.plan.adopted, again.set_aside, traced()) == (
+        [[m1], [m2]], {m1: ADOPTED_RUN}, {}, [],
     )
 
 
