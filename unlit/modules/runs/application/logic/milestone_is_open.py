@@ -1,4 +1,6 @@
-from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
+from collections.abc import Collection
+
+from unlit.modules.runs.application.logic.card_status import is_finished, is_landed, is_out_of_play
 from unlit.modules.runs.domain.published import CardNode
 
 
@@ -10,12 +12,16 @@ def _has_open_descendant(node: CardNode) -> bool:
     )
 
 
-def milestone_is_open(root: CardNode) -> bool:
-    """True when the milestone `root` still has work a board run would dispatch.
+def milestone_is_open(root: CardNode, also_open: Collection[str] = ()) -> bool:
+    """True when the milestone `root` still has work a board run would dispatch or wait for.
 
     A root is open when it is neither finished nor out of play and some in-play card under it, at any depth, is not
-    finished. An out-of-play card and its whole subtree are skipped.
+    finished. An out-of-play card and its whole subtree are skipped. A root whose id is in `also_open` (the board's
+    milestones with a live run of their own) is open as well unless it is landed (`merged`, `canceled` or `archived`,
+    in any case), whatever its own status (`done` included) and its cards'.
     """
+    if root.id in also_open and not is_landed(root.status):
+        return True
     return (
         not is_finished(root.status)
         and not is_out_of_play(root.status)

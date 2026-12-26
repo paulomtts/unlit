@@ -167,3 +167,9 @@ def test_a_milestone_cycle_message_is_exact():
     with pytest.raises(DependencyCycleError) as caught:
         board_levels([a_milestone_root("a", ["b"]), a_milestone_root("b", ["a"])])
     assert str(caught.value) == "dag: dependency cycle among milestones #a, #b"
+
+
+def test_a_finished_milestone_named_also_open_is_placed_and_holds_its_dependent_back():
+    roots = [a_milestone_root("a", status="done", children=[a_card("a1", "done")]), a_milestone_root("b", ["a"])]
+
+    assert (node_ids(board_levels(roots, also_open={"a"})), node_ids(board_levels(roots))) == ([["a"], ["b"]], [["b"]])
