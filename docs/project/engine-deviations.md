@@ -1167,7 +1167,9 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   no subtask is in no level and is reported as already done; an open card below a subtask is in no plan, while
   `milestone_is_open` counts it, so a board run calls that milestone open for ever.
 - **`unlit`.** A milestone, story or board run, fresh or resumed, and the milestone, story and board dry runs refuse
-  such a board with `CardShapeError` before any claim check, clock read, git refresh, write or launch, the text `card
+  such a board with `CardShapeError` before any claim check, clock read, git refresh, write or launch (a board run or
+  board preview whose board holds a finished milestone that is not landed first reads the live milestone runs, the
+  clock read once, as the section "A milestone whose own run is live is open for the board" says), the text `card
   shape: milestone "<title>" (<id>) has <n> problem(s) — <problem>; <problem> — a run drives the subtasks of a story,
   in the one order their blocked_by edges give; fix the board and run again`. A milestone run, fresh or resumed, and a
   milestone preview judge every story of their milestone, a cycle among the stories or among one story's subtasks
@@ -2143,7 +2145,11 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   `::test_a_merged_blocker_named_also_open_stays_landed` (same file);
   `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_finished_milestone_with_its_own_live_run_is_adopted_and_its_dependent_stacks_on_it`,
   `::test_a_finished_milestone_without_its_own_live_run_or_landed_stays_closed`,
-  `::test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended` (same file);
+  `::test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended`,
+  `::test_of_two_live_own_runs_of_a_finished_milestone_the_newest_is_adopted`,
+  `::test_a_reread_adopts_a_finished_milestone_through_its_own_live_run_holding_none_of_its_keys`,
+  `::test_read_refuses_what_preflight_refuses_before_the_claim_check` (row
+  `a-misshapen-milestone-beside-a-done-unlanded-one`) (same file);
   `tests/modules/runs/application/services/test_board_run_service.py::test_a_dependent_of_a_finished_milestone_with_its_own_live_run_waits_for_that_run_then_stacks_on_it`;
   `tests/modules/runs/application/services/test_live_board_service.py::test_a_finished_milestone_with_its_own_live_run_is_adopted_at_launch_and_its_dependent_waits_for_it`.
 - **Commit.** `289e7d7e` `feat(runs): a milestone with a live run of its own counts as open for the board levels and
