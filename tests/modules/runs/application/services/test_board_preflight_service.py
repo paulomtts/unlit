@@ -44,6 +44,9 @@ NO_PREFIX = "no prefix can be derived from this title"
 TRACE = SANDBOX / "git-trace.json"
 STORE_READS = 1
 """How often the real store reads the clock to judge the leases of one claim check."""
+LIVE_READ = 1
+"""How often the real store reads the clock to list the live milestone runs, read once when the board holds a milestone
+that is finished but not landed."""
 
 
 def a_milestone(n: int, blocked_by: Sequence[str] = (), status: str | None = None) -> list[CardSeed]:
@@ -169,16 +172,17 @@ def trail(w: Wired) -> tuple[object, ...]:
 
 
 def refused(
-    w: Wired, error: type[BaseException], call: Callable[..., BoardPreflight] = preflight, **overrides: object,
+    w: Wired, error: type[BaseException], call: Callable[..., BoardPreflight] = preflight, *, clock_reads: int = 0,
+    **overrides: object,
 ) -> BaseException:
-    """The `error` that `call` raises, having left the trail as it was and the clock unread, and started no `git` but
-    lookups of local branches."""
+    """The `error` that `call` raises, having left the trail as it was and the clock read `clock_reads` times, and
+    started no `git` but lookups of local branches."""
     before, reads = trail(w), w.fakes.clock.reads
     with pytest.MonkeyPatch.context() as patch:
         trace_git(patch)
         with pytest.raises(error) as caught:
             call(w, **overrides)
-    assert (strays(), w.fakes.clock.reads, trail(w)) == ([], reads, before)
+    assert (strays(), w.fakes.clock.reads, trail(w)) == ([], reads + clock_reads, before)
     return caught.value
 
 
@@ -259,7 +263,7 @@ def test_the_preflight_returns_the_state_the_engine_runs_on(monkeypatch):
         [{"level": 0, "milestones": [b]}, {"level": 1, "milestones": [c]}],
         [lookup(integrate(w, 1))],
     )
-    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
+    assert (w.fakes.clock.reads, trail(w)) == (reads + LIVE_READ + STORE_READS, before)
 
 
 @pytest.mark.parametrize("overrides, message", [
@@ -281,28 +285,29 @@ def test_bad_arguments_are_refused_before_the_board_is_read(overrides, message):
     assert (str(error), str(refused(w, BoardError))) == (message, NO_BOARD)
 
 
-@pytest.mark.parametrize("make, overrides, error, match", [
-    pytest.param(a_cycle, {}, DependencyCycleError, "dependency cycle among milestones", id="a cycle"),
+@pytest.mark.parametrize("make, overrides, error, match, reads", [
+    pytest.param(a_cycle, {}, DependencyCycleError, "dependency cycle among milestones", 0, id="a cycle"),
     pytest.param(two_independent, {"branch_prefix_of": lambda card: "same"}, ValueError, "share the branch prefix 'same'",
-                 id="a shared prefix"),
-    pytest.param(two_independent, {"branch_prefix_of": lambda card: ""}, ValueError, "has no branch prefix",
+                 0, id="a shared prefix"),
+    pytest.param(two_independent, {"branch_prefix_of": lambda card: ""}, ValueError, "has no branch prefix", 0,
                  id="an empty prefix"),
-    pytest.param(two_independent, {"branch_prefix_of": lambda card: "   "}, ValueError, "has no branch prefix",
+    pytest.param(two_independent, {"branch_prefix_of": lambda card: "   "}, ValueError, "has no branch prefix", 0,
                  id="a blank prefix"),
-    pytest.param(two_independent, {"branch_prefix_of": lambda card: None}, ValueError, "has no branch prefix",
+    pytest.param(two_independent, {"branch_prefix_of": lambda card: None}, ValueError, "has no branch prefix", 0,
                  id="no prefix"),
     pytest.param(a_done_blocker_root,
                  {"branch_prefix_of": lambda card: "" if card.title == "Milestone 1" else a_board_prefix(card)},
-                 ValueError, "milestone <Milestone 1> has no branch prefix", id="an empty prefix for a done blocker root"),
-    pytest.param(two_open_blockers, {}, MilestoneBlockersError, "chain them", id="two open blockers"),
-    pytest.param(an_open_and_an_unlanded_blocker, {}, MilestoneBlockersError, "mark <Milestone 4> merged",
+                 ValueError, "milestone <Milestone 1> has no branch prefix", LIVE_READ,
+                 id="an empty prefix for a done blocker root"),
+    pytest.param(two_open_blockers, {}, MilestoneBlockersError, "chain them", 0, id="two open blockers"),
+    pytest.param(an_open_and_an_unlanded_blocker, {}, MilestoneBlockersError, "mark <Milestone 4> merged", LIVE_READ,
                  id="an open and an unlanded blocker with its branch"),
 ])
-def test_each_board_problem_is_refused_before_the_claim_check(make, overrides, error, match):
+def test_each_board_problem_is_refused_before_the_claim_check(make, overrides, error, match, reads):
     w = make()
     every_card_held(w)
 
-    assert named(match, w) in str(refused(w, error, **overrides))
+    assert named(match, w) in str(refused(w, error, clock_reads=reads, **overrides))
 
 
 @pytest.mark.parametrize("call", [preflight, read])
@@ -332,7 +337,7 @@ def test_a_story_blocked_by_an_open_story_of_a_closed_milestone_it_names_is_refu
         edges=[("Story 2", "Story 1")],
     )
 
-    error = refused(w, StoryBlockedError, read)
+    error = refused(w, StoryBlockedError, read, clock_reads=LIVE_READ if status == "done" else 0)
 
     assert (error.story_id, error.blockers) == (w.ids["Story 2"], (w.ids["Story 1"],))
 
@@ -395,7 +400,7 @@ def test_a_finished_misshapen_milestone_is_not_judged(monkeypatch):
     pre = preflight(w)
 
     assert (ids(pre.milestones), traced(), w.fakes.clock.reads, trail(w)) == (
-        [milestone(w, 1)], [], reads + STORE_READS, before,
+        [milestone(w, 1)], [], reads + LIVE_READ + STORE_READS, before,
     )
 
 
@@ -520,7 +525,7 @@ def test_a_lookup_failure_propagates_unchanged(monkeypatch):
         w.app.ports.runs.steps.ref_exists(REPO, f"refs/heads/{integrate(w, 1)}")
     trace_git(monkeypatch)
 
-    error = refused(w, WorkflowStepError)
+    error = refused(w, WorkflowStepError, clock_reads=LIVE_READ)
 
     assert (str(error), "not a git repository" in str(error), traced()) == (
         str(lookup_failure.value), True, [lookup(integrate(w, 1))],
@@ -534,7 +539,7 @@ def test_a_later_milestones_failing_lookup_wins_over_an_earlier_milestones_two_b
     )
     without_git()
 
-    assert "not a git repository" in str(refused(w, WorkflowStepError))
+    assert "not a git repository" in str(refused(w, WorkflowStepError, clock_reads=LIVE_READ))
 
 
 def test_a_later_cards_failing_derivation_wins_over_an_earlier_cards_blank_prefix():
@@ -558,7 +563,7 @@ def test_a_board_with_nothing_open_skips_the_claim_check(monkeypatch):
     pre = preflight(w)
 
     assert (pre.milestones, pre.levels, pre.levels_payload, pre.prefixes, pre.bases, traced()) == ([], [], [], {}, {}, [])
-    assert (w.fakes.clock.reads, trail(w)) == (reads, before)
+    assert (w.fakes.clock.reads, trail(w)) == (reads + LIVE_READ, before)
 
 
 def test_a_preflight_writes_nothing_and_starts_nothing(monkeypatch):
@@ -572,7 +577,7 @@ def test_a_preflight_writes_nothing_and_starts_nothing(monkeypatch):
     pre = preflight(w)
 
     assert (ids(pre.milestones), traced()) == ([milestone(w, n) for n in (1, 4, 2)], [lookup(integrate(w, 3))])
-    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
+    assert (w.fakes.clock.reads, trail(w)) == (reads + LIVE_READ + STORE_READS, before)
 
 
 def test_a_board_that_is_down_is_refused_leaving_nothing_behind():
@@ -611,7 +616,7 @@ def test_a_failing_prefix_derivation_propagates_before_any_lookup_or_claim(monke
             raise failure
         return a_board_prefix(card)
 
-    assert (refused(w, LookupError, branch_prefix_of=prefix_of) is failure, traced()) == (True, [])
+    assert (refused(w, LookupError, clock_reads=LIVE_READ, branch_prefix_of=prefix_of) is failure, traced()) == (True, [])
 
 
 def test_a_branch_two_milestones_need_is_looked_up_once(monkeypatch):
@@ -680,21 +685,21 @@ def a_misshapen_board() -> Wired:
     return a_board(a_misshapen_milestone(1, "unchained"))
 
 
-@pytest.mark.parametrize("make, overrides, error", [
-    pytest.param(a_claimed(two_independent), {"max_concurrent": 0}, ValueError, id="bound-zero"),
-    pytest.param(a_claimed(two_independent), {"base_branch": ""}, ValueError, id="blank-base"),
-    pytest.param(a_claimed(two_independent), {"root": Path("repo")}, ValueError, id="relative-root"),
-    pytest.param(a_board_down, {}, BoardError, id="board-down"),
-    pytest.param(a_claimed(a_cycle), {}, DependencyCycleError, id="a-milestone-cycle"),
-    pytest.param(a_claimed(two_independent), {"branch_prefix_of": lambda card: "same"}, ValueError, id="a-shared-prefix"),
-    pytest.param(a_claimed(two_open_blockers), {}, MilestoneBlockersError, id="two-open-blockers"),
-    pytest.param(a_failing_lookup, {}, WorkflowStepError, id="a-failing-lookup"),
-    pytest.param(a_claimed(a_misshapen_board), {}, CardShapeError, id="a-misshapen-milestone"),
+@pytest.mark.parametrize("make, overrides, error, reads", [
+    pytest.param(a_claimed(two_independent), {"max_concurrent": 0}, ValueError, 0, id="bound-zero"),
+    pytest.param(a_claimed(two_independent), {"base_branch": ""}, ValueError, 0, id="blank-base"),
+    pytest.param(a_claimed(two_independent), {"root": Path("repo")}, ValueError, 0, id="relative-root"),
+    pytest.param(a_board_down, {}, BoardError, 0, id="board-down"),
+    pytest.param(a_claimed(a_cycle), {}, DependencyCycleError, 0, id="a-milestone-cycle"),
+    pytest.param(a_claimed(two_independent), {"branch_prefix_of": lambda card: "same"}, ValueError, 0, id="a-shared-prefix"),
+    pytest.param(a_claimed(two_open_blockers), {}, MilestoneBlockersError, 0, id="two-open-blockers"),
+    pytest.param(a_failing_lookup, {}, WorkflowStepError, LIVE_READ, id="a-failing-lookup"),
+    pytest.param(a_claimed(a_misshapen_board), {}, CardShapeError, 0, id="a-misshapen-milestone"),
 ])
-def test_read_refuses_what_preflight_refuses_before_the_claim_check(make, overrides, error):
+def test_read_refuses_what_preflight_refuses_before_the_claim_check(make, overrides, error, reads):
     w = make()
 
-    refusals = [refused(w, error, call, **overrides) for call in (read, preflight)]
+    refusals = [refused(w, error, call, clock_reads=reads, **overrides) for call in (read, preflight)]
 
     assert [(type(refusal), str(refusal)) for refusal in refusals] == [(error, str(refusals[0]))] * 2
 
@@ -941,7 +946,7 @@ def test_a_reread_writes_nothing(monkeypatch):
     again = reread(w, pre)
 
     assert (strays(), traced(), m3 in ids(again.plan.milestones)) == ([], [lookup(integrate(w, 1))], True)
-    assert (w.fakes.clock.reads, trail(w)) == (reads + STORE_READS, before)
+    assert (w.fakes.clock.reads, trail(w)) == (reads + LIVE_READ + STORE_READS, before)
 
 
 @pytest.mark.parametrize("shape", ["deep card", "unchained"], ids=["deep-card", "subtask-cycle"])

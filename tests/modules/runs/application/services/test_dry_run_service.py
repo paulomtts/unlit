@@ -50,6 +50,9 @@ DERIVED = board_prefix_of(None)
 TRACE = SANDBOX / "git-trace.json"
 OTHER_RUN = "20260930T075900Z-0000beef"
 NO_BOARD = f"no registered project at or above {REPO}; run `unlit init` there"
+LIVE_READ = 1
+"""How often the real store reads the clock to list the live milestone runs, read once when the board holds a milestone
+that is finished but not landed."""
 NO_SUBTASK_4 = 'story "Story 4" (<Story 4>) has no subtask'
 DEEP_4 = (
     'card "Story 4 deep card" (<Story 4 deep card>) sits under subtask "Story 4 subtask 1" (<Story 4 subtask 1>)'
@@ -177,16 +180,18 @@ def trail(w: Wired) -> tuple[object, ...]:
 
 
 @contextmanager
-def leaving_nothing(w: Wired, *, looked_up: Sequence[str] = (), checked: Sequence[str] = ()) -> Iterator[None]:
-    """The block must leave `w`'s trail as it was, read no clock, and run no `git` but one lookup of each branch of
-    `looked_up`, in order, then, when `checked` names any, one probe of `origin/main` and one ancestry check against
-    `main` of each branch of `checked`, in order."""
+def leaving_nothing(
+    w: Wired, *, looked_up: Sequence[str] = (), checked: Sequence[str] = (), clock_reads: int = 0,
+) -> Iterator[None]:
+    """The block must leave `w`'s trail as it was, read the clock `clock_reads` times, and run no `git` but one lookup
+    of each branch of `looked_up`, in order, then, when `checked` names any, one probe of `origin/main` and one
+    ancestry check against `main` of each branch of `checked`, in order."""
     before, reads = trail(w), w.fakes.clock.reads
     with traced() as started:
         yield
     probed = [origin_probe()] if checked else []
     expected = [*(lookup(branch) for branch in looked_up), *probed, *(ancestry(branch) for branch in checked)]
-    assert (started, w.fakes.clock.reads - reads) == (expected, 0)
+    assert (started, w.fakes.clock.reads - reads) == (expected, clock_reads)
     assert trail(w) == before
 
 
@@ -692,7 +697,7 @@ def test_a_board_preview_derives_prefixes_from_a_given_prefix_and_drops_done_mil
     )
     second = f"sprint9-{stem_of(w, 2)}"
 
-    with leaving_nothing(w, looked_up=[f"sprint9-{stem_of(w, 1)}-integrate"]):
+    with leaving_nothing(w, looked_up=[f"sprint9-{stem_of(w, 1)}-integrate"], clock_reads=LIVE_READ):
         answer = board_preview(w, branch_prefix_of=SPRINT, max_concurrent=2)
 
     assert answer == {
@@ -751,7 +756,7 @@ def test_a_milestone_previews_on_a_done_blockers_branch_only_while_it_exists_loc
     if present:
         git(REPO, "branch", branch, "main")
 
-    with leaving_nothing(w, looked_up=[branch]):
+    with leaving_nothing(w, looked_up=[branch], clock_reads=LIVE_READ):
         answer = board_preview(w)
 
     assert answer["levels"][0]["milestones"][0]["base_branch"] == (branch if present else "main")
@@ -809,27 +814,27 @@ def a_misshapen_milestone() -> Wired:
     return milestones(a_milestone(5), [CardSeed("Story 5 subtask 2", parent="Story 5")])
 
 
-@pytest.mark.parametrize("given, overrides, error, text", [
+@pytest.mark.parametrize("given, overrides, error, text, reads", [
     pytest.param(a_milestone_cycle, {}, DependencyCycleError,
-                 "dependency cycle among milestones #<Milestone 1>, #<Milestone 2>", id="milestone-cycle"),
-    pytest.param(a_non_uuid_milestone, {}, ValueError, "not a card id: 'not-a-uuid'", id="non-uuid-milestone"),
+                 "dependency cycle among milestones #<Milestone 1>, #<Milestone 2>", 0, id="milestone-cycle"),
+    pytest.param(a_non_uuid_milestone, {}, ValueError, "not a card id: 'not-a-uuid'", 0, id="non-uuid-milestone"),
     pytest.param(a_shared_derived_prefix, {}, ValueError,
-                 "milestones <Milestone twin> and <Milestone Twin> share the branch prefix 'milestone-twin-00000000'",
+                 "milestones <Milestone twin> and <Milestone Twin> share the branch prefix 'milestone-twin-00000000'", 0,
                  id="shared-derived-prefix"),
-    pytest.param(two_open_blockers, {}, MilestoneBlockersError, "chain them", id="two-open-blockers"),
+    pytest.param(two_open_blockers, {}, MilestoneBlockersError, "chain them", 0, id="two-open-blockers"),
     pytest.param(a_blocker_sharing_a_prefix, {}, ValueError,
                  "milestones <Milestone Twin> and <Milestone twin> share the branch prefix 'milestone-twin-00000000'",
-                 id="blocker-shares-a-prefix"),
-    pytest.param(no_board, {"max_concurrent": 0}, ValueError, "max_concurrent must be at least 1, got 0",
+                 LIVE_READ, id="blocker-shares-a-prefix"),
+    pytest.param(no_board, {"max_concurrent": 0}, ValueError, "max_concurrent must be at least 1, got 0", 0,
                  id="bound-zero"),
-    pytest.param(no_board, {"base_branch": ""}, ValueError, "a board run needs a base branch", id="blank-base"),
+    pytest.param(no_board, {"base_branch": ""}, ValueError, "a board run needs a base branch", 0, id="blank-base"),
     pytest.param(a_misshapen_milestone, {}, CardShapeError,
-                 shape_refusal("<Milestone 5>", "Milestone 5", UNCHAINED_5), id="misshapen-milestone"),
+                 shape_refusal("<Milestone 5>", "Milestone 5", UNCHAINED_5), 0, id="misshapen-milestone"),
 ])
-def test_a_board_preview_refusal_writes_nothing(given, overrides, error, text):
+def test_a_board_preview_refusal_writes_nothing(given, overrides, error, text, reads):
     w = given()
 
-    with leaving_nothing(w), pytest.raises(error, match=re.escape(named(text, w))):
+    with leaving_nothing(w, clock_reads=reads), pytest.raises(error, match=re.escape(named(text, w))):
         board_preview(w, **overrides)
 
 
@@ -838,7 +843,7 @@ def test_a_board_preview_lets_a_failed_lookup_propagate():
     branch = f"{stem_of(w, 1)}-integrate"
     text = failed_lookup(w, branch)
 
-    with leaving_nothing(w, looked_up=[branch]), pytest.raises(WorkflowStepError) as caught:
+    with leaving_nothing(w, looked_up=[branch], clock_reads=LIVE_READ), pytest.raises(WorkflowStepError) as caught:
         board_preview(w)
 
     assert str(caught.value) == text

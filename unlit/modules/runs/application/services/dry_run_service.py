@@ -18,8 +18,10 @@ from unlit.modules.runs.domain.published import CardNode
 
 class DryRunService:
     """Previews a fresh milestone, story or board run. It reads the board through `RunsBoard` and a done blocker's local
-    branch through `WorkflowSteps.ref_exists`, by way of the two services it is given, and nothing else: it writes
-    nothing, takes no claim or lease, reads no clock and refreshes no git. Construction does nothing."""
+    branch through `WorkflowSteps.ref_exists`, by way of the two services it is given, and for a board preview the
+    milestones whose own run is live as `BoardPreflightService.read` reads them, and nothing else: it writes nothing,
+    takes no claim or lease, reads no clock but the one that live read makes, and refreshes no git. Construction does
+    nothing."""
 
     def __init__(self, board: RunsBoard, census: StoryCensusService, board_preflight: BoardPreflightService) -> None:
         self._board = board
@@ -95,8 +97,8 @@ class DryRunService:
 
         `levels` holds one `{"level": i, "milestones": [...]}` per level of the open milestones; each milestone is
         `{"milestone_id", "title", "branch_prefix", "base_branch", "plan"}`, `plan` its own `dry_run_payload` under its
-        prefix from its base. A done milestone drops out. It raises what `BoardPreflightService.read` raises, and holds
-        no `ok` and no `run_id`.
+        prefix from its base. A done milestone drops out unless it has a live run of its own. It raises what
+        `BoardPreflightService.read` raises, and holds no `ok` and no `run_id`.
         """
         pre = self._board_preflight.read(
             root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent,

@@ -268,7 +268,7 @@ class Wired:
 
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
-        return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock)
+        return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock, ports.statuses)
 
     def dry_runs(self) -> DryRunService:
         ports = self.app.ports.runs

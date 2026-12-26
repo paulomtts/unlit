@@ -8,10 +8,13 @@ from unlit.modules.runs.application.logic.assert_card_shape import assert_card_s
 from unlit.modules.runs.application.logic.board_claims import board_claims
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
+from unlit.modules.runs.application.logic.card_status import is_finished, is_landed, is_out_of_play
 from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
+from unlit.modules.runs.application.logic.milestone_is_open import milestone_is_open
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
@@ -23,15 +26,26 @@ from unlit.modules.runs.domain.published import CardNode
 class BoardPreflightService:
     """Stage 1 of a board run: every read and refusal it makes before anything is started or written. Reads the board
     through `RunsBoard`, each needed blocker's integrate branch through `WorkflowSteps.ref_exists` and the claims through
-    `RunRecords`, with time from `Clock`; it writes nothing through any of them and refreshes nothing. `read` is the same
-    stage without the claim check, for a preview. `reread` runs the reads again for a board run that is going; it too
-    writes nothing through any port."""
+    `RunRecords` and the milestones whose own run is live through `MilestoneStatuses.live_milestone_runs`, with time
+    from `Clock`; it writes nothing through any of them and refreshes nothing. `read` is the same stage without the claim
+    check, for a preview. `reread` runs the reads again for a board run that is going; it too writes nothing through any
+    port.
 
-    def __init__(self, records: RunRecords, board: RunsBoard, steps: WorkflowSteps, clock: Clock) -> None:
+    The live read is made once per call, right after the board, and only when the board holds a root that is neither
+    landed nor open whose own card is `done` or that has a card in play under it, every one finished; it may read the
+    store's clock to judge the leases. Every decision of these calls on whether a milestone is open (its levels, its
+    blockers' bases, the claim check and the adoption) takes `milestone_is_open` with `also_open` the milestones that
+    read names, none when it is not made: a milestone with a live run of its own is open unless it is `merged`,
+    `canceled` or `archived`, even with every card finished."""
+
+    def __init__(
+        self, records: RunRecords, board: RunsBoard, steps: WorkflowSteps, clock: Clock, statuses: MilestoneStatuses,
+    ) -> None:
         self._records = records
         self._board = board
         self._steps = steps
         self._clock = clock
+        self._statuses = statuses
 
     def preflight(
         self,
@@ -44,9 +58,10 @@ class BoardPreflightService:
         """What stage 1 of a board run of the repository at `root`, an absolute path, read and decided: `read`, then the
         claim check.
 
-        In this order, an earlier refusal winning and each leaving nothing written, no git refresh and the clock unread:
-        `ValueError` for a `max_concurrent` below 1, for a `base_branch` that is `None` or empty, and for a relative
-        `root`, all before the board is read; `BoardError` from the board, read once; `DependencyCycleError` for a cycle
+        In this order, an earlier refusal winning and each leaving nothing written, no git refresh and the clock read by
+        nothing but the live read: `ValueError` for a `max_concurrent` below 1, for a `base_branch` that is `None` or
+        empty, and for a relative `root`, all before the board is read; `BoardError` from the board, read once;
+        whatever the live read raises, when it is made; `DependencyCycleError` for a cycle
         among the open milestones; whatever `branch_prefix_of` raises, it being asked once for each open milestone in
         level order and then for each of their direct blocker roots, every one asked before any is checked; then
         `ValueError` for a missing, blank or shared prefix among them; a `WorkflowStepError` of a lookup, each
@@ -69,15 +84,17 @@ class BoardPreflightService:
         order, a key it shares with a later milestone being judged for that later one. Any other holder is
         `ClaimedError` with that holder, the clock read once: a card run, a story run, another milestone's run, or the
         adopted run itself when it holds a key of a later milestone. With nothing adopted before it, the refusal names
-        the holder of the first held key over every open milestone's keys in level order.
+        the holder of the first held key over every open milestone's keys in level order. Once no key is held, each open
+        milestone with a live run of its own that holds none of its keys is adopted too, with the run
+        `live_milestone_runs` names.
 
         `milestones` holds the open milestones in level order and `levels` their levels; `prefixes` theirs, then their
         direct blocker roots'; `bases` is keyed in board order; `levels_payload` holds one `{"level": i, "milestones":
         [ids]}` per level; `adopted` maps each adopted milestone, in level order, to the id of the run that holds its
         keys. With nothing open every collection is empty and the claims are not asked.
         """
-        pre = self.read(root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent)
-        adopted = self._adopted(pre.milestones, pre.prefixes)
+        pre, live = self._read(root, base_branch, branch_prefix_of, max_concurrent)
+        adopted = self._adopted(pre.milestones, pre.prefixes, live)
         return replace(pre, adopted=adopted) if adopted else pre
 
     def reread(
@@ -102,22 +119,26 @@ class BoardPreflightService:
         `branch_prefix_of` is asked once for each other card of `prefix_cards`, in order, every one before any is
         checked. Each fresh milestone is judged as `preflight` judges an open one, with its refusals in its order and
         texts, and a fresh dependent of a `merged` blocker stacks on `base_branch`. The adoption check runs over the
-        fresh milestones not set aside before it, in level order, the claims never asked when none is left; `plan.adopted`
-        holds, in level order, each kept milestone of `pre.adopted` with its run and each fresh milestone adopted now.
+        fresh milestones not set aside before it, in level order, the claims never asked when none is left, a fresh one
+        with a live run of its own that holds none of its keys being adopted with that run; `plan.adopted` holds, in
+        level order, each kept milestone of `pre.adopted` with its run and each fresh milestone adopted now. The live
+        milestone runs are read afresh, as the class says, so a milestone whose own run went live since joins the plan
+        and one whose run ended since leaves it unless its cards keep it open.
 
-        `BoardError` from the board, `DependencyCycleError` for a cycle among the open milestones and a lookup's
-        `WorkflowStepError` raise, as `preflight` raises them. Any other refusal sets its fresh milestone aside:
+        `BoardError` from the board, a failure of the live read, `DependencyCycleError` for a cycle among the open
+        milestones and a lookup's `WorkflowStepError` raise, as `preflight` raises them. Any other refusal sets its fresh milestone aside:
         `set_aside` maps it, in level order, to `"<error type name>: <message>"` of the first refusal `preflight` would
         raise for it alone (an `Exception` `branch_prefix_of` raised, a prefix checked against the kept cards' and then
         the earlier cards', which keep theirs, or `ClaimedError` with the clock read once), and `plan.milestones`,
         `plan.bases` and `plan.adopted` leave it out. It keeps a good prefix in `plan.prefixes` and stays a blocker: a
         dependent keeps its `blocked_by` and stacks on `<its prefix>-integrate`; a dependent of a card whose prefix is
-        refused is set aside. Nothing is written through any port, the clock is read only as the claim check reads it,
-        and no git runs but one lookup of each unlanded, not open blocker's integrate branch a fresh milestone needs.
+        refused is set aside. Nothing is written through any port, the clock is read only as the live read and the claim
+        check read it, and no git runs but one lookup of each unlanded, not open blocker's integrate branch a fresh milestone needs.
         """
         kept = {card_id for card_id in started if card_id in pre.prefixes}
         roots = self._board.roots(repo_dir=pre.root)
-        levels = board_levels(roots)
+        live = self._live(roots, pre.root)
+        levels = board_levels(roots, also_open=live)
         milestones = [card for level in levels for card in level]
         cards = prefix_cards(_unblocked(milestones, kept), roots)
         prefixes, failed = _prefixes(cards, pre.prefixes, kept, branch_prefix_of)
@@ -127,7 +148,7 @@ class BoardPreflightService:
         lookups: list[str] = []
         for card_id, judged in alone.items():
             try:
-                lookups.extend(bases_lookups(judged, prefixes))
+                lookups.extend(bases_lookups(judged, prefixes, also_open=live))
             except ValueError as error:
                 reasons[card_id] = _reason(error)
         local = {branch for branch in dict.fromkeys(lookups) if self._steps.ref_exists(pre.root, f"refs/heads/{branch}")}
@@ -136,14 +157,16 @@ class BoardPreflightService:
             if card.id not in alone or card.id in reasons:
                 continue
             try:
-                bases[card.id] = milestone_bases(alone[card.id], prefixes, local, pre.base_branch)[card.id]
+                stacked = milestone_bases(alone[card.id], prefixes, local, pre.base_branch, also_open=live)
+                bases[card.id] = stacked[card.id]
                 assert_card_shape(card)
                 assert_no_open_outside_blockers(
                     roots, card, flatten_milestone(card).stories, waits_for=_waited_for(card, milestones),
                 )
             except (MilestoneBlockersError, CardShapeError, CensusOrderError, StoryBlockedError) as error:
                 reasons[card.id] = _reason(error)
-        adopted, claimed = self._judged_claims([card for card in milestones if card.id in alone and card.id not in reasons], prefixes)
+        judged = [card for card in milestones if card.id in alone and card.id not in reasons]
+        adopted, claimed = self._judged_claims(judged, prefixes, live)
         reasons.update(claimed)
         set_aside = {card.id: reasons[card.id] for card in milestones if card.id in reasons}
         left = [[card for card in level if card.id not in set_aside] for level in levels]
@@ -163,13 +186,13 @@ class BoardPreflightService:
         )
         return BoardReread(plan=plan, set_aside=set_aside)
 
-    def _adopted(self, milestones: Sequence[CardNode], prefixes: Mapping[str, str]) -> dict[str, str]:
+    def _adopted(self, milestones: Sequence[CardNode], prefixes: Mapping[str, str], live: Mapping[str, str]) -> dict[str, str]:
         adopted: dict[str, str] = {}
         rest = list(milestones)
         while rest:
             holder = self._records.live_claim(board_claims(rest, prefixes), excluding=None)
             if holder is None:
-                return adopted
+                break
             own = {card.id: milestone_claims(card.id, flatten_milestone(card).stories, prefixes[card.id]) for card in rest}
             index = next(at for at, card in enumerate(rest) if holder.key in own[card.id])
             card = rest[index]
@@ -180,9 +203,11 @@ class BoardPreflightService:
                 raise ClaimedError(other, self._clock.now())
             adopted[card.id] = holder.run_id
             rest = rest[index + 1:]
-        return adopted
+        return _with_live(milestones, adopted, live, {})
 
-    def _judged_claims(self, milestones: Sequence[CardNode], prefixes: Mapping[str, str]) -> tuple[dict[str, str], dict[str, str]]:
+    def _judged_claims(
+        self, milestones: Sequence[CardNode], prefixes: Mapping[str, str], live: Mapping[str, str],
+    ) -> tuple[dict[str, str], dict[str, str]]:
         adopted: dict[str, str] = {}
         claimed: dict[str, str] = {}
         rest = list(milestones)
@@ -200,7 +225,12 @@ class BoardPreflightService:
             else:
                 claimed[card.id] = _reason(ClaimedError(other, self._clock.now()))
             rest = rest[index + 1:]
-        return adopted, claimed
+        return _with_live(milestones, adopted, live, claimed), claimed
+
+    def _live(self, roots: list[CardNode], root: Path) -> dict[str, str]:
+        if not any(_finished_unlanded(card) for card in roots):
+            return {}
+        return self._statuses.live_milestone_runs(root)
 
     def _runs_milestone(self, run_id: str, milestone_id: str) -> bool:
         run = self._records.load_run(run_id)
@@ -216,11 +246,17 @@ class BoardPreflightService:
     ) -> BoardPreflight:
         """Everything `preflight` reads, refuses and answers, in the same order, except the claim check.
 
-        `RunRecords` and the clock are never read, and nothing is written through any port: the board is read once,
-        and each unlanded, not open direct blocker's integrate branch is looked up once, as `ref_exists(root,
-        "refs/heads/<branch>")`. The refusals are `preflight`'s up to `StoryBlockedError`, with the same texts, and the
-        answer is the `BoardPreflight` `preflight` answers for the same board when no claim is held.
+        `RunRecords` and the given `Clock` are never read, and nothing is written through any port: the board is read once,
+        then the live milestone runs when the class says, a failure of that read raising as it is, and each unlanded, not
+        open direct blocker's integrate branch is looked up once, as `ref_exists(root, "refs/heads/<branch>")`. The
+        refusals are `preflight`'s up to `StoryBlockedError`, with the same texts, and the answer is the
+        `BoardPreflight` `preflight` answers for the same board when it adopts nothing.
         """
+        return self._read(root, base_branch, branch_prefix_of, max_concurrent)[0]
+
+    def _read(
+        self, root: Path, base_branch: str | None, branch_prefix_of: Callable[[CardNode], str], max_concurrent: int,
+    ) -> tuple[BoardPreflight, dict[str, str]]:
         if max_concurrent < 1:
             raise ValueError(f"max_concurrent must be at least 1, got {max_concurrent}")
         if not base_branch:
@@ -228,12 +264,13 @@ class BoardPreflightService:
         if not root.is_absolute():
             raise ValueError(f"preflight needs an absolute root, got {root!r}")
         all_roots = self._board.roots(repo_dir=root)
-        levels = board_levels(all_roots)
+        live = self._live(all_roots, root)
+        levels = board_levels(all_roots, also_open=live)
         milestones = [card for level in levels for card in level]
         prefixes = board_prefixes([(card.id, branch_prefix_of(card)) for card in prefix_cards(milestones, all_roots)])
-        lookups = bases_lookups(all_roots, prefixes)
+        lookups = bases_lookups(all_roots, prefixes, also_open=live)
         local = {branch for branch in lookups if self._steps.ref_exists(root, f"refs/heads/{branch}")}
-        bases = milestone_bases(all_roots, prefixes, local, base_branch)
+        bases = milestone_bases(all_roots, prefixes, local, base_branch, also_open=live)
         _assert_runnable(all_roots, milestones, milestones)
         return BoardPreflight(
             root=root,
@@ -244,7 +281,20 @@ class BoardPreflightService:
             prefixes=prefixes,
             bases=bases,
             levels_payload=_levels_payload(levels),
-        )
+        ), live
+
+
+def _finished_unlanded(card: CardNode) -> bool:
+    if is_landed(card.status) or milestone_is_open(card):
+        return False
+    return is_finished(card.status) or any(not is_out_of_play(child.status) for child in card.children)
+
+
+def _with_live(
+    milestones: Sequence[CardNode], adopted: Mapping[str, str], live: Mapping[str, str], refused: Collection[str],
+) -> dict[str, str]:
+    held = {**adopted, **{card.id: live[card.id] for card in milestones if card.id in live and card.id not in refused}}
+    return {card.id: adopted.get(card.id, held[card.id]) for card in milestones if card.id in held}
 
 
 def _assert_runnable(roots: list[CardNode], judged: list[CardNode], milestones: list[CardNode]) -> None:

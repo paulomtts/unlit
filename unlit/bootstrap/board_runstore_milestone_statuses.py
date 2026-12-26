@@ -39,6 +39,14 @@ class BoardRunstoreMilestoneStatuses:
         entry = self._run(run_id, root)
         return entry is not None and entry["milestone_id"] == milestone_id and entry["story_id"] is None
 
+    def live_milestone_runs(self, root: Path) -> dict[str, str]:
+        live: dict[str, str] = {}
+        for each in self._listed(root):
+            lease = cast(dict[str, object] | None, each["lease"])
+            if each["milestone_id"] is not None and each["story_id"] is None and lease is not None and lease["live"] is True:
+                live.setdefault(str(each["milestone_id"]), str(each["id"]))
+        return live
+
     def _run(self, run_id: str, root: Path) -> dict[str, object] | None:
         return next((each for each in self._listed(root) if each["id"] == run_id), None)
 
