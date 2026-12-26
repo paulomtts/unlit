@@ -925,6 +925,90 @@ def test_a_reread_adopts_a_milestone_whose_own_run_went_live():
     assert (pre.adopted, again.plan.adopted, again.set_aside) == ({}, {milestone(w, 1): ADOPTED_RUN}, {})
 
 
+def a_finished_blocker(status: str) -> Wired:
+    """`Milestone 1`, its every card `done` and its own card `status`, blocking `Milestone 2`, with its integrate branch
+    in `REPO`."""
+    w = a_board(a_milestone(1, status=status), a_milestone(2, ["Milestone 1"]))
+    branched(w, 1)
+    return w
+
+
+@pytest.mark.parametrize("status", ["in_progress", "done"])
+@pytest.mark.parametrize("keys", [own_keys, lambda w, n: []], ids=["holding-its-keys", "holding-no-key"])
+def test_a_finished_milestone_with_its_own_live_run_is_adopted_and_its_dependent_stacks_on_it(status, keys):
+    w = a_finished_blocker(status)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    a_live_run(w, ADOPTED_RUN, keys(w, 1), m1)
+
+    pre, preview = preflight(w), read(w)
+
+    assert (
+        [ids(level) for level in pre.levels], pre.levels_payload, pre.adopted, pre.bases, preview.levels_payload,
+    ) == (
+        [[m1], [m2]], [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}], {m1: ADOPTED_RUN},
+        {m1: "main", m2: integrate(w, 1)}, pre.levels_payload,
+    )
+
+
+def a_story_run(w: Wired) -> None:
+    a_live_run(w, ADOPTED_RUN, [card_claim(w.ids["Story 1"])], milestone(w, 1), w.ids["Story 1"])
+
+
+def an_ended_run(w: Wired) -> None:
+    a_run_written(w, ADOPTED_RUN, milestone(w, 1))
+
+
+def a_run_written(w: Wired, run_id: str, milestone_id: str) -> None:
+    """`run_id` recorded as a run of the milestone `milestone_id` under a lease released right after."""
+    records = w.app.ports.runs.records
+    with records.hold(run_id, ()):
+        records.record_run(Run(
+            id=run_id, workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix="p", status="done",
+            started_at=NOW, milestone_id=milestone_id,
+        ))
+
+
+@pytest.mark.parametrize("status, given", [
+    pytest.param("done", lambda w: None, id="done-with-no-run"),
+    pytest.param("done", an_ended_run, id="done-with-a-run-no-longer-live"),
+    pytest.param("done", a_story_run, id="done-with-a-live-story-run"),
+    pytest.param("in_progress", lambda w: None, id="every-card-done-with-no-run"),
+    pytest.param("merged", lambda w: a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1)), id="merged-live"),
+    pytest.param("canceled", lambda w: a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1)), id="canceled-live"),
+    pytest.param("archived", lambda w: a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1)), id="archived-live"),
+])
+def test_a_finished_milestone_without_its_own_live_run_or_landed_stays_closed(status, given):
+    w = a_finished_blocker(status)
+    given(w)
+    m2 = milestone(w, 2)
+    base = "main" if status in ("merged", "canceled", "archived") else integrate(w, 1)
+
+    pre = preflight(w)
+
+    assert (pre.levels_payload, pre.adopted, pre.bases) == ([{"level": 0, "milestones": [m2]}], {}, {m2: base})
+
+
+def test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended():
+    w = a_finished_blocker("done")
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    pre = preflight(w)
+    records = w.app.ports.runs.records
+    with records.hold(ADOPTED_RUN, own_keys(w, 1)):
+        records.record_run(Run(
+            id=ADOPTED_RUN, workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix="p",
+            status="started", started_at=NOW, milestone_id=m1,
+        ))
+        live = reread(w, pre)
+    ended = reread(w, live.plan, started={m1})
+
+    assert (
+        pre.levels_payload, live.plan.levels_payload, live.plan.adopted, live.plan.bases, ended.plan.levels_payload,
+    ) == (
+        [{"level": 0, "milestones": [m2]}], [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}],
+        {m1: ADOPTED_RUN}, {m1: "main", m2: integrate(w, 1)}, [{"level": 0, "milestones": [m2]}],
+    )
+
+
 def test_a_reread_keeps_the_adopted_run_of_a_started_milestone():
     w = two_independent()
     m1 = milestone(w, 1)

@@ -732,6 +732,27 @@ def test_a_dependent_of_an_adopted_milestone_waits_while_its_run_is_live_then_ru
     )
 
 
+@pytest.mark.parametrize("card", ["in_progress", "done"])
+@pytest.mark.parametrize("engine", ["live", "static"])
+def test_a_dependent_of_a_finished_milestone_with_its_own_live_run_waits_for_that_run_then_stacks_on_it(card, engine):
+    w = a_board((1, ()), (2, (1,)), done=[1])
+    marked(w, "Milestone 1", card)
+    run = a_live_milestone_run(w, 1)
+    a_tip(f"{a_prefix(milestone(w, 1))}-integrate")
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    log: list[tuple[str, str]] = []
+    calls: dict[str, dict[str, Any]] = {}
+    service = recording(w, calls, log, pause=ending(w, 1, run, "done", 2, log))
+
+    payload = run_board(w, service) if engine == "live" else service.engine(preflight(w), commands=VERIFIED)
+
+    assert (payload["levels"], payload["milestones"][0], statuses(payload), log, calls[m2]["base_branch"]) == (
+        [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}],
+        {"milestone_id": m1, "status": "done", "adopted": True}, [(m1, "done"), (m2, "done")],
+        [("pause", ""), ("pause", ""), ("run", m2)], f"{a_prefix(m1)}-integrate",
+    )
+
+
 def test_an_adopted_older_run_is_waited_for_while_a_newer_run_of_its_milestone_has_ended():
     w = a_board((1, ()), (2, (1,)))
     run = a_live_milestone_run(w, 1)

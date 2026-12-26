@@ -348,7 +348,7 @@ class Noting(BoardPreflightService):
 
     def __init__(self, w: Wired, log: Log) -> None:
         ports = w.app.ports.runs
-        super().__init__(ports.records, ports.board, ports.steps, w.fakes.clock)
+        super().__init__(ports.records, ports.board, ports.steps, w.fakes.clock, ports.statuses)
         self.log = log
         self.threads: list[int] = []
 
@@ -977,6 +977,26 @@ def test_a_milestone_adopted_at_launch_is_waited_for_not_started():
 
     assert (pre.adopted, real.log, shown(answer)) == (
         {m1: own.run_id}, [("run", m2), ("end", m2)], {m1: adopted_done(m1), m2: done(m2)},
+    )
+
+
+@pytest.mark.parametrize("card", ["in_progress", "done"])
+def test_a_finished_milestone_with_its_own_live_run_is_adopted_at_launch_and_its_dependent_waits_for_it(card):
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    for title in ("Story 1 subtask 1", "Story 1"):
+        set_status(w, w.ids[title], "done")
+    set_status(w, m1, card)
+    git(REPO, "branch", integrate(w, 1), "main")
+    real = Real(w)
+    own = OwnRun(w, "Milestone 1", log=real.log)
+    own.went_live()
+    pre = preflight(w)
+
+    answer = ran(live(w, real, acting(real, own.ended), waits=own.waits), pre)
+
+    assert (pre.adopted, own.seen, real.log, real.calls[m2]["base_branch"], shown(answer)) == (
+        {m1: own.run_id}, [], [("run", m2), ("end", m2)], integrate(w, 1), {m1: adopted_done(m1), m2: done(m2)},
     )
 
 
