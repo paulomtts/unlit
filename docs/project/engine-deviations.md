@@ -2120,6 +2120,37 @@ that pinned the old value, and that edit is the deviation, not a weakened test.
   the milestone's newest run`; fc1658ea, `feat(runs): a claim by the milestone's own run at dispatch is an adoption`;
   258344b3, `feat(runs): LiveBoardService waits for a milestone the re-read adopts`.
 
+## A milestone whose own run is live is open for the board
+
+- **`am`.** `run_board` plans only the milestones with open work under them (`_milestone_is_open`); a milestone whose
+  every card is finished drops out of the plan whatever runs, so a dependent of a milestone still in its integrate step
+  stacks on that half-built integrate branch, or on the base branch, and starts at once.
+- **`unlit`.** `MilestoneStatuses.live_milestone_runs` lists each milestone whose own run (no story) holds a live lease.
+  `BoardPreflightService` reads it once right after the board, in `read`, `preflight` and every `reread`, when the
+  board holds a root that is neither landed nor open whose own card is `done` or that has a card in play under it, all
+  finished; it passes those ids to `board_levels`, `bases_lookups` and `milestone_bases` as `also_open`, and
+  `milestone_is_open` counts such a root open unless it is `merged`, `canceled` or `archived`, its own card `done`
+  included. The milestone is adopted with the existing adoption, or with the run the listing names when that run holds
+  none of its keys; its dependents stack on its `<prefix>-integrate` and wait for the adopted run to end `done`. A
+  board preview lists it too. `ShapeCheckService` (`unlit check`) passes no `also_open` and reads no run. The listing
+  goes through the run store, which reads its clock once to judge the leases, so a preflight or preview of such a
+  board reads the clock once more than before, refusals included.
+- **Differs from.** No recording: no board scenario holds a live run of a milestone whose cards are all finished. The
+  `unlit` pins are
+  `tests/modules/runs/application/logic/test_milestone_is_open.py::test_a_root_with_a_live_run_and_every_card_finished_is_open_unless_landed`;
+  `tests/modules/runs/application/logic/test_board_levels.py::test_a_finished_milestone_named_also_open_is_placed_and_holds_its_dependent_back`;
+  `tests/modules/runs/application/logic/test_milestone_bases.py::test_a_done_blocker_named_also_open_is_an_open_blocker_stacked_on_without_a_lookup`,
+  `::test_a_merged_blocker_named_also_open_stays_landed` (same file);
+  `tests/modules/runs/application/services/test_board_preflight_service.py::test_a_finished_milestone_with_its_own_live_run_is_adopted_and_its_dependent_stacks_on_it`,
+  `::test_a_finished_milestone_without_its_own_live_run_or_landed_stays_closed`,
+  `::test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended` (same file);
+  `tests/modules/runs/application/services/test_board_run_service.py::test_a_dependent_of_a_finished_milestone_with_its_own_live_run_waits_for_that_run_then_stacks_on_it`;
+  `tests/modules/runs/application/services/test_live_board_service.py::test_a_finished_milestone_with_its_own_live_run_is_adopted_at_launch_and_its_dependent_waits_for_it`.
+- **Commit.** `289e7d7e` `feat(runs): a milestone with a live run of its own counts as open for the board levels and
+  bases`; `bc6063ed` `feat(runs): the board preflight reads the milestones whose own run is live and adopts them`;
+  `c23a5bf7` `test(runs): a finished milestone with its own live run is adopted, waited for and stacked on by the
+  board`.
+
 ## A board run re-reads the board at each pick
 
 - **`am`.** `run_board` reads the board once, at launch: a milestone added, canceled or re-linked while the board

@@ -699,6 +699,11 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   for it as for any milestone. At launch, any other live run that holds a claim of the board still refuses the whole
   board. After launch, at a re-read, such a claim sets only its own milestone aside, and that milestone is judged
   again at every pick ([A board run follows the board](#a-board-run-follows-the-board)).
+- **A milestone with a live run of its own stays on the board.** While a milestone's own run is live, `unlit run
+  --board` counts that milestone as open even when every card under it is `done` (the run is still integrating) and
+  its own card is `done`: it is adopted and waited for, and its dependents stack on its integrate branch and wait
+  until that run ends `done`. A `merged`, `canceled` or `archived` milestone stays closed whatever runs. The preview
+  (`--dry-run`) lists it the same way; `unlit check` does not look at runs.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
   and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the
