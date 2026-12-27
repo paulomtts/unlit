@@ -11,12 +11,12 @@ from unlit.modules.runs.application.logic.run_agent_phases import refuse_undispa
 from unlit.modules.runs.application.logic.suite_warnings import replaced_suite_warning, with_trailing_warnings
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
 from unlit.modules.runs.application.ports.run_records import RunRecords
+from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.errors import RunIsLiveError, UnknownRunError
 from unlit.modules.runs.domain.models import Launcher, Run
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
-from unlit.modules.runs.domain.settings import AgentPhases
 
 ISOLATED: tuple[Launcher, ...] = ("bwrap", "unshare")
 """The recorded launchers a resume probes again before it uses them."""
@@ -35,14 +35,14 @@ class ResumeService:
         tasks: TaskResumeService,
         milestones: MilestoneRunService,
         *,
-        phases: AgentPhases,
+        steps: WorkflowSteps,
     ) -> None:
         self._records = records
         self._clock = clock
         self._isolation = isolation
         self._tasks = tasks
         self._milestones = milestones
-        self._phases = phases
+        self._steps = steps
 
     def resume(
         self,
@@ -63,8 +63,9 @@ class ResumeService:
         repository); a canceled run, either spelling (`NotResumableError`); a run whose lease is live
         (`RunIsLiveError`); a workflow other than `task` and `milestone` (`NotResumableError`); a `max_concurrent` for a
         run that drives one card or one story (`RunFlagError` with the option `'--max-concurrent'`); when
-        `harness_override` is given, a phase of its map the run cannot dispatch (`RunFlagError`; a `task` run and a
-        story run dispatch only the task phases). Then the launcher is decided: `isolation="none"` is `direct` with no
+        `harness_override` is given, a phase of its map the run cannot dispatch, against the phases
+        `WorkflowSteps.agent_phases` answers (`RunFlagError`; a `task` run and a story run dispatch only the task
+        phases). Then the launcher is decided: `isolation="none"` is `direct` with no
         warning and probes nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
         `IsolationUnavailableError`, nothing written; any other recorded launcher is kept with its recorded warning.
         The range of `max_concurrent` and `max_limit_wait_hours` is not checked here.
@@ -90,7 +91,7 @@ class ResumeService:
         refuse_unresumable_workflow(run)
         refuse_unbounded_run(run, max_concurrent)
         if harness_override is not None:
-            refuse_undispatchable_harness_phases(run, harness_override[1], self._phases)
+            refuse_undispatchable_harness_phases(run, harness_override[1], self._steps.agent_phases())
         mode, warning = self._launcher(run, isolation)
         resumed = resumed_run(
             with_resume_settings(run, max_concurrent=max_concurrent, max_limit_wait_hours=max_limit_wait_hours),

@@ -14,7 +14,7 @@ from unlit.modules.runs.application.services.run_settings_service import RunSett
 from unlit.modules.runs.contract import RunSettled, SettleRun
 from unlit.modules.runs.domain.errors import InvalidProfileError, InvalidWorkflowError, RunFlagError, UnknownFlowError
 from unlit.modules.runs.domain.models import Launcher
-from unlit.modules.runs.domain.settings import AgentPhases, SettingFlags
+from unlit.modules.runs.domain.settings import SettingFlags
 
 
 class RunFlagsService:
@@ -26,7 +26,6 @@ class RunFlagsService:
         self,
         records: RunRecords,
         settings: RunSettingsService,
-        phases: AgentPhases,
         *,
         isolation: IsolationProbe,
         base: BaseBranchService,
@@ -34,7 +33,6 @@ class RunFlagsService:
     ) -> None:
         self._records = records
         self._settings = settings
-        self._phases = phases
         self._isolation = isolation
         self._base = base
         self._workflows = workflows
@@ -43,10 +41,11 @@ class RunFlagsService:
         self, verify: Sequence[str], *, from_env: bool, verify_json: str | None, harness_timeouts: Sequence[str],
     ) -> tuple[tuple[str, ...], HarnessOverride | None]:
         """A resume's suite and harness override from its raw flags: the suite `verify_commands` gives, then the
-        `--harness-timeout` values parsed against the milestone phases; the override is `None` when no value is
-        given, else `(run default, per-phase map)`. Reads no record and no profile; `RunFlagError` propagates."""
+        `--harness-timeout` values parsed against the milestone phases `WorkflowSteps.agent_phases` answers; the
+        override is `None` when no value is given, else `(run default, per-phase map)`. Reads no record and no
+        profile; `RunFlagError` and `InvalidWorkflowError` propagate."""
         commands = verify_commands(verify, from_env=from_env, raw=verify_json)
-        default, per_phase = parse_harness_timeouts(harness_timeouts, phases=self._phases.milestone)
+        default, per_phase = parse_harness_timeouts(harness_timeouts, phases=self._workflows.agent_phases().milestone)
         if not harness_timeouts:
             return commands, None
         return commands, (default, per_phase)
@@ -70,8 +69,9 @@ class RunFlagsService:
         the launcher its isolation gives.
 
         In this order, an earlier refusal winning and nothing after it running: the suite (`verify_commands`), the
-        target combination (`check_run_targets`), the timeouts (against the task phases for a card or story target,
-        the milestone phases otherwise), all three reading nothing and refusing with `RunFlagError`; then
+        target combination (`check_run_targets`), the timeouts (against the task phases `WorkflowSteps.agent_phases`
+        answers for a card or story target, its milestone phases otherwise), all three reading no record and no profile
+        and refusing with `RunFlagError`; then
         `cmd.repo_dir` located (`RecordsRefusedError` propagates, no profile read); then the settings resolved at the
         located root with one profile read, each the flag's when given, else the profile's, else the default, an empty
         suite not given, the flow the one `cmd.workflow` names (`InvalidProfileError` and `UnreadableProfileError`
@@ -92,7 +92,8 @@ class RunFlagsService:
             card=cmd.card, milestone=cmd.milestone, story=cmd.story, board=cmd.board, branch_prefix=cmd.branch_prefix,
             dry_run=cmd.dry_run, detach=cmd.detach, max_concurrent=cmd.max_concurrent,
         )
-        scoped = self._phases.task if cmd.card is not None or cmd.story is not None else self._phases.milestone
+        phases = self._workflows.agent_phases()
+        scoped = phases.task if cmd.card is not None or cmd.story is not None else phases.milestone
         default, per_phase = parse_harness_timeouts(cmd.harness_timeouts, phases=scoped)
         root = self._records.locate(cmd.repo_dir)
         try:
