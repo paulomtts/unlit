@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from unlit.modules.runs.domain.published import CardNode
@@ -41,3 +42,17 @@ class Census:
 
     milestone_title: str
     stories: list[StoryPlan]
+
+
+@dataclass(frozen=True)
+class RecordedWork:
+    """What a run built, read from its rows.
+
+    `branches` maps every subtask whose row is `done` to the branch that row records. `kept` holds the ids among the
+    keys of `branches` whose row's base branch no other `done` row of the same story records. `stories` holds the id of
+    every story the run has a row for, whatever its status.
+    """
+
+    branches: Mapping[str, str]
+    kept: frozenset[str]
+    stories: frozenset[str]

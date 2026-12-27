@@ -1,7 +1,7 @@
 import pytest
 
 from tests.modules.runs.builders import a_card_node
-from unlit.modules.runs.domain.census import Census, StoryMatch, StoryPlan, SubtaskPlan
+from unlit.modules.runs.domain.census import Census, RecordedWork, StoryMatch, StoryPlan, SubtaskPlan
 
 
 @pytest.mark.parametrize("record, field", [
@@ -33,3 +33,13 @@ def test_subtask_plans_that_differ_only_in_branch_are_not_equal():
     assert recorded != SubtaskPlan(id="t", title="T", status="done")
     assert recorded != SubtaskPlan(id="t", title="T", status="done", branch="m3/task-new-aaaa0001")
     assert recorded == SubtaskPlan(id="t", title="T", status="done", branch="m3/task-old-aaaa0001")
+
+
+def test_recorded_work_holds_its_values_and_is_frozen():
+    work = RecordedWork(branches={"t1": "m1/task-t1"}, kept=frozenset({"t1"}), stories=frozenset({"s1"}))
+
+    assert work.branches == {"t1": "m1/task-t1"}
+    assert work.kept == frozenset({"t1"})
+    assert work.stories == frozenset({"s1"})
+    with pytest.raises(AttributeError):
+        work.kept = frozenset()
