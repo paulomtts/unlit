@@ -72,7 +72,7 @@ Further facts:
 
 ## 4. The one error
 
-Every failure surfaces as `BoardError`. It carries two fields, `message` and `error_type`; `argv` and `exit_code` are dropped (see [engine-deviations.md](engine-deviations.md)).
+Every failure surfaces as `BoardError`. It carries two fields, `message` and `error_type`; `argv` and `exit_code` are dropped.
 
 | Field | Meaning | Only for a command-line board? |
 |---|---|---|
@@ -109,7 +109,7 @@ If the lock cannot be taken (the wait ran out, or the lock was refused), a `Boar
 ## 6. The board in the engine's tests
 
 No fake stands in for the board: the engine's tests run the real board, through `BoardModuleBoard` over the board module's controller and `harness`'s project lock, on a database in the test's sandbox folder, wired by `bootstrap/` ([testing.md](testing.md), section 6).
-`tests/acceptance/test_workflow_board.py` proves sections 2 to 5 on it ([engine-test-map/test_board.md](engine-test-map/test_board.md), [engine-test-map/test_fake_board.md](engine-test-map/test_fake_board.md)).
+`tests/acceptance/test_workflow_board.py` proves sections 2 to 5 on it.
 
 ## 7. The `Plan-Key` trailer
 

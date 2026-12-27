@@ -1,6 +1,6 @@
 export const meta = {
   name: 'audit',
-  description: 'Run the three audit axes (domain-correctness, test-quality, parity) against a diff, a PR, a branch or a module: select the checks that apply, audit, verify each finding by trying to refute it, group the confirmed ones and report. Changes no file.',
+  description: 'Run the two audit axes (domain-correctness, test-quality) against a diff, a PR, a branch or a module: select the checks that apply, audit, verify each finding by trying to refute it, group the confirmed ones and report. Changes no file.',
   phases: [
     { title: 'Select', detail: 'match the files against each check\'s applies-to in .claude/skills/audit/dimensions/' },
     { title: 'Audit', detail: 'one agent per selected axis, applying only the selected checks' },
@@ -261,9 +261,8 @@ const verifyPrompt = (dimension, finding) =>
   `worktree; run \`git checkout --detach "$(git -C ${root} rev-parse HEAD)"\` there before you run any test or ` +
   `trace, and run everything there. Read: the code at ` +
   `${finding.file}${finding.line ? ':' + finding.line : ''} and what calls it; the check's **Not a finding:** list in ` +
-  `${dims}/${dimension}/CHECKLIST.md and ${dims}/${dimension}/examples.md; the rows of ` +
-  `${root}/docs/project/engine-test-map/ and the entries of ${root}/docs/project/engine-deviations.md that may ` +
-  'already account for it; and any test that already disproves it.\n\n' +
+  `${dims}/${dimension}/CHECKLIST.md and ${dims}/${dimension}/examples.md; and any test that already disproves ` +
+  'it.\n\n' +
   `Finding ${finding.id} [${finding.severity}]:\n${finding.what}\n` +
   `Standard: ${finding.standard || 'n/a'}\nProposed fix (not done): ${finding.fix}\n\n` +
   `Set holds to true only when the finding is real on ${head}; otherwise false, with the evidence that refutes it.`

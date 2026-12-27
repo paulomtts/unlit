@@ -70,8 +70,7 @@ STORY_ORDER = (
     " order of their first event, <uuid:4> first, and a projection rebuilt from them keeps that order (Findings)"
 )
 FINDINGS = (STORY_ORDER,)
-"""Every reason a read with no blocker is not driven: a difference test `L1` found (spec B7), each recorded under
-`Findings` in `docs/project/engine-test-map/outside_proof.md`."""
+"""Every reason a read with no blocker is not driven: a difference between the recording and the events alone."""
 
 NOT_PROVED: dict[str, str] = {
     "board_escalated_blocks_dependent/listing": LANES,

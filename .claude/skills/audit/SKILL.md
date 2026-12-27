@@ -1,8 +1,8 @@
 ---
 name: audit
 description: >-
-  Run this repository's three audit axes (domain-correctness, test-quality, parity) against a diff, a PR, a branch
-  or a module: select the checks that apply, verify each finding adversarially, and report, without changing code.
+  Run this repository's two audit axes (domain-correctness, test-quality) against a diff, a PR, a branch or a
+  module: select the checks that apply, verify each finding adversarially, and report, without changing code.
   Use when the user invokes /audit, or asks to "audit this diff/branch/PR", "audit the runs module", "run the
   audits" or "audit the integrate branch".
 ---
