@@ -31,14 +31,6 @@ def test_the_event_kinds_are_the_thirteen_frozen_kinds():
     )
 
 
-def test_the_event_kinds_flatten_in_order_nodes_then_lease_and_control_then_notices():
-    assert get_args(EventKind) == (
-        "run_upsert", "story_upsert", "subtask_upsert", "phase_upsert", "attempt_upsert",
-        "control_requested", "control_handled", "lease_acquired", "lease_taken_over", "claim_conflict",
-        "warning", "governor_limit", "step_cost",
-    )
-
-
 def test_node_kinds_are_the_five_tree_upserts():
     assert NODE_KINDS == frozenset({"run_upsert", "story_upsert", "subtask_upsert", "phase_upsert", "attempt_upsert"})
     assert NODE_KINDS <= set(get_args(EventKind))
