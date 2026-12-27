@@ -266,7 +266,7 @@ _EDITED_WALKS = textwrap.dedent(
     import json
     import sys
     from pathlib import Path
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
+    from unlit.modules.runs.adapters.workflow_subtask_walker import WorkflowSubtaskWalker
     from unlit.kernel.stop import StopSignal
     from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
     from unlit.modules.runs.domain.errors import SubtaskWalkError
