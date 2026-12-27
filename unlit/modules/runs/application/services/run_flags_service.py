@@ -71,8 +71,8 @@ class RunFlagsService:
         In this order, an earlier refusal winning and nothing after it running: the suite (`verify_commands`), the
         target combination (`check_run_targets`), the timeouts (against the task phases `WorkflowSteps.agent_phases`
         answers for a card or story target, its milestone phases otherwise), all three reading no record and no profile
-        and refusing with `RunFlagError`; then
-        `cmd.repo_dir` located (`RecordsRefusedError` propagates, no profile read); then the settings resolved at the
+        and refusing with `RunFlagError`, `InvalidWorkflowError` from `agent_phases` propagating; then `cmd.repo_dir`
+        located (`RecordsRefusedError` propagates, no profile read); then the settings resolved at the
         located root with one profile read, each the flag's when given, else the profile's, else the default, an empty
         suite not given, the flow the one `cmd.workflow` names (`InvalidProfileError` and `UnreadableProfileError`
         propagate; a `cmd.workflow` the profile does not hold raises `RunFlagError` with the option `'--workflow'` and

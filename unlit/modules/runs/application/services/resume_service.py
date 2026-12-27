@@ -65,8 +65,8 @@ class ResumeService:
         run that drives one card or one story (`RunFlagError` with the option `'--max-concurrent'`); when
         `harness_override` is given, a phase of its map the run cannot dispatch, against the phases
         `WorkflowSteps.agent_phases` answers (`RunFlagError`; a `task` run and a story run dispatch only the task
-        phases). Then the launcher is decided: `isolation="none"` is `direct` with no
-        warning and probes nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
+        phases; `InvalidWorkflowError` from `agent_phases` propagates). Then the launcher is decided:
+        `isolation="none"` is `direct` with no warning and probes nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
         `IsolationUnavailableError`, nothing written; any other recorded launcher is kept with its recorded warning.
         The range of `max_concurrent` and `max_limit_wait_hours` is not checked here.
 
