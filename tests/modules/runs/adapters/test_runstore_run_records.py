@@ -1,7 +1,11 @@
 """Unit: `RunstoreRunRecords` sends the store root of the last answered `locate` with every command that needs a
 repository, raises a store refusal as `RecordsRefusedError` with the store's kind and message, and refuses a call that
-needs a repository before any answered `locate` with nothing sent. The run records of `runs` and of `runstore` have the
-same schema and a full run survives the store and back."""
+needs a repository before any answered `locate` with nothing sent. A hold or an adoption sends its command when its
+block is entered, raises the store's answer as `LeaseHeldError`, `ClaimHeldError` or `RecordsRefusedError` with nothing
+released, and otherwise releases the run when the block is left, as failed when it is left by an exception; the
+hand-on and control calls send one command each and hand back the store's answer. The run records of `runs` and of
+`runstore` have the same schema and a full run survives the store and back."""
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,14 +16,19 @@ from pydantic import BaseModel
 
 import unlit.modules.runs.contract as runs
 import unlit.modules.runstore.contract as store
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError, RecordsRefusedError
 from unlit.modules.runstore.contract import (
     AdoptRun,
     Applied,
+    ApplyControls,
+    ApplyControlsAsync,
     ClaimEntry,
     ClaimHeld,
+    ControlsApplied,
+    HandOffRun,
     HolderEntry,
     HoldRefused,
     HoldRun,
@@ -27,11 +36,14 @@ from unlit.modules.runstore.contract import (
     LeaseNotHeld,
     LocateRepo,
     ReadRefused,
+    ReleaseHandedOff,
     ReleaseRun,
     RepoLocated,
     RunAdopted,
     RunHeld,
     SetLeaseHolder,
+    ShowTakeover,
+    TakeoverShown,
 )
 
 REPO_DIR = Path("checkout/sub")
@@ -63,6 +75,26 @@ class _Answering:
     def release_run(self, cmd: ReleaseRun) -> Applied:
         self.asked.append(cmd)
         return Applied()
+
+    def hand_off_run(self, cmd: HandOffRun) -> Applied:
+        self.asked.append(cmd)
+        return Applied()
+
+    def release_handed_off(self, cmd: ReleaseHandedOff) -> Applied:
+        self.asked.append(cmd)
+        return Applied()
+
+    def show_takeover(self, cmd: ShowTakeover) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def apply_controls(self, cmd: ApplyControls) -> ControlsApplied:
+        self.asked.append(cmd)
+        return ControlsApplied(cmd.work())
+
+    async def apply_controls_async(self, cmd: ApplyControlsAsync) -> ControlsApplied:
+        self.asked.append(cmd)
+        return ControlsApplied(await cmd.work)
 
 
 def test_a_located_repository_is_the_store_root():
@@ -336,3 +368,61 @@ def test_a_refused_adoption_raises_the_store_refusal(refusal: LeaseNotHeld | Hol
 
     assert (raised.value.kind, raised.value.message, ran, runstore.asked) == (
         refusal.kind, refusal.message, [], [LocateRepo(REPO_DIR), ADOPT])
+
+
+def test_hand_off_sends_the_token():
+    runstore = _Answering(RepoLocated(ROOT))
+
+    answer = RunstoreRunRecords(runstore).hand_off("tok")
+
+    assert (answer, runstore.asked) == (None, [HandOffRun("tok")])
+
+
+def test_set_holder_sends_the_root_run_token_and_pid():
+    runstore, records = _located(Applied())
+
+    answer = records.set_holder("run-1", "tok", 42)
+
+    assert (answer, runstore.asked) == (None, [LocateRepo(REPO_DIR), SetLeaseHolder(ROOT, "run-1", "tok", 42)])
+
+
+def test_release_handed_off_sends_the_root_run_and_token():
+    runstore, records = _located(Applied())
+
+    answer = records.release_handed_off("run-1", "tok")
+
+    assert (answer, runstore.asked) == (None, [LocateRepo(REPO_DIR), ReleaseHandedOff(ROOT, "run-1", "tok")])
+
+
+@pytest.mark.parametrize("shown, expected", [(HOLDER, LEASE), (None, None)], ids=["displaced", "free"])
+def test_took_over_answers_the_displaced_holder(shown: HolderEntry | None, expected: LeaseHolder | None):
+    runstore = _Answering(TakeoverShown(shown))
+
+    answer = RunstoreRunRecords(runstore).took_over("tok")
+
+    assert (answer, runstore.asked) == (expected, [ShowTakeover("tok")])
+
+
+def test_controlled_hands_back_the_value_of_the_work():
+    runstore = _Answering(None)
+    stop = StopSignal()
+
+    def work() -> str:
+        return "done"
+
+    answer = RunstoreRunRecords(runstore).controlled(work, token="tok", stop=stop)
+
+    assert (answer, runstore.asked) == ("done", [ApplyControls("tok", work, stop)])
+
+
+def test_controlled_async_hands_back_the_value_of_the_work():
+    runstore = _Answering(None)
+    stop = StopSignal()
+
+    async def work() -> str:
+        return "done"
+
+    coro = work()
+    answer = asyncio.run(RunstoreRunRecords(runstore).controlled_async(coro, token="tok", stop=stop))
+
+    assert (answer, runstore.asked) == ("done", [ApplyControlsAsync("tok", coro, stop)])
