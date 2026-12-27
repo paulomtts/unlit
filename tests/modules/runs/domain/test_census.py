@@ -21,3 +21,15 @@ def test_a_story_match_is_frozen():
     match = StoryMatch(milestone=a_card_node(1, "M"), story=a_card_node(2, "S"))
     with pytest.raises(AttributeError):
         match.story = a_card_node(3, "T")
+
+
+def test_a_subtask_plan_with_no_branch_given_has_none():
+    assert SubtaskPlan(id="t", title="T", status="todo").branch is None
+    assert SubtaskPlan("t", "T", "todo").branch is None
+
+
+def test_subtask_plans_that_differ_only_in_branch_are_not_equal():
+    recorded = SubtaskPlan(id="t", title="T", status="done", branch="m3/task-old-aaaa0001")
+    assert recorded != SubtaskPlan(id="t", title="T", status="done")
+    assert recorded != SubtaskPlan(id="t", title="T", status="done", branch="m3/task-new-aaaa0001")
+    assert recorded == SubtaskPlan(id="t", title="T", status="done", branch="m3/task-old-aaaa0001")

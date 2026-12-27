@@ -53,8 +53,8 @@ def a_card_uuid(hex8: str) -> str:
     return f"{hex8}-0000-4000-8000-000000000000"
 
 
-def a_subtask_plan(id: str, status: str = "todo", title: str | None = None) -> SubtaskPlan:
-    return SubtaskPlan(id=id, title=f"subtask {id}" if title is None else title, status=status)
+def a_subtask_plan(id: str, status: str = "todo", title: str | None = None, branch: str | None = None) -> SubtaskPlan:
+    return SubtaskPlan(id=id, title=f"subtask {id}" if title is None else title, status=status, branch=branch)
 
 
 def a_story_plan(

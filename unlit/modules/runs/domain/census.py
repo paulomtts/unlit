@@ -13,11 +13,15 @@ class StoryMatch:
 
 @dataclass(frozen=True)
 class SubtaskPlan:
-    """One subtask of a story, as the census reports it."""
+    """One subtask of a story, as the census reports it.
+
+    `branch` is the branch a run recorded for a built subtask; `None` means the branch follows from the title and id.
+    """
 
     id: str
     title: str
     status: str
+    branch: str | None = None
 
 
 @dataclass(frozen=True)
