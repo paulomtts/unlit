@@ -13,8 +13,23 @@ from pydantic import BaseModel
 import unlit.modules.runs.contract as runs
 import unlit.modules.runstore.contract as store
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
-from unlit.modules.runs.domain.errors import RecordsRefusedError
-from unlit.modules.runstore.contract import LocateRepo, ReadRefused, RepoLocated, SetLeaseHolder
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
+from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError, RecordsRefusedError
+from unlit.modules.runstore.contract import (
+    Applied,
+    ClaimEntry,
+    ClaimHeld,
+    HolderEntry,
+    HoldRefused,
+    HoldRun,
+    LeaseHeld,
+    LocateRepo,
+    ReadRefused,
+    ReleaseRun,
+    RepoLocated,
+    RunHeld,
+    SetLeaseHolder,
+)
 
 REPO_DIR = Path("checkout/sub")
 ROOT = Path("/home/dev/checkout")
@@ -33,6 +48,14 @@ class _Answering:
     def set_lease_holder(self, cmd: SetLeaseHolder) -> Any:
         self.asked.append(cmd)
         return self.result
+
+    def hold_run(self, cmd: HoldRun) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def release_run(self, cmd: ReleaseRun) -> Applied:
+        self.asked.append(cmd)
+        return Applied()
 
 
 def test_a_located_repository_is_the_store_root():
@@ -172,3 +195,90 @@ def test_a_full_run_survives_the_store_and_back():
 
     assert back.config.task_edits is not None
     assert (back, list(back.config.task_edits["step"])) == (FULL_RUN, ["verify", "explore"])
+
+
+HOLDER = HolderEntry("run-0", 7, "host-a", STARTED)
+LEASE = LeaseHolder("run-0", 7, "host-a", STARTED)
+CLAIMS = ["card:c1", "branch:b"]
+HOLD = HoldRun(ROOT, "run-1", ("card:c1", "branch:b"))
+
+
+class _Boom(Exception):
+    pass
+
+
+def _located(result: Any) -> tuple[_Answering, RunstoreRunRecords]:
+    runstore = _Answering(RepoLocated(ROOT))
+    records = RunstoreRunRecords(runstore)
+    records.locate(REPO_DIR)
+    runstore.result = result
+    return runstore, records
+
+
+def test_hold_yields_the_token_and_sends_the_claims_as_a_tuple():
+    runstore, records = _located(RunHeld("tok"))
+
+    with records.hold("run-1", CLAIMS) as token:
+        pass
+
+    assert (token, runstore.asked) == ("tok", [LocateRepo(REPO_DIR), HOLD, ReleaseRun("tok", False)])
+
+
+def test_hold_sends_claims_given_as_a_generator_as_a_tuple():
+    runstore, records = _located(RunHeld("tok"))
+
+    with records.hold("run-1", (key for key in CLAIMS)):
+        pass
+
+    assert runstore.asked == [LocateRepo(REPO_DIR), HOLD, ReleaseRun("tok", False)]
+
+
+def test_hold_sends_nothing_until_the_block_is_entered():
+    runstore, records = _located(RunHeld("tok"))
+
+    records.hold("run-1", CLAIMS)
+
+    assert runstore.asked == [LocateRepo(REPO_DIR)]
+
+
+def test_leaving_a_hold_by_an_exception_releases_it_as_failed():
+    runstore, records = _located(RunHeld("tok"))
+    boom = _Boom()
+
+    with pytest.raises(_Boom) as raised, records.hold("run-1", CLAIMS):
+        raise boom
+
+    assert raised.value is boom
+    assert runstore.asked == [LocateRepo(REPO_DIR), HOLD, ReleaseRun("tok", True)]
+
+
+def test_a_lease_held_elsewhere_raises_lease_held_error():
+    runstore, records = _located(LeaseHeld(HOLDER))
+    ran: list[str] = []
+
+    with pytest.raises(LeaseHeldError) as raised, records.hold("run-1", CLAIMS):
+        ran.append("body")
+
+    assert (raised.value.holder, ran, runstore.asked) == (LEASE, [], [LocateRepo(REPO_DIR), HOLD])
+
+
+def test_a_claim_held_elsewhere_raises_claim_held_error():
+    runstore, records = _located(ClaimHeld(ClaimEntry("card:c1", HOLDER)))
+    ran: list[str] = []
+
+    with pytest.raises(ClaimHeldError) as raised, records.hold("run-1", CLAIMS):
+        ran.append("body")
+
+    assert (raised.value.holder, ran, runstore.asked) == (
+        ClaimHolder("card:c1", "run-0", 7, "host-a", STARTED), [], [LocateRepo(REPO_DIR), HOLD])
+
+
+def test_a_refused_hold_raises_the_store_refusal():
+    runstore, records = _located(HoldRefused("StoreBusyError", "busy"))
+    ran: list[str] = []
+
+    with pytest.raises(RecordsRefusedError) as raised, records.hold("run-1", CLAIMS):
+        ran.append("body")
+
+    assert (raised.value.kind, raised.value.message, ran, runstore.asked) == (
+        "StoreBusyError", "busy", [], [LocateRepo(REPO_DIR), HOLD])
