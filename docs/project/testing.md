@@ -246,7 +246,7 @@ A test runs real code. A port is filled by its production adapter, built by `boo
 | the outside world, and answers, or passes time (an edge the code under test depends on) | a fake in `tests/fakes/`, named `Fake<Port>`, one per port, scripted by the test | `ProcessLauncher`, `ProbeRunner`, `Detacher`, `CommandRunner`, `GitPort`, `Polls`, `Processes`, `Clock`, `IdSource`, `Sleeper` (its fake moves the fake clock) |
 | the outside world, only fired, with nothing to read back | `Mock(spec=<Port>)`, asserting the call and its payload | `Reexec` |
 | disk or SQLite | the production adapter, over files and databases in the sandbox folder. `/proc` and `/sys` are folders under a root (`Settings.host_root`, `/` in production): a test writes the files it needs (`proc/meminfo`, `proc/pressure/memory`, ...) into its sandbox and the production reader reads them, so no fake is added | `DiskFiles`, `DbCardRepo`, `DbStatusReader`, `FolderHostReader` |
-| `unlit`'s own code (another module's controller, a service, the graph runner) | the production adapter over the real thing | `WorkflowSubtaskWalker`, `RunstoreRunRecords`, `BoardModuleBoard` |
+| `unlit`'s own code (another module's controller, a service, the graph runner) | the production adapter over the real thing | `WorkflowSubtaskWalker`, `RunstoreRunRecords` (adapters of `runs`, in `unlit/modules/runs/adapters/`), `BoardModuleBoard` |
 
 > [!TIP]
 > **Litmus test.** Does the production adapter of this port do anything but call the outside world (start a process, run `git`, read the clock, sleep, draw a random id)? If it does, the port is `unlit`'s own code: run it. If it does not, it is an edge: fake it. Disk and SQLite are the outside world too, but they are fast in the sandbox, so they are real.
