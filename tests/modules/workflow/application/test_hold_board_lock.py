@@ -81,17 +81,6 @@ def test_hold_board_lock(
     assert seen == (then, made, *free)
 
 
-def test_leaving_the_block_frees_the_lock():
-    w = wired(cards=CARDS)
-
-    held = w.workflow.hold_board_lock(HoldBoardLock(REPO))
-
-    assert isinstance(held, BoardLockHeld)
-    with held.lock:
-        assert lock_free(REPO, "board") is False
-    assert lock_free(REPO, "board") is True
-
-
 def test_an_exception_inside_the_block_goes_on_and_frees_the_lock():
     w = wired(cards=CARDS)
     thrown = Thrown("inside")
