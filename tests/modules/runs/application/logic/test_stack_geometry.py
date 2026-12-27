@@ -267,3 +267,32 @@ def test_a_story_blocked_by_a_subtask_less_merged_story_roots_on_that_merged_bas
     stories = by_id(a, b, c, d)
     assert story_root(d, stories, PREFIX, BASE) == RootPlan("tip", "m3/base-0000000c", (c.id,))
     assert stack_bases(d, stories, PREFIX, BASE) == {d1.id: "m3/base-0000000c"}
+
+
+def test_a_set_branch_wins_over_the_title():
+    sub = a_subtask_plan(a_card_uuid("aaaa0001"), title="a1", branch="m3/task-old-aaaa0001")
+    assert subtask_branch(PREFIX, sub) == "m3/task-old-aaaa0001"
+    assert subtask_branch(PREFIX, sub) != task_branch(PREFIX, sub)
+
+
+def test_no_branch_derives_from_the_title():
+    sub = a_subtask_plan(a_card_uuid("aaaa0001"), title="a1")
+    assert subtask_branch(PREFIX, sub) == task_branch(PREFIX, sub) == "m3/task-a1-aaaa0001"
+
+
+def test_a_set_branch_is_answered_even_for_an_id_that_is_not_a_card_id():
+    sub = SubtaskPlan(id="nope", title="bad", status="done", branch="m3/task-kept")
+    assert subtask_branch(PREFIX, sub) == "m3/task-kept"
+
+
+def test_a_base_and_a_tip_follow_a_recorded_branch():
+    a1 = a_subtask_plan(a_card_uuid("aaaa0001"), "done", "a1", branch="m3/task-renamed-aaaa0001")
+    a2 = a_subtask_plan(a_card_uuid("aaaa0002"), "done", "a2", branch="m3/task-old-aaaa0002")
+    a = a_story_plan("a", subtasks=[a1, a2])
+    b1 = a_subtask_plan(a_card_uuid("bbbb0001"), title="b1")
+    b = a_story_plan("b", ["a"], subtasks=[b1])
+    stories = by_id(a, b)
+    assert stack_bases(a, stories, PREFIX, BASE) == {a1.id: "main", a2.id: "m3/task-renamed-aaaa0001"}
+    assert story_tip(a, stories, PREFIX, BASE) == "m3/task-old-aaaa0002"
+    assert story_root(b, stories, PREFIX, BASE) == RootPlan("tip", "m3/task-old-aaaa0002", ("a",))
+    assert stack_bases(b, stories, PREFIX, BASE) == {b1.id: "m3/task-old-aaaa0002"}

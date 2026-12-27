@@ -8,7 +8,13 @@ from unlit.modules.runs.domain.stack import RootPlan
 
 
 def subtask_branch(prefix: str, subtask: SubtaskPlan) -> str:
-    """The branch a subtask's work lives on: exactly `task_branch`, derived, never looked up."""
+    """The branch a subtask's work lives on: `subtask.branch` when it is set, else `task_branch(prefix, subtask)`.
+
+    A set branch is answered as it is, whatever the prefix, title and id. Only the derived path reads the id, and it
+    raises `task_branch`'s `ValueError` for an id that is not a card id.
+    """
+    if subtask.branch is not None:
+        return subtask.branch
     return task_branch(prefix, subtask)
 
 
