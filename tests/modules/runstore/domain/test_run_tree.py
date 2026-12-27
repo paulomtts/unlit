@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 from pydantic import ValidationError
 
+from unlit.modules.runstore.domain import published, run_config, run_tree
 from unlit.modules.runstore.domain.run_config import DEFAULT_HARNESS_TIMEOUT, RunConfig
 from unlit.modules.runstore.domain.run_tree import Attempt, Dispatch, Run
 
@@ -116,3 +117,16 @@ def test_a_full_run_round_trips():
     run = Run.model_validate(_run_payload())
     assert (Run.model_validate(run.model_dump(mode="json")), Run.model_validate_json(run.model_dump_json())) == (run, run)
     assert (run.stories[0].subtasks[0].phases[0].ended_at.utcoffset(), run.config.verify) == (timedelta(hours=2), ["make check"])
+
+
+@pytest.mark.parametrize(
+    "ours, source",
+    [
+        (published.Attempt, run_tree.Attempt), (published.CheckConfig, run_config.CheckConfig), (published.Dispatch, run_tree.Dispatch),
+        (published.HarnessAssignment, run_config.HarnessAssignment), (published.PhaseRun, run_tree.PhaseRun), (published.Run, run_tree.Run),
+        (published.RunConfig, run_config.RunConfig), (published.StoryRun, run_tree.StoryRun), (published.SubtaskRun, run_tree.SubtaskRun),
+    ],
+    ids=lambda record: record.__name__,
+)
+def test_the_domain_publishes_the_nine_records(ours, source):
+    assert ours is source
