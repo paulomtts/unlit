@@ -399,3 +399,18 @@ def test_a_ref_lookup_failure_of_unlinked_propagates():
 
     with pytest.raises(WorkflowStepError, match="not a git repository"):
         unlinked([link(subtask(1))], PLAIN)
+
+
+def test_holding_either_branch_of_a_card_before_on_both_is_a_link():
+    first, second, third, fourth = subtask(1), subtask(2), subtask(3), subtask(4)
+    a_repository(
+        {
+            named(first): ["one"], f"origin/{named(first)}": ["one on origin"],
+            named(second): ["two"], named(third): ["three"], named(fourth): ["four"],
+        },
+        cut_from={named(second): named(first), named(third): f"origin/{named(first)}"},
+    )
+
+    texts = unlinked([link(second, first), link(third, first), link(fourth, first)])
+
+    assert texts == [not_holding_text(fourth, first)]
