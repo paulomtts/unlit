@@ -13,7 +13,7 @@ profile's rules for `application/logic/` replace.
 |---|---|
 | `harness/claude.py`: `COMMAND`, `PROMPT_INSTRUCTION` | `unlit/modules/harness/application/logic/claude.py` |
 | `harness/claude.py`: `ClaudeAdapter` | the module `unlit/modules/harness/application/logic/claude.py` itself: `ClaudeAdapter.name`, `.capabilities` and `.build_command` are its top-level `name`, `capabilities` and `build_command`. The profile lets `application/logic/` hold functions, records and exceptions, not a class with methods (`parts.logic.holds`); a module satisfies `HarnessAdapter` by shape as a class does. A layout change: the answers are `am`'s |
-| `harness/claude.py`: `ClaudeAdapter.limit_hit(stdout_path, now)` | not carried: `LimitService.read_limit` reads the log's end through the port `LogTail` and parses it with `parse_limit` directly, so nothing would call it (item 8 of [phase-03-review.md](../phase-03-review.md#to-change)) |
+| `harness/claude.py`: `ClaudeAdapter.limit_hit(stdout_path, now)` | not carried: `LimitService.read_limit` reads the log's end through the port `LogTail` and parses it with `parse_limit` directly, so nothing would call it (item 8 of `phase-03-review.md` (removed from the tree; `git show e8bf4cad:docs/project/phase-03-review.md`)) |
 | `models.py`: `Dispatch`, as `build_command` reads it | `HarnessDispatch` in `unlit/modules/harness/domain/adapter.py`, which `runs`' `Dispatch` satisfies |
 | `tests/harness/test_claude.py`: `_dispatch` | `StubDispatch` in `tests/modules/harness/stub_dispatch.py`, without `role` and `timeout` |
 | `tests/harness/test_claude.py`: `_imported_names`, `_launch_imports` | none: the tests that used them are left |

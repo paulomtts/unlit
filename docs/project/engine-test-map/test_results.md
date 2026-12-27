@@ -20,7 +20,7 @@ Source: `am` at `74cc2a0`, `tests/test_results.py`, which tests `src/agent_manag
    not pinned by a test. None, by design.
 3. `RESULT_MODELS` and `resolve_result_model` are not carried. A declared phase names its result model as a class
    (`AgentPhase.result`), so no code resolves a name to a model, and both were deleted by item 7 of
-   [phase-03-review.md](../phase-03-review.md#to-change); the eight rows below that proved them are `left`. None, by
+   `phase-03-review.md` (removed from the tree; `git show e8bf4cad:docs/project/phase-03-review.md`); the eight rows below that proved them are `left`. None, by
    design.
 
 ## Where each class went

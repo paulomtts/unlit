@@ -14,7 +14,7 @@ Source: `am` at `74cc2a0`, `tests/runtime/test_state.py`, which tests `src/agent
 2. **`RunDeps` is in `domain/`; `current_run` is in `adapters/`.** `take_adoption` is a state transition of the value,
    which is `domain/`'s litmus. `current_run`, the process-wide context variable, is no domain rule and only adapters
    read it, so it is `unlit/modules/workflow/adapters/current_run.py`, moved there by item 6 of
-   [phase-03-review.md](../phase-03-review.md#to-change). None, by design.
+   `phase-03-review.md` (removed from the tree; `git show e8bf4cad:docs/project/phase-03-review.md`). None, by design.
 
 ## Where each class went
 

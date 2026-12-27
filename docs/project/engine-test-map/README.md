@@ -1757,7 +1757,7 @@ branch of card `8e08ce72`, which differs from `5679764` only in documents, with 
    271 of the steps recording's 371 cases and leave 100, each with its reason in its map (milestone 4's table above).
 5. **`xarch review` over the four modules has been run and every doubt investigated: met on 2026-12-07.** 313 files
    judged, 46 doubts, each read: 37 fine as they are and 9 with something to change, listed in
-   [phase-03-review.md](../phase-03-review.md).
+   `phase-03-review.md` (removed from the tree; `git show e8bf4cad:docs/project/phase-03-review.md`).
 
 **Open after milestone 5**
 

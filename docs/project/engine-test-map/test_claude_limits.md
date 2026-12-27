@@ -5,7 +5,7 @@ Source: `am` at `74cc2a0`, `tests/harness/test_claude_limits.py`. Card `54029bf4
 ## Findings
 
 1. `ClaudeAdapter.limit_hit` is not carried: `LimitService.read_limit` parses the log's end with `parse_limit` itself
-   (item 8 of [phase-03-review.md](../phase-03-review.md#to-change)). A hit and a clean log are the
+   (item 8 of `phase-03-review.md` (removed from the tree; `git show e8bf4cad:docs/project/phase-03-review.md`)). A hit and a clean log are the
    `session-limit-in-log` and `clean-log` rows of `I::test_read_limit`, and a missing log its `unreadable-log` row; an
    empty text is a row of `L::test_text_that_is_not_the_limit_line_is_none`. Closed by card `07d3f60d`.
 

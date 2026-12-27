@@ -12,7 +12,7 @@ a type `unlit` never had.
 | `am` name | `unlit` place |
 |---|---|
 | `harness/base.py`: `HarnessAdapter` | `unlit/modules/harness/domain/adapter.py` |
-| `harness/base.py`: `LimitReporting` | not carried: no caller names it, and `LimitService.read_limit` reads a limit with `claude`'s parser directly (item 8 of [phase-03-review.md](../phase-03-review.md#to-change)) |
+| `harness/base.py`: `LimitReporting` | not carried: no caller names it, and `LimitService.read_limit` reads a limit with `claude`'s parser directly (item 8 of `phase-03-review.md` (removed from the tree; `git show e8bf4cad:docs/project/phase-03-review.md`)) |
 | `harness/base.py`: `Outcome` | `unlit/modules/harness/domain/outcome.py` |
 | `models.py`: `Dispatch`, as `build_command` reads it | `HarnessDispatch` in `unlit/modules/harness/domain/adapter.py`: a read-only `Protocol` of the five fields an adapter reads (`harness`, `model`, `cwd`, `prompt_path`, `result_path`), which `runs`' `Dispatch` satisfies as it is |
 | `tests/harness/test_base.py`: `StubAdapter` | `StubAdapter` in `tests/modules/harness/domain/test_adapter.py` |
