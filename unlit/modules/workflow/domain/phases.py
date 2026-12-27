@@ -200,6 +200,11 @@ class Workflow:
                 fresh.add(p.name)
         return frozenset(fresh)
 
+    def loop_after(self, phase: str, loop: int) -> int:
+        """The loop count of the turn after `phase` passes at `loop`: `0` when `phase` is in `fresh_loop_after()`, else
+        `loop`. Raises what `fresh_loop_after()` raises."""
+        return 0 if phase in self.fresh_loop_after() else loop
+
     def validate(
         self,
         *,

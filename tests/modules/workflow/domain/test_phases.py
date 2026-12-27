@@ -403,6 +403,16 @@ def test_a_later_looping_step_keeps_an_earlier_phase_out_of_the_fresh_set(phases
         assert workflow.fresh_loop_after() == fresh
 
 
+@pytest.mark.parametrize("phase, loop, after", [
+    pytest.param("recheck", 2, 0, id="a phase in the fresh set starts what follows at loop 0"),
+    pytest.param("fix", 2, 2, id="a phase out of the fresh set keeps the loop"),
+    pytest.param("a", 1, 1, id="a phase without an on_fail keeps the loop"),
+])
+def test_loop_after(phase, loop, after):
+    workflow = wf(agent("a"), agent("fix", on_fail=Goto("a")), Step("recheck", step_fn, on_fail=Goto("a")))
+    assert (workflow.fresh_loop_after(), workflow.loop_after(phase, loop)) == ({"recheck"}, after)
+
+
 def test_a_phase_with_none_of_the_six_keeps_its_digest():
     workflow = wf(
         agent("a"),

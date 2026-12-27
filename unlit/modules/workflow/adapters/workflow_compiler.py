@@ -153,7 +153,6 @@ class WorkflowCompiler:
     def _build(workflow: Workflow, suffix: str) -> Compiled:
         """`workflow`'s two tools, registered under names ending in `suffix`."""
         own: dict[str, Compiled] = {}
-        fresh_loop_after = workflow.fresh_loop_after()
 
         async def agent_phase(phase: str, loop: int, pool: ContextPool, memory: ContextQueue):
             """Run the agent phase `phase` through the run's agent runner, or adopt its recorded result; pool the result
@@ -195,7 +194,7 @@ class WorkflowCompiler:
                     yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(result))
                 else:
                     deps.warnings.append(f"advisory step '{phase}' failed: {warning}")
-                nxt = compiled.after(phase, 0 if phase in fresh_loop_after else loop, deps.turn_allowance)
+                nxt = compiled.after(phase, workflow.loop_after(phase, loop), deps.turn_allowance)
                 if nxt is not None:
                     yield nxt
                 return
@@ -217,7 +216,7 @@ class WorkflowCompiler:
             except Exception as error:
                 raise Escalated(phase, f"{type(error).__name__}: {error}") from error
             yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(result))
-            nxt = compiled.after(phase, 0 if phase in fresh_loop_after else loop, deps.turn_allowance)
+            nxt = compiled.after(phase, workflow.loop_after(phase, loop), deps.turn_allowance)
             if nxt is not None:
                 yield nxt
 
@@ -254,7 +253,7 @@ class WorkflowCompiler:
                 deps.warnings.append(f"best-effort phase {phase!r} failed: {outcome.detail}")
             else:
                 yield ContextItem(id=phase, description=f"{phase} result", content=ContextCodec.encode(outcome.result))
-                next_loop = 0 if phase in fresh_loop_after else loop
+                next_loop = workflow.loop_after(phase, loop)
                 if outcome.skip_to is not None:
                     deps.skipped.extend(compiled.workflow.skipped_between(phase, outcome.skip_to))
                     yield compiled.turn_for(outcome.skip_to, next_loop, deps.turn_allowance)
