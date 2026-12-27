@@ -1,11 +1,14 @@
 import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import cast
 
 from unlit.modules.profile.domain.settings import PHASES as PHASES
 from unlit.modules.profile.domain.settings import SETTINGS
 
 PHASE_KEY = next(setting.name for setting in SETTINGS if setting.per)
+
+_CHECK_MAX_FIXES = cast(int, next(setting.default for setting in SETTINGS if setting.name == "check.max_fixes"))
 
 _COPIED = ("steps", "remove")
 
@@ -71,7 +74,7 @@ class Profile:
     specs_dir: str
     plans_dir: str
     check_commands: tuple[str, ...] = ()
-    check_max_fixes: int = 2
+    check_max_fixes: int = _CHECK_MAX_FIXES
     check_protected: tuple[str, ...] = ()
     agents_max: int | None = None
     gates_max: int | None = None
