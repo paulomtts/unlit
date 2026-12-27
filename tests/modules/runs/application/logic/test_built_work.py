@@ -1,0 +1,194 @@
+from copy import deepcopy
+
+import pytest
+
+from tests.modules.runs.builders import a_plan_id, a_plan_story, a_plan_subtask, a_run, a_story_run, a_subtask_run
+from unlit.kernel.logic.short_id import short_id
+from unlit.modules.runs.application.logic.built_work import built_work_problems
+from unlit.modules.runs.domain.census import Census, StoryPlan
+from unlit.modules.runs.domain.integration import CHECK_CARD_ID, INTEGRATE_STORY_ID
+from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
+
+
+def on(n: int) -> str:
+    return f"m1/task-{short_id(a_plan_id(n))}"
+
+
+def a_row(n: int, base: str = "main", status: str = "done") -> SubtaskRun:
+    return a_subtask_run(a_plan_id(n), status).model_copy(update={"base_branch": base})
+
+
+def rows(story: int, *subtasks: SubtaskRun) -> StoryRun:
+    return a_story_run(a_plan_id(story), list(subtasks))
+
+
+def story(n: int, *subtasks: tuple[int, str]) -> StoryPlan:
+    return a_plan_story(n, [a_plan_subtask(m, status) for m, status in subtasks], "in_progress")
+
+
+def a_census(*stories: StoryPlan) -> Census:
+    return Census(milestone_title="milestone 1", stories=list(stories))
+
+
+def moved_away(card: int, story: int) -> str:
+    return (f"card {a_plan_id(card)}, which this run built under story {a_plan_id(story)}, is now under another milestone; "
+            "move it back")
+
+
+def moved_story(card: int, story: int, other: int) -> str:
+    return f"card {a_plan_id(card)}, which this run built under story {a_plan_id(story)}, is now under story {a_plan_id(other)}"
+
+
+def open_before(open_card: int, card: int) -> str:
+    return (f"card {a_plan_id(open_card)} is open and stands before card {a_plan_id(card)}, which this run already built; "
+            "set it done again, or move it after the built cards")
+
+
+def moved_base(card: int, base: str, before: int) -> str:
+    return f"card {a_plan_id(card)} was built on {base} and the board now puts it after card {a_plan_id(before)}"
+
+
+@pytest.mark.parametrize("census, stories, elsewhere, expected", [
+    pytest.param(
+        a_census(story(1, (11, "todo"), (12, "todo")), story(2, (21, "todo"))),
+        [rows(1, a_row(11, "main", "started"), a_row(12, on(11), "pending")), rows(2)],
+        (),
+        [],
+        id="nothing_built",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (12, "done"), (13, "todo"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [],
+        id="built_cards_in_place",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "todo"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [open_before(14, 12)],
+        id="an_open_card_put_before_a_built_one",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "todo"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [open_before(11, 12)],
+        id="a_built_card_set_back_to_todo_before_a_built_one",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (12, "todo"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [],
+        id="a_built_card_set_back_to_todo_with_none_after_it",
+    ),
+    pytest.param(
+        a_census(story(1, (12, "done"), (11, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [moved_base(11, "main", 12)],
+        id="two_built_cards_swapped",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done")), story(2, (21, "todo"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [moved_story(12, 1, 2)],
+        id="a_built_card_moved_to_another_story",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (a_plan_id(12),),
+        [moved_away(12, 1)],
+        id="a_built_card_moved_to_another_milestone",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [],
+        id="a_built_card_that_left_the_board_is_not_judged",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (21, "todo"))),
+        [rows(2, a_row(21))],
+        (),
+        [],
+        id="a_story_that_left_the_plan_is_not_judged",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (12, "done"))),
+        [rows(1, a_row(11, on(29)))],
+        (),
+        [],
+        id="the_first_card_may_change_its_base",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (12, "done"), (13, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)))],
+        (),
+        [],
+        id="a_kept_canceled_card_keeps_the_next_ones_place",
+    ),
+    pytest.param(
+        a_census(story(1, (10, "done"), (11, "done"))),
+        [rows(1, a_row(11, f"m0/task-old-title-{short_id(a_plan_id(10))}"))],
+        (),
+        [],
+        id="the_card_before_was_renamed_since",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (13, "done"), (14, "todo"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(11)))],
+        (),
+        [],
+        id="a_row_built_around_a_canceled_card",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (13, "todo"), (14, "todo"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [open_before(13, 12), open_before(14, 12)],
+        id="two_open_cards_before_a_built_one",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "todo"), (12, "done"), (13, "done"))),
+        [rows(1, a_row(11), a_row(13, on(11)), a_row(12, on(11)))],
+        (),
+        [open_before(14, 12)],
+        id="one_open_card_before_two_built_ones",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "todo"), (12, "done")), story(2, (22, "done"), (21, "done"))),
+        [rows(2, a_row(21), a_row(22, on(21))), rows(1, a_row(11), a_row(12, on(11)))],
+        (),
+        [moved_base(21, "main", 22), open_before(14, 12)],
+        id="problems_follow_the_row_order",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"))),
+        [rows(1, a_row(11)),
+         a_story_run(INTEGRATE_STORY_ID, [a_subtask_run(a_plan_id(1), "done"), a_subtask_run(CHECK_CARD_ID, "done")])],
+        (),
+        [],
+        id="the_integrate_story_is_not_judged",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "Done"), (12, "Merged"), (13, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)))],
+        (a_plan_id(12),),
+        [moved_away(12, 1)],
+        id="elsewhere_wins_over_the_plan",
+    ),
+])
+def test_built_work_problems_names_built_cards_the_plan_would_lose(census, stories, elsewhere, expected):
+    run = a_run(stories)
+    before = deepcopy((census, run, elsewhere))
+
+    result = built_work_problems(census, run, elsewhere)
+
+    assert result == expected
+    assert (census, run, elsewhere) == before
