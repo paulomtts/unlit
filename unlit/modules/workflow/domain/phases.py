@@ -35,6 +35,13 @@ class Retry:
     on: tuple[str, ...]
 
 
+def _loop_back(on_fail: Goto | None, loop: int) -> Goto | None:
+    """`on_fail` while `loop` is below its `max_loops`, else `None`; `None` when there is no `on_fail`."""
+    if on_fail is not None and loop < on_fail.max_loops:
+        return on_fail
+    return None
+
+
 @dataclass(frozen=True)
 class Step:
     """A deterministic phase of a workflow.
@@ -57,9 +64,7 @@ class Step:
 
     def loop_back(self, loop: int) -> Goto | None:
         """Where a gate failure at `loop` goes: `on_fail` while `loop` is below its `max_loops`, else `None`."""
-        if self.on_fail is not None and loop < self.on_fail.max_loops:
-            return self.on_fail
-        return None
+        return _loop_back(self.on_fail, loop)
 
 
 @dataclass(frozen=True)
@@ -98,9 +103,7 @@ class AgentPhase:
 
     def loop_back(self, loop: int) -> Goto | None:
         """Where a failure at `loop` goes: `on_fail` while `loop` is below its `max_loops`, else `None`."""
-        if self.on_fail is not None and loop < self.on_fail.max_loops:
-            return self.on_fail
-        return None
+        return _loop_back(self.on_fail, loop)
 
 
 def _qual(fn: object) -> str:
