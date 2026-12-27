@@ -66,9 +66,9 @@ class ResumeService:
         `harness_override` is given, a phase of its map the run cannot dispatch, against the phases
         `WorkflowSteps.agent_phases` answers (`RunFlagError`; a `task` run and a story run dispatch only the task
         phases; `InvalidWorkflowError` from `agent_phases` propagates). Then the launcher is decided:
-        `isolation="none"` is `direct` with no warning and probes nothing; a recorded `bwrap` or `unshare` is probed again, and one this host cannot start is
-        `IsolationUnavailableError`, nothing written; any other recorded launcher is kept with its recorded warning.
-        The range of `max_concurrent` and `max_limit_wait_hours` is not checked here.
+        `isolation="none"` is `direct` with no warning and probes nothing; a recorded `bwrap` or `unshare` is probed
+        again, and one this host cannot start is `IsolationUnavailableError`, nothing written; any other recorded
+        launcher is kept with its recorded warning. The range of `max_concurrent` and `max_limit_wait_hours` is not checked here.
 
         The run then goes on with its record (`resumed_run`): a non-empty `commands` replaces the recorded suite,
         `allow_no_verification` can only add the opt-out, the launcher and warning are the decided ones,
