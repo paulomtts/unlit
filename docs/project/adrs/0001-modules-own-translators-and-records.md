@@ -31,7 +31,7 @@ For runs, `runs` and `runstore` each have their run records, with the same field
 
 - A new field is added to both record sets; the schema test fails until it is.
 - `runs` reaches the board through `workflow`'s use cases.
-- `StopSignal` stays in `kernel/`, where the tests of three modules may import it.
+- `StopSignal` stays in `kernel/`, the one part the tests of `runs`, `runstore`, `workflow` and `harness` may all import.
 - The agent phases (`AgentPhases`) reach `runs` through `WorkflowSteps`.
 - The adapters' unit tests use a private stub of the provider's controller.
 
