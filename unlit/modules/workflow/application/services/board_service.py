@@ -2,11 +2,11 @@ from pathlib import Path
 
 from unlit.modules.workflow.application.logic.repository_git import required_repo
 from unlit.modules.workflow.application.ports.board import BoardPort
-from unlit.modules.workflow.domain.board import Card, CardNode
+from unlit.modules.workflow.domain.board import BoardComment, Card, CardNode
 
 
 class BoardService:
-    """Reads the board of a repository given by its absolute path."""
+    """Reads the board of a repository given by its absolute path and adds comments to its cards."""
 
     def __init__(self, board: BoardPort) -> None:
         self._board = board
@@ -37,3 +37,22 @@ class BoardService:
         `ValueError("read_board_roots needs an absolute path for repo, got <repo!r>")` is raised and the board is not
         asked. A `BoardError` from the board propagates."""
         return self._board.roots(repo_dir=Path(required_repo(repo, "read_board_roots")))
+
+    def comment_add(self, repo: object, card_id: str, body: str, author: str) -> str:
+        """Adds one comment with `body` exactly as given, by `author`, to the card `card_id` of the board of the
+        repository at `repo`, with no lock, and answers the id the board gave it. Not safe to repeat: a second call adds
+        a second comment with a new id.
+
+        `repo` must be a string or a `Path` whose stripped text is a non-empty absolute path; otherwise
+        `ValueError("add_card_comment needs an absolute path for repo, got <repo!r>")` is raised and the board is not
+        asked. A `BoardError` from the board propagates, and the comment is then not written."""
+        return self._board.comment_add(card_id, body, author=author, repo_dir=Path(required_repo(repo, "add_card_comment")))
+
+    def comment_list(self, repo: object, card_id: str) -> list[BoardComment]:
+        """Every comment of the card `card_id` of the board of the repository at `repo`, oldest first, read fresh with no
+        lock; empty for a card with no comment.
+
+        `repo` must be a string or a `Path` whose stripped text is a non-empty absolute path; otherwise
+        `ValueError("list_card_comments needs an absolute path for repo, got <repo!r>")` is raised and the board is not
+        asked. A `BoardError` from the board propagates."""
+        return self._board.comment_list(card_id, repo_dir=Path(required_repo(repo, "list_card_comments")))

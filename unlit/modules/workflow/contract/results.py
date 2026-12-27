@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from unlit.modules.workflow.domain.published import Card, CardNode, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
+from unlit.modules.workflow.domain.published import BoardComment, Card, CardNode, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
 
 
 @dataclass(frozen=True)
@@ -230,6 +230,21 @@ class BoardRootsRead:
 
 
 @dataclass(frozen=True)
+class CardCommentAdded:
+    """The board added the comment; `comment_id` is the id it gave it."""
+
+    comment_id: str
+
+
+@dataclass(frozen=True)
+class CardCommentsListed:
+    """Every comment of the card as the board lists it, oldest first, each with its id, its body exactly as written and
+    its author; `()` for a card with no comment."""
+
+    comments: tuple[BoardComment, ...]
+
+
+@dataclass(frozen=True)
 class BoardRefused:
     """The board refused the call and nothing was written; `message` is the board's, `error_type` names the board's kind
     of failure, `None` when the board gave none."""
@@ -276,6 +291,14 @@ ReadCardTreeResult = CardTreeRead | BoardRefused | StepRefused
 
 ReadBoardRootsResult = BoardRootsRead | BoardRefused | StepRefused
 """What reading the top-level cards of a board answers."""
+
+
+AddCardCommentResult = CardCommentAdded | BoardRefused | StepRefused
+"""What adding a comment to a card answers."""
+
+
+ListCardCommentsResult = CardCommentsListed | BoardRefused | StepRefused
+"""What listing a card's comments answers."""
 
 
 @dataclass(frozen=True)

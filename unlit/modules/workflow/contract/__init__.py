@@ -1,4 +1,5 @@
 from unlit.modules.workflow.contract.commands import (
+    AddCardComment,
     AgentSettings,
     CheckFlows,
     CheckRef,
@@ -7,6 +8,7 @@ from unlit.modules.workflow.contract.commands import (
     EnsureWorktree,
     ExplainFlow,
     ExplainTask,
+    ListCardComments,
     MeasureMerge,
     MergeTip,
     ReadBoardRoots,
@@ -19,9 +21,12 @@ from unlit.modules.workflow.contract.commands import (
     WalkSubtask,
 )
 from unlit.modules.workflow.contract.results import (
+    AddCardCommentResult,
     BoardFailed,
     BoardRefused,
     BoardRootsRead,
+    CardCommentAdded,
+    CardCommentsListed,
     CardRead,
     CardStatusSet,
     CardTreeRead,
@@ -38,6 +43,7 @@ from unlit.modules.workflow.contract.results import (
     FlowsRefused,
     GitFailed,
     GitRan,
+    ListCardCommentsResult,
     MeasureMergeResult,
     MergeInProgress,
     MergeMeasured,
@@ -73,6 +79,7 @@ from unlit.modules.workflow.contract.results import (
 )
 from unlit.modules.workflow.domain.published import (
     Adoption,
+    BoardComment,
     Card,
     CardNode,
     CheckpointRecord,
@@ -157,7 +164,14 @@ __all__ = [
     "ReadBoardRoots",
     "BoardRootsRead",
     "ReadBoardRootsResult",
+    "AddCardComment",
+    "CardCommentAdded",
+    "AddCardCommentResult",
+    "ListCardComments",
+    "CardCommentsListed",
+    "ListCardCommentsResult",
     "Adoption",
+    "BoardComment",
     "Card",
     "CardNode",
     "CheckpointRecord",

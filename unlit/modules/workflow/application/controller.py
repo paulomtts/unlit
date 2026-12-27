@@ -14,9 +14,13 @@ from unlit.modules.workflow.application.services.suite_verdict_service import Su
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
+    AddCardComment,
+    AddCardCommentResult,
     BoardFailed,
     BoardRefused,
     BoardRootsRead,
+    CardCommentAdded,
+    CardCommentsListed,
     CardRead,
     CardStatusSet,
     CardTreeRead,
@@ -41,6 +45,8 @@ from unlit.modules.workflow.contract import (
     FlowsRefused,
     GitFailed,
     GitRan,
+    ListCardComments,
+    ListCardCommentsResult,
     MeasureMerge,
     MeasureMergeResult,
     MergeInProgress,
@@ -419,5 +425,39 @@ class WorkflowController:
             return StepRefused(str(error))
         try:
             return BoardRootsRead(tuple(self._board.roots(repo)))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def add_card_comment(self, cmd: AddCardComment) -> AddCardCommentResult:
+        """Adds one comment with `body` exactly as given, by `author`, to the card `card_id` of the board of the
+        repository at `repo`, with no lock. Not safe to repeat: a second call adds a second comment with a new id.
+
+        `CardCommentAdded` with the id the board gave the comment. `BoardRefused` with the board's message and its kind
+        of failure (`None` when it gave none) when the board refused and nothing was written: an unknown card, a blank
+        body and a folder with no registered project among them. `StepRefused` when `repo` is not an absolute path:
+        the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "add_card_comment"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardCommentAdded(self._board.comment_add(repo, cmd.card_id, cmd.body, cmd.author))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def list_card_comments(self, cmd: ListCardComments) -> ListCardCommentsResult:
+        """Every comment of the card `card_id` of the board of the repository at `repo`, read with no lock; nothing is
+        written.
+
+        `CardCommentsListed` with the card's comments only, oldest first, each with its id, its body exactly as written
+        and its author; `()` for a card with no comment. `BoardRefused` with the board's message and its kind of
+        failure (`None` when it gave none) when the board refused, an unknown card among them. `StepRefused` when
+        `repo` is not an absolute path: the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "list_card_comments"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardCommentsListed(tuple(self._board.comment_list(repo, cmd.card_id)))
         except BoardError as error:
             return BoardRefused(error.message, error.error_type)
