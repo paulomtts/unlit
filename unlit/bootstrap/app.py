@@ -7,7 +7,6 @@ from pathlib import Path
 from typer import Typer
 
 from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
-from unlit.bootstrap.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
@@ -110,6 +109,7 @@ from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RE
 from unlit.modules.resources.application.services.governor_service import GovernorService
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
+from unlit.modules.runs.adapters.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.harness_isolation_probe import HarnessIsolationProbe
 from unlit.modules.runs.adapters.harness_run_detacher import HarnessRunDetacher
@@ -782,7 +782,7 @@ def _runs(
         graph=GrafoGraphRunner(),
         settings=ProfileRunSettings(profile),
         walker=walker,
-        statuses=BoardRunstoreMilestoneStatuses(runs_board, runstore),
+        statuses=BoardRunstoreMilestoneStatuses(workflow, runstore),
     )
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
     phases = AgentPhases(
