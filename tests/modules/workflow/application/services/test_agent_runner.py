@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from tests.fakes.edges import DATA, wired_app
+from tests.fakes.edges import DATA, SANDBOX, wired_app
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_sleeper import FakeSleeper
 from tests.fakes.scripted_agent import Acts, Ends, Exits, Garbles, Outcome, Play, TimesOut
@@ -49,6 +49,7 @@ from unlit.modules.workflow.domain.dispatch import (
 from unlit.modules.workflow.domain.errors import (
     AgentPhaseFailed,
     EngineError,
+    GitError,
     JournalBusy,
     LaunchFailed,
     LimitWaitInterrupted,
@@ -302,8 +303,9 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
                 files: Mapping[Path, str] | None = None, settings: RunnerSettings = SETTINGS_AT, role: str = "explorer",
                 clock: FakeClock | None = None, sleeper: FakeSleeper | None = None, stop: StopSignal | None = None,
                 cancelled: Callable[[], bool] | None = None, source: Source | None = None,
-                notices: Notices | None = None, governed: str | None = None) -> WiredRig:
-    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper, governed=governed)
+                notices: Notices | None = None, governed: str | None = None,
+                git: Mapping[tuple[str, ...], str | GitError] | None = None) -> WiredRig:
+    w = wired(now=NOW, plays={"explore": plays}, sleeper=sleeper, governed=governed, git=git)
     ports = w.app.ports.workflow
     if source is not None:
         _recorded(w, source)
@@ -322,7 +324,8 @@ def a_wired_rig(stack: ExitStack, plays: Sequence[Play] = (Garbles(VALID),), *, 
                                settings=settings, sleeper=w.fakes.sleeper, stop=StopSignal() if stop is None else stop,
                                recorded=ports.recorded, cancelled=cancelled,
                                notices=ports.journal if notices is None else notices,
-                               slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper))
+                               slots=SlotWaitService(ports.slots, ports.journal, w.fakes.sleeper),
+                               files=ports.files, git=w.fakes.git)
     return WiredRig(agent, w, touched, ports.roles.load(role), clock)
 
 
@@ -1520,3 +1523,139 @@ def test_each_retried_attempt_records_its_own_cost(stack):
         PRODUCED, [(1, S), (1, SI), (2, S), (2, OK)],
         [("explore", 1, AGENT_COST),
          ("explore", 2, {"class": "agent", "wall_seconds": 600.0, "cpu_seconds": 30.0, "peak_rss_kb": 400_000})])
+
+
+NOTE = "notes/e2.md"
+NOTE_AT = WT / NOTE
+NOTE_TEXT = "findings\n"
+OUTSIDE = SANDBOX / "outside"
+LINKED_WT = SANDBOX / "linked-worktree"
+DECLARED = {**CONTEXT_AT, "card_details": {"description": f"Output: note {NOTE}"}}
+PRESENT = {"path": str(NOTE_AT), "size": len(NOTE_TEXT), "tracked": False}
+ABSENT = {"path": str(NOTE_AT), "size": None, "tracked": None}
+
+
+def asks_tracked(worktree: Path) -> tuple[str, ...]:
+    return ("-C", str(worktree), "ls-files", "--error-unmatch", "--", NOTE)
+
+
+def untracked(worktree: Path) -> GitError:
+    return GitError(f"error: pathspec '{NOTE}' did not match", argv=list(asks_tracked(worktree)), exit_code=1)
+
+
+UNTRACKED = {asks_tracked(WT): untracked(WT), asks_tracked(LINKED_WT): untracked(LINKED_WT)}
+
+
+def sees(note_file: object = "unbound") -> dict[str, str]:
+    return {"warn": f"note_file={note_file!r}"}
+
+
+def review_phase() -> AgentPhase:
+    return explore(sees, name="review", role="reviewer", result=None, retry=None)
+
+
+def saw(value: object, phase: str = "review") -> str:
+    return f"phase {phase!r} gate 'sees' warned: note_file={value!r}"
+
+
+def write(path: Path, text: str = NOTE_TEXT) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def a_note() -> None:
+    write(NOTE_AT)
+
+
+def an_empty_note() -> None:
+    write(NOTE_AT, "")
+
+
+def no_note() -> None:
+    WT.mkdir(parents=True)
+
+
+def a_folder_at_the_note() -> None:
+    NOTE_AT.mkdir(parents=True)
+
+
+def a_link_inside() -> None:
+    write(WT / "real.md")
+    NOTE_AT.parent.mkdir(parents=True)
+    NOTE_AT.symlink_to(WT / "real.md")
+
+
+def a_link_out() -> None:
+    write(OUTSIDE / "e2.md")
+    NOTE_AT.parent.mkdir(parents=True)
+    NOTE_AT.symlink_to(OUTSIDE / "e2.md")
+
+
+def a_linked_folder_out() -> None:
+    write(OUTSIDE / "e2.md")
+    WT.mkdir(parents=True)
+    (WT / "notes").symlink_to(OUTSIDE)
+
+
+def a_linked_worktree() -> None:
+    write(NOTE_AT)
+    LINKED_WT.symlink_to(WT)
+
+
+@pytest.mark.parametrize("arrange, phase, context, then", [
+    pytest.param(a_note, review_phase(), DECLARED, saw(PRESENT), id="present"),
+    pytest.param(an_empty_note, review_phase(), DECLARED, saw({"path": str(NOTE_AT), "size": 0, "tracked": None}),
+                 id="empty"),
+    pytest.param(no_note, review_phase(), DECLARED, saw(ABSENT), id="missing"),
+    pytest.param(a_folder_at_the_note, review_phase(), DECLARED, saw(ABSENT), id="a_folder"),
+    pytest.param(a_link_inside, review_phase(), DECLARED, saw(PRESENT), id="link_inside"),
+    pytest.param(a_link_out, review_phase(), DECLARED, saw(ABSENT), id="link_out_of_the_worktree"),
+    pytest.param(a_linked_folder_out, review_phase(), DECLARED, saw(ABSENT), id="under_a_linked_folder_out"),
+    pytest.param(a_linked_worktree, review_phase(), {**DECLARED, "worktree": LINKED_WT},
+                 saw({"path": str(LINKED_WT / NOTE), "size": len(NOTE_TEXT), "tracked": False}), id="a_linked_worktree"),
+    pytest.param(no_note, review_phase(), {**DECLARED, "note_file": {"path": "elsewhere", "size": 99}}, saw(ABSENT),
+                 id="the_read_wins_over_the_context"),
+    pytest.param(a_note, review_phase(), CONTEXT_AT, saw("unbound"), id="plain_card"),
+    pytest.param(a_note, explore(sees, result=None, retry=None), DECLARED, saw("unbound", "explore"),
+                 id="not_the_review_phase"),
+])
+def test_the_review_gates_get_the_note_read_in_the_worktree(stack, arrange, phase, context, then):
+    rig = a_wired_rig(stack, (EXITS_0,), git=UNTRACKED)
+    arrange()
+
+    rig.agent.run(phase, context, RENDERED)
+
+    assert rig.agent.warnings == [then]
+
+
+@pytest.mark.parametrize("answer, tracked", [
+    pytest.param("", True, id="tracked"),
+    pytest.param(GitError("fatal: not a git repository", argv=list(asks_tracked(WT)), exit_code=128), None,
+                 id="git_could_not_tell"),
+])
+def test_the_note_file_says_whether_git_tracks_the_note(stack, answer, tracked):
+    rig = a_wired_rig(stack, (EXITS_0,), git={asks_tracked(WT): answer})
+    a_note()
+
+    rig.agent.run(review_phase(), DECLARED, RENDERED)
+
+    assert (rig.agent.warnings, rig.w.fakes.git.calls) == ([saw({**PRESENT, "tracked": tracked})], [list(asks_tracked(WT))])
+
+
+def test_an_unreadable_note_reads_as_missing_and_nothing_raises(stack):
+    rig = a_wired_rig(stack, (EXITS_0,))
+    a_note()
+    NOTE_AT.chmod(0)
+
+    rig.agent.run(review_phase(), DECLARED, RENDERED)
+
+    assert rig.agent.warnings == [saw(ABSENT)]
+
+
+def test_adopting_a_recorded_review_reads_the_note_again(stack):
+    rig = a_wired_rig(stack, source=Source(phase="review"), git=UNTRACKED)
+    a_note()
+
+    adopted = rig.agent.adopt(review_phase(), DECLARED, source_run=SOURCE_RUN, floor=0)
+
+    assert (adopted, rig.agent.warnings) == (Adopted(None, 1, SOURCE_RUN), [saw(PRESENT), reused(1, "review")])

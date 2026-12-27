@@ -304,6 +304,20 @@ def test_commit_documents(given, then, calls):
                  f"{P} needs an existing absolute worktree directory, got '{WT}/{SPEC}'", id="a worktree that is a file"),
     pytest.param(dict(worktree="relative/worktree", spec_path=""), {},
                  f"{P} needs an existing absolute worktree directory, got 'relative/worktree'", id="the worktree is checked first"),
+    pytest.param(dict(plan_check={"discarded": "docs/x.md"}), {},
+                 f"{P} needs a list of worktree-relative paths for discarded, got 'docs/x.md'", id="discarded not a list"),
+    pytest.param(dict(plan_check={"discarded": [7]}), {}, f"{P} needs a path string for discarded, got 7",
+                 id="discarded item not a path"),
+    pytest.param(dict(plan_check={"discarded": ["  "]}), {}, f"{P} needs a non-empty discarded, got '  '",
+                 id="discarded item blank"),
+    pytest.param(dict(plan_check={"discarded": ["/etc/passwd"]}), {},
+                 f"{P} needs a worktree-relative discarded, but '/etc/passwd' is absolute; `git add --` would stage a file "
+                 "outside the run", id="discarded item absolute"),
+    pytest.param(dict(base_branch="", plan_check={"discarded": 5}), {}, f"{P} needs a non-empty base_branch, got ''",
+                 id="the base branch is checked before discarded"),
+    pytest.param(dict(plan_path="docs/superpowers/plans/absent.md", plan_check={"discarded": 5}), {},
+                 f"{P} cannot find the plan_path document at '{REAL_WT}/docs/superpowers/plans/absent.md'; the `plan` phase "
+                 "was supposed to write it", id="a missing document is checked before discarded"),
 ])
 def test_a_bad_argument_raises_value_error_before_any_git_runs(overrides, extra, message):
     s = step(written={**documents(), **extra})
@@ -593,3 +607,90 @@ def test_an_ignored_document_is_hashed_and_never_committed(method, path, body, d
 
     assert outcome == {"plan_hash": digest, "backfilled": [], "documents_committed": False}
     assert s.w.fakes.git.calls == [list(argv) for argv in [ignore(path), *PROBES]]
+
+
+OLD_SPEC = "docs/superpowers/specs/old-ba15da20.md"
+STALE_CHECK = {"found": False, "path": "", "validated": False, "discarded": [OLD_SPEC]}
+TRACKS_OLD = ("-C", WT, "ls-files", "--", OLD_SPEC)
+DIRTY_OLD = (*dirty(), f":(exclude){OLD_SPEC}")
+ADD_OLD, STAGED_OLD, COMMIT_OLD = (*add(), OLD_SPEC), (*staged(), OLD_SPEC), (*commit(), OLD_SPEC)
+GONE = GitError(f"fatal: could not open '{OLD_SPEC}' for reading: No such file or directory", argv=list(saved(OLD_SPEC)),
+                exit_code=128)
+KEPT = {**tracked(), **on_task(OLD, f"{OLD} {BASE}\n", f"{OLD} {BASE}\n", {OLD: old()}), DIRTY_OLD: " M work.txt\n",
+        TRACKS_OLD: f"{OLD_SPEC}\n", ADD_OLD: "", STAGED_OLD: f"{OLD_SPEC}\n{PLAN}\n{SPEC}\n", COMMIT_OLD: ""}
+KEPT_CALLS = [*CHECKS, *retire_probes(), cat(OLD), DIRTY_OLD, *backfill_probes(OLD), cat(OLD), TRACKS_OLD]
+RETIRED = {"plan_hash": DIGEST, "backfilled": [], "documents_committed": True, "preserved_ref": STALE}
+
+
+def no_forbidden_verb(calls: list[list[str]]) -> bool:
+    return all(not set(argv) & FORBIDDEN for argv in calls)
+
+
+@pytest.mark.parametrize("discarded", [
+    pytest.param([OLD_SPEC], id="a path"),
+    pytest.param([f"  {OLD_SPEC} "], id="a padded path"),
+    pytest.param((Path(OLD_SPEC),), id="a path object in a tuple"),
+    pytest.param([OLD_SPEC, OLD_SPEC], id="a path given twice"),
+    pytest.param([SPEC, OLD_SPEC, PLAN], id="beside the documents"),
+])
+def test_discarded_tracked_documents_are_deleted_in_the_documents_commit(discarded):
+    s = step(KEPT)
+
+    outcome = s.service.commit_documents(**ARGS, plan_check={**STALE_CHECK, "discarded": discarded})
+
+    assert (outcome, list(outcome)) == (RESULT, list(RESULT))
+    assert s.w.fakes.git.calls == [list(argv) for argv in [*KEPT_CALLS, ADD_OLD, STAGED_OLD, COMMIT_OLD]]
+    assert no_forbidden_verb(s.w.fakes.git.calls)
+
+
+def test_a_discarded_path_the_reset_removed_is_skipped():
+    s = step({**RETIRING, DIRTY_OLD: "", saved(OLD_SPEC): GONE, TRACKS_OLD: ""})
+
+    outcome = s.service.commit_documents(**ARGS, plan_check=STALE_CHECK)
+
+    assert outcome == RETIRED
+    assert s.w.fakes.git.calls == [list(argv) for argv in [
+        *CHECKS, *retire_probes(), cat(OLD), DIRTY_OLD, under_head(), head_tip(), preserve(STALE, OLD), resolves("origin/main"),
+        saved(SPEC), saved(PLAN), saved(OLD_SPEC), reset("main"), *restored(SPEC), *restored(PLAN), *backfill_probes(BASE),
+        TRACKS_OLD, add(), staged(), commit(),
+    ]]
+    assert no_forbidden_verb(s.w.fakes.git.calls)
+
+
+@pytest.mark.parametrize("extra", [
+    pytest.param({}, id="omitted"),
+    pytest.param({"plan_check": None}, id="none"),
+    pytest.param({"plan_check": "skipped"}, id="not a mapping"),
+    pytest.param({"plan_check": {"found": True, "path": PLAN, "validated": True}}, id="no discarded key"),
+    pytest.param({"plan_check": {**STALE_CHECK, "discarded": None}}, id="discarded none"),
+    pytest.param({"plan_check": {**STALE_CHECK, "discarded": []}}, id="empty list"),
+    pytest.param({"plan_check": {**STALE_CHECK, "discarded": [SPEC, PLAN]}}, id="only document paths"),
+    pytest.param({"plan_check": {**STALE_CHECK, "discarded": (f" {SPEC} ", Path(PLAN))}}, id="padded document paths"),
+])
+def test_without_discarded_paths_the_commit_is_as_before(extra):
+    s = step(RETIRING)
+
+    outcome = s.service.commit_documents(**ARGS, **extra)
+
+    assert outcome == RETIRED
+    assert s.w.fakes.git.calls == [list(argv) for argv in RETIRED_CALLS]
+
+
+def test_ignored_documents_leave_the_discarded_paths_alone():
+    s = step(IGNORED)
+
+    outcome = s.service.commit_documents(**ARGS, plan_check=STALE_CHECK)
+
+    assert outcome == {"plan_hash": DIGEST, "backfilled": [], "documents_committed": False}
+    assert s.w.fakes.git.calls == [list(argv) for argv in [*CHECKS, *PROBES]]
+
+
+def test_an_index_check_that_fails_propagates_before_any_add():
+    failure = GitError("fatal: not a git repository", argv=list(TRACKS_OLD), exit_code=128)
+    s = step({**KEPT, TRACKS_OLD: failure})
+
+    with pytest.raises(GitError) as raised:
+        s.service.commit_documents(**ARGS, plan_check=STALE_CHECK)
+
+    assert raised.value is failure
+    assert s.w.fakes.git.calls == [list(argv) for argv in KEPT_CALLS]

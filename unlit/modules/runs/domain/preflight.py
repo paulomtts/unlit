@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -84,7 +84,8 @@ class BoardPreflight:
     `levels` are the open milestones' dependency levels and `milestones` is `levels` flattened in level order. `prefixes`
     holds each open milestone's branch prefix, then each of its direct blocker roots'; `bases` the branch each open
     milestone stacks on. `levels_payload` is the run's `levels` value, one `{"level": i, "milestones": [ids]}` per level.
-    A board run has no run id. Equal by value.
+    `adopted` maps each open milestone whose own milestone run was live when the claims were checked, in level order, to
+    the id of that run: the engine waits for that run instead of starting one; empty by default. A board run has no run id. Equal by value.
     """
 
     root: Path
@@ -95,3 +96,18 @@ class BoardPreflight:
     prefixes: dict[str, str]
     bases: dict[str, str]
     levels_payload: list[dict[str, Any]]
+    adopted: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class BoardReread:
+    """What a re-read of a running board decided.
+
+    `plan` is the new board plan, as `BoardPreflight` holds one; a milestone the board run has started keeps in it the
+    prefix and base it started with. `set_aside` maps each open milestone the board run has not started and that is
+    not in `plan.milestones` to `"<error type name>: <message>"`, the refusal that left it out of this round. Equal by
+    value.
+    """
+
+    plan: BoardPreflight
+    set_aside: dict[str, str]

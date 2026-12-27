@@ -34,7 +34,7 @@ from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.docs_commit import SUBJECT_TEMPLATE, TRAILER_PREFIX, plan_hash
 from unlit.modules.workflow.application.logic.document_paths import document_paths
-from unlit.modules.workflow.application.logic.plan_check import VALIDATED_MARKER
+from unlit.modules.workflow.application.logic.plan_check import card_text_digest, marker_suffix
 from unlit.modules.workflow.contract import (
     Adoption,
     AgentSettings,
@@ -110,7 +110,8 @@ SPEC_PATH = _DOCUMENTS["spec_path"]
 PLAN_PATH = _DOCUMENTS["plan_path"]
 """The plan's path relative to `WT`, as the real `task` workflow names it for `CARD`."""
 
-PLAN_HASH = plan_hash(f"The scripted plan at {PLAN_PATH}.\n{VALIDATED_MARKER}\n".encode("utf-8"))
+SCRIPTED_PLAN = f"The scripted plan at {PLAN_PATH}.\n"
+PLAN_HASH = plan_hash((SCRIPTED_PLAN + marker_suffix(SCRIPTED_PLAN, card_text_digest(CARD))).encode("utf-8"))
 """The hash of the plan's bytes once the scripted planner wrote it and `mark_validated` signed it off."""
 
 _REPO = str(REPO)
@@ -156,7 +157,7 @@ def crash() -> None:
 def task_git() -> dict[tuple[str, ...], Answer | Sequence[Answer]]:
     """What git answers a `task` walk over `REPO`: the branches `BASE` and `BRANCH`, only `REPO` registered, on `BASE`,
     no `origin/main` and no local base ref, `WT` added on `BRANCH` with one commit on it; the spec and the plan neither
-    ignored, committed on `main` with the trailer `Plan-Hash: PLAN_HASH`; a check's fingerprint finds `unlit.toml` listed
+    ignored, both tracked, committed on `main` with the trailer `Plan-Hash: PLAN_HASH`; a check's fingerprint finds `unlit.toml` listed
     but not committed, the index hides nothing, the fix status is clean, and a merge in `WT` is finished."""
     return {
         **finished(_WT),
@@ -173,6 +174,7 @@ def task_git() -> dict[tuple[str, ...], Answer | Sequence[Answer]]:
         counted(_WT): "1\n",
         docs_commit_answers.ignore(SPEC_PATH, _WT): docs_commit_answers.not_ignored(SPEC_PATH, _WT),
         docs_commit_answers.ignore(PLAN_PATH, _WT): docs_commit_answers.not_ignored(PLAN_PATH, _WT),
+        docs_commit_answers.listed(_WT): f"{SPEC_PATH}\n{PLAN_PATH}\n",
         **docs_commit_answers.on_main("1" * 40, _WT),
         ("-C", _WT, "add", "--", SPEC_PATH, PLAN_PATH): "",
         ("-C", _WT, "diff", "--cached", "--name-only", "--", SPEC_PATH, PLAN_PATH): f"{SPEC_PATH}\n{PLAN_PATH}\n",

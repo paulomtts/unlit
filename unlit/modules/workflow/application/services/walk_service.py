@@ -1,5 +1,6 @@
 from collections.abc import Callable, Mapping
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from unlit.kernel.stop import StopSignal
@@ -7,6 +8,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.workflow.application.logic.dispatch import timeout_for
 from unlit.modules.workflow.application.logic.document_paths import document_paths
 from unlit.modules.workflow.application.logic.limit_wait import turn_allowance
+from unlit.modules.workflow.application.logic.note_card import note_path
 from unlit.modules.workflow.application.logic.prompt import render_prompt
 from unlit.modules.workflow.application.logic.protected_paths import prompt_paths, protected_entries
 from unlit.modules.workflow.application.logic.resume import (
@@ -101,8 +103,10 @@ class WalkService:
         read once per repository and process; one that cannot be read caps nothing and adds one warning, after any
         resume warning. The saved agent's name is freed before the walk. The summary's warnings are the engine's, then
         every warning the walk's agent runner collected, then, for a `task` walk with `cmd.task_edits` whose workflow
-        has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. The engine's `EngineError` and
-        `JournalBusy` propagate.
+        has no `verify` phase, one `NO_VERIFICATION` warning naming the subtask's branch. When `cmd.card` declares a note
+        (`note_path`) and the subtask has a worktree, the summary's `results` holds `"note": {"path": str(<worktree> /
+        <declared path>)}`, whatever its status, unless it already holds a `"note"` entry; no file is read for it. The
+        engine's `EngineError` and `JournalBusy` propagate.
         """
         workflow, flow_plan = self._workflow(cmd)
         binding = self._binding(cmd, workflow, flow_plan)
@@ -134,6 +138,9 @@ class WalkService:
         summary = self._engine.walk(plan)
         summary.warnings = [*summary.warnings, *plan.deps.agent_runner.warnings, *self._unverified(cmd, workflow)]
         summary.resumed_at = resumed_at
+        note = self._note(cmd)
+        if note is not None:
+            summary.results.setdefault("note", note)
         return summary
 
     def _workflow(self, cmd: WalkSubtask) -> tuple[Workflow, FlowPlan | None]:
@@ -174,6 +181,14 @@ class WalkService:
         if cmd.workflow != "task" or cmd.task_edits is None or "verify" in workflow.phase_names:
             return []
         return [NO_VERIFICATION.format(branch=cmd.subtask.branch)]
+
+    @staticmethod
+    def _note(cmd: WalkSubtask) -> dict[str, str] | None:
+        declared = note_path(cmd.card)
+        worktree = cmd.subtask.worktree_path
+        if declared is None or worktree is None:
+            return None
+        return {"path": str(Path(worktree) / declared)}
 
     @staticmethod
     def _launcher_timeout(workflow: Workflow, agents: AgentSettings, name: str) -> float:

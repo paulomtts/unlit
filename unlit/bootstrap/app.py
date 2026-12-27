@@ -1,3 +1,4 @@
+import asyncio
 import importlib.metadata
 from dataclasses import dataclass
 from functools import partial
@@ -6,6 +7,7 @@ from pathlib import Path
 from typer import Typer
 
 from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
+from unlit.bootstrap.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.harness_isolation_probe import HarnessIsolationProbe
 from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
@@ -120,6 +122,7 @@ from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
 from unlit.modules.runs.application.services.card_branch_service import CardBranchService
@@ -133,6 +136,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
@@ -700,7 +704,7 @@ def _workflow(
     rollup = RollupService(ports.board)
     declared = DeclaredWorkflowsService(
         worktree,
-        PlanCheckService(ports.files),
+        PlanCheckService(ports.files, git),
         DocsCommitService(git, ports.files, DocsBackfillService(git, ports.scratch, clock)),
         rollup,
         verify,
@@ -713,7 +717,7 @@ def _workflow(
         return AgentRunnerService(
             roles=ports.roles, launcher=ports.launcher, journal=ports.journal, attempts=attempts, gates=gates, clock=clock,
             settings=settings, sleeper=sleeper, stop=stop, recorded=ports.recorded, notices=ports.journal,
-            slots=slot_wait, cancelled=ThreadBridge.cancelled,
+            slots=slot_wait, files=ports.files, git=git, cancelled=ThreadBridge.cancelled,
         )
 
     def checkpoints(run: RunPlace) -> CheckpointService:
@@ -765,16 +769,18 @@ def _runs(
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
 
+    runs_board = BoardModuleRunsBoard(board)
     ports = RunsPorts(
         records=RunstoreRunRecords(runstore),
         outbox=RunstoreOutboxRecords(runstore),
-        board=BoardModuleRunsBoard(board),
+        board=runs_board,
         steps=WorkflowControllerSteps(workflow),
         detacher=HarnessRunDetacher(harness),
         isolation=HarnessIsolationProbe(harness),
         graph=GrafoGraphRunner(),
         settings=ProfileRunSettings(profile),
         walker=walker,
+        statuses=BoardRunstoreMilestoneStatuses(runs_board, runstore),
     )
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
     phases = AgentPhases(
@@ -808,11 +814,15 @@ def _runs(
     )
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
     milestone_preflights = MilestonePreflightService(ports.records, ports.board, clock, milestone_resume, upkeep, census)
-    board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock)
+    board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock, ports.statuses)
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)
-    board_runs = BoardRunService(board_preflights, milestones.run_async, ports.graph)
+    board_milestones = BoardMilestoneService(milestones.run_async, ports.statuses, asyncio.sleep)
+    board_runs = BoardRunService(
+        board_preflights, board_milestones, ports.graph, asyncio.sleep,
+        LiveBoardService(board_preflights, board_milestones, ports.board, asyncio.sleep),
+    )
     task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
 
     return ports, RunsController(

@@ -7,7 +7,7 @@ You write the work as cards on a local board. `unlit` then drives Claude Code ag
 own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
 with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
 
-Status: 0.2.0, early. The board and the run engine work; commands and formats may still change between releases.
+Status: 0.3.0, early. The board and the run engine work; commands and formats may still change between releases.
 
 > **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
 > without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
@@ -689,6 +689,21 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   dependents wait. The run ends `escalated`, with no integrate branch, once no story runs and none can start.
   `unlit resume` picks up the stuck story and its dependents. `unlit pause` and `unlit cancel` still stop the whole
   run.
+- **A board run waits for a resumed blocker.** In `unlit run --board`, a milestone whose blocker escalated re-reads
+  the blocker every minute while other milestones of the board still run, and runs once you resume the blocker in
+  another shell and its card and its run end `done`. When nothing else runs, it is reported `blocked`.
+- **A board run adopts a milestone that is already running.** When a milestone's own run is live (you resumed it by
+  hand), `unlit run --board` does not refuse the board: it starts the other open milestones, checks every minute
+  whether that very run is still live (another run of the milestone, newer or older, does not count), and reports it
+  `"adopted": true` with the status that run ended with. Its dependents wait
+  for it as for any milestone. At launch, any other live run that holds a claim of the board still refuses the whole
+  board. After launch, at a re-read, such a claim sets only its own milestone aside, and that milestone is judged
+  again at every pick ([A board run follows the board](#a-board-run-follows-the-board)).
+- **A milestone with a live run of its own stays on the board.** While a milestone's own run is live, `unlit run
+  --board` counts that milestone as open even when every card under it is `done` (the run is still integrating) and
+  its own card is `done`: it is adopted and waited for, and its dependents stack on its integrate branch and wait
+  until that run ends `done`. A `merged`, `canceled` or `archived` milestone stays closed whatever runs. The preview
+  (`--dry-run`) lists it the same way; `unlit check` does not look at runs.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
   and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the
@@ -713,6 +728,70 @@ claimed by a milestone run:
 - a `canceled` or `archived` story, which the run does not plan. A story run of it plans nothing and drives nothing.
 - a story added after the milestone run started: its claims are fixed when it starts. A story run of the new story
   can run beside it, and the running milestone run does not integrate that story.
+
+### A board run follows the board
+
+`unlit run --board` reads the board again at each **pick**, and each pick decides what starts next.
+
+- **When it re-reads.** At launch; right after a milestone run or an adopted wait ends; and every minute
+  (`BLOCKER_POLL_SECONDS`, 60) while a milestone runs. A re-read writes nothing to the board.
+- **What it takes.** A new open milestone that passes every launch check joins, and starts once its blockers are met.
+  A milestone that is canceled, archived or no longer open, and was not started, drops out with its edges. A
+  `blocked_by` change on a milestone not started takes effect at the next pick. When a blocker is marked `merged`, a
+  dependent not started moves to the base branch. A started milestone is never changed or interrupted: it keeps the
+  prefix and the base it started with, and runs to its end whatever the board says.
+- **One bad milestone is set aside alone.** A milestone that fails one check of its own is set aside: a misshapen
+  milestone, a story held back by an open card outside the milestone, a blank or clashing prefix (its own or a
+  blocker's), two blockers to stack on, or a claim held by another live run. The other milestones go on, and a
+  milestone that waits on it keeps waiting. It is judged again at every pick, so a milestone you repair joins at the
+  next pick. The reason is recorded once for each distinct text.
+- **A re-read that raises freezes the board.** The causes are an unreadable board, a cycle between milestones and a
+  failed git lookup of a blocker's integrate branch. The whole board freezes: the last good plan stays, running
+  milestones go on, and nothing new starts. The reason is recorded once for each
+  distinct text. The next pick that reads the board ends the freeze.
+- **Adoption at a pick.** A milestone whose own run went live in another process is adopted and waited for, not
+  started. When a milestone is dispatched and its own milestone run holds the claim, that is an adoption too, not an
+  escalation.
+- **The end.** When nothing runs, the loop re-reads once more; when nothing can start, it ends. Each milestone not
+  started is `blocked`, with `blocked_by` (its unmet blockers), or with `reason` when it is set aside or the board is
+  frozen.
+- **Records.** The report gets `changes`: a list of `{"change", "milestone_id", "detail"}`. `change` is one of
+  `joined`, `dropped`, `edges`, `base`, `set_aside` and `frozen`; `milestone_id` is `""` for `frozen`. A milestone
+  the re-read sets aside leaves the plan, so it is listed as `dropped` and also as `set_aside`; once you repair it, it
+  is `joined` again. A `joined`,
+  `base` or `set_aside` change also adds one comment by `unlit` on the milestone card, so `unlit show <milestone>`
+  shows it ([board contract, section 9](docs/project/board-contract.md#9-the-unlit-comments-on-a-milestone-card)).
+  In the report's `milestones`, the milestones that joined come after the launch ones. The report's `levels` are the
+  levels of the launch, then one level for each milestone that joined later, in the order they joined.
+
+### Card text a run reads
+
+A run reads a card's title and description as they are now, not as they were when an earlier attempt saved its work.
+
+- **A plan of another card text is not reused.** After `validate_plan`, the step `mark_validated` signs the plan with
+  the marker `<!-- task-pipeline: validated -->` and the line `<!-- task-pipeline: card-text <8 hex> -->`: the first
+  8 hex digits of the SHA-256 of the card's title, a NUL and its description. On a fresh walk, `plan_check` keeps a
+  plan of the card in `docs/superpowers/plans` of its worktree only when it holds the marker and its card-text line
+  matches the card now, or it has no card-text line (a plan signed before the digest). Every other plan of the card is
+  deleted: one signed for another text, a draft never validated, and one that cannot be read. So is every spec of the
+  card in `docs/superpowers/specs` that no kept plan shares a name with. The deletions go into the one documents
+  commit (`docs_commit`).
+- **A checkpoint of another card text is dropped.** When a subtask of a story or milestone run would continue from a
+  checkpoint saved for another title or description of its card, the run drops the checkpoint and the walk starts
+  fresh. The run records a warning `stale_checkpoint_dropped` that names the checkpoint, the card and the fields that
+  differ (`title`, `description`). `unlit resume` of a card run (`unlit run --card`) still continues the saved
+  checkpoint, whatever the card says now.
+- **A note card may end with no commit.** A card declares a note with one line of its description,
+  `Output: note <path>`, the path relative to the card's worktree
+  ([board contract, section 8](docs/project/board-contract.md#8-the-note-line)). A path that starts with `/` or has a
+  `..` or `.git` segment is no declaration at all, and neither are two such lines: the card is then an ordinary card.
+  A dirty tree blocks first, whatever the card declares. With no commit, a card that declares a note ends `done` when
+  the note exists, is not empty and is not tracked by git (the card's own new file, ignored or not): the run warns
+  `note card: no commit, note at <path>`. A note git tracks blocks at `implement`, as does a missing or empty note.
+  When `plan_check` deletes a stale plan or spec because the card text changed, it also deletes the card's untracked
+  note, so a note an earlier attempt left cannot pass for this attempt's. A card with commits is judged as any card. The done comment of a card that declares a note names it
+  on the line `note: <absolute path>`, the worktree joined with the declared path. The note stays in the card's
+  worktree: the run does not commit or copy it.
 
 ### The shape a run accepts
 
@@ -740,8 +819,8 @@ every subtask after the first is blocked by the one just before it.
   whose live subtasks are all finished, is not checked.
 - A cycle among a story's subtasks is refused for itself, as before (`CensusOrderError`).
 
-The problem reads `subtask "<title>" (<id>) of story "<story title>" (<story id>) is not blocked by "<title before>"
-(<id before>), the subtask before it`.
+The problem names the two subtasks that would run at the same time, the earlier first: `subtasks "<title before>"
+(<id before>) and "<title>" (<id>) of story "<story title>" (<story id>) can run at the same time; block one of them by the other so the story is one chain`.
 
 **The depth rule.** Work sits exactly at milestone → story → subtask. It has two problems:
 
@@ -800,7 +879,7 @@ unlit run --milestone "Contract milestone" --branch-prefix m1 --dry-run
 prints one line on stdout and exits 3:
 
 ```
-{"error":{"message":"card shape: milestone \"Contract milestone\" (<milestone-id>) has 3 problem(s) \u2014 subtask \"Second subtask\" (<second-id>) of story \"Contract story\" (<story-id>) is not blocked by \"First subtask\" (<first-id>), the subtask before it; subtask \"Third subtask\" (<third-id>) of story \"Contract story\" (<story-id>) is not blocked by \"Second subtask\" (<second-id>), the subtask before it; subtask \"Fourth subtask\" (<fourth-id>) of story \"Contract story\" (<story-id>) is not blocked by \"Third subtask\" (<third-id>), the subtask before it \u2014 a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again","type":"CardShapeError"},"ok":false}
+{"error":{"message":"card shape: milestone \"Contract milestone\" (<milestone-id>) has 3 problem(s) \u2014 subtasks \"First subtask\" (<first-id>) and \"Second subtask\" (<second-id>) of story \"Contract story\" (<story-id>) can run at the same time; block one of them by the other so the story is one chain; subtasks \"Second subtask\" (<second-id>) and \"Third subtask\" (<third-id>) of story \"Contract story\" (<story-id>) can run at the same time; block one of them by the other so the story is one chain; subtasks \"Third subtask\" (<third-id>) and \"Fourth subtask\" (<fourth-id>) of story \"Contract story\" (<story-id>) can run at the same time; block one of them by the other so the story is one chain \u2014 a run drives the subtasks of a story, in the one order their blocked_by edges give; fix the board and run again","type":"CardShapeError"},"ok":false}
 ```
 
 A run command prints compact JSON with sorted keys, written ASCII-only, so each `—` of the message reads `\u2014`.
@@ -816,9 +895,10 @@ unlit add --title T --parent <story-id>                             # give a sto
 unlit run --milestone "<M>" --branch-prefix <p> --dry-run           # see the plan once the board is right
 ```
 
-- *is not blocked by ..., the subtask before it*: `unlit block` the subtask by the one before it; the order a run takes
-  is the order the edges give. After canceling a subtask in the middle of a chain, block the next one by the one before
-  the canceled card.
+- *can run at the same time*: `unlit block` the later subtask by the earlier one; the order a run takes is the order
+  the edges give. After canceling a subtask in the middle of a chain, block the next one by the one before the
+  canceled card.
+- To insert a subtask in the middle of a chain: add it with `unlit add --title <title> --parent <story> --blocked-by <card before>`, then run `unlit block <card after> --by <new card>`, and only then `unlit check` (between the two steps the story is a fork and the check refuses it).
 - *has no subtask*: add a subtask under the story; or, when the "story" is really a subtask put under the milestone,
   move it under its story with `unlit update <card-id> --parent <story-id>` and chain it there; or cancel it.
 - *sits under subtask*, from any run, `run --card` included: move the card up to its story with `unlit update

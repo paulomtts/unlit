@@ -12,9 +12,11 @@ def unchained_subtasks(story: CardNode) -> list[str]:
 
     A judged story's live subtasks, finished ones included, are put in `order_siblings` order. Each subtask after the
     first whose `blocked_by` does not hold the id of the subtask just before it is one problem, written exactly as
-    `subtask "<title>" (<id>) of story "<story title>" (<story id>) is not blocked by "<title before>" (<id before>),
-    the subtask before it`, on one line with no trailing punctuation. Only a live sibling is a link: a blocker outside
-    the story or an out-of-play sibling counts for nothing. Grandchildren are not looked at.
+    `subtasks "<title before>" (<id before>) and "<title>" (<id>) of story "<story title>" (<story id>) can run at the
+    same time; block one of them by the other so the story is one chain`, on one line with no trailing punctuation.
+    That is the true cause of every such problem: the order is topological, so a path of `blocked_by` edges between
+    the two through other live subtasks would put those subtasks between them. Only a live sibling is a link: a
+    blocker outside the story or an out-of-play sibling counts for nothing. Grandchildren are not looked at.
 
     The story and its children are not changed. The only error raised is `order_siblings`' `CensusOrderError`, when
     the live subtasks of a judged story form a cycle.
@@ -26,8 +28,8 @@ def unchained_subtasks(story: CardNode) -> list[str]:
         return []
     chain = order_siblings(live)
     return [
-        f'subtask "{card.title}" ({card.id}) of story "{story.title}" ({story.id}) '
-        f'is not blocked by "{before.title}" ({before.id}), the subtask before it'
+        f'subtasks "{before.title}" ({before.id}) and "{card.title}" ({card.id}) of story "{story.title}" ({story.id}) '
+        "can run at the same time; block one of them by the other so the story is one chain"
         for before, card in zip(chain, chain[1:])
         if before.id not in card.blocked_by
     ]

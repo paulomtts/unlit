@@ -53,10 +53,10 @@ class DetachBoardService:
         exists propagates with nothing detached. The child is detached with its output appended to that log; a
         `DetachRefusedError` propagates, the log staying as created. The child is then let go.
 
-        The child runs `BoardRunService.engine` on this very preflight with the run arguments, no second board read and
-        no claim check, and writes its answer to the report as `ok_report`; an error of `REPORTED_ERRORS` the engine
-        raises is written as `error_report` and the child returns normally; any other exception propagates with no
-        report written.
+        The child runs the live engine, `BoardRunService.engine` on this very preflight with `branch_prefix_of` and the
+        run arguments: the board is read again at every pick, and no claim is checked at launch. It writes the engine's
+        answer to the report as `ok_report`; an error of `REPORTED_ERRORS` the engine raises is written as
+        `error_report` and the child returns normally; any other exception propagates with no report written.
         """
         pre = self._preflight.preflight(
             root=root, base_branch=base_branch, branch_prefix_of=branch_prefix_of, max_concurrent=max_concurrent,
@@ -67,6 +67,7 @@ class DetachBoardService:
             try:
                 payload = self._boards.engine(
                     pre,
+                    branch_prefix_of=branch_prefix_of,
                     commands=commands,
                     allow_no_verification=allow_no_verification,
                     launcher=launcher,

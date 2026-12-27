@@ -31,3 +31,16 @@ from unlit.modules.runs.application.logic.milestone_is_open import milestone_is_
 ])
 def test_milestone_is_open(root, is_open):
     assert milestone_is_open(root) is is_open
+
+
+@pytest.mark.parametrize("status, is_open", [
+    pytest.param("in_progress", True, id="an in-progress root"),
+    pytest.param("done", True, id="a done root"),
+    pytest.param("Merged", False, id="a merged root in any case"),
+    pytest.param("canceled", False, id="a canceled root"),
+    pytest.param("ARCHIVED", False, id="an archived root in any case"),
+])
+def test_a_root_with_a_live_run_and_every_card_finished_is_open_unless_landed(status, is_open):
+    root = a_milestone_root("a", status=status, children=[a_card("a1", "done", [a_card("a1x", "done")])])
+
+    assert (milestone_is_open(root, {"a"}), milestone_is_open(root, {"b"})) == (is_open, False)

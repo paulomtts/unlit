@@ -1,5 +1,6 @@
 import hashlib
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
@@ -71,6 +72,21 @@ def required_relative_path(value: object, field: str, *, step: str = "commit_doc
             "`git add --` would stage a file outside the run"
         )
     return text
+
+
+def discarded_paths(plan_check: object, *, step: str = "commit_documents") -> tuple[str, ...]:
+    """The paths `plan_check["discarded"]` names, each as `required_relative_path` gives it, in the given order, each
+    once. `()` when `plan_check` is not a mapping, holds no `discarded` key, or holds `None` there. A `discarded` that is
+    not `None`, a `list` or a `tuple` is a `ValueError` starting `docs_commit.<step>` naming `discarded` and the value; an
+    item `required_relative_path` refuses raises its `ValueError`, with the field name `discarded`."""
+    if not isinstance(plan_check, Mapping):
+        return ()
+    value = plan_check.get("discarded")
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise ValueError(f"docs_commit.{step} needs a list of worktree-relative paths for discarded, got {value!r}")
+    return tuple(dict.fromkeys(required_relative_path(item, "discarded", step=step) for item in value))
 
 
 def not_a_worktree(value: object, *, step: str = "commit_documents") -> ValueError:

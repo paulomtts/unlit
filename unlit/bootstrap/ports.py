@@ -28,6 +28,7 @@ from unlit.modules.resources.application.ports.slot_files import SlotFiles
 from unlit.modules.resources.application.ports.step_costs import StepCosts
 from unlit.modules.runs.application.ports.graph_runner import GraphRunner
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.outbox_records import OutboxRecords
 from unlit.modules.runs.application.ports.run_detacher import RunDetacher
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -174,7 +175,7 @@ class WorkflowPorts:
 @dataclass(frozen=True)
 class RunsPorts:
     """The adapters the runs module's services run on, one object each: the very objects they hold. `walker` makes the
-    subtask walker of a run."""
+    subtask walker of a run; `statuses` re-reads a milestone's card and newest run."""
 
     records: RunRecords
     outbox: OutboxRecords
@@ -185,6 +186,7 @@ class RunsPorts:
     graph: GraphRunner
     settings: RunSettings
     walker: Callable[[Run], SubtaskWalker]
+    statuses: MilestoneStatuses
 
 
 @dataclass(frozen=True)

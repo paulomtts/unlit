@@ -48,6 +48,11 @@ def tracked(worktree: str = WT) -> dict[tuple[str, ...], GitError]:
     return {ignore(SPEC, worktree): not_ignored(SPEC, worktree), ignore(PLAN, worktree): not_ignored(PLAN, worktree)}
 
 
+def listed(worktree: str = WT) -> tuple[str, ...]:
+    """The argv that lists the files git tracks in the plans and specs folders."""
+    return ("-C", worktree, "ls-files", "--", "docs/superpowers/plans", "docs/superpowers/specs")
+
+
 def add(worktree: str = WT) -> tuple[str, ...]:
     """The argv that stages the two documents."""
     return ("-C", worktree, "add", "--", SPEC, PLAN)

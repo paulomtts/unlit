@@ -245,7 +245,7 @@ def test_a_milestone_dry_run_refuses_unchained_subtasks_and_creates_nothing(app:
     assert (
         message.startswith(f'card shape: milestone "Shape milestone" ({ids["Shape milestone"]}) has 3 problem(s) — '),
         message.endswith(SHAPE_TAIL),
-        message.count("is not blocked by"),
+        message.count("can run at the same time"),
         [name for name in SHAPE_SUBTASKS if ids[name] not in message],
     ) == (True, True, 3, [])
 

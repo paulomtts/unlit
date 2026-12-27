@@ -134,7 +134,8 @@ def recorded(answer: dict[str, Any]) -> dict[str, Any]:
 def test_a_plan_check_case_answers_what_am_recorded(case: Case):
     folder = SANDBOX / "replay" / case.id
     folder.mkdir(parents=True)
-    service = PlanCheckService(wired().app.ports.workflow.files)
+    w = wired()
+    service = PlanCheckService(w.app.ports.workflow.files, w.fakes.git)
     answers: list[dict[str, Any]] = []
     expected: list[dict[str, Any]] = []
     captured: dict[str, bytes] = {}

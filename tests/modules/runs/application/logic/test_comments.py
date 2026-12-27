@@ -878,3 +878,42 @@ def test_a_run_of_a_named_flow_ends_naming_the_same_flow():
     )
 
     assert "next: `unlit run --story story-1 --branch-prefix m9 --workflow fast`" in comment.body.split("\n")
+
+
+NOTE_AT = "/sandbox/repo/.claude/worktrees/m12/task-x-476f1040/notes/e2.md"
+
+
+def with_line(lines: list[str], index: int, line: str) -> list[str]:
+    return [*lines[:index], line, *lines[index:]]
+
+
+def without_a_review() -> dict:
+    return {name: value for name, value in done_results().items() if name != "review"}
+
+
+NO_REVIEW_LINES = [
+    "unlit · done · run r1",
+    "branch: m12/task-x-476f1040",
+    "Plan-Hash: abcd1234",
+    "spec: docs/superpowers/specs/s.md",
+    "plan: docs/superpowers/plans/p.md",
+    "verified: `uv run pytest`",
+    "unlit-key: r1/card-476f1040/done",
+]
+
+
+@pytest.mark.parametrize("results, lines", [
+    pytest.param({**done_results(), "note": {"path": NOTE_AT}}, with_line(golden_done_lines(), 3, f"note: {NOTE_AT}"),
+                 id="with_commits"),
+    pytest.param({**without_a_review(), "note": {"path": NOTE_AT}}, with_line(NO_REVIEW_LINES, 2, f"note: {NOTE_AT}"),
+                 id="without_a_commits_line"),
+    pytest.param({**done_results(), "note": {"path": "/wt/[[abc]]/e2.md"}},
+                 with_line(golden_done_lines(), 3, "note: /wt/[ [abc]]/e2.md"), id="breaks_links"),
+    pytest.param({**done_results(), "note": AResult(path=NOTE_AT)}, with_line(golden_done_lines(), 3, f"note: {NOTE_AT}"),
+                 id="read_by_attribute"),
+    pytest.param(done_results(), golden_done_lines(), id="no_note"),
+    pytest.param({**done_results(), "note": {"path": ""}}, golden_done_lines(), id="blank_path"),
+    pytest.param({**done_results(), "note": {"path": 7}}, golden_done_lines(), id="path_not_a_string"),
+])
+def test_a_done_comment_names_the_note_after_the_commits(results, lines):
+    assert done(results=results).body == "\n".join(lines)

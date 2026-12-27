@@ -217,7 +217,7 @@ def asked(target: RunCard | RunStory | RunMilestone | RunBoard, **changes: objec
 
 CARD, STORY = RunCard(STORY_1_FIRST, PREFIX), RunStory(STORY_1, PREFIX)
 WHOLE = RunMilestone(MILESTONE_CARD, PREFIX)
-NOTHING_OPEN = {"ok": True, "board": True, "levels": [], "milestones": []}
+NOTHING_OPEN = {"ok": True, "board": True, "levels": [], "milestones": [], "changes": []}
 CARD_REPORT = {
     "run_id": CARD_RUN,
     "card_id": STORY_1_FIRST,
@@ -275,6 +275,7 @@ def board_report(branch_prefix: str | None = None) -> dict[str, object]:
                 "branch": integration, "worktree": worktree(integration), "merged": [STORY_51], "resolved": [],
             },
         }],
+        "changes": [],
     }
 
 
@@ -374,8 +375,8 @@ UNDER_A_SUBTASK = (
 NO_SUBTASK = shape_refusal(MILESTONE_CARD, MILESTONE_TITLE, f'story "Story 3" ({card(7)}) has no subtask')
 UNCHAINED = shape_refusal(
     MILESTONE_CARD, MILESTONE_TITLE,
-    f'subtask "Story 3 subtask 2" ({card(9)}) of story "Story 3" ({card(7)}) is not blocked by "Story 3 subtask 1"'
-    f" ({card(8)}), the subtask before it",
+    f'subtasks "Story 3 subtask 1" ({card(8)}) and "Story 3 subtask 2" ({card(9)}) of story "Story 3" ({card(7)})'
+    " can run at the same time; block one of them by the other so the story is one chain",
 )
 TOO_DEEP = shape_refusal(
     M_901, "Milestone 901",

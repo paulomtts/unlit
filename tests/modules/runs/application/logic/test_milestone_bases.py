@@ -336,3 +336,27 @@ def test_a_blocker_keeps_its_prefix_once_done_and_its_dependent_stacks_on_it():
         (done_blocker.id, done_blocker.title) == (open_blocker.id, open_blocker.title),
         while_open[open_blocker.id], once_done[done_blocker.id], lookups, bases,
     ) == (True, "m1-00000001", "m1-00000001", ["m1-00000001-integrate"], {blocked.id: "m1-00000001-integrate"})
+
+
+def test_a_done_blocker_named_also_open_is_an_open_blocker_stacked_on_without_a_lookup():
+    blocker = a_board_milestone(1, status="done", done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+    milestones, prefixes = [blocker, blocked], prefixes_of(1, 2)
+    live = {blocker.id}
+
+    assert (
+        bases_lookups(milestones, prefixes, also_open=live),
+        milestone_bases(milestones, prefixes, set(), "main", also_open=live),
+    ) == ([], {blocker.id: "main", blocked.id: "p1-integrate"})
+
+
+def test_a_merged_blocker_named_also_open_stays_landed():
+    blocker = a_board_milestone(1, status="merged", done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+    milestones, prefixes = [blocker, blocked], prefixes_of(1, 2)
+    live = {blocker.id}
+
+    assert (
+        bases_lookups(milestones, prefixes, also_open=live),
+        milestone_bases(milestones, prefixes, {"p1-integrate"}, "main", also_open=live),
+    ) == ([], {blocked.id: "main"})

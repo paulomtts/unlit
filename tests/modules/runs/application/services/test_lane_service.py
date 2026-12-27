@@ -1363,3 +1363,119 @@ def test_a_story_row_failing_after_the_repair_runs_no_second_repair():
         not_posted(lane, "s1", "done"), not_marked("mark_in_progress"), not_marked("mark_done"),
         not_posted(lane, "s2", "done"), repair_refused(lane),
     )
+
+
+REWORDED = "the card split off its second half"
+"""A description `s1` is given after its first run saved checkpoints for the seeded text (no description)."""
+NO_CARD = "UPDATE checkpoints SET agent = json_remove(agent, '$.context_pool.items[0].content.card_details')"
+"""Every checkpoint's saved card removed from its `subtask` item, the first item of its pool."""
+
+
+def stale_notices(lane: HeldLane) -> list[dict[str, Any]]:
+    """The payload of each `stale_checkpoint_dropped` warning event of the run of `lane`, in order."""
+    with lane.w.app.run_store.connect() as connection:
+        rows = connection.execute(
+            "SELECT payload FROM events WHERE run_id = ? AND kind = 'warning' ORDER BY seq", (lane.run_id,),
+        ).fetchall()
+    payloads = [json.loads(row["payload"]) for row in rows]
+    return [each for each in payloads if each["code"] == "stale_checkpoint_dropped"]
+
+
+def dropped(w: Wired, checkpoint: RunCheckpoint, *fields: str) -> dict[str, object]:
+    """The payload of the notice that dropped `checkpoint` of `s1`, saved for another text of `fields`."""
+    return {
+        "code": "stale_checkpoint_dropped",
+        "text": f"dropped checkpoint {checkpoint.seq} of card {w.ids['s1']}: it was saved for another"
+                f" {' and '.join(fields)}; the walk starts afresh",
+        "fields": list(fields),
+    }
+
+
+def branch_recreated(w: Wired) -> str:
+    """The warning of the `docs_commit` that set aside the branch of `s1`, which held only the commits of the plan of
+    the older text, under its one `refs/unlit/stale/` ref and cut it again from the base."""
+    [preserved] = git(w.repository, "for-each-ref", "--format=%(refname)", "refs/unlit/stale").split()
+    return (
+        "phase 'docs_commit' gate 'stale_branch_gate' warned: branch held only commits of an older plan; preserved at"
+        f" {preserved} and recreated from the base"
+    )
+
+
+def test_a_checkpoint_saved_for_another_description_is_not_continued():
+    w = a_board()
+    killed_at(w, launch_at("s1", "implement"))
+    saved = open_checkpoint(w, w.ids["s1"])
+    unlit(w, "update", w.ids["s1"], "--description", REWORDED)
+    agent = playing(w)
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        lane.run(StopSignal(), finished)
+
+    [comment] = w.posts()["s1"]
+    assert launched(w, agent) == [*phases("s1"), *phases("s2")]
+    assert resumed_lines(comment) == []
+    assert warning_events(lane) == [("stale_checkpoint_dropped", w.ids[S], w.ids["s1"])]
+    assert stale_notices(lane) == [dropped(w, saved, "description")]
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"], warnings=(branch_recreated(w),))}
+
+
+def test_a_resume_starts_a_reworded_card_afresh_and_records_why():
+    w = a_board()
+    plans: list[RunCheckpoint] = []
+    killed_at(w, launch_at("s1", "implement"), calls={
+        launch_at("s1", "plan"): lambda: plans.append(open_checkpoint(w, w.ids["s1"])),
+    })
+    unlit(w, "update", w.ids["s1"], "--title", "s1, its first half")
+    agent = playing(w)
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as held:
+        lane = replace(held, plan=replace(held.plan, checkpoints={w.ids["s1"]: plans[0]}, resuming=True))
+        lane.run(StopSignal(), finished)
+
+    [comment] = w.posts()["s1"]
+    assert launched(w, agent) == [*phases("s1"), *phases("s2")]
+    assert resumed_lines(comment) == []
+    assert stale_notices(lane) == [dropped(w, plans[0], "title")]
+    assert warning_events(lane) == [("stale_checkpoint_dropped", w.ids[S], w.ids["s1"])]
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
+
+
+@pytest.mark.parametrize("touch", [
+    pytest.param(lambda w: unlit(w, "update", w.ids["s1"], "--title", "s1"), id="its own title written again"),
+    pytest.param(lambda w: unlit(w, "update", w.ids[S], "--description", "the story grew"), id="its story reworded"),
+])
+def test_a_checkpoint_of_the_same_text_is_continued_as_before(touch):
+    w = a_board()
+    killed_at(w, launch_at("s1", "implement"))
+    touch(w)
+    agent = playing(w)
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        lane.run(StopSignal(), finished)
+
+    [comment] = w.posts()["s1"]
+    assert launched(w, agent) == [*phases("s1", ("implement", "review")), *phases("s2")]
+    assert resumed_lines(comment) == ["(resumed at implement)"]
+    assert stale_notices(lane) == []
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
+
+
+def test_a_checkpoint_that_holds_no_card_is_continued_as_before():
+    w = a_board()
+    killed_at(w, launch_at("s1", "implement"))
+    stored_by(NO_CARD)(w)
+    unlit(w, "update", w.ids["s1"], "--description", REWORDED)
+    agent = playing(w)
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        lane.run(StopSignal(), finished)
+
+    [comment] = w.posts()["s1"]
+    assert launched(w, agent) == [*phases("s1", ("implement", "review")), *phases("s2")]
+    assert resumed_lines(comment) == ["(resumed at implement)"]
+    assert stale_notices(lane) == []
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
