@@ -13,9 +13,7 @@ import pytest
 from typer.testing import CliRunner
 
 from unlit.bootstrap.app import App, build_app
-from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
 from unlit.bootstrap.settings import Settings
-from unlit.bootstrap.workflow_controller_steps import WorkflowControllerSteps
 
 HANG_GUARD = 30.0
 """How long a test waits on a thread, a pipe or a child before it calls the test broken; never compared with a
@@ -123,10 +121,9 @@ _RUN_LOG = _APP + textwrap.dedent(
 _LOST_LEASE = _APP + textwrap.dedent(
     """
     import sqlite3
-    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
     from unlit.modules.runs.contract import Run
     repo, run_id = Path(sys.argv[2]), sys.argv[3]
-    records = RunstoreRunRecords(app.runstore)
+    records = app.ports.runs.records
     records.locate(repo)
     raised = []
     try:
@@ -150,11 +147,9 @@ _LOST_LEASE = _APP + textwrap.dedent(
 _QUEUED = _APP + textwrap.dedent(
     """
     from datetime import UTC, datetime
-    from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
-    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
     from unlit.modules.runs.contract import Run
     repo, run_id = Path(sys.argv[2]), sys.argv[3]
-    records, outbox = RunstoreRunRecords(app.runstore), RunstoreOutboxRecords(app.runstore)
+    records, outbox = app.ports.runs.records, app.ports.runs.outbox
     records.locate(repo)
     with records.hold(run_id, ()):
         records.record_run(Run(
@@ -172,12 +167,11 @@ _QUEUED = _APP + textwrap.dedent(
 _RUN_CHECKPOINT = _APP + textwrap.dedent(
     """
     from datetime import UTC, datetime
-    from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
     from unlit.modules.runs.contract import Run, StoryRun, SubtaskRun
     from unlit.modules.runs.domain.errors import RecordsRefusedError
     from unlit.modules.runstore.contract import CheckpointEntry, Recorded, SaveCheckpoint
     repo, run_id = Path(sys.argv[2]), sys.argv[3]
-    records = RunstoreRunRecords(app.runstore)
+    records = app.ports.runs.records
     records.locate(repo)
     at = datetime(2026, 12, 4, 9, tzinfo=UTC)
     with records.hold(run_id, ()):
@@ -210,16 +204,13 @@ _RUN_CHECKPOINT = _APP + textwrap.dedent(
 _BUSY_WALK = _APP + textwrap.dedent(
     """
     import sqlite3
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
     from unlit.kernel.stop import StopSignal
     from unlit.modules.runs.contract import Card, Run, SubtaskRun
     from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
-    from unlit.modules.runstore.domain.store_layout import StoreLayout
     STORY, CARD = "0b1f5c7e-3a52-4d6a-9c41-7e2d8f9a1b30", "6215a331-2bbe-4093-b12c-242769c5049a"
     repo, run_id = Path(sys.argv[2]), sys.argv[3]
     held = app.runstore.hold_run(HoldRun(repo, run_id))
     assert isinstance(held, RunHeld)
-    folder = StoreLayout(app.settings.data_dir).run_path(run_id)
     run = Run(
         id=run_id, workflow="task", repo_dir=repo, base_branch="main", branch_prefix="m5",
         status="started", started_at="2026-12-04T09:00:00Z",
@@ -238,7 +229,7 @@ _BUSY_WALK = _APP + textwrap.dedent(
         foreign = sqlite3.connect(app.settings.data_dir / "runs.db", isolation_level=None)
         foreign.execute("BEGIN IMMEDIATE")
         try:
-            WorkflowSubtaskWalker(app.workflow, run, folder).walk_task(
+            app.ports.runs.walker(run).walk_task(
                 story_id=STORY,
                 subtask=SubtaskRun(card_id=CARD, branch="m5/" + CARD[:8], base_branch="main", worktree_path=repo.parent / "wt"),
                 repo_dir=repo,
@@ -273,9 +264,9 @@ _BUSY_WALK = _APP + textwrap.dedent(
 _EDITED_WALKS = textwrap.dedent(
     """
     import json
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
     import sys
     from pathlib import Path
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
     from unlit.kernel.stop import StopSignal
     from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
     from unlit.modules.runs.domain.errors import SubtaskWalkError
@@ -364,7 +355,6 @@ class Checker:
 
 _REPAIR_WALK = _APP + textwrap.dedent(
     """
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
     from unlit.kernel.stop import StopSignal
     from unlit.modules.runs.contract import CheckConfig, Run, RunConfig, SubtaskRun
     from unlit.modules.runstore.contract import HoldRun, RecordRun, RecordStory, RecordSubtaskRow, ReleaseRun, RunHeld
@@ -406,7 +396,7 @@ _REPAIR_WALK = _APP + textwrap.dedent(
             "card_id": CARD, "branch": "m6/" + CARD[:8], "base_branch": "main", "status": "started",
         }))
         try:
-            end = WorkflowSubtaskWalker(app.workflow, run, folder).walk_repair(
+            end = app.ports.runs.walker(run).walk_repair(
                 story_id=STORY,
                 subtask=SubtaskRun(card_id=CARD, branch="m6/" + CARD[:8], base_branch="main", worktree_path=worktree),
                 repo_dir=repo,
@@ -576,7 +566,7 @@ def test_the_runs_board_write_lock_is_the_repositorys_board_lock_across_processe
     def elsewhere() -> str:
         return finished(child(_BOARD_LOCK_PROBE, str(data), str(repo)))
 
-    with BoardModuleRunsBoard(app.workflow_board).write_lock(repo):
+    with app.ports.runs.board.write_lock(repo):
         held = elsewhere()
 
     assert (held, elsewhere()) == ("LockTimedOut", "LockHeld")
@@ -590,20 +580,20 @@ def test_the_runs_steps_adapter_runs_git_through_workflow(tmp_path: Path, argv: 
     repo = a_repository(tmp_path)
     app, _ = an_app(tmp_path)
 
-    assert WorkflowControllerSteps(app.workflow).run_git(repo, argv) == answered
+    assert app.ports.runs.steps.run_git(repo, argv) == answered
 
 
 def test_the_runs_steps_adapter_raises_what_workflow_refuses_as_a_value_error(tmp_path: Path) -> None:
     app, _ = an_app(tmp_path)
 
     with pytest.raises(ValueError, match="run_git needs an absolute path for repo"):
-        WorkflowControllerSteps(app.workflow).run_git(Path("repo"), ("status",))
+        app.ports.runs.steps.run_git(Path("repo"), ("status",))
 
 
 def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> None:
     app, _ = an_app(tmp_path)
 
-    assert WorkflowControllerSteps(app.workflow).workflow_digests(None, None) == {
+    assert app.ports.runs.steps.workflow_digests(None, None) == {
         "task": "1c951e88bc6d72dadcb5d3a4b18f58f9c9f75ac47302fdaaadea4d347314de62",
         "integrate": "cb44e780882478f93ccecd837b5ca48ade65f08ddc734202594196267036c4d1",
     }
@@ -618,14 +608,14 @@ def test_the_steps_adapter_answers_the_two_bundled_digests(tmp_path: Path) -> No
 def test_the_steps_adapter_answers_the_workflows_its_fake_answers(tmp_path: Path, max_fixes, task_edits, names) -> None:
     app, _ = an_app(tmp_path)
 
-    assert list(WorkflowControllerSteps(app.workflow).workflow_digests(max_fixes, task_edits)) == names
+    assert list(app.ports.runs.steps.workflow_digests(max_fixes, task_edits)) == names
 
 
 def test_the_steps_adapter_raises_what_workflow_refuses_of_a_declaration(tmp_path: Path) -> None:
     app, _ = an_app(tmp_path)
 
     with pytest.raises(RuntimeError) as caught:
-        WorkflowControllerSteps(app.workflow).workflow_digests(None, {"steps": ["worktree"]})
+        app.ports.runs.steps.workflow_digests(None, {"steps": ["worktree"]})
 
     assert (type(caught.value).__name__, caught.value.problems) == (
         "InvalidWorkflowError", (("steps[0]", "'worktree' is placed by the engine and is not written"),),
@@ -636,7 +626,7 @@ def test_the_runs_steps_adapter_checks_a_clean_worktree(tmp_path: Path) -> None:
     repo = a_repository(tmp_path)
     app, _ = an_app(tmp_path)
 
-    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[a_checker(tmp_path, "clean")]))
+    verdict = app.ports.runs.steps.check(repo, Checker(commands=[a_checker(tmp_path, "clean")]))
 
     assert verdict.report is not None
     assert (verdict.kind, verdict.detail, verdict.report["clean"], verdict.report["count"], verdict.report["protected"]) == (
@@ -648,7 +638,7 @@ def test_the_runs_steps_adapter_answers_findings_with_the_report(tmp_path: Path)
     repo = a_repository(tmp_path)
     app, _ = an_app(tmp_path)
 
-    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[a_checker(tmp_path, "findings")]))
+    verdict = app.ports.runs.steps.check(repo, Checker(commands=[a_checker(tmp_path, "findings")]))
 
     assert verdict.report is not None
     findings = verdict.report["findings"]
@@ -663,7 +653,7 @@ def test_the_runs_steps_adapter_fingerprints_the_run_s_protected_paths(tmp_path:
     repo = a_repository(tmp_path, {"unlit.toml": "[check]\n", "guard.md": "keep\n", "free.md": "edit\n"})
     app, _ = an_app(tmp_path)
 
-    verdict = WorkflowControllerSteps(app.workflow).check(
+    verdict = app.ports.runs.steps.check(
         repo, Checker(commands=[a_checker(tmp_path, "clean")], protected=["guard.md"]),
     )
 
@@ -678,7 +668,7 @@ def test_the_runs_steps_adapter_answers_a_broken_checker_with_its_message(tmp_pa
     app, _ = an_app(tmp_path)
     command = a_checker(tmp_path, "broken")
 
-    verdict = WorkflowControllerSteps(app.workflow).check(repo, Checker(commands=[command]))
+    verdict = app.ports.runs.steps.check(repo, Checker(commands=[command]))
 
     assert (verdict.kind, verdict.report, verdict.detail.startswith(f"{command} printed no findings document")) == (
         "broken", None, True,
@@ -689,7 +679,7 @@ def test_the_runs_steps_adapter_refuses_a_worktree_that_is_not_there_as_a_value_
     app, _ = an_app(tmp_path)
 
     with pytest.raises(ValueError, match="check.run needs an existing absolute worktree directory"):
-        WorkflowControllerSteps(app.workflow).check(tmp_path / "nowhere", Checker(commands=[a_checker(tmp_path, "clean")]))
+        app.ports.runs.steps.check(tmp_path / "nowhere", Checker(commands=[a_checker(tmp_path, "clean")]))
 
 
 REPAIR_REFUSED = "the repair workflow needs a checker, and the walk was given none"
