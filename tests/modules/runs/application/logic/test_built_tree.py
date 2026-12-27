@@ -131,7 +131,7 @@ def test_built_tree_sets_the_statuses_a_run_plans_from(root, recorded, expected)
 def test_the_given_tree_is_not_changed():
     s1 = a_card("s1", "in_progress", [a_card("t1", "canceled", [a_card("g1")]), a_card("t2", "in_progress")])
     s2 = a_card("s2", "done", [a_card("t3", "done"), a_card("t4", "todo")]).model_copy(update={"blocked_by": ["s1"]})
-    root = a_tree(s1, s2)
+    root = a_tree(s1, s2).model_copy(update={"blocked_by": ["m0"]})
     recorded = a_recorded(branches=("t1", "t2", "t3"), kept=("t1", "t3"), stories=("s1", "s2"))
     before = root.model_copy(deep=True)
     recorded_before = deepcopy(recorded)
@@ -146,6 +146,7 @@ def test_the_given_tree_is_not_changed():
     assert recorded == recorded_before
 
     result.status = "done"
+    result.blocked_by.append("m9")
     result.children[0].status = "merged"
     result.children[0].children[0].children[0].status = "done"
     result.children[0].children[0].children.append(a_card("g2"))
