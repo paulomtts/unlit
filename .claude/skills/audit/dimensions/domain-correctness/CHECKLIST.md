@@ -37,7 +37,7 @@ leave a terminal state (`done`, `failed`, `canceled`) or take one another holder
 **Look for:** a write of a status or a terminal marker whose caller never reads the current status first: `record_run`,
 `record_story`, `record_subtask`, `record_phase` or `record_attempt` on `DbRunStore`
 (`unlit/modules/runstore/adapters/db_run_store.py`); a board status change through the `board` contract
-(`docs/project/board-contract.md`); a status compared by string where canceled is spelled two ways (`CANCELED`,
+(`unlit/modules/board/contract/`); a status compared by string where canceled is spelled two ways (`CANCELED`,
 `LEGACY_CANCELED` and `is_canceled` in `unlit/kernel/logic/canceled.py`).
 
 **Confirm by:** naming a reachable path that takes the entity from a state it must not leave (a terminal one, or one

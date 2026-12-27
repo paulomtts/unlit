@@ -760,7 +760,9 @@ claimed by a milestone run:
   the re-read sets aside leaves the plan, so it is listed as `dropped` and also as `set_aside`; once you repair it, it
   is `joined` again. A `joined`,
   `base` or `set_aside` change also adds one comment by `unlit` on the milestone card, so `unlit show <milestone>`
-  shows it ([board contract, section 9](docs/project/board-contract.md#9-the-unlit-comments-on-a-milestone-card)).
+  shows it: `unlit: this milestone joined the running board run.`, `unlit: the board run moved this milestone's base:
+  <old> -> <new>.`, or `unlit: the board run set this milestone aside: <reason>` and, on a new line, `It is judged
+  again at every pick.` A comment the board refuses is not retried; the change stays in the report.
   In the report's `milestones`, the milestones that joined come after the launch ones. The report's `levels` are the
   levels of the launch, then one level for each milestone that joined later, in the order they joined.
 
@@ -782,8 +784,8 @@ A run reads a card's title and description as they are now, not as they were whe
   differ (`title`, `description`). `unlit resume` of a card run (`unlit run --card`) still continues the saved
   checkpoint, whatever the card says now.
 - **A note card may end with no commit.** A card declares a note with one line of its description,
-  `Output: note <path>`, the path relative to the card's worktree
-  ([board contract, section 8](docs/project/board-contract.md#8-the-note-line)). A path that starts with `/` or has a
+  `Output: note <path>`, alone on its line and matched case for case, the path without spaces and relative to the
+  card's worktree. A path that starts with `/` or has a
   `..` or `.git` segment is no declaration at all, and neither are two such lines: the card is then an ordinary card.
   A dirty tree blocks first, whatever the card declares. With no commit, a card that declares a note ends `done` when
   the note exists, is not empty and is not tracked by git (the card's own new file, ignored or not): the run warns

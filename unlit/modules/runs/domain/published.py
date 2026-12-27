@@ -35,7 +35,7 @@ __all__ = [
 
 
 class Card(BaseModel):
-    """One card as the board's `show` reports it (`unlit show`; `docs/project/board-contract.md`, section 2).
+    """One card as the board's `show` reports it (`unlit show`).
 
     Unknown keys are ignored, not kept and not dumped. `status` is any non-empty string of the board's vocabulary, not
     the run lifecycle `Status`. `blocked_by` holds the ids this card waits on; `created_at` is the board's ISO string,
