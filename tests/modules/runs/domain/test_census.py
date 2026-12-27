@@ -1,7 +1,7 @@
 import pytest
 
 from tests.modules.runs.builders import a_card_node
-from unlit.modules.runs.domain.census import Census, RecordedWork, StoryMatch, StoryPlan, SubtaskPlan
+from unlit.modules.runs.domain.census import Census, RecordedWork, StackLink, StoryMatch, StoryPlan, SubtaskPlan
 
 
 @pytest.mark.parametrize("record, field", [
@@ -43,3 +43,17 @@ def test_recorded_work_holds_its_values_and_is_frozen():
     assert work.stories == frozenset({"s1"})
     with pytest.raises(AttributeError):
         work.kept = frozenset()
+
+
+def test_a_stack_link_holds_its_values_compares_by_value_and_is_frozen():
+    card = SubtaskPlan(id="t2", title="T2", status="done")
+    first = SubtaskPlan(id="t1", title="T1", status="todo")
+    link = StackLink(card=card, before=(first,), needed=True)
+
+    assert link.card == card
+    assert link.before == (first,)
+    assert link.needed is True
+    assert link == StackLink(card=card, before=(first,), needed=True)
+    assert link != StackLink(card=card, before=(first,), needed=False)
+    with pytest.raises(AttributeError):
+        link.needed = False

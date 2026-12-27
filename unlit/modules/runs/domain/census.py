@@ -56,3 +56,17 @@ class RecordedWork:
     branches: Mapping[str, str]
     kept: frozenset[str]
     stories: frozenset[str]
+
+
+@dataclass(frozen=True)
+class StackLink:
+    """A finished subtask a run did not build, whose branch a new plan must look up.
+
+    `card` is the census's subtask. `before` holds the subtasks before it in its story, nearest first, `()` for the first
+    subtask of a story. `needed` is True when a missing branch for `card` refuses the plan, False when it is left to
+    Integrate.
+    """
+
+    card: SubtaskPlan
+    before: tuple[SubtaskPlan, ...]
+    needed: bool
