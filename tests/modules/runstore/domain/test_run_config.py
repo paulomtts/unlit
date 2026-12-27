@@ -143,6 +143,7 @@ def test_a_wrong_step_order_is_refused(payload):
         pytest.param(RunConfig, {"max_limit_wait_hours": float("nan")}, id="nan-wait"),
         pytest.param(RunConfig, {"task_edits": ["not", "an", "object"]}, id="flow-not-an-object"),
         pytest.param(HarnessAssignment, {"harness": "", "model": "opus"}, id="empty-harness"),
+        pytest.param(HarnessAssignment, {"harness": "claude", "model": ""}, id="empty-model"),
         pytest.param(CheckConfig, {"commands": []}, id="no-commands"),
         pytest.param(CheckConfig, {"commands": [""]}, id="empty-command"),
         pytest.param(CheckConfig, {"commands": ["make check"], "max_fixes": 0}, id="no-fixes"),
