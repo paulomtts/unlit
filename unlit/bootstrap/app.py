@@ -23,7 +23,6 @@ from unlit.bootstrap.ports import (
     WorkflowPorts,
 )
 from unlit.bootstrap.settings import Settings
-from unlit.bootstrap.workflow_controller_steps import WorkflowControllerSteps
 from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
 from unlit.cli import root
 from unlit.cli.commands import backup as backup_commands
@@ -118,6 +117,7 @@ from unlit.modules.runs.adapters.harness_run_detacher import HarnessRunDetacher
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.adapters.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
+from unlit.modules.runs.adapters.workflow_controller_steps import WorkflowControllerSteps
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
