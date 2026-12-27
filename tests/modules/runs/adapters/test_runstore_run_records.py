@@ -2,11 +2,16 @@
 repository, raises a store refusal as `RecordsRefusedError` with the store's kind and message, and refuses a call that
 needs a repository before any answered `locate` with nothing sent. The run records of `runs` and of `runstore` have the
 same schema and a full run survives the store and back."""
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
+import unlit.modules.runs.contract as runs
+import unlit.modules.runstore.contract as store
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.domain.errors import RecordsRefusedError
 from unlit.modules.runstore.contract import LocateRepo, ReadRefused, RepoLocated, SetLeaseHolder
@@ -83,3 +88,87 @@ def test_a_call_before_any_locate_is_refused_with_nothing_sent():
         RunstoreRunRecords(runstore).set_holder("run-1", "token", 42)
 
     assert (raised.value.kind, raised.value.message, runstore.asked) == ("RepoDirError", NOT_LOCATED, [])
+
+
+RECORDS = {
+    "Attempt": (runs.Attempt, store.Attempt),
+    "CheckConfig": (runs.CheckConfig, store.CheckConfig),
+    "Dispatch": (runs.Dispatch, store.Dispatch),
+    "HarnessAssignment": (runs.HarnessAssignment, store.HarnessAssignment),
+    "PhaseRun": (runs.PhaseRun, store.PhaseRun),
+    "Run": (runs.Run, store.Run),
+    "RunConfig": (runs.RunConfig, store.RunConfig),
+    "StoryRun": (runs.StoryRun, store.StoryRun),
+    "SubtaskRun": (runs.SubtaskRun, store.SubtaskRun),
+}
+STARTED = datetime(2026, 12, 27, 14, 0, tzinfo=UTC)
+ENDED = datetime(2026, 12, 27, 14, 30, tzinfo=UTC)
+WORKTREE = Path("/worktrees/card-7")
+FOLDER = Path("/runs/run-1/explore.2")
+
+FULL_RUN = runs.Run(
+    id="run-1", workflow="task", repo_dir=ROOT, base_branch="dev", branch_prefix="m1", status="started",
+    started_at=STARTED, milestone_id="milestone-9",
+    config=runs.RunConfig(
+        max_concurrent_stories=2, dry_run=True, launcher="bwrap",
+        harness_map={"planner": runs.HarnessAssignment(harness="claude", model="opus")},
+        story_id="story-3", verify=["uv run pytest -q"], allow_no_verification=True,
+        isolation_warning="bwrap is missing", harness_timeout=900.0, harness_timeouts={"explore": 600.0},
+        max_limit_wait_hours=1.5,
+        check=runs.CheckConfig(commands=["uv run ruff check"], max_fixes=3, protected=["tests/recordings"]),
+        task_edits={"step": {"verify": {"kind": "deterministic"}, "explore": {"kind": "agent"}}},
+    ),
+    stories=[runs.StoryRun(
+        card_id="story-3", title="A story", level=1, status="started", tip_branch="m1/story-3",
+        subtasks=[runs.SubtaskRun(
+            card_id="card-7", branch="m1/card-7", base_branch="dev", status="started", worktree_path=WORKTREE,
+            phases=[runs.PhaseRun(
+                name="explore", kind="agent", status="failed", started_at=STARTED, ended_at=ENDED,
+                detail="the gate failed",
+                attempts=[runs.Attempt(
+                    n=2,
+                    dispatch=runs.Dispatch(harness="claude", model="opus", role="explorer", cwd=WORKTREE,
+                                           prompt_path=FOLDER / "prompt.txt", result_path=FOLDER / "result.json",
+                                           timeout=45.0),
+                    status="gate_failed", exit_code=1, duration=1.25, prompt_path=FOLDER / "prompt.txt",
+                    result_path=FOLDER / "result.json", stdout_path=FOLDER / "stdout.txt",
+                )],
+            )],
+        )],
+    )],
+)
+
+
+def _without_descriptions(node: Any) -> Any:
+    if isinstance(node, dict):
+        return {key: _without_descriptions(value) for key, value in node.items() if key != "description"}
+    if isinstance(node, list):
+        return [_without_descriptions(value) for value in node]
+    return node
+
+
+def _sorted_json(dump: dict[str, Any]) -> Any:
+    return json.loads(json.dumps(dump, sort_keys=True))
+
+
+def test_only_description_keys_are_dropped_at_every_depth():
+    schema = {"description": "top", "properties": {"name": {"type": "string", "description": "a field"}},
+              "anyOf": [{"description": "first", "type": "integer"}, 3]}
+
+    assert _without_descriptions(schema) == {"properties": {"name": {"type": "string"}},
+                                             "anyOf": [{"type": "integer"}, 3]}
+
+
+@pytest.mark.parametrize("ours_and_theirs", RECORDS.values(), ids=RECORDS.keys())
+def test_each_record_has_the_schema_the_store_validates(ours_and_theirs: tuple[type[BaseModel], type[BaseModel]]):
+    ours, theirs = (_without_descriptions(record.model_json_schema()) for record in ours_and_theirs)
+
+    assert ours == theirs
+
+
+def test_a_full_run_survives_the_store_and_back():
+    stored = store.Run.model_validate(_sorted_json(FULL_RUN.model_dump(mode="json")))
+    back = runs.Run.model_validate(_sorted_json(stored.model_dump(mode="json")))
+
+    assert back.config.task_edits is not None
+    assert (back, list(back.config.task_edits["step"])) == (FULL_RUN, ["verify", "explore"])
