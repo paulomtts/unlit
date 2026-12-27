@@ -15,7 +15,7 @@ from tests.fakes.scripted_agent import Acts, Ends, Exits, Garbles, Outcome, Play
 from tests.modules.workflow.application.services.governed_host import BROKEN, adaptive, fixed
 from tests.modules.workflow.application.wired import BASE, BRANCH, REPO, WT, Wired, running, wired
 from unlit.bootstrap.app import App
-from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
+from unlit.bootstrap.ports import Run
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.usage import ResourceUse
 from unlit.modules.workflow.application.logic.adoption import declined_warning, reused_warning
@@ -335,10 +335,17 @@ def _recorded(w: Wired, source: Source) -> None:
     role = ports.roles.load("explorer")
     with running(w, SOURCE_RUN):
         if source.headed:
-            records.record_run(Run(id=SOURCE_RUN, workflow="task", repo_dir=REPO, base_branch=BASE, branch_prefix="m1"))
-            records.record_story(StoryRun(card_id=source.story, title="A story", level=0))
-            records.record_subtask(source.story, SubtaskRun(card_id=source.card, branch=BRANCH, base_branch=BASE,
-                                                            worktree_path=WT))
+            run = Run.model_validate({
+                "id": SOURCE_RUN, "workflow": "task", "repo_dir": REPO, "base_branch": BASE, "branch_prefix": "m1",
+                "stories": [{
+                    "card_id": source.story, "title": "A story", "level": 0,
+                    "subtasks": [{"card_id": source.card, "branch": BRANCH, "base_branch": BASE, "worktree_path": WT}],
+                }],
+            })
+            story = run.stories[0]
+            records.record_run(run)
+            records.record_story(story)
+            records.record_subtask(source.story, story.subtasks[0])
         ports.journal.record_phase(source.story, source.card, PhaseRecord(source.phase, "agent", "done", RECORDED_START,
                                                                           RECORDED_START, None))
         for n, status in source.attempts:
