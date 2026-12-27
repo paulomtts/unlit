@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from unlit.modules.workflow.domain.published import Card, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
+from unlit.modules.workflow.domain.published import Card, CardNode, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
 
 
 @dataclass(frozen=True)
@@ -214,6 +214,22 @@ class CardRead:
 
 
 @dataclass(frozen=True)
+class CardTreeRead:
+    """The card as the board shows it in its tree: every descendant nested under `children` at its depth, in the
+    board's order, each status as the board resolves it, `blocked` derived."""
+
+    node: CardNode
+
+
+@dataclass(frozen=True)
+class BoardRootsRead:
+    """Every top-level card of the board in the board's order, each nested as in `CardTreeRead`; `()` for a board with
+    no cards."""
+
+    nodes: tuple[CardNode, ...]
+
+
+@dataclass(frozen=True)
 class BoardRefused:
     """The board refused the call and nothing was written; `message` is the board's, `error_type` names the board's kind
     of failure, `None` when the board gave none."""
@@ -252,6 +268,14 @@ SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
 
 ReadCardResult = CardRead | BoardRefused | StepRefused
 """What reading a card answers."""
+
+
+ReadCardTreeResult = CardTreeRead | BoardRefused | StepRefused
+"""What reading a card with its descendants answers."""
+
+
+ReadBoardRootsResult = BoardRootsRead | BoardRefused | StepRefused
+"""What reading the top-level cards of a board answers."""
 
 
 @dataclass(frozen=True)

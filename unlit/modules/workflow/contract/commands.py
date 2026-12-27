@@ -152,6 +152,23 @@ class ReadCard:
 
 
 @dataclass(frozen=True)
+class ReadCardTree:
+    """Read the card `card_id` of the board of the repository at `repo`, an absolute path, with its descendants nested,
+    with no lock."""
+
+    repo: Path
+    card_id: str
+
+
+@dataclass(frozen=True)
+class ReadBoardRoots:
+    """Read every top-level card of the board of the repository at `repo`, an absolute path, each with its descendants
+    nested, with no lock."""
+
+    repo: Path
+
+
+@dataclass(frozen=True)
 class DescribeWorkflows:
     """Describe each declared workflow: its name, its current digest and the agent phases it dispatches. With no
     `max_fixes`, `task` then `integrate`; with a `max_fixes` of at least 1, the checked `task` for that cap, `integrate`,

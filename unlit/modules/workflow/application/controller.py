@@ -16,8 +16,10 @@ from unlit.modules.workflow.application.services.worktree_service import Worktre
 from unlit.modules.workflow.contract import (
     BoardFailed,
     BoardRefused,
+    BoardRootsRead,
     CardRead,
     CardStatusSet,
+    CardTreeRead,
     CheckFlows,
     CheckFlowsResult,
     CheckpointMismatched,
@@ -45,8 +47,12 @@ from unlit.modules.workflow.contract import (
     MergeMeasured,
     MergeTip,
     MergeTipResult,
+    ReadBoardRoots,
+    ReadBoardRootsResult,
     ReadCard,
     ReadCardResult,
+    ReadCardTree,
+    ReadCardTreeResult,
     RefChecked,
     RefreshRepository,
     RefreshRepositoryResult,
@@ -379,5 +385,39 @@ class WorkflowController:
             return StepRefused(str(error))
         try:
             return CardRead(self._board.show(repo, cmd.card_id))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def read_card_tree(self, cmd: ReadCardTree) -> ReadCardTreeResult:
+        """The card `card_id` of the board of the repository at `repo` with its descendants nested, read with no lock;
+        nothing is written.
+
+        `CardTreeRead` with the node as the board shows it: every descendant under `children` at its depth, in the
+        board's order, each status as the board resolves it. `BoardRefused` with the board's message and its kind of
+        failure (`None` when it gave none) when the board refused, an unknown card among them. `StepRefused` when
+        `repo` is not an absolute path: the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "read_card_tree"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardTreeRead(self._board.tree(repo, cmd.card_id))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def read_board_roots(self, cmd: ReadBoardRoots) -> ReadBoardRootsResult:
+        """Every top-level card of the board of the repository at `repo`, each with its descendants nested, read with
+        no lock; nothing is written.
+
+        `BoardRootsRead` with the nodes in the board's order, each as `read_card_tree` gives it; `()` for a registered
+        project with no cards. `BoardRefused` with the board's message and its kind of failure (`None` when it gave
+        none) when the board refused, a folder with no registered project among them. `StepRefused` when `repo` is
+        not an absolute path: the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "read_board_roots"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return BoardRootsRead(tuple(self._board.roots(repo)))
         except BoardError as error:
             return BoardRefused(error.message, error.error_type)
