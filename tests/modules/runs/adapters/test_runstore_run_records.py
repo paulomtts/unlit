@@ -4,7 +4,8 @@ needs a repository before any answered `locate` with nothing sent. A hold or an 
 block is entered, raises the store's answer as `LeaseHeldError`, `ClaimHeldError` or `RecordsRefusedError` with nothing
 released, and otherwise releases the run when the block is left, as failed when it is left by an exception; the
 hand-on and control calls send one command each and hand back the store's answer. The run records of `runs` and of
-`runstore` have the same schema and a full run survives the store and back. The four record writes need no repository,
+`runstore` have the same schema and the same structure, give the same answer to the same payload, and a full run
+survives the store and back. The four record writes need no repository,
 send the record's JSON dump and raise a store refusal as `RecordsRefusedError`; a notice is sent with its payload as a
 plain `dict` and its refusal is dropped. The reads answer the stored run, the checkpoint with its floor or none, the
 holder of a claim or a lease, or the card pairs as a list, or `None` when nothing is stored, and raise a store refusal as
@@ -16,14 +17,16 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from types import MappingProxyType, SimpleNamespace
-from typing import Any
+from types import CodeType, FunctionType, MappingProxyType, MethodType, SimpleNamespace
+from typing import Annotated, Any
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, create_model
 
 import unlit.modules.runs.contract as runs
 import unlit.modules.runstore.contract as store
+from unlit.kernel.logic.canceled import canonical_status
+from unlit.kernel.logic.step_order import step_order_restored
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
@@ -297,6 +300,62 @@ def _without_descriptions(node: Any) -> Any:
     return node
 
 
+PER_SIDE = ("unlit.modules.", __name__)
+"""Where a function is written once per record set, so its body is compared; any other function is shared code."""
+
+
+def _code_structure(code: CodeType, names: dict[str, Any]) -> tuple[Any, ...]:
+    """The bytecode with its constants, and what each global name in it stands for in `names`."""
+    constants = [_code_structure(each, names) if isinstance(each, CodeType) else _structure(each)
+                 for each in code.co_consts]
+    return (code.co_code, code.co_exceptiontable, constants,
+            [(name, _structure(names.get(name))) for name in code.co_names])
+
+
+def _function_structure(function: FunctionType) -> tuple[Any, ...]:
+    closure = [_structure(cell.cell_contents) for cell in function.__closure__ or ()]
+    given = (closure, _structure(function.__defaults__), _structure(function.__kwdefaults__))
+    if function.__module__.startswith(PER_SIDE):
+        return function.__name__, _code_structure(function.__code__, function.__globals__), *given
+    return function.__module__, function.__qualname__, *given
+
+
+def _node_entry(node: dict[Any, Any], key: Any) -> Any:
+    if key in ("ref", "schema_ref") and isinstance(node[key], str):
+        return node[key].partition(":")[0].rpartition(".")[2]
+    if key == "default_factory" and not node.get("default_factory_takes_data"):
+        return _structure(node[key]())
+    return _structure(node[key])
+
+
+def _structure(value: Any) -> Any:
+    """What `value`, a record class or a part of its core schema, is made of, free of the module it was written in.
+
+    A record class is its name, its `model_config` and its core schema, with every nested record in it the same way. A
+    default is its type and value, a `default_factory` the value it gives. A function is its name, its bytecode, its
+    closure and what its global names stand for; one that both sets share is its module and name. Anything else is equal
+    only to an equal value of the same type, so a kind of part not named here fails the comparison and never passes
+    unseen. The `metadata` of a schema node, which only shapes the JSON schema, is left out."""
+    if isinstance(value, dict):
+        is_node = isinstance(value.get("type"), str)
+        return {key: _node_entry(value, key) for key in value if not (is_node and key == "metadata")}
+    if isinstance(value, list | tuple):
+        return type(value), [_structure(each) for each in value]
+    if isinstance(value, type) and issubclass(value, BaseModel):
+        return value.__name__, _structure(dict(value.model_config))
+    if isinstance(value, BaseModel):
+        return type(value).__name__, _structure(dict(value))
+    if isinstance(value, MethodType):
+        return _structure(value.__func__)
+    if isinstance(value, FunctionType):
+        return _function_structure(value)
+    return type(value), value
+
+
+def _record_structure(record: type[BaseModel]) -> Any:
+    return _structure(record), _structure(record.__pydantic_core_schema__)
+
+
 def _sorted_json(dump: dict[str, Any]) -> Any:
     return json.loads(json.dumps(dump, sort_keys=True))
 
@@ -314,6 +373,89 @@ def test_each_record_has_the_schema_the_store_validates(ours_and_theirs: tuple[t
     ours, theirs = (_without_descriptions(record.model_json_schema()) for record in ours_and_theirs)
 
     assert ours == theirs
+
+
+@pytest.mark.parametrize("ours_and_theirs", RECORDS.values(), ids=RECORDS.keys())
+def test_each_record_has_the_structure_the_store_validates(ours_and_theirs: tuple[type[BaseModel], type[BaseModel]]):
+    """Held on both sides, nested records and annotated types such as `Status` and `HarnessSeconds` included, wherever a
+    field uses them: the fields, each with its type, constraints, alias and default; the value a `default_factory`
+    gives; every `model_config` key; every validator and serializer, by its place, its mode, its name and what it does,
+    the functions and constants it names in its own module included.
+
+    Not held: the order of the fields, the docstrings of records and fields, and what a method does that is no
+    validator or serializer, such as an `__init__`, a `model_post_init`, a `model_dump` or the body of a computed
+    field. Two validators that do the same in different words count as different."""
+    ours, theirs = (_record_structure(record) for record in ours_and_theirs)
+
+    assert ours == theirs
+
+
+def _record(kind: Any = int, field: Any = ..., config: ConfigDict | None = None, **added: Any) -> type[BaseModel]:
+    return create_model("Record", __config__=config, value=(kind, field), **added)
+
+
+@pytest.mark.parametrize("ours, theirs", [
+    pytest.param(_record(), _record(field=Field(strict=True)), id="strict"),
+    pytest.param(_record(float), _record(Annotated[float, Field(allow_inf_nan=False)]), id="finite"),
+    pytest.param(_record(field=Field(gt=0)), _record(field=Field(ge=0)), id="a-bound"),
+    pytest.param(_record(), _record(config=ConfigDict(frozen=True)), id="frozen"),
+    pytest.param(_record(), _record(config=ConfigDict(arbitrary_types_allowed=True)), id="a-config-key-no-schema-carries"),
+    pytest.param(_record(field=1), _record(field=2), id="a-default"),
+    pytest.param(_record(field=1), _record(field=1.0), id="the-type-of-a-default"),
+    pytest.param(_record(list, Field(default_factory=list)), _record(list, Field(default_factory=lambda: ["x"])),
+                 id="what-a-factory-gives"),
+    pytest.param(_record(), _record(added=(int, 0)), id="an-added-field"),
+    pytest.param(_record(metadata=(int, 0)), _record(metadata=(int, 1)), id="a-field-named-metadata"),
+    pytest.param(_record(), _record(Annotated[int, BeforeValidator(canonical_status)]), id="an-added-validator"),
+    pytest.param(_record(Annotated[int, BeforeValidator(step_order_restored)]),
+                 _record(Annotated[int, BeforeValidator(canonical_status)]), id="another-shared-rule"),
+    pytest.param(_record(Annotated[int, BeforeValidator(lambda given: given)]),
+                 _record(Annotated[int, BeforeValidator(lambda given: given or 1)]), id="another-body"),
+    pytest.param(_record(_record()), _record(_record(field=Field(strict=True))), id="a-nested-record"),
+])
+def test_the_structure_of_two_records_that_differ_in_one_part_differs(ours: type[BaseModel], theirs: type[BaseModel]):
+    assert _record_structure(ours) != _record_structure(theirs)
+
+
+def test_the_structure_of_two_records_built_alike_is_the_same():
+    ours, theirs = (_record(_record(Annotated[int, BeforeValidator(lambda given: given)], 1), added=(list, Field(
+        default_factory=factory))) for factory in (list, lambda: []))
+
+    assert _record_structure(ours) == _record_structure(theirs)
+
+
+def _outcome(record: type[BaseModel], payload: Any) -> tuple[str, Any]:
+    try:
+        loaded = record.model_validate(payload)
+    except ValidationError as refused:
+        return "refused", [(error["type"], error["loc"], error["msg"]) for error in refused.errors()]
+    return "loaded", (loaded.model_dump(), loaded.model_dump_json())
+
+
+FULL_PAYLOAD = FULL_RUN.model_dump(mode="json")
+DISPATCH = {"harness": "claude", "model": "opus", "role": "explorer", "cwd": "/w", "prompt_path": "p", "result_path": "r"}
+SUBTASK = {"card_id": "card-7", "branch": "m1/card-7", "base_branch": "dev"}
+
+
+@pytest.mark.parametrize("name, payload, verdict", [
+    pytest.param("Run", FULL_PAYLOAD, "loaded", id="a-full-run"),
+    pytest.param("Run", {**FULL_PAYLOAD, "status": "cancelled"}, "loaded", id="the-legacy-spelling-of-canceled"),
+    pytest.param("RunConfig", {}, "loaded", id="an-empty-config"),
+    pytest.param("RunConfig", {"max_limit_wait_hours": float("inf")}, "refused", id="an-infinite-wait"),
+    pytest.param("RunConfig", {"task_step_order": ["plan"]}, "refused", id="an-order-without-a-flow"),
+    pytest.param("CheckConfig", {"commands": ["c"]}, "loaded", id="a-check-with-its-defaults"),
+    pytest.param("Dispatch", DISPATCH, "loaded", id="a-dispatch-without-a-timeout"),
+    pytest.param("Attempt", {"n": True, "dispatch": DISPATCH}, "refused", id="a-boolean-attempt-number"),
+    pytest.param("Attempt", {"n": 1, "dispatch": DISPATCH}, "loaded", id="an-attempt-in-flight"),
+    pytest.param("PhaseRun", {"name": "explore", "kind": "agent"}, "loaded", id="a-pending-phase"),
+    pytest.param("SubtaskRun", SUBTASK, "loaded", id="a-pending-subtask"),
+    pytest.param("StoryRun", {"card_id": "s", "title": "", "level": 0}, "loaded", id="a-pending-story"),
+    pytest.param("HarnessAssignment", {"harness": "claude", "model": "opus"}, "loaded", id="an-assignment"),
+])
+def test_both_records_give_a_payload_the_same_answer(name: str, payload: dict[str, Any], verdict: str):
+    ours, theirs = (_outcome(record, payload) for record in RECORDS[name])
+
+    assert (ours, ours[0]) == (theirs, verdict)
 
 
 def test_a_full_run_survives_the_store_and_back():
