@@ -1069,3 +1069,99 @@ def test_an_open_card_under_a_merged_story_is_not_planned_on_resume():
     assert (pre.plan.stories[0].status, pre.levels, pre.keys) == (
         "merged", [], [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1"]), branch_claim(INTEGRATE)],
     )
+
+
+OPEN_BEFORE_BUILT = (
+    "built work: card <Story 1 new> is open and stands before card <Story 1 subtask 1>, which this run already built;"
+    " set it done again, or move it after the built cards"
+)
+
+
+def an_open_card_before_a_built_one() -> Wired:
+    """`Story 1` with the chain `Story 1 new` (todo), `Story 1 subtask 1` (done), `Story 1 subtask 2` (todo); a run
+    whose rows record `Story 1 subtask 1` `done` on its branch, stacked on `main`."""
+    w = a_board([
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 new", parent="Story 1"),
+        CardSeed("Story 1 subtask 1", parent="Story 1", blocked_by=["Story 1 new"], status="done"),
+        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
+    ])
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")))
+    return w
+
+
+def test_an_open_card_put_before_a_built_one_refuses_the_resume():
+    w = an_open_card_before_a_built_one()
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
+
+
+def test_two_built_cards_swapped_refuse_the_resume():
+    w = a_board([
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 2", parent="Story 1", status="done"),
+        CardSeed("Story 1 subtask 1", parent="Story 1", blocked_by=["Story 1 subtask 2"], status="done"),
+        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
+    ])
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"),
+        subtask_row(w, "Story 1 subtask 2", branch_of(w, "Story 1 subtask 1")),
+    ))
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(
+        "built work: card <Story 1 subtask 1> was built on main and the board now puts it after card <Story 1 subtask 2>",
+        w.ids,
+    )
+
+
+def test_a_built_card_moved_to_another_milestone_refuses_the_resume():
+    w = a_board(
+        story(1, subtasks=2, first_status="done"),
+        [CardSeed(ELSEWHERE), *story(5, milestone=ELSEWHERE), CardSeed("Moved card", parent="Story 5", status="done")],
+    )
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Moved card", "main"),
+        subtask_row(w, "Story 1 subtask 1", branch_of(w, "Moved card")),
+    ))
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(
+        "built work: card <Moved card>, which this run built under story <Story 1>, is now under another milestone;"
+        " move it back",
+        w.ids,
+    )
+
+
+def test_a_built_card_moved_to_another_story_refuses_the_resume():
+    w = a_board(
+        story(1, subtasks=2, first_status="done"),
+        [
+            *story(2, first_status="done"),
+            CardSeed("Moved card", parent="Story 2", blocked_by=["Story 2 subtask 1"], status="done"),
+        ],
+    )
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Moved card", "main"),
+        subtask_row(w, "Story 1 subtask 1", branch_of(w, "Moved card")),
+    ))
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(
+        "built work: card <Moved card>, which this run built under story <Story 1>, is now under story <Story 2>",
+        w.ids,
+    )
+
+
+def test_the_refusal_comes_before_the_claim_check():
+    w = an_open_card_before_a_built_one()
+    held(w, card_claim(w.ids["Story 1 subtask 2"]))
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
