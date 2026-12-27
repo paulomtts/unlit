@@ -24,7 +24,6 @@ from unlit.bootstrap.ports import (
     RunstorePorts,
     WorkflowPorts,
 )
-from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
 from unlit.bootstrap.settings import Settings
 from unlit.bootstrap.workflow_controller_steps import WorkflowControllerSteps
@@ -118,6 +117,7 @@ from unlit.modules.resources.application.services.machine_service import Machine
 from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
+from unlit.modules.runs.adapters.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
