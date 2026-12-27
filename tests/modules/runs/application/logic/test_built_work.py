@@ -184,6 +184,13 @@ def moved_base(card: int, base: str, before: int) -> str:
         [moved_away(12, 1)],
         id="elsewhere_wins_over_the_plan",
     ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "todo"), (12, "done"), (13, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)))],
+        (a_plan_id(12),),
+        [moved_away(12, 1), open_before(14, 13)],
+        id="a_card_elsewhere_does_not_take_the_open_card",
+    ),
 ])
 def test_built_work_problems_names_built_cards_the_plan_would_lose(census, stories, elsewhere, expected):
     run = a_run(stories)
