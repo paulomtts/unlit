@@ -1,4 +1,4 @@
-"""The models that validate an agent phase's result file, and the table of them by name."""
+"""The models that validate an agent phase's result file."""
 
 from pydantic import BaseModel, ConfigDict, Field
 
