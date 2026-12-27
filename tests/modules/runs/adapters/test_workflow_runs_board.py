@@ -1,39 +1,48 @@
-"""Unit: `WorkflowRunsBoard` answers `RunsBoard`'s card reads over `workflow`'s controller, one command per call:
-`roots` sends `ReadBoardRoots`, `tree` sends `ReadCardTree` and `show` sends `ReadCard`, each with the repository as given
-and the card id as given. A read answers `runs`' own `CardNode` or `Card` with every field and every descendant at its
-depth, the roots in the order given and `[]` for a board with none. A `BoardRefused` raises `BoardError` with the board's
-message and its `error_type` (`None` kept `None`); a `StepRefused` raises `BoardError` with the workflow's message and no
-`error_type`; `str(error)` is the message. A call with no repository sends `Path("")` and is refused."""
+"""Unit: `WorkflowRunsBoard` answers `RunsBoard` over `workflow`'s controller, one command per call: `roots` sends
+`ReadBoardRoots`, `tree` sends `ReadCardTree`, `show` sends `ReadCard`, `comment_add` sends `AddCardComment` and
+`comment_list` sends `ListCardComments`, each with the repository, the card id, the body and the author as given (the
+author `unlit` when none is given). A read answers `runs`' own `CardNode` or `Card` with every field and every descendant
+at its depth, the roots in the order given and `[]` for a board with none; `comment_add` answers the new id unchanged and
+`comment_list` answers `runs`' own `BoardComment`s in the order given, `[]` for a card with none. A `BoardRefused` raises
+`BoardError` with the board's message and its `error_type` (`None` kept `None`); a `StepRefused` raises `BoardError` with
+the workflow's message and no `error_type`; `str(error)` is the message. A call with no repository sends `Path("")` and is
+refused."""
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from unlit.modules.runs.adapters.workflow_runs_board import WorkflowRunsBoard
+from unlit.modules.runs.domain.board import BoardComment
 from unlit.modules.runs.domain.errors import BoardError
 from unlit.modules.runs.domain.published import Card, CardNode
 from unlit.modules.workflow.contract import (
+    AddCardComment,
     BoardRefused,
     BoardRootsRead,
+    CardCommentAdded,
+    CardCommentsListed,
     CardRead,
     CardTreeRead,
+    ListCardComments,
     ReadBoardRoots,
     ReadCard,
     ReadCardTree,
     StepRefused,
 )
+from unlit.modules.workflow.contract import BoardComment as WorkflowComment
 from unlit.modules.workflow.contract import Card as WorkflowCard
 from unlit.modules.workflow.contract import CardNode as WorkflowNode
 
 REPO = Path("/w/repo")
 CREATED = "2026-12-27T10:00:00+00:00"
 
-_Answer = BoardRootsRead | CardTreeRead | CardRead | BoardRefused | StepRefused
-_Command = ReadBoardRoots | ReadCardTree | ReadCard
+_Answer = BoardRootsRead | CardTreeRead | CardRead | CardCommentAdded | CardCommentsListed | BoardRefused | StepRefused
+_Command = ReadBoardRoots | ReadCardTree | ReadCard | AddCardComment | ListCardComments
 
 
 class _StubWorkflow:
-    """Answers every read with `answer`; keeps each command sent, in order."""
+    """Answers every call with `answer`; keeps each command sent, in order."""
 
     def __init__(self, answer: _Answer) -> None:
         self.answer = answer
@@ -48,6 +57,14 @@ class _StubWorkflow:
         return self.answer
 
     def read_card(self, cmd: ReadCard) -> _Answer:
+        self.sent.append(cmd)
+        return self.answer
+
+    def add_card_comment(self, cmd: AddCardComment) -> _Answer:
+        self.sent.append(cmd)
+        return self.answer
+
+    def list_card_comments(self, cmd: ListCardComments) -> _Answer:
         self.sent.append(cmd)
         return self.answer
 
@@ -197,10 +214,81 @@ def test_show_step_refused_raises_board_error_without_a_kind():
     assert stub.sent == [ReadCard(REPO, "c1")]
 
 
+BODY = "  Step 2 failed:\n  café ✓ — see the log  \n"
+
+
+def test_comment_add_answers_the_new_id_with_the_default_author():
+    stub = _StubWorkflow(CardCommentAdded("k1"))
+
+    answer = WorkflowRunsBoard(stub).comment_add("c1", BODY, repo_dir=REPO)
+
+    assert answer == "k1"
+    assert stub.sent == [AddCardComment(REPO, "c1", BODY, "unlit")]
+
+
+def test_comment_add_sends_the_given_author():
+    stub = _StubWorkflow(CardCommentAdded("k2"))
+
+    answer = WorkflowRunsBoard(stub).comment_add("c1", "a note", author="reviewer", repo_dir=REPO)
+
+    assert answer == "k2"
+    assert stub.sent == [AddCardComment(REPO, "c1", "a note", "reviewer")]
+
+
+@pytest.mark.parametrize("call, command, refused, error_type", [
+    (lambda board: board.comment_add("c1", "a note", repo_dir=REPO), AddCardComment(REPO, "c1", "a note", "unlit"),
+     BoardRefused("card not found: c1", "CardNotFound"), "CardNotFound"),
+    (lambda board: board.comment_add("c1", "a note", repo_dir=REPO), AddCardComment(REPO, "c1", "a note", "unlit"),
+     StepRefused("add_card_comment needs an absolute path for repo, got PosixPath('w')"), None),
+    (lambda board: board.comment_list("c1", repo_dir=REPO), ListCardComments(REPO, "c1"),
+     BoardRefused("card not found: c1", None), None),
+    (lambda board: board.comment_list("c1", repo_dir=REPO), ListCardComments(REPO, "c1"),
+     StepRefused("list_card_comments needs an absolute path for repo, got PosixPath('w')"), None),
+])
+def test_a_refused_comment_call_raises_board_error(call: Callable[[WorkflowRunsBoard], object], command: _Command,
+                                                   refused: BoardRefused | StepRefused, error_type: str | None):
+    stub = _StubWorkflow(refused)
+
+    with pytest.raises(BoardError) as raised:
+        call(WorkflowRunsBoard(stub))
+
+    assert raised.value.message == refused.message
+    assert raised.value.error_type == error_type
+    assert str(raised.value) == refused.message
+    assert stub.sent == [command]
+
+
+def test_comment_list_answers_runs_comments_in_order():
+    stub = _StubWorkflow(CardCommentsListed((
+        WorkflowComment(id="k2", body="second\nline", author="unlit"),
+        WorkflowComment(id="k1", body="first", author="reviewer"),
+    )))
+
+    answer = WorkflowRunsBoard(stub).comment_list("c1", repo_dir=REPO)
+
+    assert answer == [BoardComment(id="k2", body="second\nline", author="unlit"),
+                      BoardComment(id="k1", body="first", author="reviewer")]
+    assert isinstance(answer, list)
+    assert all(isinstance(each, BoardComment) and not isinstance(each, WorkflowComment) for each in answer)
+    assert stub.sent == [ListCardComments(REPO, "c1")]
+
+
+def test_comment_list_of_a_card_with_none_is_an_empty_list():
+    stub = _StubWorkflow(CardCommentsListed(()))
+
+    answer = WorkflowRunsBoard(stub).comment_list("c1", repo_dir=REPO)
+
+    assert answer == []
+    assert isinstance(answer, list)
+    assert stub.sent == [ListCardComments(REPO, "c1")]
+
+
 @pytest.mark.parametrize("use_case, read, command", [
     ("read_board_roots", lambda board: board.roots(), ReadBoardRoots(Path(""))),
     ("read_card_tree", lambda board: board.tree("m1"), ReadCardTree(Path(""), "m1")),
     ("read_card", lambda board: board.show("c1"), ReadCard(Path(""), "c1")),
+    ("add_card_comment", lambda board: board.comment_add("c1", "a note"), AddCardComment(Path(""), "c1", "a note", "unlit")),
+    ("list_card_comments", lambda board: board.comment_list("c1"), ListCardComments(Path(""), "c1")),
 ])
 def test_a_call_with_no_repository_is_refused(use_case: str, read: Callable[[WorkflowRunsBoard], object], command: _Command):
     message = f"{use_case} needs an absolute path for repo, got PosixPath('.')"
