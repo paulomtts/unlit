@@ -264,9 +264,9 @@ _BUSY_WALK = _APP + textwrap.dedent(
 _EDITED_WALKS = textwrap.dedent(
     """
     import json
-    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
     import sys
     from pathlib import Path
+    from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
     from unlit.kernel.stop import StopSignal
     from unlit.modules.runs.contract import Card, CheckConfig, Run, RunConfig, SubtaskRun
     from unlit.modules.runs.domain.errors import SubtaskWalkError
