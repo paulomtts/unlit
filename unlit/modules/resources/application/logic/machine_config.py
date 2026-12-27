@@ -1,9 +1,10 @@
 from collections.abc import Mapping
+from typing import get_args
 
 from unlit.modules.resources.domain.errors import MachineConfigError
-from unlit.modules.resources.domain.limits import MachineConfig
+from unlit.modules.resources.domain.limits import MachineConfig, Mode
 
-MODES = ("adaptive", "fixed")
+MODES: tuple[str, ...] = get_args(Mode)
 """The values `resources.mode` may take."""
 
 AUTO = "auto"

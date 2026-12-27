@@ -1,17 +1,16 @@
 from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import Literal
 
 from unlit.modules.resources.domain.host import HostFacts, HostLoad
-from unlit.modules.resources.domain.limits import Ceilings, Costs, Reading
+from unlit.modules.resources.domain.limits import Ceilings, Costs, Mode, Reading
 
 SAMPLED_AT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 """The UTC text of the newest sample's time in the view, to the whole second."""
 
 
 def resources_view(
-    mode: Literal["adaptive", "fixed"],
+    mode: Mode,
     reading: Reading | None,
     running: Mapping[str, int],
     ceilings: Ceilings,
