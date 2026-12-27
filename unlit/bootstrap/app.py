@@ -9,7 +9,6 @@ from typer import Typer
 from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
 from unlit.bootstrap.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.bootstrap.edges import Edges, real_edges
-from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
     BoardPorts,
@@ -115,6 +114,7 @@ from unlit.modules.resources.application.services.machine_service import Machine
 from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.harness_isolation_probe import HarnessIsolationProbe
+from unlit.modules.runs.adapters.harness_run_detacher import HarnessRunDetacher
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.adapters.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
