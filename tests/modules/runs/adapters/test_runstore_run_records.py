@@ -8,6 +8,7 @@ hand-on and control calls send one command each and hand back the store's answer
 import asyncio
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -22,20 +23,30 @@ from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError, RecordsRefusedError
+from unlit.modules.runs.domain.resume import CheckpointFloor, RunCheckpoint
 from unlit.modules.runstore.contract import (
     AdoptRun,
     Applied,
     ApplyControls,
     ApplyControlsAsync,
+    CheckpointCardsShown,
+    CheckpointEntry,
+    CheckpointShown,
     ClaimEntry,
+    ClaimFound,
     ClaimHeld,
     ControlsApplied,
+    FindLiveClaim,
+    FloorEntry,
     HandOffRun,
     HolderEntry,
     HoldRefused,
     HoldRun,
     LeaseHeld,
     LeaseNotHeld,
+    LeaseShown,
+    ListCheckpointCards,
+    LoadRun,
     LocateRepo,
     ReadRefused,
     RecordAttempt,
@@ -50,7 +61,13 @@ from unlit.modules.runstore.contract import (
     RepoLocated,
     RunAdopted,
     RunHeld,
+    RunLoaded,
+    SavedEntry,
     SetLeaseHolder,
+    ShowCheckpoint,
+    ShowLiveLease,
+    ShowOpenCheckpoint,
+    ShowRunCheckpoint,
     ShowTakeover,
     TakeoverShown,
 )
@@ -122,6 +139,34 @@ class _Answering:
         return self.result
 
     def record_notice(self, cmd: RecordNotice) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def load_run(self, cmd: LoadRun) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def show_checkpoint(self, cmd: ShowCheckpoint) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def show_run_checkpoint(self, cmd: ShowRunCheckpoint) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def show_open_checkpoint(self, cmd: ShowOpenCheckpoint) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def find_live_claim(self, cmd: FindLiveClaim) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def show_live_lease(self, cmd: ShowLiveLease) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def list_checkpoint_cards(self, cmd: ListCheckpointCards) -> Any:
         self.asked.append(cmd)
         return self.result
 
@@ -506,3 +551,117 @@ def test_a_notice_without_coordinates_sends_none_for_each():
     RunstoreRunRecords(runstore).record_notice("warning", {"text": "bwrap is missing"})
 
     assert runstore.asked == [RecordNotice("warning", {"text": "bwrap is missing"}, None, None, None, None)]
+
+
+FIND = FindLiveClaim(ROOT, ("card:c1", "branch:b"), "run-1")
+LOCATED_READS = {
+    "load-run": (lambda records: records.load_run("run-1"), LoadRun(ROOT, "run-1")),
+    "live-claim": (lambda records: records.live_claim(CLAIMS, excluding="run-1"), FIND),
+    "live-lease": (lambda records: records.live_lease("run-1"), ShowLiveLease(ROOT, "run-1")),
+}
+
+
+@pytest.mark.parametrize(
+    "read, result, expected",
+    [
+        ("load-run", RunLoaded(FULL_RUN.model_dump(mode="json")), FULL_RUN),
+        ("load-run", RunLoaded(None), None),
+        ("live-claim", ClaimFound(ClaimEntry("card:c1", HOLDER)), ClaimHolder("card:c1", "run-0", 7, "host-a", STARTED)),
+        ("live-claim", ClaimFound(None), None),
+        ("live-lease", LeaseShown(HOLDER), LEASE),
+        ("live-lease", LeaseShown(None), None),
+    ],
+    ids=["run-stored", "run-unknown", "claim-held", "claim-free", "lease-live", "lease-none"],
+)
+def test_a_located_read_answers_what_the_store_holds(read: str, result: object, expected: object):
+    call, sent = LOCATED_READS[read]
+    runstore, records = _located(result)
+
+    answer = call(records)
+
+    assert (answer, runstore.asked) == (expected, [LocateRepo(REPO_DIR), sent])
+
+
+@pytest.mark.parametrize("read", list(LOCATED_READS))
+def test_a_refused_located_read_raises_records_refused_error(read: str):
+    call, sent = LOCATED_READS[read]
+    runstore, records = _located(ReadRefused("StoreReadError", "unreadable"))
+
+    with pytest.raises(RecordsRefusedError) as raised:
+        call(records)
+
+    assert (raised.value.kind, raised.value.message, runstore.asked) == (
+        "StoreReadError", "unreadable", [LocateRepo(REPO_DIR), sent])
+
+
+def test_live_claim_sends_keys_given_as_a_generator_as_a_tuple():
+    runstore, records = _located(ClaimFound(None))
+
+    records.live_claim((key for key in CLAIMS), excluding=None)
+
+    assert runstore.asked == [LocateRepo(REPO_DIR), FindLiveClaim(ROOT, ("card:c1", "branch:b"), None)]
+
+
+SAVED = SavedEntry("run-1", "card-7", 3, CheckpointEntry("task", "d1", "turn", {"turn": 2}, STARTED,
+                                                         FloorEntry("explore", 1, "run-0", 2)))
+CHECKPOINT = RunCheckpoint(run_id="run-1", card_id="card-7", seq=3, workflow="task", digest="d1", reason="turn",
+                           agent={"turn": 2}, saved_at=STARTED, floor=CheckpointFloor("explore", 1, "run-0", 2))
+UNLOCATED_READS = {
+    "latest": (lambda records: records.latest_checkpoint("card-7"), ShowCheckpoint("card-7", False)),
+    "run-all": (lambda records: records.run_checkpoint("run-1", "card-7"), ShowRunCheckpoint("run-1", "card-7", False)),
+    "run-turn": (lambda records: records.run_checkpoint("run-1", "card-7", turn_only=True),
+                 ShowRunCheckpoint("run-1", "card-7", True)),
+    "open": (lambda records: records.latest_open_checkpoint("card-7", "task"), ShowOpenCheckpoint("card-7", "task")),
+    "checkpoint-cards": (lambda records: records.checkpoint_cards("run-1"), ListCheckpointCards("run-1")),
+}
+CHECKPOINT_READS = ["latest", "run-all", "run-turn", "open"]
+
+
+@pytest.mark.parametrize(
+    "saved, expected",
+    [
+        (SAVED, CHECKPOINT),
+        (replace(SAVED, checkpoint=replace(SAVED.checkpoint, floor=None)), replace(CHECKPOINT, floor=None)),
+        (None, None),
+    ],
+    ids=["with-floor", "without-floor", "nothing-saved"],
+)
+@pytest.mark.parametrize("read", CHECKPOINT_READS)
+def test_a_checkpoint_read_answers_the_saved_checkpoint(read: str, saved: SavedEntry | None, expected: RunCheckpoint | None):
+    call, sent = UNLOCATED_READS[read]
+    runstore = _Answering(CheckpointShown(saved))
+
+    answer = call(RunstoreRunRecords(runstore))
+
+    assert (answer, runstore.asked) == (expected, [sent])
+
+
+@pytest.mark.parametrize(
+    "pairs, expected", [((("c1", "task"), ("c2", "step")), [("c1", "task"), ("c2", "step")]), ((), [])], ids=["two", "none"])
+def test_checkpoint_cards_answers_the_pairs_as_a_list(pairs: tuple[tuple[str, str], ...], expected: list[tuple[str, str]]):
+    runstore = _Answering(CheckpointCardsShown(pairs))
+
+    answer = RunstoreRunRecords(runstore).checkpoint_cards("run-1")
+
+    assert (answer, type(answer), runstore.asked) == (expected, list, [ListCheckpointCards("run-1")])
+
+
+@pytest.mark.parametrize(
+    "read, refusal",
+    [
+        ("latest", RecordRefused("StoreBusyError", "busy")),
+        ("run-all", ReadRefused("StoreReadError", "unreadable")),
+        ("run-turn", ReadRefused("StoreReadError", "unreadable")),
+        ("open", ReadRefused("StoreReadError", "unreadable")),
+        ("checkpoint-cards", ReadRefused("StoreReadError", "unreadable")),
+    ],
+    ids=["latest", "run-all", "run-turn", "open", "checkpoint-cards"],
+)
+def test_a_refused_read_raises_records_refused_error(read: str, refusal: RecordRefused | ReadRefused):
+    call, sent = UNLOCATED_READS[read]
+    runstore = _Answering(refusal)
+
+    with pytest.raises(RecordsRefusedError) as raised:
+        call(RunstoreRunRecords(runstore))
+
+    assert (raised.value.kind, raised.value.message, runstore.asked) == (refusal.kind, refusal.message, [sent])
