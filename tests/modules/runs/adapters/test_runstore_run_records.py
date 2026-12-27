@@ -4,14 +4,19 @@ needs a repository before any answered `locate` with nothing sent. A hold or an 
 block is entered, raises the store's answer as `LeaseHeldError`, `ClaimHeldError` or `RecordsRefusedError` with nothing
 released, and otherwise releases the run when the block is left, as failed when it is left by an exception; the
 hand-on and control calls send one command each and hand back the store's answer. The run records of `runs` and of
-`runstore` have the same schema and a full run survives the store and back."""
+`runstore` have the same schema and a full run survives the store and back. The four record writes need no repository,
+send the record's JSON dump and raise a store refusal as `RecordsRefusedError`; a notice is sent with its payload as a
+plain `dict` and its refusal is dropped. The reads answer the stored run, the checkpoint with its floor or none, the
+holder of a claim or a lease, or the card pairs as a list, or `None` when nothing is stored, and raise a store refusal as
+`RecordsRefusedError`; a control request sends the repository as given, answers what the store recorded and raises its
+refusal as `ControlRefusedError`."""
 import asyncio
 import json
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,7 +27,8 @@ import unlit.modules.runstore.contract as store
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
-from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError, RecordsRefusedError
+from unlit.modules.runs.domain.control_request import ControlRequest
+from unlit.modules.runs.domain.errors import ClaimHeldError, ControlRefusedError, LeaseHeldError, RecordsRefusedError
 from unlit.modules.runs.domain.resume import CheckpointFloor, RunCheckpoint
 from unlit.modules.runstore.contract import (
     AdoptRun,
@@ -35,6 +41,9 @@ from unlit.modules.runstore.contract import (
     ClaimEntry,
     ClaimFound,
     ClaimHeld,
+    ControlRecord,
+    ControlRecorded,
+    ControlRequestRefused,
     ControlsApplied,
     FindLiveClaim,
     FloorEntry,
@@ -59,6 +68,7 @@ from unlit.modules.runstore.contract import (
     ReleaseHandedOff,
     ReleaseRun,
     RepoLocated,
+    RequestControl,
     RunAdopted,
     RunHeld,
     RunLoaded,
@@ -167,6 +177,10 @@ class _Answering:
         return self.result
 
     def list_checkpoint_cards(self, cmd: ListCheckpointCards) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def request_control(self, cmd: RequestControl) -> Any:
         self.asked.append(cmd)
         return self.result
 
@@ -665,3 +679,32 @@ def test_a_refused_read_raises_records_refused_error(read: str, refusal: RecordR
         call(RunstoreRunRecords(runstore))
 
     assert (raised.value.kind, raised.value.message, runstore.asked) == (refusal.kind, refusal.message, [sent])
+
+
+@pytest.mark.parametrize("requested_at, already", [(STARTED, True), (ENDED, False)], ids=["already", "new"])
+def test_request_control_answers_what_the_store_recorded(requested_at: datetime, already: bool):
+    runstore = _Answering(ControlRecorded(ControlRecord(SimpleNamespace(requested_at=requested_at), already, "cancel")))
+
+    answer = RunstoreRunRecords(runstore).request_control("run-1", "pause", REPO_DIR)
+
+    assert (answer, runstore.asked) == (
+        ControlRequest(command="pause", effective="cancel", requested_at=requested_at, already_requested=already),
+        [RequestControl("run-1", "pause", REPO_DIR)])
+
+
+def test_a_refused_control_request_raises_control_refused_error():
+    runstore = _Answering(ControlRequestRefused("LeaseLostError", "no live lease"))
+
+    with pytest.raises(ControlRefusedError) as raised:
+        RunstoreRunRecords(runstore).request_control("run-1", "pause", REPO_DIR)
+
+    assert (raised.value.kind, raised.value.message, runstore.asked) == (
+        "LeaseLostError", "no live lease", [RequestControl("run-1", "pause", REPO_DIR)])
+
+
+def test_request_control_sends_the_repository_as_given_after_a_locate():
+    runstore, records = _located(ControlRecorded(ControlRecord(SimpleNamespace(requested_at=STARTED), False, "pause")))
+
+    records.request_control("run-1", "pause", REPO_DIR)
+
+    assert runstore.asked == [LocateRepo(REPO_DIR), RequestControl("run-1", "pause", REPO_DIR)]
