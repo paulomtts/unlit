@@ -2,6 +2,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+WalkStatus = Literal["done", "escalated", "stopped"]
+"""How a walk of one subtask ended."""
+
 
 @dataclass(frozen=True)
 class TipMerge:
@@ -40,7 +43,7 @@ class WalkEnd:
     """How a walk of one subtask ended: `done`, `escalated` or `stopped`; `failed_phase` the phase it ended at and
     `detail` why, each `None` when there is none."""
 
-    status: Literal["done", "escalated", "stopped"]
+    status: WalkStatus
     failed_phase: str | None = None
     detail: str | None = None
 
@@ -56,7 +59,7 @@ class SubtaskDrive:
     `skipped` the phases the walk skipped, in order.
     """
 
-    status: Literal["done", "escalated", "stopped"]
+    status: WalkStatus
     failed_phase: str | None = None
     detail: str | None = None
     before_phase: str | None = None

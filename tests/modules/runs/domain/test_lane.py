@@ -1,9 +1,14 @@
 from dataclasses import replace
+from typing import get_args
 
 import pytest
 
 from tests.modules.runs.builders import a_lane_outcome
-from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
+from unlit.modules.runs.domain.lane import LaneEscalated, LaneKind, LaneOutcome, LaneStopped
+
+
+def test_a_lane_ends_as_a_walk_does_or_stays_pending():
+    assert get_args(LaneKind) == ("done", "escalated", "stopped", "pending")
 
 
 def test_a_lane_outcome_has_no_base_by_default():

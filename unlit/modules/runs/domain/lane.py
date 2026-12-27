@@ -2,8 +2,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 from unlit.modules.runs.domain.stack import RootPlan
+from unlit.modules.runs.domain.steps import WalkStatus
 
-LaneKind = Literal["done", "escalated", "stopped", "pending"]
+LaneKind = Literal[WalkStatus, "pending"]
 """How one story's lane ended: finished, escalated, stopped (parked by a stop, or saw it before a subtask), or never
 started."""
 

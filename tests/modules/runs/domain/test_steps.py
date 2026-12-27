@@ -1,8 +1,9 @@
 import dataclasses
+from typing import get_args
 
 import pytest
 
-from unlit.modules.runs.domain.steps import CheckVerdict, SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd
+from unlit.modules.runs.domain.steps import CheckVerdict, SubtaskDrive, SuiteVerdict, TipMerge, WalkEnd, WalkStatus
 
 
 @pytest.mark.parametrize("value, same, field", [
@@ -46,3 +47,7 @@ def test_a_check_verdict_s_defaults():
     verdict = CheckVerdict("clean")
 
     assert (verdict.kind, verdict.report, verdict.detail) == ("clean", None, "")
+
+
+def test_a_walk_ends_done_escalated_or_stopped():
+    assert get_args(WalkStatus) == ("done", "escalated", "stopped")
