@@ -1,18 +1,25 @@
-"""Unit: `WorkflowControllerSteps` sends one `workflow` command per git call, every field as given, and translates the
+"""Unit: `WorkflowControllerSteps` sends one `workflow` command per call, every field as given, and translates the
 `Result`: `run_git` answers git's output untouched, `None` when git failed; `ref_exists` whether the ref resolves;
 `resolve_ref` the stripped commit, `None` on git's exit 1; `ensure_worktree` nothing; `merge_tip` the conflict, whether
-the tip was already merged and the unmerged files. A refusal raises `ValueError`, any other failed git exactly
-`WorkflowStepError`, a lock wait that ran out `RepositoryBusyError` with the repository, and a merge in progress
-`UnfinishedMergeError` with the worktree, each with the workflow's message."""
+the tip was already merged and the unmerged files; `verify_suite` the suite's verdict with its detail, the caller's stop
+sent along; `check` `clean` or `findings` by the report's `clean`, with the report, and `broken` with the message when a
+checker could not run, its commands and protected paths sent as tuples in the order given. A refusal raises
+`ValueError`, any other failed git or a suite that could not start exactly `WorkflowStepError`, a lock wait that ran
+out `RepositoryBusyError` with the repository, and a merge in progress `UnfinishedMergeError` with the worktree, each
+with the workflow's message."""
 from pathlib import Path
 
 import pytest
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.adapters.workflow_controller_steps import WorkflowControllerSteps
+from unlit.modules.runs.contract import CheckConfig
 from unlit.modules.runs.domain.errors import RepositoryBusyError, UnfinishedMergeError, WorkflowStepError
-from unlit.modules.runs.domain.steps import TipMerge
+from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 from unlit.modules.workflow.contract import (
     CheckRef,
+    CheckUnrunnable,
+    CheckWorktree,
     EnsureWorktree,
     GitFailed,
     GitRan,
@@ -22,11 +29,22 @@ from unlit.modules.workflow.contract import (
     RepositoryBusy,
     RunGit,
     StepRefused,
+    SuiteFailed,
+    SuiteMissing,
+    SuiteStopped,
+    SuiteUnrunnable,
+    SuiteVerified,
     TipMerged,
+    VerifySuite,
+    WorktreeChecked,
     WorktreeEnsured,
 )
 
-_Result = GitRan | GitFailed | StepRefused | RefChecked | WorktreeEnsured | RepositoryBusy | TipMerged | MergeInProgress
+_Result = (
+    GitRan | GitFailed | StepRefused | RefChecked | WorktreeEnsured | RepositoryBusy | TipMerged | MergeInProgress
+    | SuiteVerified | SuiteMissing | SuiteFailed | SuiteStopped | SuiteUnrunnable | WorktreeChecked | CheckUnrunnable
+)
+_Command = RunGit | CheckRef | EnsureWorktree | MergeTip | VerifySuite | CheckWorktree
 
 REPO = Path("/repo")
 WORKTREE = Path("/wt/x")
@@ -46,11 +64,18 @@ REV_PARSE = RunGit(REPO, ("rev-parse", "--verify", "--quiet", "main"))
 ENSURE = EnsureWorktree("ub/x", "dev", WORKTREE, REPO)
 MERGE = MergeTip(REPO, INTEGRATION, "integrate", "dev", "ub/x")
 
+STOP = StopSignal()
+VERIFY = VerifySuite(WORKTREE, ("pytest -q",), True, STOP)
+CHECKS = CheckConfig(commands=["pytest", "ruff"], protected=["docs"])
+CHECK_WORKTREE = CheckWorktree(WORKTREE, ("pytest", "ruff"), ("docs",))
+CLEAN_REPORT = {"clean": True, "count": 0, "findings": [], "detail": "", "protected": {}}
+FINDINGS_REPORT = {"clean": False, "count": 1, "findings": [{"rule": "E501"}], "detail": "1 finding", "protected": {}}
+
 
 class _Answering:
     def __init__(self, result: _Result) -> None:
         self.result = result
-        self.asked: list[RunGit | CheckRef | EnsureWorktree | MergeTip] = []
+        self.asked: list[_Command] = []
 
     def run_git(self, cmd: RunGit) -> _Result:
         self.asked.append(cmd)
@@ -65,6 +90,14 @@ class _Answering:
         return self.result
 
     def merge_tip(self, cmd: MergeTip) -> _Result:
+        self.asked.append(cmd)
+        return self.result
+
+    def verify_suite(self, cmd: VerifySuite) -> _Result:
+        self.asked.append(cmd)
+        return self.result
+
+    def check_worktree(self, cmd: CheckWorktree) -> _Result:
         self.asked.append(cmd)
         return self.result
 
@@ -190,3 +223,82 @@ def test_merge_tip_raises_on_a_merge_in_progress_a_refusal_a_failed_git_or_a_bus
         WorkflowControllerSteps(workflow).merge_tip(REPO, INTEGRATION, "integrate", "dev", "ub/x")
 
     assert (_raised(excinfo), workflow.asked) == (error, [MERGE])
+
+
+@pytest.mark.parametrize("result, expected", [
+    (SuiteVerified(), SuiteVerdict("verified")),
+    (SuiteMissing("no suite: pass --verify"), SuiteVerdict("missing", "no suite: pass --verify")),
+    (SuiteFailed("pytest -q exited 1"), SuiteVerdict("failed", "pytest -q exited 1")),
+    (SuiteStopped("stop asked while waiting"), SuiteVerdict("stopped", "stop asked while waiting")),
+])
+def test_verify_suite_answers_the_verdict_and_sends_the_stop(result, expected):
+    workflow = _Answering(result)
+
+    answer = WorkflowControllerSteps(workflow).verify_suite(WORKTREE, ("pytest -q",), True, STOP)
+
+    assert (answer, workflow.asked) == (expected, [VERIFY])
+
+
+@pytest.mark.parametrize("result, error", [
+    (SuiteUnrunnable("pytest: not found"), (WorkflowStepError, "pytest: not found", {})),
+    (REFUSED, AS_REFUSED),
+])
+def test_verify_suite_raises_on_an_unrunnable_suite_or_a_refusal(result, error):
+    workflow = _Answering(result)
+
+    with pytest.raises(error[0]) as excinfo:
+        WorkflowControllerSteps(workflow).verify_suite(WORKTREE, ("pytest -q",), True, STOP)
+
+    assert (_raised(excinfo), workflow.asked) == (error, [VERIFY])
+
+
+def test_verify_suite_without_a_stop_sends_none_and_the_empty_suite_as_given():
+    workflow = _Answering(SuiteMissing("no suite: pass --verify"))
+
+    answer = WorkflowControllerSteps(workflow).verify_suite(WORKTREE, (), False)
+
+    assert (answer, workflow.asked) == (
+        SuiteVerdict("missing", "no suite: pass --verify"),
+        [VerifySuite(WORKTREE, (), False, None)],
+    )
+
+
+@pytest.mark.parametrize("report, kind", [
+    (CLEAN_REPORT, "clean"),
+    (FINDINGS_REPORT, "findings"),
+])
+def test_check_answers_clean_or_findings_with_the_workflows_report(report, kind):
+    workflow = _Answering(WorktreeChecked(report))
+
+    answer = WorkflowControllerSteps(workflow).check(WORKTREE, CHECKS)
+
+    sent_types = [(type(sent.commands), type(sent.protected)) for sent in workflow.asked]
+    assert (answer, workflow.asked, sent_types) == (CheckVerdict(kind, report), [CHECK_WORKTREE], [(tuple, tuple)])
+
+
+def test_check_sends_the_commands_in_order_and_no_protected_paths_as_an_empty_tuple():
+    workflow = _Answering(WorktreeChecked(CLEAN_REPORT))
+
+    answer = WorkflowControllerSteps(workflow).check(WORKTREE, CheckConfig(commands=["ruff", "pytest", "ruff"]))
+
+    assert (answer, workflow.asked) == (
+        CheckVerdict("clean", CLEAN_REPORT),
+        [CheckWorktree(WORKTREE, ("ruff", "pytest", "ruff"), ())],
+    )
+
+
+def test_an_unrunnable_checker_is_the_verdict_broken_never_an_error():
+    workflow = _Answering(CheckUnrunnable("ruff: not found"))
+
+    answer = WorkflowControllerSteps(workflow).check(WORKTREE, CHECKS)
+
+    assert (answer, workflow.asked) == (CheckVerdict("broken", None, "ruff: not found"), [CHECK_WORKTREE])
+
+
+def test_a_refused_check_raises_value_error():
+    workflow = _Answering(REFUSED)
+
+    with pytest.raises(AS_REFUSED[0]) as excinfo:
+        WorkflowControllerSteps(workflow).check(WORKTREE, CHECKS)
+
+    assert (_raised(excinfo), workflow.asked) == (AS_REFUSED, [CHECK_WORKTREE])
