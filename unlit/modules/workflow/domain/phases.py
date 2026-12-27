@@ -2,8 +2,9 @@
 
 import hashlib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import timedelta
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import BaseModel
@@ -112,20 +113,39 @@ def _sha256(text: str | None) -> str:
     return "-" if text is None else hashlib.sha256(text.encode()).hexdigest()
 
 
+def _dash_or(value: str | None) -> str:
+    """`value`, or `-` for `None`."""
+    return "-" if value is None else value
+
+
+def _seconds_or_dash(limit: timedelta | None) -> str:
+    """`limit`'s total seconds as a float's text (`1800.0`), or `-` for `None`."""
+    return "-" if limit is None else str(limit.total_seconds())
+
+
+_REPOSITORY: Mapping[str, Callable[[Any], str]] = MappingProxyType({
+    "prompt": _sha256,
+    "instructions": _sha256,
+    "model": _dash_or,
+    "limit": _seconds_or_dash,
+    "blocks": str,
+    "notes": ",".join,
+})
+"""The six fields of what an agent phase carries of a repository, in digest order, each with how its value is written."""
+
+_REPOSITORY_DEFAULTS: tuple[object, ...] = tuple(
+    {f.name: f.default for f in fields(AgentPhase)}[name] for name in _REPOSITORY
+)
+"""The `AgentPhase` defaults of the six fields of `_REPOSITORY`, in its order."""
+
+
 def _repository_fields(phase: AgentPhase) -> list[str]:
     """The six fields of what `phase` carries of a repository, as digest fields; none when all six hold their
     defaults."""
-    carried = (phase.prompt, phase.instructions, phase.model, phase.limit, phase.blocks, phase.notes)
-    if carried == (None, None, None, None, True, ()):
+    carried = tuple(getattr(phase, name) for name in _REPOSITORY)
+    if carried == _REPOSITORY_DEFAULTS:
         return []
-    return [
-        f"prompt={_sha256(phase.prompt)}",
-        f"instructions={_sha256(phase.instructions)}",
-        f"model={'-' if phase.model is None else phase.model}",
-        f"limit={'-' if phase.limit is None else str(phase.limit.total_seconds())}",
-        f"blocks={phase.blocks}",
-        f"notes={','.join(phase.notes)}",
-    ]
+    return [f"{name}={show(value)}" for (name, show), value in zip(_REPOSITORY.items(), carried, strict=True)]
 
 
 def _refuse_a_goto_that_cannot_loop(goto: Goto, phase: str, index: int, order: Mapping[str, int]) -> None:

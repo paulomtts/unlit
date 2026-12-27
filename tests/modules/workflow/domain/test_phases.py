@@ -467,6 +467,11 @@ def test_the_six_are_written_after_todays_record():
     assert wf(phase).digest() == digest_of(record)
 
 
+def test_a_phase_with_the_six_at_their_declared_defaults_keeps_todays_record():
+    defaults = {f.name: f.default for f in dataclasses.fields(AgentPhase) if f.name in SIX}
+    assert (len(defaults), wf(agent("a", **defaults)).digest()) == (6, digest_of(todays_record("a")))
+
+
 def test_a_phase_with_its_defaults_spelled_out_keeps_todays_record():
     phase = agent("a", prompt=None, instructions=None, model=None, limit=None, blocks=True, notes=())
     assert wf(phase).digest() == digest_of(todays_record("a"))
