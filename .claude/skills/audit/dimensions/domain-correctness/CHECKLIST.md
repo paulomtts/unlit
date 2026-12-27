@@ -2,7 +2,7 @@
 name: domain-correctness
 description: Audit that the engine's state stays true off the happy path — the failure class where a run, story or card reaches a state the engine never sanctioned, loses a state change, repeats a side effect, ignores a stop, is left half-done by an interruption, or reaches into another lane, on a retry, resume, pause, cancel or crash.
 principle: Every state the engine records is reached by a guarded transition, written before it is relied on, done once however often the step is retried or resumed, and left readable to the next resume whatever interrupts it.
-standards: [docs/project/engine-deviations.md, docs/project/engine-test-map/README.md, docs/project/domain.md, docs/project/architecture.md]
+standards: [docs/project/domain.md, docs/project/architecture.md]
 checks:
   - {id: DC1, name: unguarded-transition, detection: judgment, scopes: [diff, unit], applies-to: 'unlit/modules/{runs,runstore,workflow,harness}/**'}
   - {id: DC2, name: mutation-no-save, detection: judgment, scopes: [diff, unit], applies-to: 'unlit/modules/{runs,runstore,workflow,harness}/**'}
@@ -20,9 +20,8 @@ once however often the step is retried or resumed, and left readable to the next
 Why it matters: the engine runs for hours, is paused, cancelled, killed and resumed, and retries busy writes. A rule
 that holds only on the happy path breaks on exactly those paths, and the damage (a duplicate commit or board comment, a
 run that will not resume, a lease that goes stale under a live run) is seen late, and by the owner. This axis is not
-the others: `xarch` holds where code lives and what it imports; test-quality (card AUD.2.2) asks whether a test can
-fail; parity (card AUD.2.2) asks whether `unlit` does what `am` did. This axis asks whether the engine's own state stays
-true when the run does not go straight through.
+the other: `xarch` holds where code lives and what it imports; test-quality (card AUD.2.2) asks whether a test can
+fail. This axis asks whether the engine's own state stays true when the run does not go straight through.
 
 How to read a finding here: a suspected finding is confirmed only by a trace through the code (a named file and line)
 or by a test that shows the behaviour. A suspicion that a test already proves wrong is rejected, and the test is cited.
@@ -95,9 +94,8 @@ transaction.
 `test_a_busy_re_run_of_take_lease_commits_one_event_and_every_claim`); an outbox enqueue of a key already queued or
 posted (`test_enqueue_comment_queues_a_key_once_without_committing`, `test_enqueuing_a_posted_key_again_leaves_it_posted`).
 
-Still to come, and guarded by this check when it lands: the detached child that adopts the lease
-(`docs/project/engine-test-map/test_cli.md:661`) and a resume refused on a changed workflow as a checkpoint mismatch
-(`docs/project/engine-test-map/test_cli.md:480`). Both are left for milestone 5.
+Still to come, and guarded by this check when it lands: the detached child that adopts the lease and a resume refused
+on a changed workflow as a checkpoint mismatch. Both are left for milestone 5.
 
 **Example:** `examples.md`, section DC3 duplicate-side-effect.
 
@@ -168,7 +166,6 @@ a key another live run holds (`test_a_lease_refuses_a_key_another_live_run_claim
 Do not report these here; something else already holds them:
 
 - placement, imports and allowed libraries: `uv run xarch check --strict`;
-- a missing test for a row of an engine test map, and a map finding left open: the meta-tests of story S1;
-- a test that asserts on wall-clock time: the S1 meta-test.
+- a test that asserts on wall-clock time: `tests/architecture/test_no_wall_clock.py`.
 
 None of DC1 to DC6 is mechanical, so none names a guard.

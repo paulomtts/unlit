@@ -2,7 +2,7 @@
 name: test-quality
 description: Audit that every test in `tests/` can fail for a reason — the failure class where no production change would break a test, a test leans on the wall clock, repeats another test's proof or proves its subject at the wrong tier, or fakes anything but an edge.
 principle: Every test names the production change that would make it fail, proves it once at the cheapest tier that can, never waits on or measures time, and runs real code, faking only the edges.
-standards: [docs/project/testing.md, docs/project/architecture.md, docs/project/engine-test-map/README.md]
+standards: [docs/project/testing.md, docs/project/architecture.md]
 checks:
   - {id: TQ1, name: no-failure-story, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**'}
   - {id: TQ2, name: wall-clock-budget, detection: judgment, scopes: [diff, unit], applies-to: 'tests/**', guard: 'card AUD.1.3 (e3a5abae): no wall-clock assertion in tests/, tests/architecture/'}
@@ -18,18 +18,17 @@ that can, never waits on or measures time, and runs real code, faking only the e
 Why it matters: the engine is ported from `am` with its tests first and changed afterwards, and the roadmap names the
 risk: "Porting and redesigning at once hides which of the two broke a test". A test that cannot fail gives that port no
 protection, and a test that fails on a slow machine teaches people to rerun it until it passes. This axis is not the
-others: `xarch` holds where a test lives and what it imports; domain-correctness (card AUD.2.1) asks whether the
-engine's state stays true; parity asks whether `unlit` does what `am` did. This axis asks whether each test proves
-something, once, at the right tier, over real code.
+other: `xarch` holds where a test lives and what it imports; domain-correctness (card AUD.2.1) asks whether the
+engine's state stays true. This axis asks whether each test proves something, once, at the right tier, over real code.
 
 The recordings in `tests/recordings/` are `am`'s and are never edited, so a finding against a recording is reported,
 not fixed; a finding against a test that reads one is fixed in the test. The scenario tier (`tests/scenario/`) was
 deleted by milestone M11.
 
 How to read a finding here: a suspected finding is confirmed by a stated procedure (a test read or run, a production
-change made and undone, a stand-in traced to the port it fills), never by impression. A suspicion that a test or a map row
-already disproves is rejected, and that proof is cited. A fixed finding becomes a test, or a corrected map or doc line,
-so it stays closed.
+change made and undone, a stand-in traced to the port it fills), never by impression. A suspicion that a test already
+disproves is rejected, and that proof is cited. A fixed finding becomes a test, or a corrected doc line, so it stays
+closed.
 
 ### TQ1 no-failure-story
 
@@ -44,8 +43,7 @@ a table row, not that the row can fail. Left to you: all of it.
 **Look for:** an assertion that holds whatever the code does: a value the test set itself in `given`, `is not None` on
 a value that is never `None`, a length checked with no content; an assertion on what a fake holds when the `Result`
 already says it (`docs/project/testing.md`, section 6, the litmus); a call count or call argument asserted on a mock as
-the only proof; a spy on a private attribute. `am`'s spy on `Store._conn.close` is the model of what not to copy
-(`docs/project/engine-test-map/test_store.md`, Finding 2).
+the only proof; a spy on a private attribute. `am`'s spy on `Store._conn.close` is the model of what not to copy.
 
 **Confirm by:** naming, in one sentence, the production change that should fail the test. Then make that change in your
 own isolated worktree (the workflow gives every agent one; check it out at the audited head), never in the audit tree
@@ -53,7 +51,7 @@ own isolated worktree (the workflow gives every agent one; check it out at the a
 worktree, copy the files into a temporary directory or a `git worktree add --detach` of your own, mutate there, and
 remove it afterwards; no edit is ever made in `root`. A test that still passes with the change in place is the finding.
 
-**Severity:** high when it is the only test a map row names for an `am` behaviour; medium otherwise.
+**Severity:** high when it is the only test of the behaviour it names; medium otherwise.
 
 **Not a finding:** a test whose failure story is a refusal (it fails if the code stops raising); a table row whose
 story is the row's `then`.
@@ -112,9 +110,8 @@ in two files of one tier; a table row and a standalone test with the same `given
 
 **Severity:** low for a duplicate; medium for a wrong tier.
 
-**Not a finding:** a duplication the tier's import rule forces and the map records
-(`docs/project/engine-test-map/test_contention.md`, Finding 4); an acceptance test that proves the wiring of a
-behaviour a unit test proves in full (`docs/project/engine-test-map/test_db.md`, Finding 5).
+**Not a finding:** a duplication the tier's import rule forces; an acceptance test that proves the wiring of a
+behaviour a unit test proves in full.
 
 **Example:** `examples.md`, section TQ3 duplicate-or-wrong-tier.
 
@@ -168,7 +165,6 @@ Do not report these here; something else already holds them:
 - a `Fake` class in `tests/fakes/` that is not an edge, and a `Mock(spec=...)` in `tests/modules/*/application/` of any
   port but `Reexec`: `tests/architecture/test_fakes_are_edges.py`;
 - a `Result` variant with no table row: `scenario-coverage`, in the same check;
-- a map row naming a test that does not exist: card AUD.1.1's meta-test;
 - an `assert` on elapsed time: card AUD.1.3's meta-test.
 
 TQ2 (card AUD.1.3) and TQ4 (`tests/architecture/test_fakes_are_edges.py`) each have a guard for part of the check; TQ1
