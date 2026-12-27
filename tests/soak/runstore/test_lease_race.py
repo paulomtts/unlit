@@ -30,7 +30,7 @@ _TAKER = textwrap.dedent(
     from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
     from unlit.modules.runstore.adapters.db_run_store import DbRunStore
     from unlit.modules.runstore.adapters.run_queries import RunQueries
-    from unlit.modules.runstore.adapters.run_replay import RunReplay
+    from unlit.modules.runstore.domain.run_replay import RunReplay
     from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
     from unlit.modules.runstore.domain.errors import LeaseHeldError
 

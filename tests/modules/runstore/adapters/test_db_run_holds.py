@@ -15,7 +15,6 @@ from unlit.infra.ids import RandomIds
 from unlit.infra.processes import LocalProcesses
 from unlit.infra.sql.client import SqliteClient
 from unlit.kernel.stop import StopSignal
-from unlit.modules.runs.contract import Run, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_control_requests import DbControlRequests
@@ -27,7 +26,6 @@ from unlit.modules.runstore.adapters.db_run_holds import DbRunHolds
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.live_control import Lease, LiveControl
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
@@ -39,6 +37,8 @@ from unlit.modules.runstore.domain.errors import (
     RefusedValueError,
 )
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.run_replay import RunReplay
+from unlit.modules.runstore.domain.run_tree import Run, StoryRun, SubtaskRun
 
 RUN = "20261204T000000Z-aaaaaaaa"
 OTHER = "20261204T000001Z-bbbbbbbb"

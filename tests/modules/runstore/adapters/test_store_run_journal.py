@@ -7,12 +7,12 @@ from unittest.mock import Mock, call
 import pytest
 from pydantic import ValidationError
 
-from unlit.modules.runs.contract import PhaseRun, SubtaskRun
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
 from unlit.modules.runstore.domain.checkpoint_row import TurnFloor
 from unlit.modules.runstore.domain.errors import StoreBusyError
 from unlit.modules.runstore.domain.published import CheckpointEntry, FloorEntry, PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.run_tree import PhaseRun, SubtaskRun
 
 AT = datetime(2026, 9, 30, tzinfo=UTC)
 PHASE = PhaseEntry("verify", "deterministic", "failed", AT, AT + timedelta(seconds=5), "boom")

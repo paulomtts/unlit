@@ -8,12 +8,12 @@ from unlit.modules.runstore.adapters.db_leases import DbLeases
 from unlit.modules.runstore.adapters.db_outbox import DbOutbox
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.domain.checkpoint_row import Checkpoint
 from unlit.modules.runstore.domain.comment_row import CommentRow
 from unlit.modules.runstore.domain.errors import JournalError, RefusedValueError
 from unlit.modules.runstore.domain.lease_row import LeaseRow
+from unlit.modules.runstore.domain.run_replay import RunReplay
 
 
 class DbRunReads:

@@ -3,7 +3,7 @@ from pathlib import Path
 
 from unlit.infra.sql.client import SqliteClient
 from unlit.kernel.logic.iso import iso
-from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
+from unlit.modules.runstore.domain.run_tree import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 
 
 class DbRunRows:

@@ -6,9 +6,10 @@ from typing import Literal
 
 from unlit.infra.sql.client import SqliteClient
 from unlit.kernel.logic.canceled import canonical_status
-from unlit.modules.runs.contract import Attempt, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
+from unlit.modules.runstore.domain.run_config import RunConfig
 from unlit.modules.runstore.domain.run_cursor import AllProjects, RunCursor
 from unlit.modules.runstore.domain.run_summary import ProgressCount, ProgressCurrent, RunProgress, RunProject, RunSummary
+from unlit.modules.runstore.domain.run_tree import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 
 _CURRENT_PHASE_SQL = """
 SELECT phases.card_id AS card,
