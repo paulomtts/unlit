@@ -1,10 +1,10 @@
 from collections.abc import Iterable
 from typing import Any
 
-from unlit.modules.runs.contract import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 from unlit.modules.runstore.domain.errors import JournalError
 from unlit.modules.runstore.domain.journal import NODE_KINDS, JournalLine
 from unlit.modules.runstore.domain.mismatch import Mismatch
+from unlit.modules.runstore.domain.run_tree import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 
 _RETIRED_ATTEMPT_KEYS: frozenset[str] = frozenset({"tokens_in", "tokens_out", "cost"})
 """Attempt payload keys dropped before validation, whatever their values: journals written before usage tracking was

@@ -23,11 +23,11 @@ from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.db_runs_reader import DbRunsReader
 from unlit.modules.runstore.adapters.db_status_reader import DbStatusReader
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.lease_row import LeaseRow
 from unlit.modules.runstore.domain.mismatch import Mismatch
+from unlit.modules.runstore.domain.run_replay import RunReplay
 from unlit.modules.runstore.domain.status_read import EventCheck
 
 TMP = Path("/recorded/tmp")

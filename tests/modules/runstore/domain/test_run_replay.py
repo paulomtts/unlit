@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-from unlit.modules.runs.contract import Attempt, Dispatch, PhaseRun, Run, StoryRun, SubtaskRun
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.domain.errors import JournalError
 from unlit.modules.runstore.domain.journal import JournalLine
 from unlit.modules.runstore.domain.mismatch import Mismatch
+from unlit.modules.runstore.domain.run_replay import RunReplay
+from unlit.modules.runstore.domain.run_tree import Attempt, Dispatch, PhaseRun, Run, StoryRun, SubtaskRun
 
 NOW = datetime(2026, 10, 7, 12, 0, tzinfo=UTC)
 RUN_ID = "run-a"

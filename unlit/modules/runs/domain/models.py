@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from unlit.kernel.logic.canceled import canonical_status
+from unlit.kernel.logic.step_order import config_dump, step_order_restored
 
 Status = Annotated[
     Literal[
@@ -149,10 +150,6 @@ class CheckConfig(BaseModel):
     protected: list[str] = Field(default_factory=list)
 
 
-STEP_ORDER_KEY = "task_step_order"
-"""The key of a dumped `RunConfig` that keeps the order of its flow's step tables."""
-
-
 class RunConfig(_Model):
     """The knobs a run was started with, recorded so resume reuses them. A payload without any one key loads with that
     key's default."""
@@ -201,27 +198,11 @@ class RunConfig(_Model):
     @model_validator(mode="before")
     @classmethod
     def _step_order_restored(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or STEP_ORDER_KEY not in data:
-            return data
-        restored = dict(data)
-        order = restored.pop(STEP_ORDER_KEY)
-        edits = restored.get("task_edits")
-        tables = edits.get("step") if isinstance(edits, dict) else None
-        if not (isinstance(tables, dict) and isinstance(order, list) and sorted(map(str, order)) == sorted(tables)):
-            raise ValueError(f"{STEP_ORDER_KEY} must name exactly the tables of task_edits.step")
-        restored["task_edits"] = {**edits, "step": {name: tables[name] for name in order}}
-        return restored
+        return step_order_restored(data)
 
     @model_serializer(mode="wrap")
     def _without_absent_values(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
-        dumped = handler(self)
-        for key in ("check", "task_edits"):
-            if getattr(self, key) is None:
-                dumped.pop(key, None)
-        tables = self.task_edits.get("step") if self.task_edits is not None else None
-        if isinstance(tables, dict) and len(tables) > 1:
-            dumped[STEP_ORDER_KEY] = list(tables)
-        return dumped
+        return config_dump(handler(self), self.check, self.task_edits)
 
 
 class Run(_Model):

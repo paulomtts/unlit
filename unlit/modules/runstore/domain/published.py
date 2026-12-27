@@ -1,5 +1,5 @@
-"""The values the module hands out as they are: the records a run's journal writes, the answer to a control request,
-the cost of a step, and the error a bound store raises when its lease is lost."""
+"""The values the module hands out as they are: the records a run's journal writes, the stored run tree and its config,
+the answer to a control request, the cost of a step, and the error a bound store raises when its lease is lost."""
 
 import math
 from collections.abc import Mapping
@@ -11,6 +11,15 @@ from typing import Any, Self
 from unlit.kernel.stop import Command
 from unlit.modules.runstore.domain.errors import LeaseLostError as LeaseLostError
 from unlit.modules.runstore.domain.lease_row import ControlRow
+from unlit.modules.runstore.domain.run_config import CheckConfig as CheckConfig
+from unlit.modules.runstore.domain.run_config import HarnessAssignment as HarnessAssignment
+from unlit.modules.runstore.domain.run_config import RunConfig as RunConfig
+from unlit.modules.runstore.domain.run_tree import Attempt as Attempt
+from unlit.modules.runstore.domain.run_tree import Dispatch as Dispatch
+from unlit.modules.runstore.domain.run_tree import PhaseRun as PhaseRun
+from unlit.modules.runstore.domain.run_tree import Run as Run
+from unlit.modules.runstore.domain.run_tree import StoryRun as StoryRun
+from unlit.modules.runstore.domain.run_tree import SubtaskRun as SubtaskRun
 
 
 @dataclass(frozen=True)

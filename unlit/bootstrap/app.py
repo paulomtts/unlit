@@ -180,7 +180,6 @@ from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFile
 from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
 from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
@@ -197,6 +196,7 @@ from unlit.modules.runstore.application.services.status_service import StatusSer
 from unlit.modules.runstore.application.services.step_costs_service import StepCostsService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
+from unlit.modules.runstore.domain.run_replay import RunReplay
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 from unlit.modules.workflow.adapters.board_module_board import BoardModuleBoard
 from unlit.modules.workflow.adapters.disk_files import DiskFiles

@@ -30,7 +30,6 @@ from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.live_control import CONTROL_POLL_SECONDS, HEARTBEAT_SECONDS, Lease, LiveControl
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
 from unlit.modules.runstore.domain.errors import (
     RETRY_ATTEMPTS,
@@ -40,6 +39,7 @@ from unlit.modules.runstore.domain.errors import (
     StoreBusyError,
 )
 from unlit.modules.runstore.domain.lease_row import LEASE_STALE_SECONDS, ControlRow, LeaseRow, LeaseTake
+from unlit.modules.runstore.domain.run_replay import RunReplay
 
 RUN_A = "run-2026-10-07-01"
 

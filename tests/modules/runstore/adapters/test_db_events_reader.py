@@ -11,7 +11,6 @@ import pytest
 from unlit.infra.files import LocalFiles
 from unlit.infra.ids import RandomIds
 from unlit.infra.sql.client import Migration, SqliteClient
-from unlit.modules.runs.contract import Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_events import DbEvents
@@ -22,12 +21,14 @@ from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION, RunsDatabase
 from unlit.modules.runstore.domain.errors import StoreSchemaError, UnknownRunError
 from unlit.modules.runstore.domain.event_row import EventRow
 from unlit.modules.runstore.domain.events_read import EventsRead
 from unlit.modules.runstore.domain.journal import JOURNAL_NAME, EventKind
+from unlit.modules.runstore.domain.run_config import RunConfig
+from unlit.modules.runstore.domain.run_replay import RunReplay
+from unlit.modules.runstore.domain.run_tree import Run, StoryRun, SubtaskRun
 
 RUN_A, RUN_B, RUN_C = "run-2026-10-07-01", "run-2026-10-07-02", "run-2026-10-07-03"
 

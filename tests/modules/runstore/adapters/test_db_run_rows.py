@@ -8,10 +8,11 @@ import pytest
 
 from unlit.infra.files import LocalFiles
 from unlit.infra.sql.client import Migration, SqliteClient
-from unlit.modules.runs.contract import Attempt, Dispatch, HarnessAssignment, PhaseRun, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.db_projects import DbProjects
 from unlit.modules.runstore.adapters.db_run_rows import DbRunRows
 from unlit.modules.runstore.adapters.runs_database import SCHEMA, SCHEMA_VERSION
+from unlit.modules.runstore.domain.run_config import HarnessAssignment, RunConfig
+from unlit.modules.runstore.domain.run_tree import Attempt, Dispatch, PhaseRun, Run, StoryRun, SubtaskRun
 
 RUN_A, RUN_B = "run-2026-10-07-01", "run-2026-10-07-02"
 
