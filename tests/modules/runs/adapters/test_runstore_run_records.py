@@ -16,6 +16,7 @@ from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import ClaimHeldError, LeaseHeldError, RecordsRefusedError
 from unlit.modules.runstore.contract import (
+    AdoptRun,
     Applied,
     ClaimEntry,
     ClaimHeld,
@@ -23,10 +24,12 @@ from unlit.modules.runstore.contract import (
     HoldRefused,
     HoldRun,
     LeaseHeld,
+    LeaseNotHeld,
     LocateRepo,
     ReadRefused,
     ReleaseRun,
     RepoLocated,
+    RunAdopted,
     RunHeld,
     SetLeaseHolder,
 )
@@ -50,6 +53,10 @@ class _Answering:
         return self.result
 
     def hold_run(self, cmd: HoldRun) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def adopt_run(self, cmd: AdoptRun) -> Any:
         self.asked.append(cmd)
         return self.result
 
@@ -282,3 +289,50 @@ def test_a_refused_hold_raises_the_store_refusal():
 
     assert (raised.value.kind, raised.value.message, ran, runstore.asked) == (
         "StoreBusyError", "busy", [], [LocateRepo(REPO_DIR), HOLD])
+
+
+ADOPT = AdoptRun(ROOT, "run-1", "tok")
+
+
+def test_adopt_opens_the_block_and_releases_it():
+    runstore, records = _located(RunAdopted())
+
+    with records.adopt("run-1", "tok") as opened:
+        pass
+
+    assert (opened, runstore.asked) == (None, [LocateRepo(REPO_DIR), ADOPT, ReleaseRun("tok", False)])
+
+
+def test_adopt_sends_nothing_until_the_block_is_entered():
+    runstore, records = _located(RunAdopted())
+
+    records.adopt("run-1", "tok")
+
+    assert runstore.asked == [LocateRepo(REPO_DIR)]
+
+
+def test_leaving_an_adoption_by_an_exception_releases_it_as_failed():
+    runstore, records = _located(RunAdopted())
+    boom = _Boom()
+
+    with pytest.raises(_Boom) as raised, records.adopt("run-1", "tok"):
+        raise boom
+
+    assert raised.value is boom
+    assert runstore.asked == [LocateRepo(REPO_DIR), ADOPT, ReleaseRun("tok", True)]
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [LeaseNotHeld("LeaseLostError", "gone"), HoldRefused("StoreBusyError", "busy")],
+    ids=["lease-not-held", "hold-refused"],
+)
+def test_a_refused_adoption_raises_the_store_refusal(refusal: LeaseNotHeld | HoldRefused):
+    runstore, records = _located(refusal)
+    ran: list[str] = []
+
+    with pytest.raises(RecordsRefusedError) as raised, records.adopt("run-1", "tok"):
+        ran.append("body")
+
+    assert (raised.value.kind, raised.value.message, ran, runstore.asked) == (
+        refusal.kind, refusal.message, [], [LocateRepo(REPO_DIR), ADOPT])
