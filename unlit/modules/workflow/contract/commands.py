@@ -144,6 +144,14 @@ class SetCardStatus:
 
 
 @dataclass(frozen=True)
+class ReadCard:
+    """Read the card `card_id` of the board of the repository at `repo`, an absolute path, with no lock."""
+
+    repo: Path
+    card_id: str
+
+
+@dataclass(frozen=True)
 class DescribeWorkflows:
     """Describe each declared workflow: its name, its current digest and the agent phases it dispatches. With no
     `max_fixes`, `task` then `integrate`; with a `max_fixes` of at least 1, the checked `task` for that cap, `integrate`,

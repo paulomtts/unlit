@@ -3,6 +3,7 @@ from pathlib import Path
 from unlit.modules.workflow.application.logic.profile_flows import profile_problems, unknown_flow
 from unlit.modules.workflow.application.logic.repository_git import required_repo
 from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
+from unlit.modules.workflow.application.services.board_service import BoardService
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
@@ -14,6 +15,8 @@ from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
     BoardFailed,
+    BoardRefused,
+    CardRead,
     CardStatusSet,
     CheckFlows,
     CheckFlowsResult,
@@ -42,6 +45,8 @@ from unlit.modules.workflow.contract import (
     MergeMeasured,
     MergeTip,
     MergeTipResult,
+    ReadCard,
+    ReadCardResult,
     RefChecked,
     RefreshRepository,
     RefreshRepositoryResult,
@@ -102,6 +107,7 @@ class WorkflowController:
         checks: CheckService,
         rollup: RollupService,
         workflows: DeclaredWorkflowsService,
+        board: BoardService,
     ) -> None:
         self._walk = walk
         self._worktree = worktree
@@ -112,6 +118,7 @@ class WorkflowController:
         self._checks = checks
         self._rollup = rollup
         self._workflows = workflows
+        self._board = board
 
     def describe_workflows(self, cmd: DescribeWorkflows) -> DescribeWorkflowsResult:
         """Every declared workflow with its name, current digest and agent phase names: with no `cmd.max_fixes`, `task`
@@ -358,3 +365,19 @@ class WorkflowController:
         except BoardError as error:
             return BoardFailed(str(error))
         return CardStatusSet(str(answer["card"]), str(answer["status"]))
+
+    def read_card(self, cmd: ReadCard) -> ReadCardResult:
+        """The card `card_id` of the board of the repository at `repo`, read with no lock; nothing is written.
+
+        `CardRead` with the card as the board shows it, its status as the board resolves it. `BoardRefused` with the
+        board's message and its kind of failure (`None` when it gave none) when the board refused, an unknown card
+        among them. `StepRefused` when `repo` is not an absolute path: the board is not asked. Any other exception
+        propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "read_card"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardRead(self._board.show(repo, cmd.card_id))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)

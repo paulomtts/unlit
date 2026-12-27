@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from unlit.modules.workflow.domain.published import DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
+from unlit.modules.workflow.domain.published import Card, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
 
 
 @dataclass(frozen=True)
@@ -206,6 +206,22 @@ class BoardFailed:
     message: str
 
 
+@dataclass(frozen=True)
+class CardRead:
+    """The card as the board shows it: its status as the board resolves it, `blocked` derived."""
+
+    card: Card
+
+
+@dataclass(frozen=True)
+class BoardRefused:
+    """The board refused the call and nothing was written; `message` is the board's, `error_type` names the board's kind
+    of failure, `None` when the board gave none."""
+
+    message: str
+    error_type: str | None
+
+
 VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteStopped | SuiteUnrunnable | StepRefused
 """What judging a verification suite answers."""
 
@@ -232,6 +248,10 @@ CheckWorktreeResult = WorktreeChecked | CheckUnrunnable | StepRefused
 
 SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
 """What setting a card's status answers."""
+
+
+ReadCardResult = CardRead | BoardRefused | StepRefused
+"""What reading a card answers."""
 
 
 @dataclass(frozen=True)
