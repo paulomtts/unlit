@@ -169,9 +169,10 @@ def moved_base(card: int, base: str, before: int) -> str:
         id="problems_follow_the_row_order",
     ),
     pytest.param(
-        a_census(story(1, (11, "done"))),
+        a_census(story(1, (11, "done")), StoryPlan(INTEGRATE_STORY_ID, "Integrate", "in_progress", [],
+                                                    [a_plan_subtask(14, "todo"), a_plan_subtask(12, "done")])),
         [rows(1, a_row(11)),
-         a_story_run(INTEGRATE_STORY_ID, [a_subtask_run(a_plan_id(1), "done"), a_subtask_run(CHECK_CARD_ID, "done")])],
+         a_story_run(INTEGRATE_STORY_ID, [a_subtask_run(a_plan_id(1), "done"), a_subtask_run(CHECK_CARD_ID, "done"), a_row(12)])],
         (),
         [],
         id="the_integrate_story_is_not_judged",
