@@ -1,7 +1,8 @@
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 
-from unlit.modules.workflow.domain.published import DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
+from unlit.modules.workflow.domain.published import BoardComment, Card, CardNode, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
 
 
 @dataclass(frozen=True)
@@ -206,6 +207,70 @@ class BoardFailed:
     message: str
 
 
+@dataclass(frozen=True)
+class CardRead:
+    """The card as the board shows it: its status as the board resolves it, `blocked` derived."""
+
+    card: Card
+
+
+@dataclass(frozen=True)
+class CardTreeRead:
+    """The card as the board shows it in its tree: every descendant nested under `children` at its depth, in the
+    board's order, each status as the board resolves it, `blocked` derived."""
+
+    node: CardNode
+
+
+@dataclass(frozen=True)
+class BoardRootsRead:
+    """Every top-level card of the board in the board's order, each nested as in `CardTreeRead`; `()` for a board with
+    no cards."""
+
+    nodes: tuple[CardNode, ...]
+
+
+@dataclass(frozen=True)
+class CardCommentAdded:
+    """The board added the comment; `comment_id` is the id it gave it."""
+
+    comment_id: str
+
+
+@dataclass(frozen=True)
+class CardCommentsListed:
+    """Every comment of the card as the board lists it, oldest first, each with its id, its body exactly as written and
+    its author; `()` for a card with no comment."""
+
+    comments: tuple[BoardComment, ...]
+
+
+@dataclass(frozen=True)
+class BoardLockHeld:
+    """The board's write lock is held by the calling thread. `with lock:` runs its block still holding it, and leaving
+    the block releases it, by an exception too, which goes on. Leaving it is the caller's duty."""
+
+    lock: AbstractContextManager[None]
+
+
+@dataclass(frozen=True)
+class BoardLockRefused:
+    """The board's write lock was not taken and nothing is held; `kind` names the lock's failure (`LockTimeoutError` when
+    the wait ran out, otherwise the refusing error's class name), `message` says why."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
+class BoardRefused:
+    """The board refused the call and nothing was written; `message` is the board's, `error_type` names the board's kind
+    of failure, `None` when the board gave none."""
+
+    message: str
+    error_type: str | None
+
+
 VerifySuiteResult = SuiteVerified | SuiteMissing | SuiteFailed | SuiteStopped | SuiteUnrunnable | StepRefused
 """What judging a verification suite answers."""
 
@@ -232,6 +297,30 @@ CheckWorktreeResult = WorktreeChecked | CheckUnrunnable | StepRefused
 
 SetCardStatusResult = CardStatusSet | BoardFailed | StepRefused
 """What setting a card's status answers."""
+
+
+ReadCardResult = CardRead | BoardRefused | StepRefused
+"""What reading a card answers."""
+
+
+ReadCardTreeResult = CardTreeRead | BoardRefused | StepRefused
+"""What reading a card with its descendants answers."""
+
+
+ReadBoardRootsResult = BoardRootsRead | BoardRefused | StepRefused
+"""What reading the top-level cards of a board answers."""
+
+
+AddCardCommentResult = CardCommentAdded | BoardRefused | StepRefused
+"""What adding a comment to a card answers."""
+
+
+ListCardCommentsResult = CardCommentsListed | BoardRefused | StepRefused
+"""What listing a card's comments answers."""
+
+
+HoldBoardLockResult = BoardLockHeld | BoardLockRefused | StepRefused
+"""What holding the board's write lock answers."""
 
 
 @dataclass(frozen=True)

@@ -6,8 +6,6 @@ from pathlib import Path
 
 from typer import Typer
 
-from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
-from unlit.bootstrap.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
@@ -110,6 +108,7 @@ from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RE
 from unlit.modules.resources.application.services.governor_service import GovernorService
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
+from unlit.modules.runs.adapters.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
 from unlit.modules.runs.adapters.harness_isolation_probe import HarnessIsolationProbe
 from unlit.modules.runs.adapters.harness_run_detacher import HarnessRunDetacher
@@ -117,6 +116,7 @@ from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.adapters.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.adapters.workflow_controller_steps import WorkflowControllerSteps
+from unlit.modules.runs.adapters.workflow_runs_board import WorkflowRunsBoard
 from unlit.modules.runs.adapters.workflow_subtask_walker import WorkflowSubtaskWalker
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
@@ -216,6 +216,7 @@ from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.board_service import BoardService
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
@@ -288,8 +289,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         profile=profile,
     )
     runs_ports, runs = _runs(
-        settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
-        profile=profile,
+        settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, profile=profile,
     )
     cli = _cli()
 
@@ -751,6 +751,7 @@ def _workflow(
         checks=checks,
         rollup=rollup,
         workflows=declared,
+        board=BoardService(ports.board),
     )
 
 
@@ -761,7 +762,6 @@ def _runs(
     runstore: RunstoreController,
     harness: HarnessController,
     workflow: WorkflowController,
-    board: BoardModuleBoard,
     profile: ProfileController,
 ) -> tuple[RunsPorts, RunsController]:
     layout = StoreLayout(settings.data_dir)
@@ -769,18 +769,17 @@ def _runs(
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
 
-    runs_board = BoardModuleRunsBoard(board)
     ports = RunsPorts(
         records=RunstoreRunRecords(runstore),
         outbox=RunstoreOutboxRecords(runstore),
-        board=runs_board,
+        board=WorkflowRunsBoard(workflow),
         steps=WorkflowControllerSteps(workflow),
         detacher=HarnessRunDetacher(harness),
         isolation=HarnessIsolationProbe(harness),
         graph=GrafoGraphRunner(),
         settings=ProfileRunSettings(profile),
         walker=walker,
-        statuses=BoardRunstoreMilestoneStatuses(runs_board, runstore),
+        statuses=BoardRunstoreMilestoneStatuses(workflow, runstore),
     )
     described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
     phases = AgentPhases(

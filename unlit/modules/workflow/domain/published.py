@@ -1,5 +1,7 @@
 from unlit.modules.workflow.domain.adoption import Adoption as Adoption
+from unlit.modules.workflow.domain.board import BoardComment as BoardComment
 from unlit.modules.workflow.domain.board import Card as Card
+from unlit.modules.workflow.domain.board import CardNode as CardNode
 from unlit.modules.workflow.domain.checkpoint import CheckpointRecord as CheckpointRecord
 from unlit.modules.workflow.domain.checkpoint import SavedCheckpoint as SavedCheckpoint
 from unlit.modules.workflow.domain.declaration import DeclarationProblem as DeclarationProblem

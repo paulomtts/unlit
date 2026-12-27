@@ -29,6 +29,7 @@ from unlit.modules.workflow.application.ports.git import GitPort
 from unlit.modules.workflow.application.ports.repository_lock import RepositoryLock
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.board_service import BoardService
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
@@ -301,6 +302,7 @@ def no_wait_controller(w: Wired, git: GitPort | None = None) -> WorkflowControll
             w.app.ports.workflow.caps,
         ),
         checks=parts.checks, rollup=parts.rollup, workflows=parts.service,
+        board=BoardService(w.app.ports.workflow.board),
     )
 
 
