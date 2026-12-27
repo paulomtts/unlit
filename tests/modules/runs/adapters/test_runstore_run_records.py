@@ -7,8 +7,10 @@ hand-on and control calls send one command each and hand back the store's answer
 `runstore` have the same schema and a full run survives the store and back."""
 import asyncio
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -36,6 +38,13 @@ from unlit.modules.runstore.contract import (
     LeaseNotHeld,
     LocateRepo,
     ReadRefused,
+    RecordAttempt,
+    Recorded,
+    RecordNotice,
+    RecordRefused,
+    RecordRun,
+    RecordStory,
+    RecordSubtaskRow,
     ReleaseHandedOff,
     ReleaseRun,
     RepoLocated,
@@ -95,6 +104,26 @@ class _Answering:
     async def apply_controls_async(self, cmd: ApplyControlsAsync) -> ControlsApplied:
         self.asked.append(cmd)
         return ControlsApplied(await cmd.work)
+
+    def record_run(self, cmd: RecordRun) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def record_story(self, cmd: RecordStory) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def record_subtask_row(self, cmd: RecordSubtaskRow) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def record_attempt(self, cmd: RecordAttempt) -> Any:
+        self.asked.append(cmd)
+        return self.result
+
+    def record_notice(self, cmd: RecordNotice) -> Any:
+        self.asked.append(cmd)
+        return self.result
 
 
 def test_a_located_repository_is_the_store_root():
@@ -426,3 +455,54 @@ def test_controlled_async_hands_back_the_value_of_the_work():
     answer = asyncio.run(RunstoreRunRecords(runstore).controlled_async(coro, token="tok", stop=stop))
 
     assert (answer, runstore.asked) == ("done", [ApplyControlsAsync("tok", coro, stop)])
+
+
+STORY = FULL_RUN.stories[0]
+SUBTASK = STORY.subtasks[0]
+ATTEMPT = SUBTASK.phases[0].attempts[0]
+WRITES = [
+    (lambda records: records.record_run(FULL_RUN), RecordRun(FULL_RUN.model_dump(mode="json"))),
+    (lambda records: records.record_story(STORY), RecordStory(STORY.model_dump(mode="json"))),
+    (lambda records: records.record_subtask("story-3", SUBTASK), RecordSubtaskRow("story-3", SUBTASK.model_dump(mode="json"))),
+    (lambda records: records.record_attempt("story-3", "card-7", "explore", ATTEMPT),
+     RecordAttempt("story-3", "card-7", "explore", ATTEMPT.model_dump(mode="json"))),
+]
+WRITE_IDS = ["run", "story", "subtask", "attempt"]
+
+
+@pytest.mark.parametrize("write, sent", WRITES, ids=WRITE_IDS)
+def test_each_write_sends_the_records_json_dump(write: Callable[[RunstoreRunRecords], None], sent: object):
+    runstore = _Answering(Recorded())
+
+    answer = write(RunstoreRunRecords(runstore))
+
+    assert (answer, runstore.asked) == (None, [sent])
+
+
+@pytest.mark.parametrize("write, sent", WRITES, ids=WRITE_IDS)
+def test_a_refused_write_raises_records_refused_error(write: Callable[[RunstoreRunRecords], None], sent: object):
+    runstore = _Answering(RecordRefused("StoreBusyError", "busy"))
+
+    with pytest.raises(RecordsRefusedError) as raised:
+        write(RunstoreRunRecords(runstore))
+
+    assert (raised.value.kind, raised.value.message, runstore.asked) == ("StoreBusyError", "busy", [sent])
+
+
+@pytest.mark.parametrize("result", [Recorded(), RecordRefused("StoreBusyError", "busy")], ids=["recorded", "refused"])
+def test_record_notice_sends_the_payload_as_a_plain_dict_and_drops_a_refusal(result: Recorded | RecordRefused):
+    runstore = _Answering(result)
+
+    answer = RunstoreRunRecords(runstore).record_notice(
+        "limit", MappingProxyType({"wait": 5}), story_id="story-3", card_id="card-7")
+
+    assert (answer, runstore.asked, [type(cmd.payload) for cmd in runstore.asked]) == (
+        None, [RecordNotice("limit", {"wait": 5}, "story-3", "card-7")], [dict])
+
+
+def test_a_notice_without_coordinates_sends_none_for_each():
+    runstore = _Answering(Recorded())
+
+    RunstoreRunRecords(runstore).record_notice("warning", {"text": "bwrap is missing"})
+
+    assert runstore.asked == [RecordNotice("warning", {"text": "bwrap is missing"}, None, None, None, None)]
