@@ -6,24 +6,32 @@ at its depth, the roots in the order given and `[]` for a board with none; `comm
 `comment_list` answers `runs`' own `BoardComment`s in the order given, `[]` for a card with none. A `BoardRefused` raises
 `BoardError` with the board's message and its `error_type` (`None` kept `None`); a `StepRefused` raises `BoardError` with
 the workflow's message and no `error_type`; `str(error)` is the message. A call with no repository sends `Path("")` and is
-refused."""
+refused. `write_lock` sends nothing when built and one `HoldBoardLock` when entered: a held lock is entered once, runs
+the block and is left once, by an exception too, and that exception goes on as the very same object; a
+`BoardLockRefused` raises `BoardLockError` with its kind and message, a `StepRefused` raises `BoardLockError` of kind
+`ValueError`, never a `BoardError`, and the block does not run."""
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
+from types import TracebackType
 
 import pytest
 
 from unlit.modules.runs.adapters.workflow_runs_board import WorkflowRunsBoard
 from unlit.modules.runs.domain.board import BoardComment
-from unlit.modules.runs.domain.errors import BoardError
+from unlit.modules.runs.domain.errors import BoardError, BoardLockError
 from unlit.modules.runs.domain.published import Card, CardNode
 from unlit.modules.workflow.contract import (
     AddCardComment,
+    BoardLockHeld,
+    BoardLockRefused,
     BoardRefused,
     BoardRootsRead,
     CardCommentAdded,
     CardCommentsListed,
     CardRead,
     CardTreeRead,
+    HoldBoardLock,
     ListCardComments,
     ReadBoardRoots,
     ReadCard,
@@ -37,8 +45,9 @@ from unlit.modules.workflow.contract import CardNode as WorkflowNode
 REPO = Path("/w/repo")
 CREATED = "2026-12-27T10:00:00+00:00"
 
-_Answer = BoardRootsRead | CardTreeRead | CardRead | CardCommentAdded | CardCommentsListed | BoardRefused | StepRefused
-_Command = ReadBoardRoots | ReadCardTree | ReadCard | AddCardComment | ListCardComments
+_Answer = (BoardRootsRead | CardTreeRead | CardRead | CardCommentAdded | CardCommentsListed | BoardLockHeld | BoardLockRefused
+           | BoardRefused | StepRefused)
+_Command = ReadBoardRoots | ReadCardTree | ReadCard | AddCardComment | ListCardComments | HoldBoardLock
 
 
 class _StubWorkflow:
@@ -65,6 +74,10 @@ class _StubWorkflow:
         return self.answer
 
     def list_card_comments(self, cmd: ListCardComments) -> _Answer:
+        self.sent.append(cmd)
+        return self.answer
+
+    def hold_board_lock(self, cmd: HoldBoardLock) -> _Answer:
         self.sent.append(cmd)
         return self.answer
 
@@ -301,3 +314,135 @@ def test_a_call_with_no_repository_is_refused(use_case: str, read: Callable[[Wor
     assert raised.value.error_type is None
     assert stub.sent == [command]
     assert stub.sent[0].repo == Path("")
+
+
+class _RecordingLock(AbstractContextManager[None]):
+    """A lock already held: counts each entry and each exit, keeps the exception type each exit saw, and never swallows
+    an exception. `log` collects `("enter", name)` and `("exit", name)` in order."""
+
+    def __init__(self, name: str = "lock", log: list[tuple[str, str]] | None = None) -> None:
+        self.name = name
+        self.log = [] if log is None else log
+        self.entered = 0
+        self.left = 0
+        self.saw: list[type[BaseException] | None] = []
+
+    def __enter__(self) -> None:
+        self.entered += 1
+        self.log.append(("enter", self.name))
+
+    def __exit__(self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None) -> None:
+        self.left += 1
+        self.saw.append(kind)
+        self.log.append(("exit", self.name))
+
+
+class _Thrown(Exception):
+    """An exception raised by a test inside the held block."""
+
+
+class _Abort(BaseException):
+    """A `BaseException` that is not an `Exception`, raised by a test inside the held block."""
+
+
+def test_write_lock_built_and_not_entered_sends_nothing():
+    stub = _StubWorkflow(BoardLockHeld(_RecordingLock()))
+
+    WorkflowRunsBoard(stub).write_lock(REPO)
+
+    assert stub.sent == []
+
+
+def test_write_lock_holds_the_lock_for_the_block_and_leaves_it_after():
+    lock = _RecordingLock()
+    stub = _StubWorkflow(BoardLockHeld(lock))
+    inside: list[tuple[int, int]] = []
+
+    with WorkflowRunsBoard(stub).write_lock(REPO):
+        inside.append((lock.entered, lock.left))
+
+    assert inside == [(1, 0)]
+    assert (lock.entered, lock.left, lock.saw) == (1, 1, [None])
+    assert stub.sent == [HoldBoardLock(REPO)]
+
+
+@pytest.mark.parametrize("error", [
+    _Thrown("boom"),
+    BoardError("the board failed inside the block", error_type="CardNotFound"),
+    _Abort(),
+])
+def test_write_lock_lets_an_error_of_the_block_go_on_unchanged(error: BaseException):
+    lock = _RecordingLock()
+    stub = _StubWorkflow(BoardLockHeld(lock))
+
+    with pytest.raises(type(error)) as raised:
+        with WorkflowRunsBoard(stub).write_lock(REPO):
+            raise error
+
+    assert raised.value is error
+    assert not isinstance(raised.value, BoardLockError)
+    assert (lock.entered, lock.left, lock.saw) == (1, 1, [type(error)])
+    assert stub.sent == [HoldBoardLock(REPO)]
+
+
+@pytest.mark.parametrize("refused, kind", [
+    (BoardLockRefused("LockTimeoutError", "timed out waiting for /w/repo/.unlit/board.lock"), "LockTimeoutError"),
+    (StepRefused("hold_board_lock needs an absolute path for repo, got PosixPath('w')"), "ValueError"),
+])
+def test_write_lock_not_taken_raises_board_lock_error_and_skips_the_block(refused: BoardLockRefused | StepRefused, kind: str):
+    stub = _StubWorkflow(refused)
+    ran: list[bool] = []
+
+    with pytest.raises(BoardLockError) as raised:
+        with WorkflowRunsBoard(stub).write_lock(REPO):
+            ran.append(True)
+
+    assert raised.value.kind == kind
+    assert raised.value.message == refused.message
+    assert str(raised.value) == refused.message
+    assert not isinstance(raised.value, BoardError)
+    assert ran == []
+    assert stub.sent == [HoldBoardLock(REPO)]
+
+
+def test_write_lock_with_no_repository_sends_an_empty_path():
+    message = "hold_board_lock needs an absolute path for repo, got PosixPath('.')"
+    stub = _StubWorkflow(StepRefused(message))
+
+    with pytest.raises(BoardLockError) as raised:
+        with WorkflowRunsBoard(stub).write_lock(None):
+            pass
+
+    assert raised.value.message == message
+    assert stub.sent == [HoldBoardLock(Path(""))]
+
+
+def test_write_lock_nested_holds_each_ask_and_leave_their_own_lock():
+    log: list[tuple[str, str]] = []
+    outer, inner = _RecordingLock("outer", log), _RecordingLock("inner", log)
+    stub = _StubWorkflow(BoardLockHeld(outer))
+    board = WorkflowRunsBoard(stub)
+
+    with board.write_lock(REPO):
+        stub.answer = BoardLockHeld(inner)
+        with board.write_lock(REPO):
+            pass
+
+    assert log == [("enter", "outer"), ("enter", "inner"), ("exit", "inner"), ("exit", "outer")]
+    assert stub.sent == [HoldBoardLock(REPO), HoldBoardLock(REPO)]
+
+
+def test_write_lock_after_a_refusal_asks_again():
+    lock = _RecordingLock()
+    stub = _StubWorkflow(BoardLockRefused("LockTimeoutError", "timed out"))
+    board = WorkflowRunsBoard(stub)
+    with pytest.raises(BoardLockError):
+        with board.write_lock(REPO):
+            pass
+    stub.answer = BoardLockHeld(lock)
+
+    with board.write_lock(REPO):
+        pass
+
+    assert (lock.entered, lock.left) == (1, 1)
+    assert stub.sent == [HoldBoardLock(REPO), HoldBoardLock(REPO)]
