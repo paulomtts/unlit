@@ -9,8 +9,9 @@ from unlit.modules.runs.domain.published import Card, CardNode
 class RunsBoard(Protocol):
     """The board `runs` reads its milestones and cards from and writes its comments to.
 
-    `repo_dir` names the directory whose board is meant; `None` means the working directory's. Every failure of an
-    operation is a `BoardError` carrying the board's own message, unchanged. Reads take no lock and nothing is cached.
+    `repo_dir` names the directory whose board is meant; a call that names no absolute `repo_dir` is refused with the
+    method's own error (`BoardError`; `BoardLockError` for `write_lock`). Every failure of an operation is a `BoardError`
+    carrying the board's own message, unchanged. Reads take no lock and nothing is cached.
     """
 
     def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:

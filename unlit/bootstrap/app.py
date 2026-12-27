@@ -6,7 +6,6 @@ from pathlib import Path
 
 from typer import Typer
 
-from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
 from unlit.bootstrap.edges import Edges, real_edges
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
@@ -117,6 +116,7 @@ from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
 from unlit.modules.runs.adapters.runstore_outbox_records import RunstoreOutboxRecords
 from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
 from unlit.modules.runs.adapters.workflow_controller_steps import WorkflowControllerSteps
+from unlit.modules.runs.adapters.workflow_runs_board import WorkflowRunsBoard
 from unlit.modules.runs.adapters.workflow_subtask_walker import WorkflowSubtaskWalker
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
@@ -289,8 +289,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         profile=profile,
     )
     runs_ports, runs = _runs(
-        settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
-        profile=profile,
+        settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, profile=profile,
     )
     cli = _cli()
 
@@ -763,7 +762,6 @@ def _runs(
     runstore: RunstoreController,
     harness: HarnessController,
     workflow: WorkflowController,
-    board: BoardModuleBoard,
     profile: ProfileController,
 ) -> tuple[RunsPorts, RunsController]:
     layout = StoreLayout(settings.data_dir)
@@ -771,11 +769,10 @@ def _runs(
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
 
-    runs_board = BoardModuleRunsBoard(board)
     ports = RunsPorts(
         records=RunstoreRunRecords(runstore),
         outbox=RunstoreOutboxRecords(runstore),
-        board=runs_board,
+        board=WorkflowRunsBoard(workflow),
         steps=WorkflowControllerSteps(workflow),
         detacher=HarnessRunDetacher(harness),
         isolation=HarnessIsolationProbe(harness),
