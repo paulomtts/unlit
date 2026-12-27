@@ -158,7 +158,6 @@ from unlit.modules.runs.application.services.subtask_drive_service import Subtas
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.contract import Run
-from unlit.modules.runs.domain.settings import AgentPhases
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_control_requests import DbControlRequests
@@ -235,7 +234,6 @@ from unlit.modules.workflow.application.services.suite_verdict_service import Su
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
-from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 
@@ -781,11 +779,6 @@ def _runs(
         walker=walker,
         statuses=BoardRunstoreMilestoneStatuses(workflow, runstore),
     )
-    described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
-    phases = AgentPhases(
-        task=described["task"].agent_phases,
-        milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
-    )
 
     def drivers(run: Run) -> SubtaskDriveService:
         return SubtaskDriveService(ports.walker(run))
@@ -837,9 +830,9 @@ def _runs(
         DryRunService(ports.board, census, board_preflights),
         control=RunsControlService(ports.records),
         reset=ResetService(ports.records, clock),
-        resume=ResumeService(ports.records, clock, ports.isolation, task_resumes, milestones, phases=phases),
+        resume=ResumeService(ports.records, clock, ports.isolation, task_resumes, milestones, steps=ports.steps),
         flags=RunFlagsService(
-            ports.records, RunSettingsService(ports.settings), phases, isolation=ports.isolation,
+            ports.records, RunSettingsService(ports.settings), isolation=ports.isolation,
             base=BaseBranchService(ports.steps), workflows=ports.steps,
         ),
         check=ShapeCheckService(ports.records, ports.board),

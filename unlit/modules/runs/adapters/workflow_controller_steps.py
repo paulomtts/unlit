@@ -11,6 +11,7 @@ from unlit.modules.runs.domain.errors import (
     UnfinishedMergeError,
     WorkflowStepError,
 )
+from unlit.modules.runs.domain.settings import AgentPhases
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 from unlit.modules.workflow.contract import (
     BoardFailed,
@@ -185,5 +186,13 @@ class WorkflowControllerSteps:
         match self._workflow.describe_workflows(DescribeWorkflows(max_fixes, task_edits)):
             case WorkflowsDescribed(workflows):
                 return {each.name: each.digest for each in workflows}
+            case TaskEditsRefused(problems):
+                raise InvalidWorkflowError([(each.key, each.message) for each in problems])
+
+    def agent_phases(self) -> AgentPhases:
+        match self._workflow.describe_workflows(DescribeWorkflows()):
+            case WorkflowsDescribed(workflows):
+                described = {each.name: each.agent_phases for each in workflows}
+                return AgentPhases.of(described["task"], described["integrate"])
             case TaskEditsRefused(problems):
                 raise InvalidWorkflowError([(each.key, each.message) for each in problems])

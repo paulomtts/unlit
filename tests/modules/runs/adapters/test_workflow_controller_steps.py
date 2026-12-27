@@ -1,14 +1,15 @@
 """Unit: `WorkflowControllerSteps` sends one `workflow` command per call, every field as given, and translates the
 `Result`: `run_git` answers git's output untouched, `None` when git failed; `ref_exists` whether the ref resolves;
-`resolve_ref` the stripped commit, `None` on git's exit 1; `ensure_worktree` nothing; `merge_tip` the conflict, whether
-the tip was already merged and the unmerged files; `verify_suite` the suite's verdict with its detail, the caller's stop
-sent along; `check` `clean` or `findings` by the report's `clean`, with the report, and `broken` with the message when a
-checker could not run, its commands and protected paths sent as tuples in the order given; `refresh_repository` whether
-`origin` was fetched; `set_card_status` nothing; `workflow_digests` each workflow's digest by its name. A refusal raises
-`ValueError`, any other failed git or a suite that could not start exactly `WorkflowStepError`, a lock wait that ran
-out `RepositoryBusyError` with the repository, a merge in progress `UnfinishedMergeError` with the worktree and a failed
-board `CardStatusError`, each with the workflow's message; a refused flow raises `InvalidWorkflowError` with its
-problems in the order given."""
+`resolve_ref` the stripped commit, `None` on git's exit 1; `ensure_worktree` nothing; `merge_tip` the conflict,
+whether the tip was already merged and the unmerged files; `verify_suite` the suite's verdict with its detail, the
+caller's stop sent along; `check` `clean` or `findings` by the report's `clean`, with the report, and `broken` with
+the message when a checker could not run, its commands and protected paths sent as tuples in the order given;
+`refresh_repository` whether `origin` was fetched; `set_card_status` nothing; `workflow_digests` each workflow's
+digest by its name; `agent_phases` the agent phases of the workflows named `task` and `integrate`, by
+`AgentPhases.of`. A refusal raises `ValueError`, any other failed git or a suite that could not start exactly
+`WorkflowStepError`, a lock wait that ran out `RepositoryBusyError` with the repository, a merge in progress
+`UnfinishedMergeError` with the worktree and a failed board `CardStatusError`, each with the workflow's message; a
+refused flow raises `InvalidWorkflowError` with its problems in the order given."""
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ from unlit.modules.runs.domain.errors import (
     UnfinishedMergeError,
     WorkflowStepError,
 )
+from unlit.modules.runs.domain.settings import AgentPhases
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 from unlit.modules.workflow.contract import (
     BoardFailed,
@@ -421,3 +423,44 @@ def test_a_refused_flow_raises_invalid_workflow_error_with_the_problems_in_order
     problems = (("gates[1]", "is empty"), ("", "the flow has no task"))
     expected = (InvalidWorkflowError, "gates[1]: is empty; the flow has no task", {"problems": problems})
     assert (_raised(excinfo), workflow.asked) == (expected, [DESCRIBE])
+
+
+def test_agent_phases_answers_the_task_and_integrate_phases_and_asks_one_bare_description():
+    workflow = _Answering(WorkflowsDescribed((
+        WorkflowDescription("task", "digest-task", ("plan", "implement")),
+        WorkflowDescription("integrate", "digest-integrate", ("resolve",)),
+    )))
+
+    answer = WorkflowControllerSteps(workflow).agent_phases()
+
+    assert (answer, workflow.asked) == (
+        AgentPhases(("plan", "implement"), ("plan", "implement", "resolve")), [DescribeWorkflows()],
+    )
+
+
+def test_agent_phases_finds_the_workflows_by_name_and_ignores_any_other():
+    workflow = _Answering(WorkflowsDescribed((
+        WorkflowDescription("integrate", "digest-integrate", ("review", "resolve")),
+        WorkflowDescription("task", "digest-task", ("plan", "review")),
+        WorkflowDescription("repair", "digest-repair", ("fix",)),
+    )))
+
+    answer = WorkflowControllerSteps(workflow).agent_phases()
+
+    assert (answer, workflow.asked) == (
+        AgentPhases(("plan", "review"), ("plan", "review", "resolve")), [DescribeWorkflows()],
+    )
+
+
+def test_a_refused_description_of_the_agent_phases_raises_invalid_workflow_error_with_the_problems_in_order():
+    workflow = _Answering(TaskEditsRefused((
+        DeclarationProblem("gates[1]", "is empty"),
+        DeclarationProblem("", "the flow has no task"),
+    )))
+
+    with pytest.raises(InvalidWorkflowError) as excinfo:
+        WorkflowControllerSteps(workflow).agent_phases()
+
+    problems = (("gates[1]", "is empty"), ("", "the flow has no task"))
+    expected = (InvalidWorkflowError, "gates[1]: is empty; the flow has no task", {"problems": problems})
+    assert (_raised(excinfo), workflow.asked) == (expected, [DescribeWorkflows()])

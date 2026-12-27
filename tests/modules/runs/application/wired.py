@@ -71,7 +71,6 @@ from unlit.modules.runs.application.services.task_resume_service import TaskResu
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.resume import RunCheckpoint
-from unlit.modules.runs.domain.settings import AgentPhases
 
 SILENT_PROFILE = ""
 """An `unlit.toml` that sets nothing."""
@@ -85,9 +84,6 @@ SPREAD_UUIDS: tuple[UUID, ...] = tuple(UUID(int=(n << 96) | n) for n in range(1,
 
 TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
 """The agent phases of the built-in `task` workflow, in order."""
-
-PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
-"""The agent phases `bootstrap/` reads from the built-in `task` and `integrate` workflows."""
 
 TEMPLATE: Path = SANDBOX.parent / "template"
 """The repository every `a_repository` copies, built once per test process beside `SANDBOX`."""
@@ -339,15 +335,14 @@ class Wired:
         ports = self.app.ports.runs
         return ResumeService(
             ports.records, self.fakes.clock, ports.isolation, self.task_resumes(), self.milestone_runs(),
-            phases=PHASES,
+            steps=ports.steps,
         )
 
     def flags(self) -> RunFlagsService:
-        """A flags service over `app.ports.runs` and the agent phases of the built-in workflows (`PHASES`), as
-        `bootstrap/` builds it."""
+        """A flags service over `app.ports.runs`, as `bootstrap/` builds it."""
         ports = self.app.ports.runs
         return RunFlagsService(
-            ports.records, RunSettingsService(ports.settings), PHASES, isolation=ports.isolation,
+            ports.records, RunSettingsService(ports.settings), isolation=ports.isolation,
             base=BaseBranchService(ports.steps), workflows=ports.steps,
         )
 

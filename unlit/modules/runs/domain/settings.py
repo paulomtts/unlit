@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -112,3 +112,10 @@ class AgentPhases:
 
     task: tuple[str, ...]
     milestone: tuple[str, ...]
+
+    @classmethod
+    def of(cls, task: tuple[str, ...], integrate: tuple[str, ...]) -> Self:
+        """The agent phases of a `task` workflow whose agent phases are `task` and an `integrate` workflow whose agent
+        phases are `integrate`: `task` as given, and `milestone` every name of `task` then every name of `integrate`,
+        each name once at the place it first appears. Empty tuples are allowed; reads and raises nothing."""
+        return cls(task=task, milestone=tuple(dict.fromkeys((*task, *integrate))))
