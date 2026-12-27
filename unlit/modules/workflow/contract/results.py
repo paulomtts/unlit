@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 
 from unlit.modules.workflow.domain.published import BoardComment, Card, CardNode, DeclarationProblem, FlowLine, LeftOut, SubtaskSummary
@@ -245,6 +246,23 @@ class CardCommentsListed:
 
 
 @dataclass(frozen=True)
+class BoardLockHeld:
+    """The board's write lock is held by the calling thread. `with lock:` runs its block still holding it, and leaving
+    the block releases it, by an exception too, which goes on. Leaving it is the caller's duty."""
+
+    lock: AbstractContextManager[None]
+
+
+@dataclass(frozen=True)
+class BoardLockRefused:
+    """The board's write lock was not taken and nothing is held; `kind` names the lock's failure (`LockTimeoutError` when
+    the wait ran out, otherwise the refusing error's class name), `message` says why."""
+
+    kind: str
+    message: str
+
+
+@dataclass(frozen=True)
 class BoardRefused:
     """The board refused the call and nothing was written; `message` is the board's, `error_type` names the board's kind
     of failure, `None` when the board gave none."""
@@ -299,6 +317,10 @@ AddCardCommentResult = CardCommentAdded | BoardRefused | StepRefused
 
 ListCardCommentsResult = CardCommentsListed | BoardRefused | StepRefused
 """What listing a card's comments answers."""
+
+
+HoldBoardLockResult = BoardLockHeld | BoardLockRefused | StepRefused
+"""What holding the board's write lock answers."""
 
 
 @dataclass(frozen=True)

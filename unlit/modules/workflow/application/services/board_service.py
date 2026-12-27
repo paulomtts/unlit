@@ -1,3 +1,4 @@
+from contextlib import AbstractContextManager, ExitStack
 from pathlib import Path
 
 from unlit.modules.workflow.application.logic.repository_git import required_repo
@@ -6,7 +7,8 @@ from unlit.modules.workflow.domain.board import BoardComment, Card, CardNode
 
 
 class BoardService:
-    """Reads the board of a repository given by its absolute path and adds comments to its cards."""
+    """Reads the board of a repository given by its absolute path, adds comments to its cards and holds its write
+    lock."""
 
     def __init__(self, board: BoardPort) -> None:
         self._board = board
@@ -56,3 +58,17 @@ class BoardService:
         `ValueError("list_card_comments needs an absolute path for repo, got <repo!r>")` is raised and the board is not
         asked. A `BoardError` from the board propagates."""
         return self._board.comment_list(card_id, repo_dir=Path(required_repo(repo, "list_card_comments")))
+
+    def held_lock(self, repo: object) -> AbstractContextManager[None]:
+        """The board's write lock for the repository at `repo`, taken now by the calling thread, as a context manager
+        that already holds it: `with` on it does not wait and does not take the lock a second time, and its block runs
+        holding the lock. Leaving the block releases this hold, by a normal exit or by an exception, which is not
+        swallowed. The lock is reentrant on one thread and exclusive across threads and processes.
+
+        `repo` must be a string or a `Path` whose stripped text is a non-empty absolute path; otherwise
+        `ValueError("hold_board_lock needs an absolute path for repo, got <repo!r>")` is raised and no lock is asked
+        for. A `BoardLockError` from the board's lock propagates, and nothing is held."""
+        lock = self._board.write_lock(Path(required_repo(repo, "hold_board_lock")))
+        held = ExitStack()
+        held.enter_context(lock)
+        return held

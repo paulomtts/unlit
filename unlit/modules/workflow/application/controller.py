@@ -17,6 +17,8 @@ from unlit.modules.workflow.contract import (
     AddCardComment,
     AddCardCommentResult,
     BoardFailed,
+    BoardLockHeld,
+    BoardLockRefused,
     BoardRefused,
     BoardRootsRead,
     CardCommentAdded,
@@ -45,6 +47,8 @@ from unlit.modules.workflow.contract import (
     FlowsRefused,
     GitFailed,
     GitRan,
+    HoldBoardLock,
+    HoldBoardLockResult,
     ListCardComments,
     ListCardCommentsResult,
     MeasureMerge,
@@ -87,6 +91,7 @@ from unlit.modules.workflow.contract import (
 )
 from unlit.modules.workflow.domain.errors import (
     BoardError,
+    BoardLockError,
     CheckError,
     CheckpointMismatch,
     EngineError,
@@ -461,3 +466,22 @@ class WorkflowController:
             return CardCommentsListed(tuple(self._board.comment_list(repo, cmd.card_id)))
         except BoardError as error:
             return BoardRefused(error.message, error.error_type)
+
+    def hold_board_lock(self, cmd: HoldBoardLock) -> HoldBoardLockResult:
+        """The board's write lock for the repository at `repo`, taken by the calling thread before the answer comes
+        back, waiting as the board's lock waits. The answer is entered and left on the thread that asked.
+
+        `BoardLockHeld` with the lock already held: `with lock:` runs its block holding it, and leaving the block
+        releases it, by an exception too, which goes on. On a thread that already holds it, a second hold answers
+        `BoardLockHeld` too, and leaving it keeps the outer hold. `BoardLockRefused` with the lock's kind of failure and
+        its message when the lock was not taken, the wait running out or this thread holding another lock of the
+        repository among them; nothing is held. `StepRefused` when `repo` is not an absolute path: no lock is asked
+        for. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "hold_board_lock"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return BoardLockHeld(self._board.held_lock(repo))
+        except BoardLockError as error:
+            return BoardLockRefused(error.kind, error.message)
