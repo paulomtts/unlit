@@ -20,6 +20,7 @@ from tests.modules.runs.application.wired import (
     blocked_into_a_cycle,
     events,
     git,
+    marked,
     origin_probe,
     wired,
 )
@@ -40,7 +41,7 @@ from unlit.modules.runs.domain.errors import (
     UnknownRunError,
     WorkflowStepError,
 )
-from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
+from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
@@ -851,3 +852,220 @@ def test_a_resume_keeps_or_replaces_the_recorded_harness_timeouts(of_a_story, ov
     assert (
         pre.run_record.config.story_id, pre.run_record.config.harness_timeout, pre.run_record.config.harness_timeouts,
     ) == (story_id, *timeouts)
+
+
+def subtask_row(w: Wired, title: str, base: str, *, status: str = "done", branch: str | None = None) -> SubtaskRun:
+    """The row of the subtask `title` of `status`, stacked on `base`, on `branch` or else the branch it derives."""
+    return SubtaskRun(
+        card_id=w.ids[title], branch=branch_of(w, title) if branch is None else branch, base_branch=base, status=status,
+    )
+
+
+def story_row(w: Wired, title: str, *subtasks: SubtaskRun, status: str = "started", level: int = 0) -> StoryRun:
+    """The row of the story `title` of `status` at `level`, holding `subtasks`."""
+    return StoryRun(card_id=w.ids[title], title=title, level=level, status=status, subtasks=list(subtasks))
+
+
+def with_rows(w: Wired, *stories: StoryRun, **config: object) -> Run:
+    """`a_run(w, **config)` recorded with `stories` and their subtask rows, as `w`'s store holds it."""
+    run = a_run(w, **config)
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run)
+        for each in stories:
+            records.record_story(each.model_copy(update={"subtasks": []}))
+            for row in each.subtasks:
+                records.record_subtask(each.card_id, row)
+    return w.run(run.id)
+
+
+def renamed(w: Wired, title: str) -> str:
+    """The branch the subtask `title` derived under the title it had before a rename."""
+    return subtask_branch(PREFIX, SubtaskPlan(w.ids[title], f"Old name of {title}", "done"))
+
+
+def census_of(pre: MilestonePreflight) -> dict[str, tuple[str, str | None]]:
+    """Each subtask of `pre`'s census with its status and its branch."""
+    return {subtask.id: (subtask.status, subtask.branch) for each in pre.plan.stories for subtask in each.subtasks}
+
+
+def geometry(pre: MilestonePreflight) -> tuple[object, ...]:
+    """What `pre` plans: the story edges, the levels, each planned story's bases and tip, the tips and the keys."""
+    return (
+        edges(pre.plan), wave_ids(pre.levels), [(each.bases, each.tip) for level in pre.levels for each in level],
+        pre.tips, pre.keys,
+    )
+
+
+def a_dropped_built_card(status: str = "canceled") -> Wired:
+    """`Story 1` with three chained subtasks, the first `done`; a run whose rows record the first two `done`, each on
+    the branch it derives and stacked on the one before; then the second set to `status` on the board."""
+    w = a_board(story(1, subtasks=3, first_status="done"))
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"),
+        subtask_row(w, "Story 1 subtask 2", branch_of(w, "Story 1 subtask 1")),
+    ))
+    marked(w, "Story 1 subtask 2", status)
+    return w
+
+
+@pytest.mark.parametrize("status", ["canceled", "archived"])
+def test_a_card_the_run_built_and_a_person_canceled_stays_a_link_on_resume(status):
+    w = a_dropped_built_card(status)
+    s1, s2, s3 = (w.ids[f"Story 1 subtask {k}"] for k in (1, 2, 3))
+
+    pre = accepted(w)
+
+    assert (census_of(pre)[s2], pre.levels[0][0].bases, edges(pre.plan), wave_ids(pre.levels)) == (
+        ("done", branch_of(w, "Story 1 subtask 2")),
+        {s1: "main", s2: branch_of(w, "Story 1 subtask 1"), s3: branch_of(w, "Story 1 subtask 2")},
+        [(w.ids["Story 1"], [])],
+        [[w.ids["Story 1"]]],
+    )
+
+
+def test_a_built_card_renamed_since_keeps_its_recorded_branch_on_resume():
+    w = a_board(story(1, subtasks=2, first_status="done"), story(2, status="done"))
+    old1, old2 = renamed(w, "Story 1 subtask 1"), renamed(w, "Story 2 subtask 1")
+    with_rows(
+        w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main", branch=old1)),
+        story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", "main", branch=old2), status="done"),
+    )
+
+    pre = accepted(w)
+
+    census = census_of(pre)
+    assert (
+        census[w.ids["Story 1 subtask 1"]], census[w.ids["Story 2 subtask 1"]],
+        pre.levels[0][0].bases[w.ids["Story 1 subtask 2"]], pre.tips, old1 == branch_of(w, "Story 1 subtask 1"),
+    ) == (
+        ("done", old1), ("done", old2), old1,
+        [{"story": w.ids["Story 1"], "tip": branch_of(w, "Story 1 subtask 2")}, {"story": w.ids["Story 2"], "tip": old2}],
+        False,
+    )
+
+
+@pytest.mark.parametrize("story_status", [
+    pytest.param(None, id="no story row"),
+    pytest.param("pending", id="a pending story row"),
+    pytest.param("started", id="a started story row"),
+    pytest.param("done", id="a done story row"),
+])
+def test_a_card_under_a_done_story_is_planned_whatever_the_storys_row_says(story_status):
+    w = a_board(story(1, status="done"), story(2, blocked_by=["Story 1"]))
+    rows = [] if story_status is None else [
+        story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), status=story_status),
+    ]
+    with_rows(w, *rows)
+    new = added(w, [CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"])])["Story 1 subtask 2"]
+    tip = subtask_branch(PREFIX, SubtaskPlan(new, "Story 1 subtask 2", "todo"))
+
+    pre = accepted(w)
+
+    assert (
+        pre.plan.stories[0].status, wave_ids(pre.levels), pre.levels[0][0].bases, pre.levels[1][0].bases,
+        card_claim(new) in pre.keys,
+    ) == (
+        "in_progress",
+        [[w.ids["Story 1"]], [w.ids["Story 2"]]],
+        {w.ids["Story 1 subtask 1"]: "main", new: branch_of(w, "Story 1 subtask 1")},
+        {w.ids["Story 2 subtask 1"]: tip},
+        True,
+    )
+
+
+@pytest.mark.parametrize("make, act, kept", [
+    pytest.param(a_chained_milestone, refreshed, (), id="a fresh run"),
+    pytest.param(a_dropped_built_card, accepted, ("Story 1 subtask 2",), id="a resume whose built card was canceled"),
+])
+def test_the_milestone_card_is_the_tree_as_the_board_gave_it(make, act, kept):
+    w = make()
+
+    pre = act(w)
+
+    tree = w.app.ports.runs.board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO)
+    shown = {card.id: card.status for each in pre.milestone_card.children for card in each.children}
+    census = census_of(pre)
+    assert (pre.milestone_card, [(shown[w.ids[title]], census[w.ids[title]][0]) for title in kept]) == (
+        tree, [("canceled", "done") for _ in kept],
+    )
+
+
+def test_a_built_card_whose_done_mark_was_missed_is_not_planned_again():
+    w = a_board(story(1, subtasks=2, first_status="in_progress"))
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")))
+    s1, s2 = w.ids["Story 1 subtask 1"], w.ids["Story 1 subtask 2"]
+
+    pre = accepted(w)
+
+    assert (census_of(pre)[s1], pre.levels[0][0].bases, pre.keys) == (
+        ("done", branch_of(w, "Story 1 subtask 1")),
+        {s1: "main", s2: branch_of(w, "Story 1 subtask 1")},
+        [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1"]), card_claim(s2), branch_claim(INTEGRATE)],
+    )
+
+
+def test_a_run_whose_board_nobody_edited_plans_as_before():
+    w = a_board(
+        story(1, subtasks=2, first_status="done"), story(2, subtasks=2, first_status="done", blocked_by=["Story 1"]),
+    )
+    with_rows(
+        w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")),
+        story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", branch_of(w, "Story 1 subtask 2")), level=1),
+    )
+    done = ("Story 1 subtask 1", "Story 2 subtask 1")
+
+    pre = accepted(w)
+    base = refreshed(w)
+
+    assert (geometry(pre), [census_of(pre)[w.ids[title]][1] for title in done]) == (
+        geometry(base), [branch_of(w, title) for title in done],
+    )
+
+
+def test_a_resumed_story_run_reads_the_board_as_it_is():
+    w = a_board(story(1, subtasks=2, first_status="done"))
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")), story_id=w.ids["Story 1"])
+    marked(w, "Story 1 subtask 1", "canceled")
+
+    pre = accepted(w)
+
+    assert (list(census_of(pre)), pre.levels[0][0].bases) == (
+        [w.ids["Story 1 subtask 2"]], {w.ids["Story 1 subtask 2"]: "main"},
+    )
+
+
+def test_a_built_card_whose_row_is_not_done_leaves_the_stack_when_canceled():
+    w = a_board(story(1, subtasks=2, first_status="done"))
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"),
+        subtask_row(w, "Story 1 subtask 2", branch_of(w, "Story 1 subtask 1"), status="failed"),
+    ))
+    marked(w, "Story 1 subtask 2", "canceled")
+
+    pre = accepted(w)
+
+    assert (list(census_of(pre)), pre.levels) == ([w.ids["Story 1 subtask 1"]], [])
+
+
+def test_a_built_card_a_person_put_back_to_todo_is_planned_again_on_its_recorded_branch():
+    w = a_board(story(1, subtasks=2, first_status="done"))
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")))
+    marked(w, "Story 1 subtask 1", "todo")
+    s1 = w.ids["Story 1 subtask 1"]
+
+    pre = accepted(w)
+
+    assert (census_of(pre)[s1], card_claim(s1) in pre.keys) == (("todo", branch_of(w, "Story 1 subtask 1")), True)
+
+
+def test_an_open_card_under_a_merged_story_is_not_planned_on_resume():
+    w = a_board(story(1, status="merged"))
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), status="done"))
+    added(w, [CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"])])
+
+    pre = accepted(w)
+
+    assert (pre.plan.stories[0].status, pre.levels, pre.keys) == (
+        "merged", [], [card_claim(w.ids[MILESTONE_TITLE]), card_claim(w.ids["Story 1"]), branch_claim(INTEGRATE)],
+    )
