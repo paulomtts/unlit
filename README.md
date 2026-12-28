@@ -780,7 +780,6 @@ cards it did not build, `card shape:` about the chain.
 | `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
 | `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
 | `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
-| `card X, which this run already started on branch B, does not hold C, the branch of card Y before it` | Git shows that X was not cut from Y, whatever the run recorded | Cancel X and add it again as a new card in the same place |
 | `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |
 | `subtasks "X" and "Y" ... can run at the same time` | The chain is broken; X may be a canceled card this run built | Block the later one by the earlier one |
 

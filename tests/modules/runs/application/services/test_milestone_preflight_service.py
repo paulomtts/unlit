@@ -1393,7 +1393,7 @@ def test_a_started_card_stacked_around_a_canceled_one_keeps_its_base_on_resume(b
         subtask_row(w, "Story 1 subtask 3", b1, status="escalated"),
     ))
 
-    pre = accepted(w, ran=probes(branch_of(w, "Story 1 subtask 3")))
+    pre = accepted(w)
 
     assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s3], {s1: "main", s3: b1})
 

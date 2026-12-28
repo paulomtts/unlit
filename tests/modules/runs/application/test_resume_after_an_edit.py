@@ -1,9 +1,11 @@
 """Integration: a milestone run is paused in the middle of a card, a person edits its board, and the run is resumed,
 through the real controller and over real git."""
+import contextlib
 from collections.abc import Callable
 from dataclasses import replace
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.fakes.edges import REPO
 from tests.fakes.fake_command_runner import a_result
@@ -22,11 +24,11 @@ from tests.modules.runs.application.services.milestone_program import (
     stored,
     verifying,
 )
-from tests.modules.runs.application.wired import CardSeed, Wired, added, git, marked, moved, rechained, retitled
+from tests.modules.runs.application.wired import CardSeed, Wired, added, deleted, git, marked, moved, rechained, retitled
 from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.contract import ResumeRefused, ResumeResult, ResumeRun, RunResumed
+from unlit.modules.runs.contract import ResetRun, ResumeRefused, ResumeResult, ResumeRun, RunResumed
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.models import SubtaskRun
 
@@ -383,29 +385,13 @@ def merged_into(w: Wired, title: str, tip: str) -> None:
     git(worktree_for(REPO, branch(w, tip)), "merge", "-q", "-X", "ours", "-m", "take it in", branch(w, title))
 
 
-def test_a_started_card_whose_branch_lacks_the_card_its_row_names_is_refused_until_it_is_added_again():
-    w = as_an_older_engine_left_it("started")
-    n, a2 = branch(w, "n"), branch(w, "a2")
-
-    refused = resumed(w)
-    marked(w, "a2", "canceled")
-    w = with_card(w, "again", "n")
-    answer = resumed(w)
-
-    assert refused == ResumeRefused(
-        "CardShapeError",
-        f"stack: card {w.ids['a2']}, which this run already started on branch {a2}, does not hold {n}, the branch of card"
-        f" {w.ids['n']} before it; cancel card {w.ids['a2']} and add it again",
-    )
-    assert (type(answer), answer.data.get("done"), integrated_cards(w)) == (RunResumed, True, {"a1", "n", "again", "b1"})
-
-
-@pytest.mark.parametrize("follow, warned", [
-    pytest.param(lambda w: merged_into(w, "n", "a2"), False, id="merged"),
-    pytest.param(lambda w: marked(w, "n", "canceled"), True, id="canceled"),
+@pytest.mark.parametrize("a2_status, follow, warned", [
+    pytest.param("started", lambda w: merged_into(w, "n", "a2"), False, id="merged into a card finished by the resume"),
+    pytest.param("done", lambda w: merged_into(w, "n", "a2"), False, id="merged"),
+    pytest.param("done", lambda w: marked(w, "n", "canceled"), True, id="canceled"),
 ])
-def test_finished_work_no_tip_holds_escalates_until_it_is_merged_or_canceled(follow, warned):
-    w = as_an_older_engine_left_it("done")
+def test_finished_work_no_tip_holds_escalates_until_it_is_merged_or_canceled(a2_status, follow, warned):
+    w = as_an_older_engine_left_it(a2_status)
     n, a2 = branch(w, "n"), branch(w, "a2")
 
     held = resumed(w)
@@ -464,3 +450,66 @@ def test_a_moved_built_card_another_one_stands_on_keeps_its_work_when_it_is_canc
         f" move it back, or cancel it: its work stays all the same, because card {w.ids['a2']} stands on it",
     )
     assert (answer.data["done"], integrated_cards(w)) == (True, ALL)
+
+
+def described(w: Wired, title: str, text: str) -> None:
+    """Give the card `title` of `w`'s board the description `text` and put it back to `todo`."""
+    with contextlib.chdir(REPO):
+        done = CliRunner().invoke(w.app.cli, ["update", w.ids[title], "--description", text, "--status", "todo"], obj=w.app)
+    assert done.exit_code == 0, done.output
+
+
+def test_a_relaunch_over_changed_cards_paused_before_a_stale_branch_is_cut_again_goes_on():
+    w = a_board(a_story("A", "a1", "a2"))
+    given = {"root": REPO, "base_branch": "main", "branch_prefix": PREFIX, "commands": ["true"]}
+    steer = Steering(w)
+    playing(w, calls={("a2", "implement"): lambda: steer.stop.request("pause")})
+    w.milestone_runs(steer.supervisors).run(w.ids["M"], **given)
+    w.runs.reset(ResetRun(run_id(w), REPO))
+    w.fakes.clock.advance(60)
+    described(w, "a1", "other")
+    described(w, "a2", "other")
+    playing(w, calls={("a2", "explore"): lambda: steer.stop.request("pause")})
+    paused = w.milestone_runs(steer.supervisors).run(w.ids["M"], **given)
+
+    answer = w.runs.resume(ResumeRun(paused["run_id"], REPO))
+
+    held = git(REPO, "branch", "--format=%(refname:short)", "--merged", INTEGRATED_BRANCH).split()
+    assert (paused.get("paused"), type(answer), answer.data.get("done")) == (True, RunResumed, True)
+    assert {branch(w, "a1"), branch(w, "a2")} <= set(held)
+
+
+@pytest.mark.parametrize("take_out, reason", [
+    pytest.param(lambda w: marked(w, "a3", "canceled"), "it is canceled", id="canceled"),
+    pytest.param(lambda w: deleted(w, "a3"), "it is no longer on the milestone", id="deleted"),
+])
+def test_a_finished_card_taken_out_while_it_was_built_again_is_named_as_left_out(take_out, reason):
+    w = a_board(a_story("A", "a1", "a3"), a_story("B", "b1"))
+    playing(w, calls={("b1", "review"): killing})
+    with pytest.raises(Killed):
+        w.milestone_runs().run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
+    w.fakes.clock.advance(60)
+    marked(w, "a3", "todo")
+    assert resumed(w, "a3") is None
+    name = branch(w, "a3")
+    take_out(w)
+
+    answer = w.runs.resume(ResumeRun(run_id(w), REPO))
+
+    assert (answer.data["done"], [each for each in answer.data["warnings"] if "left out" in each]) == (True, [
+        f"the work of card {w.ids['a3']} is left out: {reason}, and {INTEGRATED_BRANCH} does not hold its branch {name}",
+    ])
+
+
+def test_a_card_built_again_to_the_end_is_not_named():
+    w = a_board(a_story("A", "a1", "a3"), a_story("B", "b1"))
+    playing(w, calls={("b1", "review"): killing})
+    with pytest.raises(Killed):
+        w.milestone_runs().run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
+    w.fakes.clock.advance(60)
+    marked(w, "a3", "todo")
+    assert resumed(w, "a3") is None
+
+    answer = resumed(w)
+
+    assert (answer.data["done"], answer.data["warnings"], integrated_cards(w)) == (True, [], {"a1", "a3", "b1"})

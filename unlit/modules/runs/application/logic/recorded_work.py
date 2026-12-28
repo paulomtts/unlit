@@ -56,9 +56,9 @@ def has_begun(row: SubtaskRun) -> bool:
 
 
 def has_finished(row: SubtaskRun) -> bool:
-    """True when the run finished the subtask of `row`: its status is `done`, or its last started phase is `mark_done`, as
-    after a kill between the card's `done` mark and its row."""
-    return row.status == "done" or _completed(row)
+    """True when the run ever finished the subtask of `row`: its status is `done`, or its phase `mark_done` started, even
+    before a later build of the card that has not ended."""
+    return row.status == "done" or any(phase.name == LAST_PHASE and phase.started_at is not None for phase in row.phases)
 
 
 def _unmarked(row: SubtaskRun, card: CardNode | None) -> bool:
