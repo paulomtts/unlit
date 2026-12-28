@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from unlit.modules.runs.domain.published import CardNode
 
@@ -16,7 +16,8 @@ class StoryMatch:
 class SubtaskPlan:
     """One subtask of a story, as the census reports it.
 
-    `branch` is the branch a run recorded for a built subtask; `None` means the branch follows from the title and id.
+    `branch` is the branch a run recorded for a subtask it built or began; `None` means the branch follows from the title
+    and id.
     """
 
     id: str
@@ -46,16 +47,17 @@ class Census:
 
 @dataclass(frozen=True)
 class RecordedWork:
-    """What a run built, read from its rows.
+    """What a run built and began, read from its rows.
 
-    `branches` maps every subtask whose row is `done` to the branch that row records. `kept` holds the ids among the
-    keys of `branches` whose row's base branch no other `done` row of the same story records. `stories` holds the id of
-    every story the run has a row for, whatever its status.
+    `branches` maps every subtask whose row is `done` to the branch that row records, and `begun` every other subtask the
+    run worked on to its row's. `kept` holds the ids among the keys of `branches` that stay links of their story's stack
+    when they are canceled or archived. `stories` holds the id of every story the run has a row for, whatever its status.
     """
 
     branches: Mapping[str, str]
     kept: frozenset[str]
     stories: frozenset[str]
+    begun: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

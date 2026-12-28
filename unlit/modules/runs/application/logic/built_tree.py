@@ -31,6 +31,14 @@ def reopened_stories(root: CardNode, plan: Census) -> list[str]:
     ]
 
 
+def planned_branches(root: CardNode, recorded: RecordedWork) -> dict[str, str]:
+    """The recorded branch of every subtask of `recorded.branches`, and of every subtask of `recorded.begun` that `root`
+    does not show finished; a finished one of those was finished outside the run, on the branch its title gives."""
+    finished = {each.id for story in root.children for each in story.children if is_finished(each.status)}
+    begun = {card: branch for card, branch in recorded.begun.items() if card not in finished}
+    return {**begun, **recorded.branches}
+
+
 def _built_story(story: CardNode, recorded: RecordedWork) -> CardNode:
     subtasks = [_built_subtask(subtask, recorded) for subtask in story.children]
     reopened = story.status.lower() == "done" and any(_is_open(subtask.status) for subtask in subtasks)

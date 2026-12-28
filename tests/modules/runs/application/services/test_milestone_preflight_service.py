@@ -1394,6 +1394,51 @@ def test_a_run_recorded_with_a_card_built_around_a_canceled_one_resumes():
     assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s3, s4], {s1: "main", s3: b1, s4: b3})
 
 
+def test_a_run_recorded_with_a_card_built_around_two_canceled_ones_resumes():
+    w = a_board([
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 1", parent="Story 1", status="done"),
+        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"], status="canceled"),
+        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 2"], status="canceled"),
+        CardSeed("Story 1 subtask 4", parent="Story 1", blocked_by=["Story 1 subtask 1"], status="done"),
+        CardSeed("Story 1 subtask 5", parent="Story 1", blocked_by=["Story 1 subtask 4"]),
+    ])
+    s1, s4, s5 = (w.ids[f"Story 1 subtask {k}"] for k in (1, 4, 5))
+    b1, b2, b4 = (branch_of(w, f"Story 1 subtask {k}") for k in (1, 2, 4))
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", b1),
+        subtask_row(w, "Story 1 subtask 3", b2), subtask_row(w, "Story 1 subtask 4", b1),
+    ))
+
+    pre = accepted(w)
+
+    assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s4, s5], {s1: "main", s4: b1, s5: b4})
+
+
+@pytest.mark.parametrize("status", ["started", "stopped", "escalated"])
+@pytest.mark.parametrize("blocked_by", [
+    pytest.param(["Story 1 subtask 1"], id="chained to the card below"),
+    pytest.param(["Story 1 subtask 1", "Story 1 subtask 2"], id="chained to both"),
+])
+def test_a_started_card_stacked_around_a_canceled_one_keeps_its_base_on_resume(blocked_by, status):
+    w = a_board([
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 1", parent="Story 1", status="done"),
+        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"], status="canceled"),
+        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=blocked_by),
+    ])
+    s1, s3 = w.ids["Story 1 subtask 1"], w.ids["Story 1 subtask 3"]
+    b1 = branch_of(w, "Story 1 subtask 1")
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", b1),
+        subtask_row(w, "Story 1 subtask 3", b1, status=status),
+    ))
+
+    pre = accepted(w)
+
+    assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s3], {s1: "main", s3: b1})
+
+
 def test_a_built_card_after_a_card_an_earlier_run_finished_and_a_person_renamed_resumes():
     w = a_board(story(1, subtasks=3, first_status="done"))
     marked(w, "Story 1 subtask 2", "done")

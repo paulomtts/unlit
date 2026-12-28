@@ -439,6 +439,23 @@ def marked(w: Wired, title: str, status: str) -> None:
         _invoked(w.app, "update", w.ids[title], "--status", status)
 
 
+def retitled(w: Wired, title: str, new: str) -> None:
+    """Give the card `title` of `w`'s board the title `new` through the program's own `update`; `w.ids` keeps `title`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "update", w.ids[title], "--title", new)
+
+
+def rechained(w: Wired, title: str, *blockers: str) -> None:
+    """Make the cards `blockers` the only ones the card `title` of `w`'s board is blocked by, through the program's own
+    `unblock` and `block`."""
+    held = w.app.ports.runs.board.show(w.ids[title], repo_dir=w.repository).blocked_by
+    with contextlib.chdir(w.repository):
+        for blocker in held:
+            _invoked(w.app, "unblock", w.ids[title], "--by", blocker)
+        for blocker in blockers:
+            _invoked(w.app, "block", w.ids[title], "--by", w.ids[blocker])
+
+
 def a_lease_row(w: Wired, holder: LeaseHolder) -> None:
     """The `run_leases` row of `holder`'s run in `w`'s repository's project, open and beating at
     `holder.heartbeat_at`, written straight into the store."""

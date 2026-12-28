@@ -1,9 +1,10 @@
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 
 from tests.modules.runs.builders import a_card, a_story_plan
-from unlit.modules.runs.application.logic.built_tree import built_tree, reopened_stories
+from unlit.modules.runs.application.logic.built_tree import built_tree, planned_branches, reopened_stories
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.domain.census import Census, RecordedWork
 from unlit.modules.runs.domain.published import CardNode
@@ -209,3 +210,13 @@ def test_a_done_story_missing_from_the_plan_is_not_answered():
     plan = Census(milestone_title="card m", stories=[a_story_plan("s2", status="in_progress")])
 
     assert reopened_stories(root, plan) == ["s2"]
+
+
+@pytest.mark.parametrize("status, planned", [
+    pytest.param("in_progress", {"t1": "m1/task-t1", "t2": "m1/old-t2"}, id="an_open_begun_card_keeps_its_branch"),
+    pytest.param("done", {"t1": "m1/task-t1"}, id="a_begun_card_finished_outside_the_run_does_not"),
+])
+def test_planned_branches(status, planned):
+    root = a_tree(a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2", status)]))
+
+    assert planned_branches(root, replace(a_recorded(branches=("t1",)), begun={"t2": "m1/old-t2"})) == planned
