@@ -18,13 +18,14 @@ CARDS = (
     Card(id=SECOND, title="Second", status="todo", parent_id=STORY, blocked_by=[FIRST]),
     Card(id=OTHER, title="Other", status="todo"),
 )
-FIRST_NODE = CardNode(id=FIRST, title="First", status="todo", created_at=NOW.isoformat())
-SECOND_NODE = CardNode(id=SECOND, title="Second", status="blocked", blocked_by=[FIRST], created_at=NOW.isoformat())
+STAMPS = {"created_at": NOW.isoformat(), "written_at": NOW.isoformat()}
+FIRST_NODE = CardNode(id=FIRST, title="First", status="todo", **STAMPS)
+SECOND_NODE = CardNode(id=SECOND, title="Second", status="blocked", blocked_by=[FIRST], **STAMPS)
 STORY_NODE = CardNode(
-    id=STORY, title="Story", status="in_progress", created_at=NOW.isoformat(), children=[FIRST_NODE, SECOND_NODE]
+    id=STORY, title="Story", status="in_progress", children=[FIRST_NODE, SECOND_NODE], **STAMPS
 )
 MILESTONE_NODE = CardNode(
-    id=MILESTONE, title="Milestone", status="in_progress", created_at=NOW.isoformat(), children=[STORY_NODE]
+    id=MILESTONE, title="Milestone", status="in_progress", children=[STORY_NODE], **STAMPS
 )
 ELSEWHERE = SANDBOX / "elsewhere"
 

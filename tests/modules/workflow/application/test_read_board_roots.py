@@ -20,10 +20,11 @@ CARDS = (
     Card(id=CHILD, title="Child", status="todo", parent_id=ROOT_A),
     Card(id=GRANDCHILD, title="Grandchild", status="todo", parent_id=CHILD),
 )
-GRANDCHILD_NODE = CardNode(id=GRANDCHILD, title="Grandchild", status="todo", created_at=NOW.isoformat())
-CHILD_NODE = CardNode(id=CHILD, title="Child", status="todo", created_at=NOW.isoformat(), children=[GRANDCHILD_NODE])
-ROOT_A_NODE = CardNode(id=ROOT_A, title="Root A", status="in_progress", created_at=NOW.isoformat(), children=[CHILD_NODE])
-ROOT_B_NODE = CardNode(id=ROOT_B, title="Root B", status="todo", created_at=NOW.isoformat())
+STAMPS = {"created_at": NOW.isoformat(), "written_at": NOW.isoformat()}
+GRANDCHILD_NODE = CardNode(id=GRANDCHILD, title="Grandchild", status="todo", **STAMPS)
+CHILD_NODE = CardNode(id=CHILD, title="Child", status="todo", children=[GRANDCHILD_NODE], **STAMPS)
+ROOT_A_NODE = CardNode(id=ROOT_A, title="Root A", status="in_progress", children=[CHILD_NODE], **STAMPS)
+ROOT_B_NODE = CardNode(id=ROOT_B, title="Root B", status="todo", **STAMPS)
 BOARDED = partial(wired, cards=CARDS)
 
 

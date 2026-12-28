@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from tests.modules.runs.builders import a_card, a_phase_run, a_plan_id, a_run, a_story_run, a_subtask_run
@@ -189,3 +191,57 @@ def test_recorded_work_changes_neither_the_run_nor_the_tree():
     recorded_work(run, tree)
 
     assert (run, tree) == before
+
+
+NOW = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
+
+
+def phased(status: str, **minutes: int) -> SubtaskRun:
+    """The row of card 11 of `status`, each phase of `minutes` started that many minutes after `NOW`."""
+    phases = [
+        a_phase_run(name).model_copy(update={"started_at": NOW + timedelta(minutes=at)}) for name, at in minutes.items()
+    ]
+    return a_row(11, status).model_copy(update={"phases": phases})
+
+
+def written(status: str, at: str | None) -> CardNode:
+    tree = a_tree((1, {11: status}))
+    tree.children[0].children[0].written_at = at
+    return tree
+
+
+@pytest.mark.parametrize("row, tree, unmarked", [
+    pytest.param(phased("done", explore=1, mark_done=9), written("todo", NOW.isoformat()), True,
+                 id="not_written_since_before_the_run_marked_it"),
+    pytest.param(phased("done", explore=1, mark_done=9), written("blocked", NOW.isoformat()), True,
+                 id="shown_blocked_by_another_card"),
+    pytest.param(phased("done", explore=1, mark_done=9), written("todo", (NOW + timedelta(minutes=10)).isoformat()), False,
+                 id="written_after_the_run_marked_it"),
+    pytest.param(phased("done", explore=1, mark_done=9), written("todo", (NOW + timedelta(minutes=9)).isoformat()), False,
+                 id="written_at_the_very_time"),
+    pytest.param(phased("done", explore=1, mark_done=9), written("canceled", NOW.isoformat()), False, id="canceled"),
+    pytest.param(phased("started", explore=1, mark_done=9), written("todo", NOW.isoformat()), False, id="not_built"),
+    pytest.param(phased("done"), written("todo", NOW.isoformat()), False, id="no_phase_recorded"),
+    pytest.param(phased("done", mark_done=9), written("todo", None), False, id="no_write_time"),
+    pytest.param(phased("done", mark_done=9), written("todo", "last week"), False, id="a_write_time_that_is_no_time"),
+    pytest.param(phased("done", mark_done=9), written("todo", "2026-12-27T09:00:00"), False, id="a_write_time_with_no_zone"),
+])
+def test_a_built_card_whose_marks_never_reached_the_board_is_unmarked(row, tree, unmarked):
+    assert recorded_work(a_run([rows(1, row)]), tree).unmarked == (ids(11) if unmarked else frozenset())
+
+
+@pytest.mark.parametrize("row, completed", [
+    pytest.param(phased("started", explore=1, verify=8, mark_done=9), True, id="its_last_phase_had_started"),
+    pytest.param(phased("started", explore=1, verify=8), False, id="its_last_phase_had_not"),
+    pytest.param(phased("started", explore=12, mark_done=9), False, id="it_was_being_built_again"),
+    pytest.param(phased("started"), False, id="no_phase_recorded"),
+    pytest.param(phased("done", explore=1, mark_done=9), False, id="a_built_card_is_not_begun"),
+])
+def test_a_begun_card_whose_work_the_run_had_finished_is_completed(row, completed):
+    assert recorded_work(a_run([rows(1, row)]), written("done", None)).completed == (ids(11) if completed else frozenset())
+
+
+def test_a_canceled_built_card_that_left_its_story_is_not_kept():
+    run = a_run([rows(1, a_row(11)), rows(2, a_row(21))])
+
+    assert recorded_work(run, a_tree((1, {}), (2, {21: "done", 11: "canceled"}))).kept == ids(21)

@@ -61,14 +61,14 @@ class WorkflowRunsBoard:
     def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:
         match self._workflow.read_board_roots(ReadBoardRoots(_repo(repo_dir))):
             case BoardRootsRead(nodes):
-                return [CardNode.model_validate(each.model_dump()) for each in nodes]
+                return [CardNode.model_validate(each, from_attributes=True) for each in nodes]
             case BoardRefused() | StepRefused() as refused:
                 raise _refusal(refused)
 
     def tree(self, card_id: str, *, repo_dir: Path | None = None) -> CardNode:
         match self._workflow.read_card_tree(ReadCardTree(_repo(repo_dir), card_id)):
             case CardTreeRead(node):
-                return CardNode.model_validate(node.model_dump())
+                return CardNode.model_validate(node, from_attributes=True)
             case BoardRefused() | StepRefused() as refused:
                 raise _refusal(refused)
 

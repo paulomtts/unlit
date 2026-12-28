@@ -52,12 +52,16 @@ class RecordedWork:
     `branches` maps every subtask whose row is `done` to the branch that row records, and `begun` every other subtask the
     run worked on to its row's. `kept` holds the ids among the keys of `branches` that stay links of their story's stack
     when they are canceled or archived. `stories` holds the id of every story the run has a row for, whatever its status.
+    `unmarked` holds the ids among the keys of `branches` whose card reads not started only because the run's marks did
+    not reach the board. `completed` holds the ids among the keys of `begun` whose work the run had finished.
     """
 
     branches: Mapping[str, str]
     kept: frozenset[str]
     stories: frozenset[str]
     begun: Mapping[str, str] = field(default_factory=dict)
+    unmarked: frozenset[str] = frozenset()
+    completed: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

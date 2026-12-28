@@ -26,7 +26,8 @@ class CardNode(BaseModel):
     """One node of the card tree the board answers to `tree` and `roots`: a card and its descendants, nested.
 
     A node carries no `parent_id`: its place under `children` is its depth. Unknown keys, `parent_id` among them, are
-    ignored; every child is validated as a node.
+    ignored; every child is validated as a node. `written_at` is when the card was last written, as an ISO string,
+    and is left out of a dump.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -37,6 +38,7 @@ class CardNode(BaseModel):
     description: str | None = None
     blocked_by: list[str] = Field(default_factory=list)
     created_at: str | None = None
+    written_at: str | None = Field(default=None, exclude=True)
     children: list["CardNode"] = Field(default_factory=list)
 
 

@@ -8,8 +8,9 @@ def built_tree(root: CardNode, recorded: RecordedWork) -> CardNode:
 
     `root.children` are the stories and their `children` the subtasks. A subtask in `recorded.kept` whose status is
     `canceled` or `archived` reads `done`; a subtask that is a key of `recorded.branches` and whose status is
-    `in_progress` reads `done`. Then a story whose status is `done` and that has a subtask neither finished nor out of
-    play reads `in_progress`. Statuses are compared in any case. The root, a `merged` story and every node below a
+    `in_progress`, and one in `recorded.unmarked`, reads `done`. Then a story whose status is `done` and that has a
+    subtask neither finished nor out of play reads `in_progress`. Statuses are compared in any case. The root, a `merged`
+    story and every node below a
     subtask keep their status; nodes keep their order and every other field. `root` and `recorded` are not changed,
     and the answer shares no node or list with `root`.
     """
@@ -32,14 +33,14 @@ def reopened_stories(root: CardNode, plan: Census) -> list[str]:
 
 
 def missed_marks(root: CardNode, plan: Census) -> list[tuple[str, list[str]]]:
-    """The subtasks of `root` whose status is `in_progress` and that `plan` holds `done`, as `(story id, subtask ids)`.
+    """The subtasks `plan` holds `done` that `root` shows neither finished nor out of play, as `(story id, subtask ids)`.
 
     Both statuses are compared in any case; stories come in the order of `root.children`, subtasks in their story's, and
     a story with none is left out. Neither argument is changed.
     """
     done = {subtask.id for story in plan.stories for subtask in story.subtasks if subtask.status.lower() == "done"}
     found = [
-        (story.id, [each.id for each in story.children if each.status.lower() == "in_progress" and each.id in done])
+        (story.id, [each.id for each in story.children if _is_open(each.status) and each.id in done])
         for story in root.children
     ]
     return [(story_id, cards) for story_id, cards in found if cards]
@@ -47,9 +48,11 @@ def missed_marks(root: CardNode, plan: Census) -> list[tuple[str, list[str]]]:
 
 def planned_branches(root: CardNode, recorded: RecordedWork) -> dict[str, str]:
     """The recorded branch of every subtask of `recorded.branches`, and of every subtask of `recorded.begun` that `root`
-    does not show finished; a finished one of those was finished outside the run, on the branch its title gives."""
+    does not show finished or that is in `recorded.completed`; any other finished one was finished outside the run, on the
+    branch its title gives."""
     finished = {each.id for story in root.children for each in story.children if is_finished(each.status)}
-    begun = {card: branch for card, branch in recorded.begun.items() if card not in finished}
+    outside = finished - recorded.completed
+    begun = {card: branch for card, branch in recorded.begun.items() if card not in outside}
     return {**begun, **recorded.branches}
 
 
@@ -67,7 +70,9 @@ def _built_story(story: CardNode, recorded: RecordedWork) -> CardNode:
 
 def _built_subtask(subtask: CardNode, recorded: RecordedWork) -> CardNode:
     kept = subtask.id in recorded.kept and is_out_of_play(subtask.status)
-    missed = subtask.id in recorded.branches and subtask.status.lower() == "in_progress"
+    missed = subtask.id in recorded.unmarked or (
+        subtask.id in recorded.branches and subtask.status.lower() == "in_progress"
+    )
     return subtask.model_copy(deep=True, update={"status": "done"} if kept or missed else None)
 
 

@@ -446,3 +446,12 @@ def test_write_lock_after_a_refusal_asks_again():
 
     assert (lock.entered, lock.left) == (1, 1)
     assert stub.sent == [HoldBoardLock(REPO), HoldBoardLock(REPO)]
+
+
+def test_a_node_keeps_when_it_was_last_written_and_leaves_it_out_of_a_dump():
+    child = WorkflowNode(id="t1", title="Story", status="todo", written_at="2026-02-03T04:05:06+00:00")
+    stub = _StubWorkflow(CardTreeRead(WorkflowNode(id="m1", title="Milestone", status="todo", children=[child])))
+
+    [answer] = WorkflowRunsBoard(stub).tree("m1", repo_dir=REPO).children
+
+    assert (answer.written_at, "written_at" in answer.model_dump()) == ("2026-02-03T04:05:06+00:00", False)

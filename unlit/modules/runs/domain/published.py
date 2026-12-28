@@ -57,7 +57,8 @@ class CardNode(BaseModel):
     """One node of the board's `tree` (`unlit tree`): a card plus its nested descendants.
 
     A node carries no `parent_id` of its own: the nesting under `children` is what keeps milestone, story and subtask
-    depth. Unknown keys are ignored, as for `Card`.
+    depth. Unknown keys are ignored, as for `Card`. `written_at` is when the board last wrote the card, as an ISO
+    string, and is left out of a dump.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -68,4 +69,5 @@ class CardNode(BaseModel):
     description: str | None = None
     blocked_by: list[str] = Field(default_factory=list)
     created_at: str | None = None
+    written_at: str | None = Field(default=None, exclude=True)
     children: list["CardNode"] = Field(default_factory=list)

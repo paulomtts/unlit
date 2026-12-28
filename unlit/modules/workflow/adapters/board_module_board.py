@@ -195,7 +195,7 @@ def _node(tree: CardTree) -> CardNode:
     card = tree.card
     return CardNode(id=card.id, title=card.title, status=tree.status, description=card.description,
                     blocked_by=[each.id for each in tree.blockers], created_at=card.created_at,
-                    children=[_node(child) for child in tree.children])
+                    written_at=card.updated_at, children=[_node(child) for child in tree.children])
 
 
 def _outside(start: str) -> BoardError:

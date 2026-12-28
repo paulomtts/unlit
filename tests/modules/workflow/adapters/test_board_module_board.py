@@ -208,15 +208,15 @@ def wired(answer: object = None, *lock_answers: object, lock_timeout: float | No
                                     grown(stored("a1", parent_id="s1")), grown(stored("b1", parent_id="s1")),
                                     blockers=(blocker("x1"),))),)),
                  lambda port: port.tree("m1"),
-                 CardNode(id="m1", title="M1", status="todo", created_at=CREATED, children=[
-                     CardNode(id="s1", title="S1", status="blocked", blocked_by=["x1"], created_at=CREATED, children=[
-                         CardNode(id="a1", title="A1", status="todo", created_at=CREATED),
-                         CardNode(id="b1", title="B1", status="todo", created_at=CREATED)])]),
+                 CardNode(id="m1", title="M1", status="todo", created_at=CREATED, written_at=UPDATED, children=[
+                     CardNode(id="s1", title="S1", status="blocked", blocked_by=["x1"], created_at=CREATED, written_at=UPDATED, children=[
+                         CardNode(id="a1", title="A1", status="todo", created_at=CREATED, written_at=UPDATED),
+                         CardNode(id="b1", title="B1", status="todo", created_at=CREATED, written_at=UPDATED)])]),
                  id="tree answers the nodes nested in the board's order"),
     pytest.param(Grown(()), lambda port: port.roots(), [], id="roots of no tree is empty"),
     pytest.param(Grown((grown(stored("m1")), grown(stored("m2")))), lambda port: port.roots(),
-                 [CardNode(id="m1", title="M1", status="todo", created_at=CREATED),
-                  CardNode(id="m2", title="M2", status="todo", created_at=CREATED)],
+                 [CardNode(id="m1", title="M1", status="todo", created_at=CREATED, written_at=UPDATED),
+                  CardNode(id="m2", title="M2", status="todo", created_at=CREATED, written_at=UPDATED)],
                  id="roots answers one node per tree in the board's order"),
     pytest.param(Updated(detail(stored("t1", status="done"), "done")), lambda port: port.set_status("t1", "done"),
                  Card(id="t1", title="T1", status="done", created_at=CREATED),

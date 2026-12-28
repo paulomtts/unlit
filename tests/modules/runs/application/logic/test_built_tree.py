@@ -255,3 +255,21 @@ def test_planned_branches(status, planned):
     root = a_tree(a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2", status)]))
 
     assert planned_branches(root, replace(a_recorded(branches=("t1",)), begun={"t2": "m1/old-t2"})) == planned
+
+
+def test_a_begun_card_the_run_had_finished_keeps_its_branch():
+    root = a_tree(a_card("s1", "in_progress", [a_card("t2", "done")]))
+    recorded = replace(a_recorded(), begun={"t2": "m1/old-t2"}, completed=frozenset({"t2"}))
+
+    assert planned_branches(root, recorded) == {"t2": "m1/old-t2"}
+
+
+@pytest.mark.parametrize("status", ["todo", "blocked"])
+def test_an_unmarked_card_reads_done_and_is_a_missed_mark(status):
+    root = a_tree(a_card("s1", "todo", [a_card("t1", status), a_card("t2", status)]))
+    recorded = replace(a_recorded(branches=("t1", "t2")), unmarked=frozenset({"t1"}))
+
+    tree = built_tree(root, recorded)
+
+    assert statuses(tree) == {"s1": "todo", "t1": "done", "t2": status}
+    assert missed_marks(root, flatten_milestone(tree)) == [("s1", ["t1"])]

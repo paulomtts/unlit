@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 
 from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.card_status import is_out_of_play
@@ -6,6 +7,11 @@ from unlit.modules.runs.domain.census import RecordedWork
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID
 from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import CardNode
+
+LAST_PHASE = "mark_done"
+"""The last phase of every flow a card is driven with; it starts once the card's work is complete and verified."""
+
+_NOT_STARTED = frozenset({"todo", "blocked"})
 
 
 def recorded_work(run: Run, root: CardNode) -> RecordedWork:
@@ -19,12 +25,16 @@ def recorded_work(run: Run, root: CardNode) -> RecordedWork:
     `archived`, in any case). The recorded stack of a story is its begun rows, `done` ones included, each standing on
     the card of the story whose short id ends its row's base branch, or on the story's root when there is none. A card
     is passed over when it is not in play and another card stands in the same place that is in play, or whose row comes
-    later. A `done` card is kept unless it, or a card under it in the recorded stack, was passed over. A row that has not
-    begun is no evidence. A subtask its story does not hold in `root` is not in play, and a story `root` does not
-    hold keeps none.
+    later. A `done` card its story holds is kept unless it, or a card under it in the recorded stack, was passed over. A row that has not
+    begun is no evidence. A subtask its story does not hold in `root` is neither in play nor kept.
+
+    `unmarked` holds the ids of `branches` whose card reads `todo` or `blocked` and was last written before the last
+    phase of its row started: that phase marks the card `done`, so nobody, the run included, has written it since.
+    `completed` holds the ids of `begun` whose row's last started phase is `mark_done`, the last of every flow.
     """
     stories = [story for story in run.stories if story.card_id != INTEGRATE_STORY_ID]
     nodes = {node.id: node for node in root.children}
+    cards = {card.id: card for node in root.children for card in node.children}
     rows = [row for story in stories for row in story.subtasks]
     return RecordedWork(
         branches={row.card_id: row.branch for row in rows if row.status == "done"},
@@ -33,6 +43,8 @@ def recorded_work(run: Run, root: CardNode) -> RecordedWork:
             card for story in stories if story.card_id in nodes for card in _kept(story, nodes[story.card_id])
         ),
         stories=frozenset(story.card_id for story in stories),
+        unmarked=frozenset(row.card_id for row in rows if row.status == "done" and _unmarked(row, cards.get(row.card_id))),
+        completed=frozenset(row.card_id for row in rows if row.status != "done" and _completed(row)),
     )
 
 
@@ -42,11 +54,28 @@ def has_begun(row: SubtaskRun) -> bool:
     return row.status != "pending" or bool(row.phases)
 
 
+def _unmarked(row: SubtaskRun, card: CardNode | None) -> bool:
+    last = max((phase.started_at for phase in row.phases if phase.started_at is not None), default=None)
+    if card is None or card.written_at is None or last is None or card.status.lower() not in _NOT_STARTED:
+        return False
+    try:
+        return datetime.fromisoformat(card.written_at) < last
+    except (TypeError, ValueError):
+        return False
+
+
+def _completed(row: SubtaskRun) -> bool:
+    started = {phase.name: phase.started_at for phase in row.phases if phase.started_at is not None}
+    return LAST_PHASE in started and started[LAST_PHASE] == max(started.values())
+
+
 def _kept(story: StoryRun, node: CardNode) -> set[str]:
     begun = [row for row in story.subtasks if has_begun(row)]
     under = _under(begun, {*(row.card_id for row in begun), *(card.id for card in node.children)})
     passed = _passed_over(under, {card.id for card in node.children if not is_out_of_play(card.status)})
-    return {row.card_id for row in begun if row.status == "done" and passed.isdisjoint(_down(row.card_id, under))}
+    held = {card.id for card in node.children}
+    built = [row.card_id for row in begun if row.status == "done" and row.card_id in held]
+    return {card for card in built if passed.isdisjoint(_down(card, under))}
 
 
 def _under(begun: Sequence[SubtaskRun], cards: set[str]) -> dict[str, str | None]:
