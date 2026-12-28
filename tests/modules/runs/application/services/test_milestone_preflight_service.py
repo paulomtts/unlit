@@ -909,6 +909,50 @@ def a_dropped_built_card(status: str = "canceled") -> Wired:
     return w
 
 
+def probes(branch: str) -> list[list[str]]:
+    """The arguments of the two `git` that look the branch `branch` up, on `origin` and then locally."""
+    return [["-C", str(REPO), "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], lookup(branch)]
+
+
+def holds(before: str, branch: str) -> list[str]:
+    """The arguments of the `git` that asks whether the local branch `before` is an ancestor of the local branch `branch`."""
+    return ["-C", str(REPO), "merge-base", "--is-ancestor", f"refs/heads/{before}", f"refs/heads/{branch}"]
+
+
+def cut(name: str, base: str) -> str:
+    """The branch `name`, cut in `REPO` from `base` with one empty commit `tip <name>`, `REPO` left on `main`."""
+    git(REPO, "checkout", "-q", "-b", name, base)
+    git(REPO, "commit", "-q", "--allow-empty", "-m", f"tip {name}")
+    git(REPO, "checkout", "-q", "main")
+    return name
+
+
+def missing(card_id: str, branch: str) -> str:
+    """The refusal text of the done card `card_id`, which the run did not build, whose branch `branch` does not exist."""
+    return (
+        f"card {card_id} is done, this run did not build it, and its branch {branch} does not exist; "
+        "cancel the card to leave it out of the stack"
+    )
+
+
+def unheld(card_id: str, branch: str, before: str) -> str:
+    """The refusal text of the done card `card_id`, which the run did not build, whose branch `branch` does not hold
+    `before`, the branch of the card before it."""
+    return (
+        f"branch {branch} of done card {card_id}, which this run did not build, does not hold {before}, "
+        f"the branch of the card before it; merge {before} into {branch}, or cancel card {card_id}"
+    )
+
+
+def a_second_card_done_by_hand(subtasks: int = 3) -> Wired:
+    """`Story 1` with `subtasks` chained subtasks, the first two `done`, the rest `todo`; a run whose rows record only
+    the first `done`, on the branch it derives, stacked on `main`."""
+    w = a_board(story(1, subtasks=subtasks, first_status="done"))
+    marked(w, "Story 1 subtask 2", "done")
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")))
+    return w
+
+
 @pytest.mark.parametrize("status", ["canceled", "archived"])
 def test_a_card_the_run_built_and_a_person_canceled_stays_a_link_on_resume(status):
     w = a_dropped_built_card(status)
@@ -945,13 +989,13 @@ def test_a_built_card_renamed_since_keeps_its_recorded_branch_on_resume():
     )
 
 
-@pytest.mark.parametrize("story_status", [
-    pytest.param(None, id="no story row"),
-    pytest.param("pending", id="a pending story row"),
-    pytest.param("started", id="a started story row"),
-    pytest.param("done", id="a done story row"),
+@pytest.mark.parametrize("story_status, linked", [
+    pytest.param(None, ("Story 1 subtask 1",), id="no story row"),
+    pytest.param("pending", (), id="a pending story row"),
+    pytest.param("started", (), id="a started story row"),
+    pytest.param("done", (), id="a done story row"),
 ])
-def test_a_card_under_a_done_story_is_planned_whatever_the_storys_row_says(story_status):
+def test_a_card_under_a_done_story_is_planned_whatever_the_storys_row_says(story_status, linked):
     w = a_board(story(1, status="done"), story(2, blocked_by=["Story 1"]))
     rows = [] if story_status is None else [
         story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), status=story_status),
@@ -959,8 +1003,9 @@ def test_a_card_under_a_done_story_is_planned_whatever_the_storys_row_says(story
     with_rows(w, *rows)
     new = added(w, [CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"])])["Story 1 subtask 2"]
     tip = subtask_branch(PREFIX, SubtaskPlan(new, "Story 1 subtask 2", "todo"))
+    ran = [argv for title in linked for argv in probes(a_tip(branch_of(w, title)))]
 
-    pre = accepted(w)
+    pre = accepted(w, ran=ran)
 
     assert (
         pre.plan.stories[0].status, wave_ids(pre.levels), pre.levels[0][0].bases, pre.levels[1][0].bases,
@@ -1165,3 +1210,114 @@ def test_the_refusal_comes_before_the_claim_check():
     error = refused(w, CardShapeError, resumed)
 
     assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
+
+def test_a_card_another_run_built_on_main_refuses_the_resume():
+    w = a_second_card_done_by_hand()
+    b1, b2 = a_tip(branch_of(w, "Story 1 subtask 1")), a_tip(branch_of(w, "Story 1 subtask 2"))
+
+    error = refused(w, CardShapeError, resumed, ran=[*probes(b2), *probes(b1), holds(b1, b2)])
+
+    assert str(error) == "stack: " + unheld(w.ids["Story 1 subtask 2"], b2, b1)
+
+
+def test_two_cards_built_elsewhere_are_both_checked():
+    w = a_board(story(1, subtasks=5, first_status="done"))
+    for k in (2, 3, 4):
+        marked(w, f"Story 1 subtask {k}", "done")
+    b1, b2, b3, b4 = (branch_of(w, f"Story 1 subtask {k}") for k in (1, 2, 3, 4))
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", b1),
+    ))
+    a_tip(b1)
+    cut(b2, b1)
+    cut(b3, "main")
+    cut(b4, b3)
+
+    error = refused(w, CardShapeError, resumed, ran=[
+        *probes(b3), *probes(b2), holds(b2, b3), *probes(b4), *probes(b3), holds(b3, b4),
+    ])
+
+    assert str(error) == "stack: " + unheld(w.ids["Story 1 subtask 3"], b3, b2)
+
+
+def test_a_card_built_under_another_prefix_refuses_the_resume_naming_the_missing_branch():
+    w = a_second_card_done_by_hand()
+    s2 = w.ids["Story 1 subtask 2"]
+    b2 = branch_of(w, "Story 1 subtask 2")
+    a_tip(subtask_branch("elsewhere", SubtaskPlan(s2, "Story 1 subtask 2", "done")))
+
+    error = refused(w, CardShapeError, resumed, ran=probes(b2))
+
+    assert str(error) == "stack: " + missing(s2, b2)
+
+
+def test_a_card_added_and_set_done_by_hand_with_a_card_after_it_refuses_the_resume():
+    w = a_board(story(1, first_status="done"))
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")))
+    new = added(w, [
+        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"], status="done"),
+        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 2"]),
+    ])["Story 1 subtask 2"]
+    branch = subtask_branch(PREFIX, SubtaskPlan(new, "Story 1 subtask 2", "done"))
+
+    error = refused(w, CardShapeError, resumed, ran=probes(branch))
+
+    assert str(error) == "stack: " + missing(new, branch)
+
+
+def test_a_last_card_set_done_by_hand_refuses_the_resume():
+    w = a_second_card_done_by_hand(subtasks=2)
+    b2 = branch_of(w, "Story 1 subtask 2")
+
+    error = refused(w, CardShapeError, resumed, ran=probes(b2))
+
+    assert str(error) == "stack: " + missing(w.ids["Story 1 subtask 2"], b2)
+
+
+def test_a_card_finished_by_hand_on_its_branch_over_the_card_before_is_a_link():
+    w = a_second_card_done_by_hand()
+    s2, s3 = w.ids["Story 1 subtask 2"], w.ids["Story 1 subtask 3"]
+    b1 = a_tip(branch_of(w, "Story 1 subtask 1"))
+    b2 = cut(branch_of(w, "Story 1 subtask 2"), b1)
+
+    pre = accepted(w, ran=[*probes(b2), *probes(b1), holds(b1, b2)])
+
+    assert (census_of(pre)[s2][0], pre.levels[0][0].bases[s3], card_claim(s3) in pre.keys) == ("done", b2, True)
+
+
+def test_failing_links_of_two_stories_are_named_in_one_refusal_in_census_order():
+    w = a_board(
+        story(1, subtasks=2, first_status="done"), story(2, subtasks=2, first_status="done", blocked_by=["Story 1"]),
+    )
+    marked(w, "Story 1 subtask 2", "done")
+    marked(w, "Story 2 subtask 2", "done")
+    with_rows(
+        w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")),
+        story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", "main"), level=1),
+    )
+    first, second = branch_of(w, "Story 1 subtask 2"), branch_of(w, "Story 2 subtask 2")
+
+    error = refused(w, CardShapeError, resumed, ran=[*probes(first), *probes(second)])
+
+    assert str(error) == (
+        "stack: " + missing(w.ids["Story 1 subtask 2"], first) + "; " + missing(w.ids["Story 2 subtask 2"], second)
+    )
+
+
+def test_a_built_work_refusal_wins_and_asks_no_git():
+    w = an_open_card_before_a_built_one()
+    added(w, [CardSeed("Story 2", parent=MILESTONE_TITLE), CardSeed("Story 2 subtask 1", parent="Story 2", status="done")])
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
+
+
+def test_the_stack_refusal_comes_before_the_claim_check():
+    w = a_second_card_done_by_hand()
+    held(w, card_claim(w.ids["Story 1 subtask 3"]))
+    b2 = branch_of(w, "Story 1 subtask 2")
+
+    error = refused(w, CardShapeError, resumed, ran=probes(b2))
+
+    assert str(error) == "stack: " + missing(w.ids["Story 1 subtask 2"], b2)
