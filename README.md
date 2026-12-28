@@ -774,13 +774,31 @@ cards it did not build, `card shape:` about the chain.
 |---|---|---|
 | `card X is open and stands before card Y, which this run already built` | Y's branch does not hold X's work | Set X `done` if this run built it, else move X after the built cards |
 | `card X was built on B and the board now puts it after card Y` | X's branch was not cut from Y's | Put the cards before X back as they were |
-| `card X, which this run built under story S, is now under story T` (or `under another milestone`) | X's work would leave S's stack | Move X back, or cancel it: here, away from S, that does leave its work out |
+| `card X and card Y ... were built side by side` | An older engine built both from one place, so no order holds both | Cancel the card the text names (its work is left out), block the rest into one chain, and add it again after the other |
+| `card X, which this run built under story S, is now under story T` (or `under another milestone`) | X's work would leave S's stack | Move X back, or cancel it. Canceled away from S its work is left out, unless the text names a card that stands on it: then the work stays, and only a revert in a later card drops it |
 | `card X, which this run already started on branch B, was cut from C and the board now puts it after card Y` | X would not hold Y's work | Do what the text offers: move Y after X, or put the cards back, or cancel X and add it again as a new card in the same place, which is then built on Y |
 | `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
 | `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
 | `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
+| `card X, which this run already started on branch B, does not hold C, the branch of card Y before it` | Git shows that X was not cut from Y, whatever the run recorded | Cancel X and add it again as a new card in the same place |
 | `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |
 | `subtasks "X" and "Y" ... can run at the same time` | The chain is broken; X may be a canceled card this run built | Block the later one by the earlier one |
+
+**What the run checks before it ends.** Once every story's tip is merged, and before the check and the final
+verification, a milestone run asks git which branches its integration branch does not hold. A card the run finished
+that is among them is never passed over in silence:
+
+- When the card is in play, the run ends `escalated` at `integrate`: `card X is finished and <prefix>-integrate does not
+  hold its branch B, because T, the tip of its story, does not; ...`. Merge B into T in T's worktree, or cancel X to
+  leave its work out, then `unlit resume`.
+- When the card or its story is `canceled` or `archived`, or the card is gone, the run goes on, and its report has the
+  warning `the work of card X is left out: ...`.
+- In a run that was never resumed, a card built again on a branch that the cards after it already stood on (a relaunch
+  after the board lost its marks) ends as before, and the run records the warning `rebuilt_under_stack`: the integration
+  branch holds the earlier build and not the new commits. `unlit watch` shows it; the report does not.
+
+A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
+them this way.
 
 ### A board run follows the board
 
