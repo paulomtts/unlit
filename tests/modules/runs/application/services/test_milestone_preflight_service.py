@@ -1211,6 +1211,7 @@ def test_the_refusal_comes_before_the_claim_check():
 
     assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
 
+
 def test_a_card_another_run_built_on_main_refuses_the_resume():
     w = a_second_card_done_by_hand()
     b1, b2 = a_tip(branch_of(w, "Story 1 subtask 1")), a_tip(branch_of(w, "Story 1 subtask 2"))
