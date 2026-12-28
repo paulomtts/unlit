@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from tests.modules.runs.builders import a_card, a_story_plan
-from unlit.modules.runs.application.logic.built_tree import built_tree, planned_branches, reopened_stories
+from unlit.modules.runs.application.logic.built_tree import built_tree, missed_marks, planned_branches, reopened_stories
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.domain.census import Census, RecordedWork
 from unlit.modules.runs.domain.published import CardNode
@@ -210,6 +210,41 @@ def test_a_done_story_missing_from_the_plan_is_not_answered():
     plan = Census(milestone_title="card m", stories=[a_story_plan("s2", status="in_progress")])
 
     assert reopened_stories(root, plan) == ["s2"]
+
+
+@pytest.mark.parametrize("root, recorded, expected", [
+    pytest.param(
+        a_tree(a_card("s1", "in_progress", [a_card("t1", "in_progress"), a_card("t2", "In_Progress"), a_card("t3", "done")]),
+               a_card("s2", "todo", [a_card("t4", "todo")]),
+               a_card("s3", "in_progress", [a_card("t5", "in_progress")])),
+        a_recorded(branches=("t1", "t2", "t3", "t5")),
+        [("s1", ["t1", "t2"]), ("s3", ["t5"])],
+        id="every_built_card_shown_in_progress_by_story",
+    ),
+    pytest.param(
+        a_tree(a_card("s1", "in_progress", [a_card("t1", "in_progress")])),
+        a_recorded(),
+        [],
+        id="a_card_the_run_did_not_build_is_left",
+    ),
+    pytest.param(
+        a_tree(a_card("s1", "in_progress", [a_card("t1", "canceled"), a_card("t2", "archived"), a_card("t3", "merged"),
+                                            a_card("t4", "todo")])),
+        a_recorded(branches=("t1", "t2", "t3", "t4"), kept=("t1", "t2", "t3", "t4")),
+        [],
+        id="a_status_a_person_set_is_left",
+    ),
+    pytest.param(
+        a_tree(a_card("s1", "canceled", [a_card("t1", "in_progress")])),
+        a_recorded(branches=("t1",)),
+        [],
+        id="a_canceled_story_is_left",
+    ),
+])
+def test_missed_marks_names_the_built_cards_the_board_does_not_show_finished(root, recorded, expected):
+    plan = flatten_milestone(built_tree(root, recorded), recorded.branches)
+
+    assert missed_marks(root, plan) == expected
 
 
 @pytest.mark.parametrize("status, planned", [

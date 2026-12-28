@@ -801,7 +801,8 @@ def _runs(
     census = StoryCensusService(ports.steps)
     milestone_resume = MilestoneResumeService(ports.records)
     engine = MilestoneEngineService(
-        ports.records, PlanRecordService(ports.records), upkeep, milestone_resume, comments, posters, supervisors,
+        ports.records, PlanRecordService(ports.records), upkeep,
+        MarkRepairService(ports.records, ports.board, ports.steps), milestone_resume, comments, posters, supervisors,
         integrations, clock, ports.steps.workflow_digests,
     )
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)

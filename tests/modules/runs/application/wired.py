@@ -289,7 +289,8 @@ class Wired:
         comments = self._comments()
         return MilestoneEngineService(
             ports.records, PlanRecordService(ports.records), RepositoryUpkeepService(ports.steps),
-            MilestoneResumeService(ports.records), comments, partial(RunCommentService, comments, self.fakes.clock),
+            MarkRepairService(ports.records, ports.board, ports.steps), MilestoneResumeService(ports.records), comments,
+            partial(RunCommentService, comments, self.fakes.clock),
             self.supervisors if supervisors is None else supervisors,
             self.integrations if integrations is None else integrations, self.fakes.clock,
             ports.steps.workflow_digests if workflow_digests is None else workflow_digests,

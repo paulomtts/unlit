@@ -9,7 +9,7 @@ from unlit.kernel.logic.canceled import CANCELED
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.bases_payload import bases_payload, with_bases
-from unlit.modules.runs.application.logic.built_tree import reopened_stories
+from unlit.modules.runs.application.logic.built_tree import missed_marks, reopened_stories
 from unlit.modules.runs.application.logic.check_cap import check_cap
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_run_end
 from unlit.modules.runs.application.logic.controlled_payload import controlled_payload
@@ -27,6 +27,7 @@ from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
@@ -77,6 +78,7 @@ class MilestoneEngineService:
         records: RunRecords,
         plans: PlanRecordService,
         upkeep: RepositoryUpkeepService,
+        marks: MarkRepairService,
         resume: MilestoneResumeService,
         comments: CommentOutboxService,
         posters: PosterFactory,
@@ -92,6 +94,7 @@ class MilestoneEngineService:
         self._records = records
         self._plans = plans
         self._upkeep = upkeep
+        self._marks = marks
         self._resume = resume
         self._comments = comments
         self._posters = posters
@@ -119,14 +122,15 @@ class MilestoneEngineService:
         Under the hold, on a resume: the lease the hold displaced is read, the run is read again and one that no longer
         resumes (`resumable_run`, a run canceled or finished meanwhile) is refused with nothing refreshed or written (a
         run the records no longer answer is not), git is refreshed (a failed refresh
-        propagates with nothing recorded), `pre.run_record` is recorded, then, on a milestone run, every story the board
-        shows `done` and the plan shows `in_progress` is written `in_progress` on the board (a board refusal is a
-        warning), then the plan is recorded, then every orphan attempt of the resumed run is recorded `harness_error`
-        and every open row of it `started` again. On a fresh run git is not
+        propagates with nothing recorded), `pre.run_record` is recorded, then, on a milestone run, every subtask the board shows
+        `in_progress` and the plan shows `done` is marked `done` through `marks`, each mark a warning, and every story the
+        board shows `done` and the plan shows `in_progress` is written `in_progress` on the board (a board refusal of
+        either is a warning), then the plan is recorded, then every orphan attempt of the resumed run is recorded
+        `harness_error` and every open row of it `started` again. On a fresh run git is not
         refreshed: `pre.run_record` is recorded, then every planned story and its remaining subtasks `pending`. The
         yielded value carries the lease token, the plan rows, the checkpoints read (`None` on a fresh run), the
         displaced lease (`None` on a fresh run, or when the lease was free), the repair walk's resume point and the
-        warnings of the story write (empty on a fresh run and on a story run). On
+        warnings of those marks, then of the story write (empty on a fresh run and on a story run). On
         every exit, an exception or a `BaseException` raised in the block included, the hold is released and the
         exception propagates unchanged; the recorded rows stay.
         """
@@ -161,9 +165,7 @@ class MilestoneEngineService:
             self._records.record_run(pre.run_record)
             warnings: tuple[str, ...] = ()
             if resumed is not None and pre.run_record.config.story_id is None:
-                warnings = tuple(
-                    self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root),
-                )
+                warnings = tuple(self._board_caught_up(pre))
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)
             if resumed is not None:
                 self._resume.reopen_rows(resumed, reopened)
@@ -171,6 +173,13 @@ class MilestoneEngineService:
                 run_id=pre.run_id, token=token, rows=rows, checkpoints=checkpoints, took_over=took_over,
                 repair_from=repair_from, warnings=warnings,
             )
+
+    def _board_caught_up(self, pre: MilestonePreflight) -> list[str]:
+        warnings: list[str] = []
+        for story_id, cards in missed_marks(pre.milestone_card, pre.plan):
+            warnings.extend(self._marks.repair(story_id, cards, pre.root, run_id=pre.run_id))
+        warnings.extend(self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root))
+        return warnings
 
     async def run(
         self,

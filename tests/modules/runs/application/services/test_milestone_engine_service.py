@@ -1440,6 +1440,24 @@ def test_a_fresh_run_and_a_story_resume_write_no_story(resume, monkeypatch):
         assert (w.statuses(), seen, recorded.warnings) == (statuses, [], ())
 
 
+def test_a_resume_marks_a_built_card_the_board_missed_before_it_records_the_plan():
+    w = killed_at_the_review()
+    [a1_row] = [row for story in stored(w).stories for row in story.subtasks if row.card_id == w.ids["a1"]]
+    records = w.app.ports.runs.records
+    with records.hold(run_id(w), ()):
+        records.record_subtask(w.ids["A"], a1_row.model_copy(update={"status": "done"}))
+    pre = resumed(w)
+    before = len(events(w))
+
+    with w.engine().recorded(pre) as recorded:
+        statuses, kinds = w.statuses(), [kind for _run, kind in events(w)[before:]]
+
+    assert (statuses["a1"], recorded.warnings) == (
+        "done", (f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'",),
+    )
+    assert kinds[:4] == ["lease_acquired", "run_upsert", "warning", "story_upsert"]
+
+
 def test_the_recorded_stages_warnings_come_first_in_the_report():
     w = two_stories()
     a_leftover_comment(w)

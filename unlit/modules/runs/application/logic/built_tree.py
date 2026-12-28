@@ -31,6 +31,20 @@ def reopened_stories(root: CardNode, plan: Census) -> list[str]:
     ]
 
 
+def missed_marks(root: CardNode, plan: Census) -> list[tuple[str, list[str]]]:
+    """The subtasks of `root` whose status is `in_progress` and that `plan` holds `done`, as `(story id, subtask ids)`.
+
+    Both statuses are compared in any case; stories come in the order of `root.children`, subtasks in their story's, and
+    a story with none is left out. Neither argument is changed.
+    """
+    done = {subtask.id for story in plan.stories for subtask in story.subtasks if subtask.status.lower() == "done"}
+    found = [
+        (story.id, [each.id for each in story.children if each.status.lower() == "in_progress" and each.id in done])
+        for story in root.children
+    ]
+    return [(story_id, cards) for story_id, cards in found if cards]
+
+
 def planned_branches(root: CardNode, recorded: RecordedWork) -> dict[str, str]:
     """The recorded branch of every subtask of `recorded.branches`, and of every subtask of `recorded.begun` that `root`
     does not show finished; a finished one of those was finished outside the run, on the branch its title gives."""
