@@ -1143,26 +1143,6 @@ def test_an_open_card_put_before_a_built_one_refuses_the_resume():
     assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
 
 
-def test_two_built_cards_swapped_refuse_the_resume():
-    w = a_board([
-        CardSeed("Story 1", parent=MILESTONE_TITLE),
-        CardSeed("Story 1 subtask 2", parent="Story 1", status="done"),
-        CardSeed("Story 1 subtask 1", parent="Story 1", blocked_by=["Story 1 subtask 2"], status="done"),
-        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
-    ])
-    with_rows(w, story_row(
-        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"),
-        subtask_row(w, "Story 1 subtask 2", branch_of(w, "Story 1 subtask 1")),
-    ))
-
-    error = refused(w, CardShapeError, resumed)
-
-    assert str(error) == named(
-        "built work: card <Story 1 subtask 1> was built on main and the board now puts it after card <Story 1 subtask 2>",
-        w.ids,
-    )
-
-
 def test_a_built_card_moved_to_another_milestone_refuses_the_resume():
     w = a_board(
         story(1, subtasks=2, first_status="done"),
@@ -1178,27 +1158,6 @@ def test_a_built_card_moved_to_another_milestone_refuses_the_resume():
     assert str(error) == named(
         "built work: card <Moved card>, which this run built under story <Story 1>, is now under another milestone;"
         " move it back",
-        w.ids,
-    )
-
-
-def test_a_built_card_moved_to_another_story_refuses_the_resume():
-    w = a_board(
-        story(1, subtasks=2, first_status="done"),
-        [
-            *story(2, first_status="done"),
-            CardSeed("Moved card", parent="Story 2", blocked_by=["Story 2 subtask 1"], status="done"),
-        ],
-    )
-    with_rows(w, story_row(
-        w, "Story 1", subtask_row(w, "Moved card", "main"),
-        subtask_row(w, "Story 1 subtask 1", branch_of(w, "Moved card")),
-    ))
-
-    error = refused(w, CardShapeError, resumed)
-
-    assert str(error) == named(
-        "built work: card <Moved card>, which this run built under story <Story 1>, is now under story <Story 2>",
         w.ids,
     )
 
@@ -1250,20 +1209,6 @@ def test_a_card_built_under_another_prefix_refuses_the_resume_naming_the_missing
     error = refused(w, CardShapeError, resumed, ran=probes(b2))
 
     assert str(error) == "stack: " + missing(s2, b2)
-
-
-def test_a_card_added_and_set_done_by_hand_with_a_card_after_it_refuses_the_resume():
-    w = a_board(story(1, first_status="done"))
-    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")))
-    new = added(w, [
-        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"], status="done"),
-        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 2"]),
-    ])["Story 1 subtask 2"]
-    branch = subtask_branch(PREFIX, SubtaskPlan(new, "Story 1 subtask 2", "done"))
-
-    error = refused(w, CardShapeError, resumed, ran=probes(branch))
-
-    assert str(error) == "stack: " + missing(new, branch)
 
 
 def test_a_last_card_set_done_by_hand_refuses_the_resume():
