@@ -340,7 +340,7 @@ class Wired:
         ports = self.app.ports.runs
         return ResumeService(
             ports.records, self.fakes.clock, ports.isolation, self.task_resumes(), self.milestone_runs(),
-            steps=ports.steps,
+            steps=ports.steps, detached=self.detach_runs(),
         )
 
     def flags(self) -> RunFlagsService:
@@ -364,7 +364,7 @@ class Wired:
         ports = self.app.ports.runs
         return DetachRunService(
             self.card_runs(), self.card_preflights(), self.preflights(), self.milestone_preflights(), self.engine(),
-            ports.records, ports.detacher, self.hand_offs(),
+            ports.records, ports.detacher, self.hand_offs(), self.task_resumes(),
         )
 
     def _comments(self) -> CommentOutboxService:

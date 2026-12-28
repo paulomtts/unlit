@@ -138,7 +138,8 @@ class ResumeRun:
     `SECONDS` or `PHASE=SECONDS`); when any is given they replace both recorded timeouts. With `verify_from_env` the
     suite is the JSON list `verify_json` holds and `verify` must be empty. `verify_json` is not in the command's
     `repr`. `max_concurrent` replaces the recorded concurrency, for a milestone run only; `max_limit_wait_hours`
-    replaces the recorded limit wait; `None` for either means not given."""
+    replaces the recorded limit wait; `None` for either means not given. With `detach` the run is checked, recorded and
+    leased here and driven in a background process."""
 
     run_id: str
     repo_dir: Path
@@ -150,6 +151,7 @@ class ResumeRun:
     verify_json: str | None = field(default=None, repr=False)
     max_concurrent: int | None = None
     max_limit_wait_hours: float | None = None
+    detach: bool = False
 
 
 @dataclass(frozen=True)

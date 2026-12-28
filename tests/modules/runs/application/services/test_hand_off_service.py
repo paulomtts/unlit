@@ -158,3 +158,13 @@ def test_a_refused_report_write_propagates_and_still_releases():
         caught.value.kind, caught.value.message.startswith("[Errno 21] Is a directory: "),
         caught.value.message.endswith(f" -> '{files.report}'"), ran, released(w),
     ) == ("IsADirectoryError", True, True, ["engine"], True)
+
+
+def test_a_child_that_may_end_with_its_session_is_warned_of_in_the_answer():
+    w, token, files = a_handed_off()
+    w.fakes.detacher.warning = "it may end"
+    engine, _ran = an_engine()
+
+    payload = w.hand_offs().hand_off(run_id=RUN_ID, token=token, files=files, engine=engine)
+
+    assert (payload["warnings"], w.fakes.detacher.signals) == (["it may end"], ["go"])

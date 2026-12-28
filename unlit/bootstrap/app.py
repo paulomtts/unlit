@@ -821,21 +821,24 @@ def _runs(
         LiveBoardService(board_preflights, board_milestones, ports.board, asyncio.sleep),
     )
     task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
+    detached = DetachRunService(
+        cards, card_preflights, story_preflights, milestone_preflights, engine, ports.records, ports.detacher,
+        HandOffService(ports.records, ports.detacher), task_resumes,
+    )
 
     return ports, RunsController(
         cards,
         StoryRunService(story_preflights, engine),
         milestones,
         board_runs,
-        DetachRunService(
-            cards, card_preflights, story_preflights, milestone_preflights, engine, ports.records, ports.detacher,
-            HandOffService(ports.records, ports.detacher),
-        ),
+        detached,
         DetachBoardService(board_preflights, board_runs, ports.detacher, clock),
         DryRunService(ports.board, census, board_preflights),
         control=RunsControlService(ports.records),
         reset=ResetService(ports.records, clock),
-        resume=ResumeService(ports.records, clock, ports.isolation, task_resumes, milestones, steps=ports.steps),
+        resume=ResumeService(
+            ports.records, clock, ports.isolation, task_resumes, milestones, steps=ports.steps, detached=detached,
+        ),
         flags=RunFlagsService(
             ports.records, RunSettingsService(ports.settings), isolation=ports.isolation,
             base=BaseBranchService(ports.steps), workflows=ports.steps,

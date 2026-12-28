@@ -73,6 +73,7 @@ from unlit.modules.runs.domain.errors import (
     ClaimedError,
     ControlRefusedError,
     DependencyCycleError,
+    DetachRefusedError,
     InvalidProfileError,
     MilestoneBlockersError,
     MilestoneNotFoundError,
@@ -235,6 +236,10 @@ class RunsController:
         `BoardError`, `RepositoryBusyError`, `WorkflowStepError`, `SubtaskWalkError`, and every other `ValueError`
         (`IsolationUnavailableError` among them). Reads no profile. A milestone run is driven in one event loop of its
         own, so resuming one inside a running loop raises `RuntimeError`; any other exception propagates.
+
+        With `cmd.detach` the refusals are the same, `RunResumed` holds the hand-off's payload and the run is driven in a
+        detached child, no event loop here. A log that cannot be opened or a child that cannot be started is
+        `ResumeRefused` with its own kind and message, the run recorded `started` and its lease free.
         """
         try:
             commands, override = self._flags.resume_flags(
@@ -251,10 +256,11 @@ class RunsController:
                 harness_override=override,
                 max_concurrent=cmd.max_concurrent,
                 max_limit_wait_hours=cmd.max_limit_wait_hours,
+                detach=cmd.detach,
             ))
         except RunFlagError as error:
             return RunFlagRefused(error.option, error.message)
-        except RecordsRefusedError as error:
+        except (RecordsRefusedError, DetachRefusedError) as error:
             return ResumeRefused(error.kind, error.message)
         except (
             UnknownRunError,

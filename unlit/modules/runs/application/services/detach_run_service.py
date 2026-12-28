@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from unlit.modules.runs.application.logic.assert_fresh_milestone_run import assert_fresh_milestone_run
+from unlit.modules.runs.application.logic.harness_override import HarnessOverride
 from unlit.modules.runs.application.ports.run_detacher import RunDetacher
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.services.card_preflight_service import CardPreflightService
@@ -12,12 +13,13 @@ from unlit.modules.runs.application.services.hand_off_service import HandOffServ
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.story_preflight_service import StoryPreflightService
-from unlit.modules.runs.domain.models import CheckConfig, Launcher
+from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
+from unlit.modules.runs.domain.models import CheckConfig, Launcher, Run
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 
 
 class DetachRunService:
-    """A fresh card, story or milestone run whose preflight and recorded stage run here and whose engine runs in a
+    """A card, story or milestone run, fresh or resumed, whose preflight and recorded stage run here and whose engine runs in a
     detached child: the run is recorded and leased, its log opened, its lease handed off, and the child started by
     `HandOffService`. The child drives the run with the very services that recorded it. Construction does nothing."""
 
@@ -31,6 +33,7 @@ class DetachRunService:
         records: RunRecords,
         detacher: RunDetacher,
         hand_offs: HandOffService,
+        task_resumes: TaskResumeService,
     ) -> None:
         self._cards = cards
         self._card_preflight = card_preflight
@@ -40,6 +43,7 @@ class DetachRunService:
         self._records = records
         self._detacher = detacher
         self._hand_offs = hand_offs
+        self._task_resumes = task_resumes
 
     def card(
         self,
@@ -182,6 +186,56 @@ class DetachRunService:
             max_limit_wait_hours=max_limit_wait_hours,
             checks=checks,
             task_edits=task_edits,
+        )
+        return self._recorded(pre, commands=commands, allow_no_verification=allow_no_verification)
+
+    def resumed_card(self, run: Run, *, root: Path, commands: Sequence[str] = ()) -> dict[str, Any]:
+        """Resume the `task` run `run` with its drive in a detached child, and answer the hand-off's payload.
+
+        `TaskResumeService.recorded` runs with every argument here, its refusals propagating with nothing opened or
+        detached; under its hold the run's log is opened, its content kept, and the lease handed off. The child's engine
+        is `TaskResumeService.engine`.
+        """
+        with self._task_resumes.recorded(run, root=root, commands=commands) as recorded:
+            files = self._detacher.open_run_log(run.id)
+            self._records.hand_off(recorded.token)
+        return self._hand_offs.hand_off(
+            run_id=run.id, token=recorded.token, files=files, engine=lambda: self._task_resumes.engine(recorded),
+        )
+
+    def resumed_milestone(
+        self,
+        run_id: str,
+        *,
+        root: Path,
+        commands: Sequence[str],
+        allow_no_verification: bool,
+        launcher: Launcher,
+        isolation_warning: str | None,
+        harness_override: HarnessOverride | None,
+        max_concurrent: int | None,
+        max_limit_wait_hours: float | None,
+    ) -> dict[str, Any]:
+        """Resume the milestone or story run `run_id` with its engine in a detached child, and answer the hand-off's
+        payload.
+
+        The milestone preflight runs with every argument, as `MilestoneRunService.run` runs it for a resume; its
+        refusals propagate with nothing held, opened or detached. Then the recorded hand-off: `milestone` says what it
+        does. The run's log keeps its content.
+        """
+        pre = self._milestone_preflight.preflight(
+            None,
+            root=root,
+            base_branch=None,
+            branch_prefix=None,
+            commands=commands,
+            allow_no_verification=allow_no_verification,
+            launcher=launcher,
+            isolation_warning=isolation_warning,
+            resume_run_id=run_id,
+            harness_override=harness_override,
+            resumed_max_concurrent=max_concurrent,
+            resumed_max_limit_wait_hours=max_limit_wait_hours,
         )
         return self._recorded(pre, commands=commands, allow_no_verification=allow_no_verification)
 

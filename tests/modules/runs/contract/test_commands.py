@@ -102,7 +102,7 @@ def test_the_reset_command_is_frozen_and_compares_by_value():
 
 RESUME_FIELDS = [
     "run_id", "repo_dir", "verify", "allow_no_verification", "isolation", "harness_timeouts", "verify_from_env",
-    "verify_json", "max_concurrent", "max_limit_wait_hours",
+    "verify_json", "max_concurrent", "max_limit_wait_hours", "detach",
 ]
 
 

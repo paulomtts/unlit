@@ -309,3 +309,12 @@ def test_a_detached_board_run_is_live():
         [(first, "done"), (second, "done")], True, [{"change": "joined", "milestone_id": second, "detail": ""}],
         [{"level": 0, "milestones": [first]}],
     )
+
+
+def test_a_board_child_that_may_end_with_its_session_is_warned_of_in_the_answer():
+    w = a_chain()
+    w.fakes.detacher.warning = "it may end"
+
+    payload = detach_board(w)
+
+    assert (payload["warnings"], w.fakes.detacher.signals) == (["it may end"], ["go"])

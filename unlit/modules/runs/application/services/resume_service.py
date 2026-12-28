@@ -12,6 +12,7 @@ from unlit.modules.runs.application.logic.suite_warnings import replaced_suite_w
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.application.services.detach_run_service import DetachRunService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.errors import RunIsLiveError, UnknownRunError
@@ -36,6 +37,7 @@ class ResumeService:
         milestones: MilestoneRunService,
         *,
         steps: WorkflowSteps,
+        detached: DetachRunService,
     ) -> None:
         self._records = records
         self._clock = clock
@@ -43,6 +45,7 @@ class ResumeService:
         self._tasks = tasks
         self._milestones = milestones
         self._steps = steps
+        self._detached = detached
 
     def resume(
         self,
@@ -55,6 +58,7 @@ class ResumeService:
         harness_override: HarnessOverride | None = None,
         max_concurrent: int | None = None,
         max_limit_wait_hours: float | None = None,
+        detach: bool = False,
     ) -> dict[str, Any]:
         """Resume the run `run_id` of the repository `repo_dir` (as typed) and answer its report.
 
@@ -79,6 +83,10 @@ class ResumeService:
         The report's `warnings` end with the decided isolation warning, when there is one, then
         `verification: replaced in run record: [...]` when a passed suite differs from the recorded one; the key is
         created when missing. No profile and no other setting is read.
+
+        With `detach` every refusal is the same and is made here, and the run is recorded and leased here; its engine then
+        runs in a detached child through `DetachRunService`. The answer is the hand-off's payload, with the same trailing
+        warnings, and no event loop starts here.
         """
         root = self._records.locate(repo_dir)
         run = self._records.load_run(run_id)
@@ -103,7 +111,20 @@ class ResumeService:
         )
         replaced = replaced_suite_warning(commands, run.config.verify)
         if run.workflow == CARD_WORKFLOW:
-            payload = self._tasks.resume(resumed, root=root, commands=commands)
+            card_resume = self._detached.resumed_card if detach else self._tasks.resume
+            payload = card_resume(resumed, root=root, commands=commands)
+        elif detach:
+            payload = self._detached.resumed_milestone(
+                run.id,
+                root=root,
+                commands=list(resumed.config.verify),
+                allow_no_verification=resumed.config.allow_no_verification,
+                launcher=mode,
+                isolation_warning=warning,
+                harness_override=harness_override,
+                max_concurrent=max_concurrent,
+                max_limit_wait_hours=max_limit_wait_hours,
+            )
         else:
             payload = self._milestones.run(
                 None,

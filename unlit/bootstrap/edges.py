@@ -11,6 +11,7 @@ from unlit.infra.files import LocalFiles
 from unlit.infra.held_folders import HeldFolders
 from unlit.infra.ids import RandomIds
 from unlit.infra.processes import LocalProcesses
+from unlit.infra.user_scopes import UserScopes
 from unlit.kernel.identifiers import IdSource
 from unlit.kernel.time import Clock
 from unlit.modules.harness.adapters.direct_launcher import DirectLauncher
@@ -80,7 +81,7 @@ def real_edges(settings: Settings) -> Edges:
         commands=SubprocessCommandRunner(ChildProcesses(), dict(os.environ), LocalFiles()),
         launcher=LocalProcessLauncher(launchers, child_processes, temps, os.environ),
         probes=SubprocessProbeRunner(child_processes),
-        detacher=ForkDetacher(),
+        detacher=ForkDetacher(leave_scope=UserScopes().give_own),
         processes=LocalProcesses(),
         reexec=InterpreterReexec(sys.executable),
     )

@@ -132,12 +132,12 @@ def test_a_refused_report_raises_the_refusal():
 
 
 def test_a_detached_child_is_its_pid_with_the_same_go_and_abort():
-    harness = _Answering(Detached(Spawned(4242, _go, _abort)))
+    harness = _Answering(Detached(Spawned(4242, _go, _abort, "it may end")))
 
     child = HarnessRunDetacher(harness).detach(_body, LOG)
 
     assert (child, child.go is _go, child.abort is _abort, harness.asked) == (
-        Child(4242, _go, _abort),
+        Child(4242, _go, _abort, "it may end"),
         True,
         True,
         [Detach(_body, LOG)],

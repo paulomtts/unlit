@@ -64,6 +64,6 @@ class HarnessRunDetacher:
     def detach(self, body: Callable[[], None], log: Path) -> Child:
         match self._harness.detach(Detach(body, log)):
             case Detached(spawned):
-                return Child(spawned.pid, spawned.go, spawned.abort)
+                return Child(spawned.pid, spawned.go, spawned.abort, spawned.warning)
             case DetachRefused(kind, message):
                 raise DetachRefusedError(kind, message)
