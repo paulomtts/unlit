@@ -72,6 +72,7 @@ from tests.modules.runs.application.wired import (
     a_lease_row,
     events,
     git,
+    marked,
     saved,
 )
 from tests.modules.runs.builders import a_checkpoint
@@ -1382,3 +1383,76 @@ def test_a_resumed_story_run_reads_no_repair_walk_even_one_of_its_own_under_anot
         pass
 
     assert (pre.run_record.config.story_id, recorded.repair_from) == (w.ids["A"], None)
+
+
+def story_writes(w: Wired, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str, list[str]]]:
+    """Each status the program writes from now on: the card, the status and the kinds of the events written by then."""
+    seen: list[tuple[str, str, list[str]]] = []
+    steps = w.app.ports.runs.steps
+    real = steps.set_card_status
+
+    def set_card_status(root: Any, card_id: str, status: str) -> Any:
+        seen.append((card_id, status, [kind for _run, kind in events(w)]))
+        return real(root, card_id, status)
+
+    monkeypatch.setattr(steps, "set_card_status", set_card_status)
+    return seen
+
+
+def test_a_resume_with_a_card_under_a_done_story_shows_the_story_in_progress_before_any_lane_runs(monkeypatch):
+    w = killed_at_the_review()
+    marked(w, "B", "done")
+    pre = resumed(w)
+    before = len(events(w))
+    seen = story_writes(w, monkeypatch)
+
+    with w.engine().recorded(pre) as recorded:
+        statuses, warnings = w.statuses(), recorded.warnings
+
+    [(card, status, kinds)] = seen
+    assert (card, status, kinds[before:]) == (w.ids["B"], "in_progress", ["lease_acquired", "run_upsert"])
+    assert (statuses["B"], statuses["b1"], warnings) == ("in_progress", "todo", ())
+
+
+def test_a_resume_with_no_such_story_writes_no_story(monkeypatch):
+    w = killed_at_the_review()
+    pre = resumed(w)
+    statuses = w.statuses()
+    seen = story_writes(w, monkeypatch)
+
+    with w.engine().recorded(pre) as recorded:
+        assert (w.statuses(), seen, recorded.warnings) == (statuses, [], ())
+
+
+@pytest.mark.parametrize("resume", [pytest.param(False, id="fresh"), pytest.param(True, id="story resume")])
+def test_a_fresh_run_and_a_story_resume_write_no_story(resume, monkeypatch):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1"))
+    marked(w, "B", "done")
+    statuses = w.statuses()
+    if resume:
+        interrupted(w, story_id=w.ids["A"])
+        pre = resumed(w)
+    else:
+        pre = of_m(w)
+    seen = story_writes(w, monkeypatch)
+
+    with w.engine().recorded(pre) as recorded:
+        assert (w.statuses(), seen, recorded.warnings) == (statuses, [], ())
+
+
+def test_the_recorded_stages_warnings_come_first_in_the_report():
+    w = two_stories()
+    a_leftover_comment(w)
+    pre = of_a(w)
+    board_lock_refused(w)
+    playing(w, calls={("a1", "explore"): lambda: board_lock().rmdir()})
+    engine = w.engine()
+    given = "could not open story X again: refused"
+
+    async def whole() -> dict[str, Any]:
+        with engine.recorded(pre) as recorded:
+            return await engine.run(pre, replace(recorded, warnings=(given,)), commands=["true"])
+
+    report = asyncio.run(whole())
+
+    assert report["warnings"] == [given, refused("k1", w.ids["M"])]

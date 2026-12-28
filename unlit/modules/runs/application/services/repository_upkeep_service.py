@@ -38,3 +38,19 @@ class RepositoryUpkeepService:
             except CardStatusError as error:
                 warnings.append(f"could not re-roll stale story {story.id} through subtask {anchor.id}: {error}")
         return warnings
+
+    def reopen_stories(self, story_ids: Sequence[str], root: Path) -> list[str]:
+        """Write `in_progress` on the card of each story of `story_ids`, in order, rolling it up to the story's
+        ancestors.
+
+        A board failure on one story (`CardStatusError`) becomes the warning `could not open story <story> again:
+        <message>` and the next story is still written; any other exception propagates, and the stories after it are
+        not written. Answers the warnings in story order, `[]` when none; an empty `story_ids` writes nothing.
+        """
+        warnings: list[str] = []
+        for story_id in story_ids:
+            try:
+                self._steps.set_card_status(root, story_id, "in_progress")
+            except CardStatusError as error:
+                warnings.append(f"could not open story {story_id} again: {error}")
+        return warnings

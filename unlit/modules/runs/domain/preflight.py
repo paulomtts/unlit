@@ -42,7 +42,8 @@ class RecordedMilestoneRun:
     within a story, by subtask id. `checkpoints` are what a resume continues, keyed by card id, and `None` on a fresh
     run. `took_over` is the lease of this run that the hold displaced on a resume, `None` when it displaced none and
     always on a fresh run. `repair_from` is the checkpoint a resume continues the repair walk of the integrated
-    branch's check from, `None` when there is none to continue and always on a fresh run. Equal by value.
+    branch's check from, `None` when there is none to continue and always on a fresh run. `warnings` is what the
+    recorded stage warned of, in order. Equal by value.
     """
 
     run_id: str
@@ -51,6 +52,7 @@ class RecordedMilestoneRun:
     checkpoints: dict[str, RunCheckpoint] | None
     took_over: LeaseHolder | None = None
     repair_from: RunCheckpoint | None = None
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
