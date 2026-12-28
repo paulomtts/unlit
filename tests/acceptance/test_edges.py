@@ -3,13 +3,14 @@ import os
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 from typer.testing import CliRunner
 
+from unlit.bootstrap import edges as wiring
 from unlit.bootstrap.app import App, build_app
 from unlit.bootstrap.edges import real_edges
 from unlit.bootstrap.settings import Settings
-from unlit.infra.user_scopes import UserScopes
 
 NOW = datetime(2031, 5, 6, 7, 8, 9, tzinfo=UTC)
 
@@ -125,11 +126,11 @@ def test_the_runs_ports_read_the_profile_the_repository_holds(settings: Settings
 def test_the_real_detacher_takes_its_child_out_of_the_callers_scope(settings: Settings, tmp_path: Path, monkeypatch):
     asked: list[int] = []
 
-    def refused(_scopes: UserScopes, pid: int) -> str:
+    def refused(pid: int) -> str:
         asked.append(pid)
         return "no scope"
 
-    monkeypatch.setattr(UserScopes, "give_own", refused)
+    monkeypatch.setattr(wiring, "UserScopes", lambda: SimpleNamespace(give_own=refused))
     log = tmp_path / "run.log"
     log.touch()
 
