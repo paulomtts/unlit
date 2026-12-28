@@ -1456,3 +1456,22 @@ def test_the_recorded_stages_warnings_come_first_in_the_report():
     report = asyncio.run(whole())
 
     assert report["warnings"] == [given, refused("k1", w.ids["M"])]
+
+
+def test_a_story_write_that_raises_propagates_with_the_run_row_kept_and_no_plan_rows(monkeypatch):
+    w = killed_at_the_review()
+    marked(w, "B", "done")
+    pre = resumed(w)
+    before = len(events(w))
+
+    def broken(root: Any, card_id: str, status: str) -> None:
+        raise RuntimeError("the board went away")
+
+    monkeypatch.setattr(w.app.ports.runs.steps, "set_card_status", broken)
+
+    with pytest.raises(RuntimeError, match="the board went away"), w.engine().recorded(pre):
+        pytest.fail("the recorded stage was entered")
+
+    assert ([kind for _run, kind in events(w)[before:]], stored(w).status, lease_rows(w)) == (
+        ["lease_acquired", "run_upsert"], "started", [],
+    )
