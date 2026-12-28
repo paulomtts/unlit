@@ -98,7 +98,8 @@ class MilestonePreflightService:
         card's branch, and the branches before it, looked up on `origin` and locally, and ancestry checks), a
         `WorkflowStepError` of a lookup propagating with nothing written, a card this run built never being looked up
         and a fresh run and a resumed story run making no such lookup; when they all pass, `CardShapeError` whose text is
-        `stack: ` and the texts of `before_finished` joined by `; `, for an open card before a finished one; for a resumed
+        `stack: ` and the texts of `before_finished`, or else of `StoryCensusService.unheld`, joined by `; `, for an open card before
+        a finished one and for a started card whose branch does not hold the branch before it; for a resumed
         story run, the
         read-only git of `StoryCensusService.story_plan` (each done
         or stale blocker's tip lookup, `StoryBlockedError` for a stale blocker whose tip is not a local branch, the
@@ -223,7 +224,10 @@ class MilestonePreflightService:
                 if problems:
                     raise CardShapeError("built work: " + "; ".join(problems))
                 links = links_to_check(plan, recorded)
-                broken = self._stories.unlinked(root, links, branch_prefix=branch_prefix) or before_finished(plan)
+                broken = (
+                    self._stories.unlinked(root, links, branch_prefix=branch_prefix) or before_finished(plan)
+                    or self._stories.unheld(root, plan, recorded.begun, branch_prefix=branch_prefix)
+                )
                 if broken:
                     raise CardShapeError("stack: " + "; ".join(broken))
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)

@@ -52,14 +52,18 @@ def paused_in_a2() -> Wired:
 
 def resumed(w: Wired, killed_in: str | None = None) -> ResumeResult | None:
     """What the resume of `w`'s run answers, the same agent playing on; `None` when it died in the review of the card
-    `killed_in`."""
+    `killed_in`. One that ends `done` has integrated each card the run built, or names its branch in a warning."""
     agent = w.fakes.launcher.agent
     assert isinstance(agent, CallingAgent)
     agent.calls = {} if killed_in is None else {(w.ids[killed_in], "review"): killing}
     try:
-        return w.runs.resume(ResumeRun(run_id(w), REPO))
+        answer = w.runs.resume(ResumeRun(run_id(w), REPO))
     except Killed:
         return None
+    if isinstance(answer, RunResumed) and answer.data.get("done"):
+        said = " ".join(answer.data["warnings"])
+        assert {title for title, name in built(w).items() if name not in said} <= integrated_cards(w)
+    return answer
 
 
 def with_card(w: Wired, title: str, *blocked_by: str, parent: str = "A") -> Wired:
@@ -331,3 +335,132 @@ def test_an_open_card_with_a_missing_link_is_refused_until_the_card_done_by_hand
         " cancel the card to leave it out of the stack",
     )
     assert (type(answer), answer.data.get("done"), integrated_cards(w)) == (RunResumed, True, ALL - {"a3"})
+
+
+def test_a_built_card_canceled_beside_a_killed_one_that_was_planned_after_it_stays_in_the_stack():
+    w = a_board(a_story("A", "a1", "a2", "a3"), a_story("B", "b1"))
+    steer = Steering(w)
+    playing(w, calls={("a1", "implement"): lambda: steer.stop.request("pause")})
+    w.milestone_runs(steer.supervisors).run(
+        w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"],
+    )
+    rechained(w, "a2")
+    rechained(w, "a3", "a1")
+    rechained(w, "a2", "a3")
+    died = [resumed(w, "a3")]
+    marked(w, "a3", "canceled")
+    rechained(w, "a2", "a1")
+    died.append(resumed(w, "b1"))
+    marked(w, "a2", "canceled")
+
+    answer = resumed(w)
+
+    assert (died, type(answer), answer.data["done"], answer.data["warnings"]) == ([None, None], RunResumed, True, [])
+    assert integrated_cards(w) == {"a1", "a2", "b1"}
+
+
+def as_an_older_engine_left_it(a2_status: str) -> Wired:
+    """The run of `M`, with `A` (`a1`, `n`, `a2`) and `B` (`b1`), killed in `b1`: `a1` and `n` are built, `a2` was
+    cut from `a1` and its row, set to `a2_status`, records the branch of `n` as its base, as a run that took an insertion wrote it."""
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={("a2", "review"): killing})
+    with pytest.raises(Killed):
+        w.milestone_runs().run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
+    marked(w, "a2", "canceled")
+    w = with_card(w, "n", "a1")
+    assert resumed(w, "b1") is None
+    marked(w, "a2", "done" if a2_status == "done" else "in_progress")
+    rechained(w, "a2", "n")
+    [row] = [each for each in stored(w).stories[0].subtasks if each.card_id == w.ids["a2"]]
+    records = w.app.ports.runs.records
+    with records.hold(run_id(w), ()):
+        records.record_subtask(w.ids["A"], row.model_copy(update={"base_branch": branch(w, "n"), "status": a2_status}))
+    return w
+
+
+def merged_into(w: Wired, title: str, tip: str) -> None:
+    """The branch of `title` merged into the branch of `tip` in its worktree, the conflicts settled for `tip`."""
+    git(worktree_for(REPO, branch(w, tip)), "merge", "-q", "-X", "ours", "-m", "take it in", branch(w, title))
+
+
+def test_a_started_card_whose_branch_lacks_the_card_its_row_names_is_refused_until_it_is_added_again():
+    w = as_an_older_engine_left_it("started")
+    n, a2 = branch(w, "n"), branch(w, "a2")
+
+    refused = resumed(w)
+    marked(w, "a2", "canceled")
+    w = with_card(w, "again", "n")
+    answer = resumed(w)
+
+    assert refused == ResumeRefused(
+        "CardShapeError",
+        f"stack: card {w.ids['a2']}, which this run already started on branch {a2}, does not hold {n}, the branch of card"
+        f" {w.ids['n']} before it; cancel card {w.ids['a2']} and add it again",
+    )
+    assert (type(answer), answer.data.get("done"), integrated_cards(w)) == (RunResumed, True, {"a1", "n", "again", "b1"})
+
+
+@pytest.mark.parametrize("follow, warned", [
+    pytest.param(lambda w: merged_into(w, "n", "a2"), False, id="merged"),
+    pytest.param(lambda w: marked(w, "n", "canceled"), True, id="canceled"),
+])
+def test_finished_work_no_tip_holds_escalates_until_it_is_merged_or_canceled(follow, warned):
+    w = as_an_older_engine_left_it("done")
+    n, a2 = branch(w, "n"), branch(w, "a2")
+
+    held = resumed(w)
+    status = stored(w).status
+    follow(w)
+    answer = resumed(w)
+
+    assert (status, held.data["phase"], held.data["story"], held.data["detail"]) == (
+        "escalated", "integrate", None,
+        f"card {w.ids['n']} is finished and {INTEGRATED_BRANCH} does not hold its branch {n}, because {a2}, the tip of its"
+        f" story, does not; merge {n} into {a2}, or cancel card {w.ids['n']} to leave its work out, then"
+        f" `unlit resume {run_id(w)}`",
+    )
+    assert (answer.data["done"], answer.data["warnings"]) == (True, [
+        f"the work of card {w.ids['n']} is left out: it is canceled, and {INTEGRATED_BRANCH} does not hold its branch {n}",
+    ] if warned else [])
+    assert ("n" in integrated_cards(w)) is not warned
+
+
+def test_two_cards_built_side_by_side_are_refused_until_one_is_canceled_and_added_again():
+    w = as_an_older_engine_left_it("done")
+    [row] = [each for each in stored(w).stories[0].subtasks if each.card_id == w.ids["a2"]]
+    records = w.app.ports.runs.records
+    with records.hold(run_id(w), ()):
+        records.record_subtask(w.ids["A"], row.model_copy(update={"base_branch": branch(w, "a1")}))
+
+    refused = resumed(w)
+    marked(w, "n", "canceled")
+    rechained(w, "a2", "a1")
+    w = with_card(w, "again", "a2")
+    answer = resumed(w)
+
+    assert refused == ResumeRefused(
+        "CardShapeError",
+        f"built work: card {w.ids['a2']} and card {w.ids['n']}, which the board now puts before it, were built side by side:"
+        f" neither holds the other's work; cancel card {w.ids['n']}, which leaves its work out, and add it again after card"
+        f" {w.ids['a2']}",
+    )
+    assert (answer.data["done"], integrated_cards(w)) == (True, {"a1", "a2", "again", "b1"})
+    assert [branch(w, "n") in each for each in answer.data["warnings"]] == [True]
+
+
+def test_a_moved_built_card_another_one_stands_on_keeps_its_work_when_it_is_canceled():
+    w = paused_in_a2()
+    rechained(w, "a2")
+    rechained(w, "a1", "b1")
+    moved(w, "a1", "B")
+
+    refused = resumed(w)
+    marked(w, "a1", "canceled")
+    answer = resumed(w)
+
+    assert refused == ResumeRefused(
+        "CardShapeError",
+        f"built work: card {w.ids['a1']}, which this run built under story {w.ids['A']}, is now under story {w.ids['B']};"
+        f" move it back, or cancel it: its work stays all the same, because card {w.ids['a2']} stands on it",
+    )
+    assert (answer.data["done"], integrated_cards(w)) == (True, ALL)

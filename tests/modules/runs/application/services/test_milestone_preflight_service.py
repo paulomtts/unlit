@@ -1157,7 +1157,7 @@ def test_a_built_card_moved_to_another_milestone_refuses_the_resume():
 
     assert str(error) == named(
         "built work: card <Moved card>, which this run built under story <Story 1>, is now under another milestone;"
-        " move it back, or cancel it to leave its work out",
+        " move it back, or cancel it: its work stays all the same, because card <Story 1 subtask 1> stands on it",
         w.ids,
     )
 
@@ -1375,12 +1375,11 @@ def test_a_run_recorded_with_a_card_built_around_two_canceled_ones_resumes():
     assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s4, s5], {s1: "main", s4: b1, s5: b4})
 
 
-@pytest.mark.parametrize("status", ["started", "stopped", "escalated"])
 @pytest.mark.parametrize("blocked_by", [
     pytest.param(["Story 1 subtask 1"], id="chained to the card below"),
     pytest.param(["Story 1 subtask 1", "Story 1 subtask 2"], id="chained to both"),
 ])
-def test_a_started_card_stacked_around_a_canceled_one_keeps_its_base_on_resume(blocked_by, status):
+def test_a_started_card_stacked_around_a_canceled_one_keeps_its_base_on_resume(blocked_by):
     w = a_board([
         CardSeed("Story 1", parent=MILESTONE_TITLE),
         CardSeed("Story 1 subtask 1", parent="Story 1", status="done"),
@@ -1391,10 +1390,10 @@ def test_a_started_card_stacked_around_a_canceled_one_keeps_its_base_on_resume(b
     b1 = branch_of(w, "Story 1 subtask 1")
     with_rows(w, story_row(
         w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", b1),
-        subtask_row(w, "Story 1 subtask 3", b1, status=status),
+        subtask_row(w, "Story 1 subtask 3", b1, status="escalated"),
     ))
 
-    pre = accepted(w)
+    pre = accepted(w, ran=probes(branch_of(w, "Story 1 subtask 3")))
 
     assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s3], {s1: "main", s3: b1})
 

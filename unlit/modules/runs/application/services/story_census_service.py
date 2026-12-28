@@ -1,9 +1,10 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
 from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.assert_no_blocker_cycles import assert_no_blocker_cycles
+from unlit.modules.runs.application.logic.card_status import is_finished
 from unlit.modules.runs.application.logic.claim_keys import story_claims
 from unlit.modules.runs.application.logic.cut_ref import cut_ref, origin_of
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
@@ -107,6 +108,31 @@ class StoryCensusService:
                 texts.append(text)
         return texts
 
+    def unheld(self, root: Path, plan: Census, begun: Mapping[str, str], *, branch_prefix: str) -> list[str]:
+        """One text per open card of `plan` that `begun` names, not the first of its story, whose branch does not hold the
+        branch of the card before it, in census order: it names both branches and says to cancel the card and add it again.
+
+        Refs are found and compared as for `unlinked`. A card passes when its own branch, or the branch before, does not
+        exist. A `WorkflowStepError` of a ref lookup propagates, and nothing is written or fetched.
+        """
+        texts: list[str] = []
+        for story in plan.stories:
+            for before, card in zip(story.subtasks, story.subtasks[1:]):
+                if card.id not in begun or is_finished(card.status):
+                    continue
+                own = self._refs(root, card, branch_prefix)
+                held = self._refs(root, before, branch_prefix) if own else []
+                if held and not self._holds_any(root, held, own[-1]):
+                    branch, base = subtask_branch(branch_prefix, card), subtask_branch(branch_prefix, before)
+                    texts.append(
+                        f"card {card.id}, which this run already started on branch {branch}, does not hold {base}, the branch "
+                        f"of card {before.id} before it; cancel card {card.id} and add it again"
+                    )
+        return texts
+
+    def _holds_any(self, root: Path, held: Sequence[str], ref: str) -> bool:
+        return any(self._steps.run_git(root, ("merge-base", "--is-ancestor", each, ref)) is not None for each in held)
+
     def _refs(self, root: Path, card: SubtaskPlan, branch_prefix: str) -> list[str]:
         branch = subtask_branch(branch_prefix, card)
         refs = (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
@@ -128,9 +154,7 @@ class StoryCensusService:
                 break
         else:
             return None
-        if any(
-            self._steps.run_git(root, ("merge-base", "--is-ancestor", ref, found[0])) is not None for ref in held
-        ):
+        if self._holds_any(root, held, found[0]):
             return None
         before = subtask_branch(branch_prefix, earlier)
         return (

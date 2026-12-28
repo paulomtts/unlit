@@ -30,9 +30,9 @@ def a_census(*stories: StoryPlan) -> Census:
     return Census(milestone_title="milestone 1", stories=list(stories))
 
 
-def moved_away(card: int, story: int) -> str:
+def moved_away(card: int, story: int, above: int) -> str:
     return (f"card {a_plan_id(card)}, which this run built under story {a_plan_id(story)}, is now under another milestone; "
-            "move it back, or cancel it to leave its work out")
+            f"move it back, or cancel it: its work stays all the same, because card {a_plan_id(above)} stands on it")
 
 
 def moved_story(card: int, story: int, other: int) -> str:
@@ -54,6 +54,19 @@ def started_on(card: int, base: str, before: int, remedy: str) -> str:
     return (f"card {a_plan_id(card)}, which this run already started on branch {on(card)}, was cut from {base} and "
             f"the board now puts it after card {a_plan_id(before)}, on m1/task-subtask-{before}-{short_id(a_plan_id(before))}; "
             f"{remedy}cancel card {a_plan_id(card)} and add it again")
+
+
+def stays(card: int, story: int, other: int, above: int) -> str:
+    return moved_story(card, story, other).replace(
+        "or cancel it to leave its work out",
+        f"or cancel it: its work stays all the same, because card {a_plan_id(above)} stands on it",
+    )
+
+
+def side_by_side(card: int, before: int, out: int, stays: int) -> str:
+    return (f"card {a_plan_id(card)} and card {a_plan_id(before)}, which the board now puts before it, were built side by side: "
+            f"neither holds the other's work; cancel card {a_plan_id(out)}, which leaves its work out, and add it again after "
+            f"card {a_plan_id(stays)}")
 
 
 def move(card: int, after: int) -> str:
@@ -127,7 +140,7 @@ def built_again(n: int, base: str) -> SubtaskRun:
         a_census(story(1, (11, "done"))),
         [rows(1, a_row(11), a_row(12, on(11)))],
         (a_plan_id(12),),
-        [moved_away(12, 1)],
+        [moved_story(12, 1, 0).replace(f"story {a_plan_id(0)}", "another milestone")],
         id="a_built_card_moved_to_another_milestone",
     ),
     pytest.param(
@@ -206,14 +219,14 @@ def built_again(n: int, base: str) -> SubtaskRun:
         a_census(story(1, (11, "Done"), (12, "Merged"), (13, "done"))),
         [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)))],
         (a_plan_id(12),),
-        [moved_away(12, 1)],
+        [moved_away(12, 1, 13)],
         id="elsewhere_wins_over_the_plan",
     ),
     pytest.param(
         a_census(story(1, (11, "done"), (14, "todo"), (12, "done"), (13, "done"))),
         [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)))],
         (a_plan_id(12),),
-        [moved_away(12, 1), open_before(14, 13)],
+        [moved_away(12, 1, 13), open_before(14, 13)],
         id="a_card_elsewhere_does_not_take_the_open_card",
     ),
     *[
@@ -276,10 +289,10 @@ def built_again(n: int, base: str) -> SubtaskRun:
         id="a_built_card_set_back_to_todo_before_a_started_one",
     ),
     pytest.param(
-        a_census(story(1, (13, "in_progress"), (11, "done"))),
-        [rows(1, a_row(11), a_row(13, on(11), "started"))],
+        a_census(story(1, (11, "done"), (13, "in_progress"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(29), "started"))],
         (),
-        [open_before(13, 11)],
+        [open_before(13, 12)],
         id="a_started_card_put_before_a_built_one_is_named_once",
     ),
     pytest.param(
@@ -325,6 +338,34 @@ def built_again(n: int, base: str) -> SubtaskRun:
         id="a_started_card_cut_from_where_a_built_one_was",
     ),
     pytest.param(
+        a_census(story(1, (11, "done"), (14, "done"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(14, on(11)))],
+        (),
+        [side_by_side(12, 14, 14, 12)],
+        id="two_built_cards_cut_from_one",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "done"), (15, "done"), (12, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(14, on(11)), a_row(15, on(14)))],
+        (),
+        [side_by_side(12, 15, 15, 12)],
+        id="a_built_card_after_two_built_beside_it",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "done"), (12, "done")), story(2, (21, "todo"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(14, on(11))), rows(2, a_row(21, on(14), "started"))],
+        (),
+        [side_by_side(12, 14, 12, 14)],
+        id="the_card_another_one_stands_on_stays",
+    ),
+    pytest.param(
+        a_census(story(1, (13, "in_progress")), story(2, (11, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12), "stopped"))],
+        (),
+        [stays(11, 1, 2, 13)],
+        id="a_moved_built_card_another_one_stands_on",
+    ),
+    pytest.param(
         a_census(story(1, (11, "done"), (13, "done"), (14, "in_progress"))),
         [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)), a_row(14, on(13), "stopped"))],
         (),
@@ -335,7 +376,7 @@ def built_again(n: int, base: str) -> SubtaskRun:
         a_census(story(1, (13, "done"), (11, "done"), (12, "done"))),
         [rows(1, a_row(11, on(12)), a_row(12, on(11)), a_row(13))],
         (),
-        [moved_base(11, on(12), 13)],
+        [side_by_side(11, 13, 13, 11)],
         id="rows_that_name_each_other_end",
     ),
 ])
