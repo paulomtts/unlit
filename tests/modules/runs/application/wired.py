@@ -446,6 +446,12 @@ def retitled(w: Wired, title: str, new: str) -> None:
         _invoked(w.app, "update", w.ids[title], "--title", new)
 
 
+def deleted(w: Wired, title: str) -> None:
+    """Delete the card `title`, and the cards under it, from `w`'s board through the program's own `delete`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "delete", w.ids[title], "--cascade")
+
+
 def rechained(w: Wired, title: str, *blockers: str) -> None:
     """Make the cards `blockers` the only ones the card `title` of `w`'s board is blocked by, through the program's own
     `unblock` and `block`."""
