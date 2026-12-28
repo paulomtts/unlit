@@ -719,7 +719,7 @@ with `ClaimedError` (exit code 3) before it writes anything. A claim ends with i
 | `unlit run --story S` | `card:S`, and the card and branch of every remaining subtask of `S`; not the milestone, no integrate branch |
 | `unlit run --milestone M` | `card:M`, every story the run plans, every remaining subtask, and `branch:<prefix>-integrate` |
 | `unlit run --board` | the claims of `--milestone` for each milestone it runs |
-| `unlit resume RUN_ID` | the same set as the run's kind, worked out again from the board |
+| `unlit resume RUN_ID` | the same set as the run's kind, worked out again from the board, so with the cards and stories added since |
 
 So two story runs of one milestone run side by side, while a milestone run refuses, and is refused by, a story run of
 any story it plans. A subtask already `done`, and every subtask of a closed story, adds no claim. Two stories are not
@@ -727,7 +727,60 @@ claimed by a milestone run:
 
 - a `canceled` or `archived` story, which the run does not plan. A story run of it plans nothing and drives nothing.
 - a story added after the milestone run started: its claims are fixed when it starts. A story run of the new story
-  can run beside it, and the running milestone run does not integrate that story.
+  can run beside it, and the running milestone run does not integrate that story. A resume of the milestone run takes
+  the new story in.
+
+### Changing the board of a paused run
+
+A milestone run plans once, when it starts or is resumed. It does not notice a board edit by itself. To change the
+plan of a running milestone:
+
+1. `unlit pause RUN_ID`, and wait until `unlit status RUN_ID` shows it `stopped`. An escalated or killed run is ready
+   as it is.
+2. Edit the board: `unlit add`, `block`, `unblock`, `update`. Keep each story one chain
+   ([The shape a run accepts](#the-shape-a-run-accepts)).
+3. `unlit resume RUN_ID`. It plans from the board and from what the run already built, or refuses with exit code 3,
+   having written nothing: change the board as the text says and resume again. A refusal can uncover the next one.
+
+This holds for a milestone run only. A resume of a story run reads the board as it is, with none of the rules below,
+and a resume of a card run continues its card and reads no chain.
+
+A card is **built** when the run finished it, **started** when the run worked on it and did not finish, and
+**unstarted** otherwise.
+
+| Edit | On resume |
+|---|---|
+| Add a card or a story after the built and started cards | Built in its place. A card added under a `done` story is built too, and the story is opened again. |
+| Put an open card before a built, started or otherwise finished card | Refused: the later branch would not hold its work. Move the new card after it. |
+| Reorder unstarted cards | Built in the new order. |
+| Edit the title or description of an unstarted card | Built from the new text. |
+| Edit the title or description of a started card | It starts again from its first phase, on the branch it has. |
+| Rename a built card | Nothing changes: it keeps its branch, and the cards after it stack on that branch. |
+| Cancel an unstarted card | Never built. Block the next card by the one before it, or the resume is refused. |
+| Cancel a started card | Not continued; its branch is kept and not integrated. Block the next card by the one before it. |
+| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. |
+| Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
+| Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
+| Move a built card to another story or milestone | Refused. |
+| Set a built card back to `todo` | Built again when no built or started card stands after it; else refused. |
+
+When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`; a
+card you set to `todo` after the run finished it is left as you set it.
+
+Each refusal is a `CardShapeError`. `built work:` is about cards this run built or started, `stack:` about finished
+cards it did not build, `card shape:` about the chain.
+
+| The text says | It means | Way out |
+|---|---|---|
+| `card X is open and stands before card Y, which this run already built` | Y's branch does not hold X's work | Set X `done` if this run built it, else move X after the built cards |
+| `card X was built on B and the board now puts it after card Y` | X's branch was not cut from Y's | Put the cards before X back as they were |
+| `card X, which this run built under story S, is now under story T` (or `under another milestone`) | X's work would leave S's stack | Move X back, or cancel it: here, away from S, that does leave its work out |
+| `card X, which this run already started on branch B, was cut from C and the board now puts it after card Y` | X would not hold Y's work | Do what the text offers: move Y after X, or put the cards back, or cancel X and add it again as a new card in the same place, which is then built on Y |
+| `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
+| `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
+| `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
+| `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |
+| `subtasks "X" and "Y" ... can run at the same time` | The chain is broken; X may be a canceled card this run built | Block the later one by the earlier one |
 
 ### A board run follows the board
 
@@ -844,7 +897,8 @@ problem of these rules.
 | `unlit run --milestone`, a dry run and a `--detach` run included | every story of the milestone |
 | `unlit run --story`, a dry run and a `--detach` run included | that story only; its sibling stories are not judged |
 | `unlit run --board`, a dry run and a `--detach` run included | every open milestone, in the order the board would run them; the first misshapen one is the refusal, and the run is refused whole |
-| `unlit resume` of a milestone or story run | as a fresh run of the same kind: a board reshaped while the run was stopped is refused until it is put right |
+| `unlit resume` of a milestone run | every story of the milestone, read with what the run already built: a canceled card the run built still is a link. More is checked than on a fresh run; see [Changing the board of a paused run](#changing-the-board-of-a-paused-run) |
+| `unlit resume` of a story run | as a fresh `--story` run: a board reshaped while the run was stopped is refused until it is put right |
 | `unlit run --card`, a `--detach` run included | the card's level only: it must be a subtask (its parent's parent is a root card); a story (its parent is a root card) or a card below a subtask is refused with `CardShapeError`. The story's chain and its siblings are not judged |
 | `unlit resume` of a card run | not judged |
 
