@@ -150,7 +150,7 @@ def test_recorded_work_reads_what_the_run_built(stories, tree, expected):
         id="of_two_canceled_on_one_card_with_no_times_both_stay",
     ),
     pytest.param(
-        [a_row(11), built_at(12, 5, on(11)), a_row(13, "started", on(11))],
+        [a_row(11), built_at(12, 5, on(11)), built_at(13, 9, on(11)).model_copy(update={"status": "started"})],
         {11: "done", 12: "canceled", 13: "canceled"}, ids(11, 12),
         id="a_canceled_card_that_was_only_started_is_no_evidence",
     ),
