@@ -682,7 +682,9 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   so it goes on when the terminal or the agent session that started it closes. When systemd gives none, the run starts
   all the same and the answer's `warnings` says that it may end with that session, and why. A run in the foreground can end
   with its session, so an agent starts and resumes runs with `--detach`. Logging out of the machine still ends a run that
-  was started from a desktop session, unless `loginctl enable-linger` is on for the user.
+  was started from a desktop session, unless `loginctl enable-linger` is on for the user. A run
+  started from an SSH or console login stays in the login's scope, which outlives the login, except on a machine whose
+  `logind.conf` sets `KillUserProcesses=yes`: there it ends at logout, and no warning says so.
 - **Usage limits.** By default, a phase that hits a usage limit of its harness waits up to 5 hours: to the reset the
   limit states, plus a minute, else an hour at a time, at most 5 waits. Then it escalates. `--max-limit-wait HOURS`
   sets the cap; `0` never waits. A wait does not use up an attempt and holds no [resource slot](#resources). The run

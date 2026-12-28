@@ -17,7 +17,7 @@ MOVE_PAUSE = 0.02
 
 _MANAGER = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
 
-_LOGIN_SCOPE = re.compile(r"/session-[^/]+\.scope$")
+_LOGIN_SCOPE = re.compile(r"/user-\d+\.slice/session-[^/]+\.scope$")
 
 
 def _control_group(pid: int) -> str:

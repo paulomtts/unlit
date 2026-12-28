@@ -7,7 +7,7 @@ import pytest
 
 from unlit.infra.user_scopes import CALL_TIMEOUT, MOVE_PAUSE, MOVE_READS, UserScopes
 
-OLD = "0::/user.slice/app.slice/session.scope\n"
+OLD = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/session-abc.scope\n"
 MOVED = "0::/user.slice/app.slice/unlit-run-42.scope\n"
 
 
