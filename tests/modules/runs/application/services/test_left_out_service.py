@@ -48,13 +48,13 @@ def test_a_branch_that_holds_the_finished_card_leaves_nothing_out():
     w = with_a1_built()
     git(REPO, "branch", INTEGRATED_BRANCH, branch(w, "a1"))
 
-    assert judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a1")}, resumed=True) == LeftOut()
+    assert judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a1")}) == LeftOut()
 
 
 def test_with_no_story_integrated_and_no_integration_branch_every_finished_card_is_left_out():
     w = with_a1_built()
 
-    judged = judging(w).judge(REPO, INTEGRATED_BRANCH, {}, resumed=True)
+    judged = judging(w).judge(REPO, INTEGRATED_BRANCH, {})
 
     assert ([branch(w, "a1") in text for text in judged.missing], judged.warnings) == ([True], ())
 
@@ -64,22 +64,22 @@ def test_a_deleted_branch_is_not_judged():
     git(REPO, "branch", INTEGRATED_BRANCH, "main")
     git(REPO, "branch", "-D", branch(w, "a1"))
 
-    assert judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: "main"}, resumed=True) == LeftOut()
+    assert judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: "main"}) == LeftOut()
 
 
 def test_a_git_that_cannot_answer_is_missing_work():
     w = with_a1_built()
 
-    judged = judging(w).judge(REPO, "no-such-branch", {w.ids["A"]: branch(w, "a1")}, resumed=True)
+    judged = judging(w).judge(REPO, "no-such-branch", {w.ids["A"]: branch(w, "a1")})
 
     assert judged == LeftOut(("git could not list the branches no-such-branch does not hold; resume the run to ask again",))
 
 
-def test_finished_work_the_tip_never_held_is_missing_in_a_run_never_resumed_too():
+def test_finished_work_the_tip_never_held_is_missing():
     w = with_a1_built()
     git(REPO, "branch", INTEGRATED_BRANCH, "main")
 
-    judged = judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: "main"}, resumed=False)
+    judged = judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: "main"})
 
     assert ([branch(w, "a1") in text for text in judged.missing], judged.warnings) == ([True], ())
     assert written(w, "warning") == []
@@ -113,16 +113,13 @@ def test_a_relaunch_that_is_resumed_escalates_for_a_card_built_again_under_its_s
     )
 
 
-def test_a_relaunch_that_builds_a_card_again_under_its_stack_records_a_notice():
+def test_a_relaunch_never_resumed_escalates_for_a_card_built_again_under_its_stack():
     w = a_board(a_story("A", "a1", "a2"))
     playing(w)
 
     report = relaunched_after_the_marks_were_lost(w)
 
-    notices = [each for each in written(w, "warning") if each["code"] == "rebuilt_under_stack"]
-    assert (report["done"], notices) == (True, [{
-        "code": "rebuilt_under_stack",
-        "text": f"card {w.ids['a1']} was built again on {branch(w, 'a1')}, which {branch(w, 'a2')} already stood on:"
-                f" {INTEGRATED_BRANCH} holds its earlier build and not the new commits; merge {branch(w, 'a1')} into"
-                f" {INTEGRATED_BRANCH} to take them in",
-    }])
+    assert (report.get("done"), report["escalated"], report["phase"]) == (None, True, "integrate")
+    assert report["detail"].startswith(
+        f"card {w.ids['a1']} is finished and {INTEGRATED_BRANCH} does not hold its branch {branch(w, 'a1')}",
+    )

@@ -54,7 +54,6 @@ class IntegrationService:
         checks: CheckConfig | None = None,
         repair_from: RunCheckpoint | None = None,
         warnings: list[str] | None = None,
-        resumed: bool = True,
     ) -> IntegrateSuccess | IntegrateEscalation:
         """Merge each story's tip into `<branch_prefix>-integrate`, in its worktree under `repo_dir`, in `merge_order`,
         check the branch when `checks` is given, then verify it once, and answer the outcome; a stop on the way is an
@@ -70,7 +69,7 @@ class IntegrationService:
         With every tip merged, `left_out` judges the integration branch when the service was given one. Finished work of a
         card in play that the branch does not hold escalates with the texts of `missing` joined by `; `, naming no story
         and no files, nothing checked or verified; the next resume merges and judges again. Its `warnings` are
-        added to the list `warnings`, when one is given; `resumed` says whether the run was ever resumed.
+        added to the list `warnings`, when one is given.
 
         With `checks` given, every tip merged and no `repair_from`, the worktree is checked once with `checks`, before
         the final verification; with `checks` `None` no check is made and `repair_from` is not read. A worktree holding
@@ -126,7 +125,7 @@ class IntegrationService:
                 resolved.append(story.id)
             merged.append(story.id)
         if self._left_out is not None:
-            judged = self._left_out.judge(repo_dir, branch, {story.id: tip for story, tip in order}, resumed=resumed)
+            judged = self._left_out.judge(repo_dir, branch, {story.id: tip for story, tip in order})
             if warnings is not None:
                 warnings.extend(judged.warnings)
             if judged.missing:

@@ -671,14 +671,17 @@ unlit runs                                           # this project's runs, newe
 unlit watch --all --follow --from-now                # events as they happen, one JSON line each
 unlit logs RUN_ID CARD_ID                            # an attempt's prompt, result and output
 unlit pause RUN_ID                                   # park at the next phase boundary
-unlit resume RUN_ID                                  # continue a stopped, escalated or killed run
+unlit resume RUN_ID                                  # continue a stopped, escalated or killed run (--detach: in the background)
 unlit cancel RUN_ID                                  # stop a running run for good
 unlit reset RUN_ID                                   # close a run nobody is driving
 ```
 
 - A run uses the `verify.commands` of `unlit.toml`, or each `--verify "<command>"` given. With neither it needs
   `--allow-no-verification`.
-- `--detach` runs in the background.
+- `--detach` runs in the background. On a machine with systemd the run gets a scope of its own (`unlit-run-<pid>.scope`),
+  so it goes on when the terminal or the agent session that started it closes. When systemd gives none, the run starts
+  all the same and the answer's `warnings` says that it may end with that session, and why. A run in the foreground
+  always ends with its session: an agent starts and resumes runs with `--detach`.
 - **Usage limits.** By default, a phase that hits a usage limit of its harness waits up to 5 hours: to the reset the
   limit states, plus a minute, else an hour at a time, at most 5 waits. Then it escalates. `--max-limit-wait HOURS`
   sets the cap; `0` never waits. A wait does not use up an attempt and holds no [resource slot](#resources). The run
@@ -792,9 +795,8 @@ that is among them is never passed over in silence:
   leave its work out, then `unlit resume`.
 - When the card or its story is `canceled` or `archived`, or the card is gone, the run goes on, and its report has the
   warning `the work of card X is left out: ...`.
-- In a run that was never resumed, a card built again on a branch that the cards after it already stood on (a relaunch
-  after the board lost its marks) ends as before, and the run records the warning `rebuilt_under_stack`: the integration
-  branch holds the earlier build and not the new commits. `unlit watch` shows it; the report does not.
+- This holds for a run that was never resumed too. A relaunch after the board lost its marks builds each card again; the
+  cards after it still stand on the earlier build, so the run ends `escalated` and names the branch to merge.
 
 A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
 them this way.

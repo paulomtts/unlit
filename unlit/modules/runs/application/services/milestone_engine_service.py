@@ -278,7 +278,7 @@ class MilestoneEngineService:
             integration.integrate, pre.plan.stories, repo_dir=pre.root, base_branch=pre.base_branch,
             branch_prefix=pre.branch_prefix, commands=tuple(commands), allow_no_verification=allow_no_verification,
             stop=stop, checks=pre.run_record.config.check, repair_from=recorded.repair_from,
-            warnings=warnings, resumed=pre.resumed is not None,
+            warnings=warnings,
         ), stop)
         if isinstance(result, IntegrateEscalation):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
