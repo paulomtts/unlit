@@ -1322,3 +1322,86 @@ def test_the_stack_refusal_comes_before_the_claim_check():
     error = refused(w, CardShapeError, resumed, ran=probes(b2))
 
     assert str(error) == "stack: " + missing(w.ids["Story 1 subtask 2"], b2)
+
+
+def test_a_deleted_branch_before_a_finished_card_does_not_refuse():
+    w = a_board(story(1, subtasks=3, first_status="done"))
+    marked(w, "Story 1 subtask 2", "done")
+    with_rows(w)
+    s1, s3 = w.ids["Story 1 subtask 1"], w.ids["Story 1 subtask 3"]
+    b1 = branch_of(w, "Story 1 subtask 1")
+    b2 = a_tip(branch_of(w, "Story 1 subtask 2"))
+
+    pre = accepted(w, ran=[*probes(b1), *probes(b2), *probes(b1)])
+
+    assert (census_of(pre)[s1], pre.levels[0][0].bases[s3], card_claim(s3) in pre.keys) == (("done", None), b2, True)
+
+
+@pytest.mark.parametrize("status", ["done", "merged"])
+def test_a_landed_story_with_no_branches_is_left_to_integrate(status):
+    w = a_board(story(1, subtasks=2, status=status), story(2))
+    with_rows(w, story_row(w, "Story 2"))
+    b1, b2 = branch_of(w, "Story 1 subtask 1"), branch_of(w, "Story 1 subtask 2")
+
+    pre = accepted(w, ran=[*probes(b1), *probes(b2)])
+
+    assert (pre.plan.stories[0].status, wave_ids(pre.levels), pre.tips[0]) == (
+        status, [[w.ids["Story 2"]]], {"story": w.ids["Story 1"], "tip": b2},
+    )
+
+
+def test_no_git_is_asked_when_every_finished_card_was_built_by_this_run():
+    w = a_board(story(1, subtasks=3, first_status="done"), story(2, status="done"))
+    marked(w, "Story 1 subtask 2", "done")
+    b1, b2 = branch_of(w, "Story 1 subtask 1"), branch_of(w, "Story 1 subtask 2")
+    with_rows(
+        w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", b1)),
+        story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", "main"), status="done"),
+    )
+
+    pre = accepted(w, ran=())
+
+    assert pre.levels[0][0].bases[w.ids["Story 1 subtask 3"]] == b2
+
+
+def test_a_fresh_run_asks_no_such_git():
+    w = a_board(story(1, subtasks=3, first_status="done"), story(2, status="done"))
+    marked(w, "Story 1 subtask 2", "done")
+
+    pre = refreshed(w)
+
+    assert pre.levels[0][0].bases[w.ids["Story 1 subtask 3"]] == branch_of(w, "Story 1 subtask 2")
+
+
+def test_a_run_recorded_with_a_card_built_around_a_canceled_one_resumes():
+    w = a_board([
+        CardSeed("Story 1", parent=MILESTONE_TITLE),
+        CardSeed("Story 1 subtask 1", parent="Story 1", status="done"),
+        CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"], status="done"),
+        CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 1", "Story 1 subtask 2"], status="done"),
+        CardSeed("Story 1 subtask 4", parent="Story 1", blocked_by=["Story 1 subtask 3"]),
+    ])
+    s1, s3, s4 = (w.ids[f"Story 1 subtask {k}"] for k in (1, 3, 4))
+    b1, b3 = branch_of(w, "Story 1 subtask 1"), branch_of(w, "Story 1 subtask 3")
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", b1),
+        subtask_row(w, "Story 1 subtask 3", b1),
+    ))
+    marked(w, "Story 1 subtask 2", "canceled")
+
+    pre = accepted(w)
+
+    assert (list(census_of(pre)), pre.levels[0][0].bases) == ([s1, s3, s4], {s1: "main", s3: b1, s4: b3})
+
+
+def test_a_built_card_after_a_card_an_earlier_run_finished_and_a_person_renamed_resumes():
+    w = a_board(story(1, subtasks=3, first_status="done"))
+    marked(w, "Story 1 subtask 2", "done")
+    old1 = a_tip(renamed(w, "Story 1 subtask 1"))
+    b2 = branch_of(w, "Story 1 subtask 2")
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 2", old1)))
+    s3 = w.ids["Story 1 subtask 3"]
+
+    pre = accepted(w, ran=probes(branch_of(w, "Story 1 subtask 1")))
+
+    assert (pre.levels[0][0].bases[s3], card_claim(s3) in pre.keys) == (b2, True)
