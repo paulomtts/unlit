@@ -11,6 +11,8 @@ from unlit.modules.runs.domain.integration import CHECK_CARD_ID, INTEGRATE_STORY
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import CardNode
 
+NOW = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
+
 
 def on(n: int) -> str:
     return f"m1/task-{short_id(a_plan_id(n))}"
@@ -22,6 +24,11 @@ def a_row(n: int, status: str = "done", base: str = "main") -> SubtaskRun:
 
 def built_again(n: int, base: str) -> SubtaskRun:
     return a_row(n, "pending", base).model_copy(update={"phases": [a_phase_run("explore")]})
+
+
+def built_at(n: int, minute: int, base: str) -> SubtaskRun:
+    phase = a_phase_run("mark_done").model_copy(update={"started_at": NOW + timedelta(minutes=minute)})
+    return a_row(n, base=base).model_copy(update={"phases": [phase]})
 
 
 def rows(story: int, *subtasks: SubtaskRun) -> StoryRun:
@@ -133,9 +140,19 @@ def test_recorded_work_reads_what_the_run_built(stories, tree, expected):
         id="the_card_in_play_wins_whatever_the_row_order",
     ),
     pytest.param(
-        [a_row(11), a_row(12, base=on(11)), a_row(13, base=on(11)), a_row(14, base=on(13))],
+        [a_row(11), built_at(13, 9, on(11)), built_at(12, 5, on(11)), a_row(14, base=on(13))],
         {11: "done", 12: "canceled", 13: "canceled", 14: "canceled"}, ids(11, 13, 14),
-        id="of_two_canceled_on_one_card_the_later_one_stays_with_what_stands_on_it",
+        id="of_two_canceled_on_one_card_the_one_built_last_stays_with_what_stands_on_it",
+    ),
+    pytest.param(
+        [a_row(11), a_row(12, base=on(11)), a_row(13, base=on(11))],
+        {11: "done", 12: "canceled", 13: "canceled"}, ids(11, 12, 13),
+        id="of_two_canceled_on_one_card_with_no_times_both_stay",
+    ),
+    pytest.param(
+        [a_row(11), built_at(12, 5, on(11)), a_row(13, "started", on(11))],
+        {11: "done", 12: "canceled", 13: "canceled"}, ids(11, 12),
+        id="a_canceled_card_that_was_only_started_is_no_evidence",
     ),
     pytest.param(
         [a_row(11), a_row(12, base="m1/task-another-story-000000ff")],
@@ -191,9 +208,6 @@ def test_recorded_work_changes_neither_the_run_nor_the_tree():
     recorded_work(run, tree)
 
     assert (run, tree) == before
-
-
-NOW = datetime(2026, 12, 27, 9, 0, tzinfo=UTC)
 
 
 def phased(status: str, **minutes: int) -> SubtaskRun:

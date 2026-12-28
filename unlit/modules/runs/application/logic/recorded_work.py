@@ -24,9 +24,10 @@ def recorded_work(run: Run, root: CardNode) -> RecordedWork:
     `kept` holds the ids of `branches` that stay links of their story's stack when they are out of play (`canceled` or
     `archived`, in any case). The recorded stack of a story is its begun rows, `done` ones included, each standing on
     the card of the story whose short id ends its row's base branch, or on the story's root when there is none. A card
-    is passed over when it is not in play and another card stands in the same place that is in play, or whose row comes
-    later. A `done` card its story holds is kept unless it, or a card under it in the recorded stack, was passed over. A row that has not
-    begun is no evidence. A subtask its story does not hold in `root` is neither in play nor kept.
+    is passed over when it is not in play and another card stands in the same place that is in play, or whose row is
+    `done` and whose last phase started later; with no such times both stay. A `done` card its story holds is kept unless
+    it, or a card under it in the recorded stack, was passed over. A row that has not begun is no evidence. A subtask its
+    story does not hold in `root` is neither in play nor kept.
 
     `unmarked` holds the ids of `branches` whose card reads `todo` or `blocked` and was last written before the last
     phase of its row started: that phase marks the card `done`, so nobody, the run included, has written it since.
@@ -54,8 +55,14 @@ def has_begun(row: SubtaskRun) -> bool:
     return row.status != "pending" or bool(row.phases)
 
 
+def has_finished(row: SubtaskRun) -> bool:
+    """True when the run finished the subtask of `row`: its status is `done`, or its last started phase is `mark_done`, as
+    after a kill between the card's `done` mark and its row."""
+    return row.status == "done" or _completed(row)
+
+
 def _unmarked(row: SubtaskRun, card: CardNode | None) -> bool:
-    last = max((phase.started_at for phase in row.phases if phase.started_at is not None), default=None)
+    last = _last_start(row)
     if card is None or card.written_at is None or last is None or card.status.lower() not in _NOT_STARTED:
         return False
     try:
@@ -72,7 +79,7 @@ def _completed(row: SubtaskRun) -> bool:
 def _kept(story: StoryRun, node: CardNode) -> set[str]:
     begun = [row for row in story.subtasks if has_begun(row)]
     under = _under(begun, {*(row.card_id for row in begun), *(card.id for card in node.children)})
-    passed = _passed_over(under, {card.id for card in node.children if not is_out_of_play(card.status)})
+    passed = _passed_over(begun, under, {card.id for card in node.children if not is_out_of_play(card.status)})
     held = {card.id for card in node.children}
     built = [row.card_id for row in begun if row.status == "done" and row.card_id in held]
     return {card for card in built if passed.isdisjoint(_down(card, under))}
@@ -83,13 +90,23 @@ def _under(begun: Sequence[SubtaskRun], cards: set[str]) -> dict[str, str | None
     return {row.card_id: named.get(row.base_branch[-8:]) for row in begun}
 
 
-def _passed_over(under: Mapping[str, str | None], in_play: set[str]) -> set[str]:
-    placed = list(enumerate(under))
+def _passed_over(begun: Sequence[SubtaskRun], under: Mapping[str, str | None], in_play: set[str]) -> set[str]:
     return {
-        card for index, card in placed
-        if card not in in_play
-        and any(under[other] == under[card] and (other in in_play or later > index) for later, other in placed)
+        row.card_id for row in begun
+        if row.card_id not in in_play and any(
+            under[other.card_id] == under[row.card_id] and (other.card_id in in_play or _built_after(other, row))
+            for other in begun
+        )
     }
+
+
+def _built_after(other: SubtaskRun, row: SubtaskRun) -> bool:
+    last, ended = _last_start(row), _last_start(other)
+    return other.status == "done" and last is not None and ended is not None and ended > last
+
+
+def _last_start(row: SubtaskRun) -> datetime | None:
+    return max((phase.started_at for phase in row.phases if phase.started_at is not None), default=None)
 
 
 def _down(card: str, under: Mapping[str, str | None]) -> list[str]:

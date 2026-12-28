@@ -136,6 +136,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
@@ -795,7 +796,10 @@ def _runs(
         return SuperviseService(ports.graph, lane)
 
     def integrations(run: Run) -> IntegrationService:
-        return IntegrationService(ports.steps, ports.walker(run), ports.records)
+        return IntegrationService(
+            ports.steps, ports.walker(run), ports.records,
+            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+        )
 
     upkeep = RepositoryUpkeepService(ports.steps)
     census = StoryCensusService(ports.steps)

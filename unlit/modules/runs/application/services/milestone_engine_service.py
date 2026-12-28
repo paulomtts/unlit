@@ -217,7 +217,8 @@ class MilestoneEngineService:
         last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
         `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
         lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
-        recorded stage's, the start flush's, the re-roll's, the lanes' in wave order, then the engine's comments'. An exception of the
+        recorded stage's, the start flush's, the re-roll's, the lanes' in wave order, then Integrate's, then the engine's
+        comments'. An exception of the
         supervisor, the lanes, the integration factory or Integrate propagates unchanged, with no final run row and no
         run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation
         that arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held
@@ -277,6 +278,7 @@ class MilestoneEngineService:
             integration.integrate, pre.plan.stories, repo_dir=pre.root, base_branch=pre.base_branch,
             branch_prefix=pre.branch_prefix, commands=tuple(commands), allow_no_verification=allow_no_verification,
             stop=stop, checks=pre.run_record.config.check, repair_from=recorded.repair_from,
+            warnings=warnings, resumed=pre.resumed is not None,
         ), stop)
         if isinstance(result, IntegrateEscalation):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
