@@ -24,8 +24,19 @@ def the_log_is_a_folder() -> None:
     LOG.mkdir(parents=True)
 
 
+def an_earlier_life() -> None:
+    LOG.parent.mkdir(parents=True)
+    LOG.write_text("before\n")
+    LOG.chmod(0o600)
+    REPORT.write_text("{}\n")
+
+
 @pytest.mark.parametrize("given, when, then, left", [
     pytest.param(nothing_made, OpenRunLog("R"), LogOpened(LOG, REPORT), {"R": {"run.log": ("", 0o600)}}, id="opened"),
+    pytest.param(
+        an_earlier_life, OpenRunLog("R"), LogOpened(LOG, REPORT), {"R": {"run.log": ("before\n", 0o600)}},
+        id="the log is kept and the earlier report is gone",
+    ),
     pytest.param(
         a_file_where_runs_goes, OpenRunLog("R"),
         DetachRefused("RunFolderUnavailableError", f"NotADirectoryError: [Errno 20] Not a directory: '{LOG.parent}'"),

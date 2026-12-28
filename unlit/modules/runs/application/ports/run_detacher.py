@@ -10,8 +10,8 @@ class RunDetacher(Protocol):
 
     def open_run_log(self, run_id: str) -> RunFiles:
         """The files of the detached run `run_id`: its log exists (created when missing, its content kept, mode 0600,
-        in the run's folder) and its report is named, not written. `DetachRefusedError` when the folder or the file
-        cannot be had."""
+        in the run's folder) and its report is named, not written, an earlier one of the run removed.
+        `DetachRefusedError` when the folder or a file cannot be had."""
         ...
 
     def open_board_log(self, stem: str) -> RunFiles:

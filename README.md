@@ -680,8 +680,9 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   `--allow-no-verification`.
 - `--detach` runs in the background. On a machine with systemd the run gets a scope of its own (`unlit-run-<pid>.scope`),
   so it goes on when the terminal or the agent session that started it closes. When systemd gives none, the run starts
-  all the same and the answer's `warnings` says that it may end with that session, and why. A run in the foreground
-  always ends with its session: an agent starts and resumes runs with `--detach`.
+  all the same and the answer's `warnings` says that it may end with that session, and why. A run in the foreground can end
+  with its session, so an agent starts and resumes runs with `--detach`. Logging out of the machine still ends a run that
+  was started from a desktop session, unless `loginctl enable-linger` is on for the user.
 - **Usage limits.** By default, a phase that hits a usage limit of its harness waits up to 5 hours: to the reset the
   limit states, plus a minute, else an hour at a time, at most 5 waits. Then it escalates. `--max-limit-wait HOURS`
   sets the cap; `0` never waits. A wait does not use up an attempt and holds no [resource slot](#resources). The run

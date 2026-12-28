@@ -14,3 +14,7 @@ class DetachFiles(Protocol):
         one, and no temp file stays. The folder is not created; on an `OSError` an earlier file is kept and the error
         raises."""
         ...
+
+    def remove(self, path: Path) -> None:
+        """No file is at `path` afterwards; one already missing is no error. Any other `OSError` raises."""
+        ...

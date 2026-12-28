@@ -98,8 +98,8 @@ class HarnessController:
         return ArgvLeftAlone()
 
     def open_run_log(self, cmd: OpenRunLog) -> OpenRunLogResult:
-        """`LogOpened(log, report)` once the run's log exists at mode 0600 (its folder made, its content kept); the
-        report is not created. `DetachRefused` when the folder or the file cannot be had. Any other exception
+        """`LogOpened(log, report)` once the run's log exists at mode 0600 (its folder made, its content kept) and
+        no report does, an earlier one of the run removed. `DetachRefused` when the folder or the file cannot be had. Any other exception
         propagates."""
         try:
             log, report = self._detach.open_run_log(cmd.run_id)

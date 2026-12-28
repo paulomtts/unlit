@@ -16,10 +16,11 @@ class DetachService:
 
     def open_run_log(self, run_id: str) -> tuple[Path, Path]:
         """The run's log and report, in that order, the log opened (created when missing, content kept, mode 0600) in
-        the run's folder; the report is not created. A run id that is not one path component raises `UnsafeNameError` before any folder
-        is made; every other error raises as it is."""
+        the run's folder; no report is there, an earlier one of the run removed. A run id that is not one path component
+        raises `UnsafeNameError` before any folder is made; every other error raises as it is."""
         log, report = run_files(self._folders.run_folder(single_component(run_id)))
         self._files.open_log(log, exclusive=False)
+        self._files.remove(report)
         return log, report
 
     def open_board_log(self, stem: str) -> tuple[Path, Path]:

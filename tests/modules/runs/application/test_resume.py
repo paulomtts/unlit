@@ -517,14 +517,14 @@ def recorded_status(w: Wired) -> str | None:
 def test_a_detached_resume_is_leased_here_and_driven_by_its_child(given, then):
     w = given()
     LOG.write_text("the first life\n", encoding="utf-8")
+    REPORT.write_text("the first life's end", encoding="utf-8")
     before = len(w.agent.launches)
 
     answer = w.runs.resume(ResumeRun(RUN_ID, REPO, detach=True))
 
     holder = w.app.ports.runs.records.live_lease(RUN_ID)
-    assert (answer, holder.pid if holder else None, recorded_status(w), len(w.agent.launches), w.fakes.detacher.signals) == (
-        RunResumed(DETACHED), 4242, "started", before, ["go"],
-    )
+    assert (answer, holder.pid if holder else None, recorded_status(w), len(w.agent.launches), w.fakes.detacher.signals,
+            REPORT.exists()) == (RunResumed(DETACHED), 4242, "started", before, ["go"], False)
 
     [(body, log)] = w.fakes.detacher.spawns
     body()

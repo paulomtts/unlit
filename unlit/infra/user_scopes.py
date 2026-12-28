@@ -1,3 +1,4 @@
+import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -15,6 +16,8 @@ MOVE_PAUSE = 0.02
 """Seconds between two of those reads."""
 
 _MANAGER = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
+
+_LOGIN_SCOPE = re.compile(r"/session-[^/]+\.scope$")
 
 
 def _control_group(pid: int) -> str:
@@ -38,11 +41,19 @@ class UserScopes:
         """Move the process `pid` into a new scope of its own, `unlit-run-<pid>.scope`, so that ending the scope it was
         in leaves it running, and wait until it is there.
 
-        `None` once it is moved, and on a machine without `busctl`, which has no scopes to leave. Else why the process
+        `None` once it is moved, and when there is nothing to leave: a machine without control groups or `busctl`, a
+        process in the root group, or one in a login session's own scope (`session-<n>.scope`), which outlives the login
+        where the user's manager may not. Else why the process
         may still be in its old scope; it is left running. Nothing is raised for a manager that refuses, cannot be
         reached or does not answer. A process that `pid` starts after the move is in the new scope; one it started
         before is not.
         """
+        try:
+            group = self._control_group(pid).strip()
+        except OSError:
+            return None
+        if group.endswith("::/") or _LOGIN_SCOPE.search(group):
+            return None
         scope = f"unlit-run-{pid}.scope"
         argv = [
             "busctl", "--user", "call", *_MANAGER, "StartTransientUnit", "ssa(sv)a(sa(sv))", scope, "fail",

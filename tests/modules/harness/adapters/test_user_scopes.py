@@ -23,7 +23,7 @@ def answering(result: int | Exception) -> Callable[..., int]:
 def test_it_names_the_process_and_waits_until_the_move_is_made():
     calls: list[tuple[list[str], float]] = []
     pauses: list[float] = []
-    groups = iter([OLD, OLD, MOVED])
+    groups = iter([OLD, OLD, OLD, MOVED])
 
     def run(argv: list[str], *, timeout: float) -> int:
         calls.append((argv, timeout))
@@ -48,7 +48,7 @@ def test_a_machine_without_busctl_has_no_scope_to_leave():
     (subprocess.TimeoutExpired(["busctl"], CALL_TIMEOUT), "timed out"),
 ])
 def test_a_manager_that_does_not_answer_is_a_reason_and_not_an_error(result: int | Exception, said: str):
-    answer = UserScopes(answering(result), lambda pid: MOVED).give_own(42)
+    answer = UserScopes(answering(result), lambda pid: OLD).give_own(42)
 
     assert answer is not None and said in answer
 
@@ -61,8 +61,33 @@ def test_a_move_that_is_never_made_is_a_reason_after_the_last_read():
     assert (answer, len(pauses)) == ("systemd did not move process 42 into unlit-run-42.scope", MOVE_READS)
 
 
-def test_a_process_that_is_gone_is_a_reason():
+@pytest.mark.parametrize("group", [
+    pytest.param("0::/\n", id="the root group of a container"),
+    pytest.param("0::/user.slice/user-1000.slice/session-3.scope\n", id="a login session"),
+])
+def test_a_process_with_no_scope_to_leave_is_not_moved(group: str):
+    asked: list[list[str]] = []
+
+    def run(argv: list[str], *, timeout: float) -> int:
+        asked.append(argv)
+        return 1
+
+    assert (UserScopes(run, lambda pid: group).give_own(42), asked) == (None, [])
+
+
+def test_a_machine_without_control_groups_has_no_scope_to_leave():
+    def missing(pid: int) -> str:
+        raise FileNotFoundError("/proc/42/cgroup")
+
+    assert UserScopes(answering(1), missing).give_own(42) is None
+
+
+def test_a_process_that_goes_during_the_move_is_a_reason():
+    groups = iter([OLD])
+
     def gone(pid: int) -> str:
+        for group in groups:
+            return group
         raise ProcessLookupError("no such process")
 
     answer = UserScopes(answering(0), gone).give_own(42)

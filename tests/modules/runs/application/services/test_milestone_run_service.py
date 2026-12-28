@@ -609,7 +609,7 @@ def test_a_cancel_whose_comments_the_board_refuses_is_still_canceled_with_warnin
     ])
 
 
-def test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows_and_stops_for_the_rebuilt_card():
+def test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows():
     w = two_stories()
     board_lock_refused(w)
     first = run_milestone(w)
@@ -630,10 +630,7 @@ def test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_row
         refused(f"{run_id(w)}/{card}/{event}", card)
         for card, event in zip(order, ["done", "done", "done", f"run-end:{tokens(w)[0]}"], strict=True)
     ]
-    assert (while_down, again.get("done"), again["escalated"], again["phase"], again["warnings"]) == (
-        [], None, True, "integrate", [],
-    )
-    assert again["detail"].startswith(f"card {w.ids['a1']} is finished and ")
+    assert (while_down, again["warnings"]) == ([], [])
     assert [card for card, _body in posted(w)] == [*order, *order]
 
 
