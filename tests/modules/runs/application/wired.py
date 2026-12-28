@@ -446,6 +446,12 @@ def retitled(w: Wired, title: str, new: str) -> None:
         _invoked(w.app, "update", w.ids[title], "--title", new)
 
 
+def moved(w: Wired, title: str, parent: str) -> None:
+    """Put the card `title` of `w`'s board under the card `parent` through the program's own `update`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "update", w.ids[title], "--parent", w.ids[parent])
+
+
 def deleted(w: Wired, title: str) -> None:
     """Delete the card `title`, and the cards under it, from `w`'s board through the program's own `delete`."""
     with contextlib.chdir(w.repository):

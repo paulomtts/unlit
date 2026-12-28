@@ -1157,9 +1157,24 @@ def test_a_built_card_moved_to_another_milestone_refuses_the_resume():
 
     assert str(error) == named(
         "built work: card <Moved card>, which this run built under story <Story 1>, is now under another milestone;"
-        " move it back",
+        " move it back, or cancel it to leave its work out",
         w.ids,
     )
+
+
+def test_a_built_card_canceled_under_another_milestone_leaves_the_plan():
+    w = a_board(
+        story(1, subtasks=2, first_status="done"),
+        [CardSeed(ELSEWHERE), *story(5, milestone=ELSEWHERE), CardSeed("Moved card", parent="Story 5", status="canceled")],
+    )
+    with_rows(w, story_row(
+        w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"),
+        subtask_row(w, "Moved card", branch_of(w, "Story 1 subtask 1")),
+    ))
+
+    pre = accepted(w)
+
+    assert list(census_of(pre)) == [w.ids["Story 1 subtask 1"], w.ids["Story 1 subtask 2"]]
 
 
 def test_the_refusal_comes_before_the_claim_check():

@@ -5,6 +5,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.built_tree import built_tree, planned_branches
 from unlit.modules.runs.application.logic.built_work import built_work_problems
+from unlit.modules.runs.application.logic.card_status import is_out_of_play
 from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
 from unlit.modules.runs.application.logic.find_run_milestone import find_run_milestone
@@ -15,7 +16,7 @@ from unlit.modules.runs.application.logic.plan_levels import plan_levels
 from unlit.modules.runs.application.logic.recorded_work import recorded_work
 from unlit.modules.runs.application.logic.resume_settings import with_resume_settings
 from unlit.modules.runs.application.logic.run_id import mint_run_id
-from unlit.modules.runs.application.logic.stack_links import links_to_check
+from unlit.modules.runs.application.logic.stack_links import before_finished, links_to_check
 from unlit.modules.runs.application.logic.story_tips import story_tips
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
@@ -90,13 +91,15 @@ class MilestonePreflightService:
         alone, a misshapen sibling being no refusal; `StoryBlockedError` for a story it would run whose blocker outside
         its milestone is open, as `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a
         blocker reopened since; for a resumed milestone run, `CardShapeError` whose text is `built work: ` and the texts
-        of `built_work_problems` joined by `; `, given the ids of the board's cards outside the milestone, when a card it
+        of `built_work_problems` joined by `; `, given the ids of the board's cards in play outside the milestone, when a card it
         built, or began, has moved, a fresh run and a resumed story run making no such check; for a resumed milestone run,
         `CardShapeError` whose text is `stack: ` and the texts of `StoryCensusService.unlinked` joined by `; `, for the
         links `links_to_check` gives of the finished cards this run did not build, after read-only git (each such
         card's branch, and the branches before it, looked up on `origin` and locally, and ancestry checks), a
         `WorkflowStepError` of a lookup propagating with nothing written, a card this run built never being looked up
-        and a fresh run and a resumed story run making no such lookup; for a resumed story run, the
+        and a fresh run and a resumed story run making no such lookup; when they all pass, `CardShapeError` whose text is
+        `stack: ` and the texts of `before_finished` joined by `; `, for an open card before a finished one; for a resumed
+        story run, the
         read-only git of `StoryCensusService.story_plan` (each done
         or stale blocker's tip lookup, `StoryBlockedError` for a stale blocker whose tip is not a local branch, the
         `origin/<base_branch>` lookup and one ancestry check per kept blocker, a merged tip dropping its blocker), a
@@ -219,9 +222,10 @@ class MilestonePreflightService:
                 problems = built_work_problems(plan, resumed, _outside(roots, tree))
                 if problems:
                     raise CardShapeError("built work: " + "; ".join(problems))
-                unlinked = self._stories.unlinked(root, links_to_check(plan, recorded), branch_prefix=branch_prefix)
-                if unlinked:
-                    raise CardShapeError("stack: " + "; ".join(unlinked))
+                links = links_to_check(plan, recorded)
+                broken = self._stories.unlinked(root, links, branch_prefix=branch_prefix) or before_finished(plan)
+                if broken:
+                    raise CardShapeError("stack: " + "; ".join(broken))
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix)
         story_card = next((card for card in tree.children if card.id == story_id), None)
@@ -242,11 +246,11 @@ def _built(tree: CardNode, resumed: Run | None) -> tuple[CardNode, RecordedWork 
 
 
 def _outside(roots: Sequence[CardNode], tree: CardNode) -> set[str]:
-    inside = set(_ids([tree]))
-    return {card_id for card_id in _ids(roots) if card_id not in inside}
+    return set(_ids([root for root in roots if root.id != tree.id]))
 
 
 def _ids(cards: Sequence[CardNode]) -> Iterator[str]:
     for card in cards:
-        yield card.id
+        if not is_out_of_play(card.status):
+            yield card.id
         yield from _ids(card.children)

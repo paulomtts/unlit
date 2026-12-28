@@ -20,6 +20,29 @@ def links_to_check(census: Census, recorded: RecordedWork) -> list[StackLink]:
     return [link for story in census.stories for link in _story_links(story, recorded)]
 
 
+def before_finished(census: Census) -> list[str]:
+    """One text for each open subtask of `census` that stands before a finished one of its story, in census order:
+    `card <id> is open and stands before card <finished id>, which is already finished; move it after the finished cards`.
+
+    The finished card named is the first after it. A story that is itself finished is not judged, a run building nothing
+    under it. `census` is not changed.
+    """
+    texts: list[str] = []
+    for story in census.stories:
+        waiting: list[str] = []
+        for card in [] if is_finished(story.status) else story.subtasks:
+            if not is_finished(card.status):
+                waiting.append(card.id)
+                continue
+            texts.extend(
+                f"card {open_id} is open and stands before card {card.id}, which is already finished; "
+                "move it after the finished cards"
+                for open_id in waiting
+            )
+            waiting = []
+    return texts
+
+
 def _story_links(story: StoryPlan, recorded: RecordedWork) -> list[StackLink]:
     subtasks = story.subtasks
     links: list[StackLink] = []

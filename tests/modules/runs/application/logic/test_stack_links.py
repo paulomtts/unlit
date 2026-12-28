@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from tests.modules.runs.builders import a_plan_id, a_plan_story, a_plan_subtask
-from unlit.modules.runs.application.logic.stack_links import links_to_check
+from unlit.modules.runs.application.logic.stack_links import before_finished, links_to_check
 from unlit.modules.runs.domain.census import Census, RecordedWork, StackLink, StoryPlan, SubtaskPlan
 
 
@@ -122,3 +122,23 @@ def test_links_to_check(census, work, expected):
 
     assert result == expected
     assert (census, work) == before
+
+
+def waiting(open_card: int, finished: int) -> str:
+    return (
+        f"card {a_plan_id(open_card)} is open and stands before card {a_plan_id(finished)}, which is already finished; "
+        "move it after the finished cards"
+    )
+
+
+@pytest.mark.parametrize("census, expected", [
+    pytest.param(a_census(story(1, done(11), todo(12)), story(2, todo(21))), [], id="open_cards_last"),
+    pytest.param(
+        a_census(story(1, todo(11), todo(12), done(13), done(14)), story(2, done(21), todo(22), a_plan_subtask(23, "Merged"))),
+        [waiting(11, 13), waiting(12, 13), waiting(22, 23)],
+        id="each_open_card_is_named_with_the_first_finished_one_after_it",
+    ),
+    pytest.param(a_census(a_plan_story(1, [todo(11), done(12)], "merged")), [], id="a_finished_story_is_not_judged"),
+])
+def test_before_finished_names_open_cards_before_finished_ones(census, expected):
+    assert before_finished(census) == expected

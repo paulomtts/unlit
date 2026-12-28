@@ -15,7 +15,7 @@ def on(n: int) -> str:
 
 
 def a_row(n: int, base: str = "main", status: str = "done") -> SubtaskRun:
-    return a_subtask_run(a_plan_id(n), status).model_copy(update={"base_branch": base})
+    return a_subtask_run(a_plan_id(n), status).model_copy(update={"base_branch": base, "branch": on(n)})
 
 
 def rows(story: int, *subtasks: SubtaskRun) -> StoryRun:
@@ -32,11 +32,12 @@ def a_census(*stories: StoryPlan) -> Census:
 
 def moved_away(card: int, story: int) -> str:
     return (f"card {a_plan_id(card)}, which this run built under story {a_plan_id(story)}, is now under another milestone; "
-            "move it back")
+            "move it back, or cancel it to leave its work out")
 
 
 def moved_story(card: int, story: int, other: int) -> str:
-    return f"card {a_plan_id(card)}, which this run built under story {a_plan_id(story)}, is now under story {a_plan_id(other)}"
+    return (f"card {a_plan_id(card)}, which this run built under story {a_plan_id(story)}, is now under story {a_plan_id(other)}; "
+            "move it back, or cancel it to leave its work out")
 
 
 def open_before(open_card: int, card: int) -> str:
@@ -45,25 +46,27 @@ def open_before(open_card: int, card: int) -> str:
 
 
 def moved_base(card: int, base: str, before: int) -> str:
-    return f"card {a_plan_id(card)} was built on {base} and the board now puts it after card {a_plan_id(before)}"
+    return (f"card {a_plan_id(card)} was built on {base} and the board now puts it after card {a_plan_id(before)}; "
+            "put the cards before it back as they were")
 
 
 def started_on(card: int, base: str, before: int, remedy: str) -> str:
-    return (f"card {a_plan_id(card)}, which this run already started on branch m1/task-{a_plan_id(card)}, was cut from {base} and "
+    return (f"card {a_plan_id(card)}, which this run already started on branch {on(card)}, was cut from {base} and "
             f"the board now puts it after card {a_plan_id(before)}, on m1/task-subtask-{before}-{short_id(a_plan_id(before))}; "
-            f"{remedy}, or cancel card {a_plan_id(card)} and add it again")
+            f"{remedy}cancel card {a_plan_id(card)} and add it again")
 
 
 def move(card: int, after: int) -> str:
-    return f"move card {a_plan_id(card)} after card {a_plan_id(after)}"
+    return f"move card {a_plan_id(card)} after card {a_plan_id(after)}, or "
 
 
-PUT_BACK = "put the cards before it back as they were"
+PUT_BACK = "put the cards before it back as they were, or "
 
 
 def open_under(open_card: int, card: int) -> str:
     return (f"card {a_plan_id(open_card)} is open and stands before card {a_plan_id(card)}, which this run already started on "
-            f"branch m1/task-{a_plan_id(card)}; set it done again, or cancel card {a_plan_id(card)} and add it again")
+            f"branch {on(card)}; set it done again to keep its work, or, to build it again, "
+            f"cancel card {a_plan_id(card)} and add it again")
 
 
 def built_again(n: int, base: str) -> SubtaskRun:
@@ -138,8 +141,8 @@ def built_again(n: int, base: str) -> SubtaskRun:
         a_census(story(1, (11, "done"), (21, "todo"))),
         [rows(2, a_row(21))],
         (),
-        [],
-        id="a_story_that_left_the_plan_is_not_judged",
+        [moved_story(21, 2, 1)],
+        id="a_built_card_moved_out_of_a_story_that_left_the_plan",
     ),
     pytest.param(
         a_census(story(1, (11, "done"), (12, "done"))),
@@ -306,6 +309,34 @@ def built_again(n: int, base: str) -> SubtaskRun:
         (a_plan_id(12),),
         [],
         id="a_started_card_moved_to_another_milestone",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "todo"), (12, "todo"))),
+        [rows(1, a_row(11), a_row(12, on(11), "started"), a_row(14, on(11), "started"))],
+        (),
+        [started_on(12, on(11), 14, "")],
+        id="two_started_cards_cut_from_one",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (14, "done"), (12, "todo"))),
+        [rows(1, a_row(11), a_row(12, on(11), "started"), a_row(14, on(11)))],
+        (),
+        [started_on(12, on(11), 14, "")],
+        id="a_started_card_cut_from_where_a_built_one_was",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (13, "done"), (14, "in_progress"))),
+        [rows(1, a_row(11), a_row(12, on(11)), a_row(13, on(12)), a_row(14, on(13), "stopped"))],
+        (),
+        [],
+        id="a_built_card_deleted_from_the_board_under_a_built_one",
+    ),
+    pytest.param(
+        a_census(story(1, (13, "done"), (11, "done"), (12, "done"))),
+        [rows(1, a_row(11, on(12)), a_row(12, on(11)), a_row(13))],
+        (),
+        [moved_base(11, on(12), 13)],
+        id="rows_that_name_each_other_end",
     ),
 ])
 def test_built_work_problems_names_built_cards_the_plan_would_lose(census, stories, elsewhere, expected):
