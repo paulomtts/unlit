@@ -91,7 +91,7 @@ class MilestonePreflightService:
         its milestone is open, as `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a
         blocker reopened since; for a resumed milestone run, `CardShapeError` whose text is `built work: ` and the texts
         of `built_work_problems` joined by `; `, given the ids of the board's cards outside the milestone, when a card it
-        built has moved, a fresh run and a resumed story run making no such check; for a resumed milestone run,
+        built, or began, has moved, a fresh run and a resumed story run making no such check; for a resumed milestone run,
         `CardShapeError` whose text is `stack: ` and the texts of `StoryCensusService.unlinked` joined by `; `, for the
         links `links_to_check` gives of the finished cards this run did not build, after read-only git (each such
         card's branch, and the branches before it, looked up on `origin` and locally, and ancestry checks), a

@@ -25,7 +25,7 @@ from tests.modules.runs.application.wired import CardSeed, Wired, added, git, ma
 from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
-from unlit.modules.runs.contract import ResumeResult, ResumeRun, RunResumed
+from unlit.modules.runs.contract import ResumeRefused, ResumeResult, ResumeRun, RunResumed
 from unlit.modules.runs.domain.census import SubtaskPlan
 
 Edit = Callable[[Wired], Wired]
@@ -83,6 +83,12 @@ def unedited(w: Wired) -> Wired:
 def a_card_after_the_started_one(w: Wired) -> Wired:
     w = with_card(w, "n", "a2")
     rechained(w, "a3", "n")
+    return w
+
+
+def a_card_before_the_started_one(w: Wired) -> Wired:
+    w = with_card(w, "n", "a1")
+    rechained(w, "a2", "n")
     return w
 
 
@@ -149,6 +155,40 @@ def test_every_completed_card_is_integrated_after_an_accepted_edit_and_a_kill(ed
     assert (died, type(answer), answer.data.get("done")) == (None, RunResumed, True)
     assert (set(built(w)), integrated_cards(w)) == (completed, completed)
     assert {title for title, times in implemented(w).items() if times > 1} == twice
+
+
+def test_a_card_put_before_a_started_one_is_refused_until_it_is_moved_after_it():
+    w = a_card_before_the_started_one(paused_in_a2())
+    n, a2 = w.ids["n"], w.ids["a2"]
+
+    refused = resumed(w)
+    rechained(w, "a2", "a1")
+    rechained(w, "n", "a2")
+    rechained(w, "a3", "n")
+    answer = resumed(w)
+
+    assert refused == ResumeRefused(
+        "CardShapeError",
+        f"built work: card {a2}, which this run already started on branch {branch(w, 'a2')}, was cut from"
+        f" {branch(w, 'a1')} and the board now puts it after card {n}, on {branch(w, 'n')};"
+        f" move card {n} after card {a2}, or cancel card {a2} and add it again",
+    )
+    assert (type(answer), answer.data.get("done"), integrated_cards(w)) == (
+        RunResumed, True, ALL | {"n"},
+    )
+
+
+def test_a_started_card_canceled_and_added_again_is_built_on_the_card_put_before_it():
+    w = a_card_before_the_started_one(paused_in_a2())
+    marked(w, "a2", "canceled")
+    w = with_card(w, "again", "n")
+    rechained(w, "a3", "again")
+
+    answer = resumed(w)
+
+    assert (type(answer), answer.data.get("done"), integrated_cards(w)) == (
+        RunResumed, True, {"a1", "n", "again", "a3", "a4", "b1"},
+    )
 
 
 def test_a_built_card_renamed_and_built_again_keeps_its_branch_over_a_killed_resume():
