@@ -13,7 +13,7 @@ import pytest
 
 from tests.fakes.edges import REPO
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, git, wired
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, git, marked, retitled, wired
 from tests.modules.runs.builders import a_card_uuid
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import StopSignal
@@ -215,6 +215,34 @@ def watching(w: Wired) -> PlanWatchService:
     """A watch over the real board of `w`, holding `M` as the board gives it now, as the plan of the run was made."""
     board = w.app.ports.runs.board
     return PlanWatchService(board, REPO, board.tree(w.ids["M"], repo_dir=REPO))
+
+
+def signaling_settle(watch: PlanWatchService, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """An event set right after `watch` settles, by the real `settle`."""
+    settled = threading.Event()
+    real = watch.settle
+
+    def settle() -> None:
+        real()
+        settled.set()
+
+    monkeypatch.setattr(watch, "settle", settle)
+    return settled
+
+
+def signaling_a_yield(watch: PlanWatchService, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """An event set right after a pick of `watch`, the real `pick`, answers `False`."""
+    yielded = threading.Event()
+    real = watch.pick
+
+    def pick(subtask_id: str | None) -> bool:
+        answer = real(subtask_id)
+        if not answer:
+            yielded.set()
+        return answer
+
+    monkeypatch.setattr(watch, "pick", pick)
+    return yielded
 
 
 def agents(
@@ -882,4 +910,123 @@ def test_no_watch_is_as_before():
 
     assert outcomes == [lane_done(w, "A", "a1", "a2"), lane_blocked(w, "B", "b1")]
     assert sorted(playing.driven) == ["a1", "a2", "b1"]
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_lane_that_yields_keeps_only_its_dependents_from_starting_and_the_stop_is_not_fired():
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"], "C": ["c1"]}, blocked_by={"C": ["A"]}))
+    b_in_hand, changed = threading.Event(), threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        assert b_in_hand.wait(HANG_GUARD)
+        added(w, [CardSeed("a3", parent="A")])
+        changed.set()
+
+    def b1() -> None:
+        b_in_hand.set()
+        assert changed.wait(HANG_GUARD)
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        playing = agents(w, lanes, holds={"a1": a1, "b1": b1})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert outcomes == [
+        LaneOutcome(kind="stopped", story=w.ids["A"], level=0, subtask=w.ids["a2"], completed=(w.ids["a1"],)),
+        lane_done(w, "B", "b1"),
+        LaneOutcome(kind="pending", story=w.ids["C"], level=1),
+    ]
+    assert sorted(playing.driven) == ["a1", "b1"]
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert watch.asked is True
+    assert watch.taken == {w.ids["a1"], w.ids["b1"]}
+
+
+def test_a_card_in_hand_in_another_lane_ends_before_supervise_returns(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"]}))
+    b_in_hand = threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        assert b_in_hand.wait(HANG_GUARD)
+        retitled(w, "b1", "b1 renamed")
+        added(w, [CardSeed("a3", parent="A")])
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        yielded = signaling_a_yield(watch, monkeypatch)
+
+        def b1() -> None:
+            b_in_hand.set()
+            assert yielded.wait(HANG_GUARD)
+
+        playing = agents(w, lanes, holds={"a1": a1, "b1": b1})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+        held = stored(w, lanes)
+
+    assert outcomes == [
+        LaneOutcome(kind="stopped", story=w.ids["A"], level=0, subtask=w.ids["a2"], completed=(w.ids["a1"],)),
+        lane_done(w, "B", "b1"),
+    ]
+    assert (held["b1"], held["B"]) == ("done", "done")
+    assert playing.agents["b1"].launches[-1].phase == "review"
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_after_one_lane_escalated_the_others_finish_their_stories_though_the_board_changed(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1", "b2"]}))
+    b_in_hand = threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        assert b_in_hand.wait(HANG_GUARD)
+        added(w, [CardSeed("b3", parent="B")])
+        retitled(w, "b2", "b2 renamed")
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+
+        def b1() -> None:
+            b_in_hand.set()
+            assert settled.wait(HANG_GUARD)
+
+        playing = agents(w, lanes, holds={"a1": a1, "b1": b1}, plays={"a1": BLOCKED})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert outcomes == [lane_blocked(w, "A", "a1"), lane_done(w, "B", "b1", "b2")]
+    assert sorted(playing.driven) == ["a1", "b1", "b2"]
+    assert watch.asked is False
+    assert w.ids["b2"] in watch.taken
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_after_one_lane_escalated_a_lane_stops_before_a_card_canceled_since(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1", "b2"]}))
+    stop = StopSignal()
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+
+        def b1() -> None:
+            assert settled.wait(HANG_GUARD)
+            marked(w, "b2", "canceled")
+
+        playing = agents(w, lanes, holds={"b1": b1}, plays={"a1": BLOCKED})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+        written = marks(w, lanes)
+
+    assert outcomes == [
+        lane_blocked(w, "A", "a1"),
+        LaneOutcome(kind="stopped", story=w.ids["B"], level=0, subtask=w.ids["b2"], completed=(w.ids["b1"],)),
+    ]
+    assert "b2" not in playing.driven
+    assert [card for card, _ in written if card == "b2"] == []
+    assert w.ids["b2"] not in watch.taken
     assert (stop.triggered, stop.primary) == (False, None)
