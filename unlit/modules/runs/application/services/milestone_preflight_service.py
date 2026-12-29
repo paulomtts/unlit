@@ -2,6 +2,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 from unlit.kernel.time import Clock
+from unlit.modules.runs.application.logic.accepted_board import closed_again, judged_stories
 from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.built_tree import built_tree, planned_branches
 from unlit.modules.runs.application.logic.built_work import built_work_problems
@@ -30,6 +31,8 @@ from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.published import CardNode
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
+
+_KNOWN = "on the board since the run started: "
 
 
 class MilestonePreflightService:
@@ -75,6 +78,7 @@ class MilestonePreflightService:
         harness_override: HarnessOverride | None = None,
         resumed_max_concurrent: int | None = None,
         resumed_max_limit_wait_hours: float | None = None,
+        accepted: CardNode | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
 
@@ -114,6 +118,15 @@ class MilestonePreflightService:
         included. A fresh run and a resumed story run read the board as it is.
         `milestone_card` is the milestone as the tree read gave it, for every run.
 
+        `accepted` is the milestone's tree as the run's first, fresh preflight read it; only a resumed run without a story
+        reads it, a fresh run and a resumed story run behaving as without it, whatever it holds. With it, a cycle in it
+        raises `CensusOrderError` as one on the board does, and the `stack: ` refusals above judge only the stories the
+        edits since touched, as `judged_stories` judges them, their lookups first; the other stories' texts of `unlinked`,
+        then of `before_finished`, each in census order and after `on the board since the run started: `, are `warnings`,
+        never a refusal. A story `done` on the board now and in `accepted` that gained no open card reads `done` and is
+        not planned. The shape check, the outside blockers, `built_work_problems` and the claims judge every story.
+        Without `accepted` every story is judged in full and `warnings` is `()`.
+
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
         `started`, with the given suite, opt-out, launcher (`direct` when `None`), warning, harness timeouts, limit
@@ -149,8 +162,9 @@ class MilestonePreflightService:
         roots = self._board.roots(repo_dir=root)
         found = find_milestone(roots, milestone) if resumed is None else find_run_milestone(roots, resumed)
         milestone_card = self._board.tree(found.id, repo_dir=root)
-        plan, levels, tips, keys = self._plan(
+        plan, levels, tips, keys, warnings = self._plan(
             milestone_card, resumed, roots, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
+            accepted=accepted,
         )
         holder = self._records.live_claim(keys, excluding=None if resumed is None else resumed.id)
         if holder is not None:
@@ -205,37 +219,55 @@ class MilestonePreflightService:
             max_concurrent=max_concurrent,
             run_id=run_id,
             run_record=run_record,
+            warnings=warnings,
         )
 
     def _plan(
         self, tree: CardNode, resumed: Run | None, roots: Sequence[CardNode], *, root: Path, base_branch: str,
-        branch_prefix: str,
-    ) -> tuple[Census, list[list[PlannedStory]], list[dict[str, str]], list[str]]:
+        branch_prefix: str, accepted: CardNode | None,
+    ) -> tuple[Census, list[list[PlannedStory]], list[dict[str, str]], list[str], tuple[str, ...]]:
         story_id = None if resumed is None else resumed.config.story_id
         if resumed is None or story_id is None:
             planned, recorded = _built(tree, resumed)
+            touched: frozenset[str] | None = None
+            if recorded is not None and accepted is not None:
+                judged = judged_stories(flatten_milestone(accepted), flatten_milestone(tree), recorded)
+                planned, touched = closed_again(planned, tree, accepted, judged.gained), judged.touched
             plan = flatten_milestone(planned, None if recorded is None else planned_branches(planned, recorded))
             levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             assert_card_shape(planned)
             assert_no_open_outside_blockers(roots, planned, plan.stories)
+            warnings: tuple[str, ...] = ()
             if resumed is not None and recorded is not None:
                 problems = built_work_problems(plan, resumed, _outside(roots, tree))
                 if problems:
                     raise CardShapeError("built work: " + "; ".join(problems))
-                links = links_to_check(plan, recorded)
-                broken = self._stories.unlinked(root, links, branch_prefix=branch_prefix) or before_finished(plan)
-                if broken:
-                    raise CardShapeError("stack: " + "; ".join(broken))
+                warnings = self._stack_warnings(root, plan, recorded, touched, branch_prefix=branch_prefix)
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
-            return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix)
+            return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix), warnings
         story_card = next((card for card in tree.children if card.id == story_id), None)
         if story_card is None:
             raise NotResumableError(
                 f"run {resumed.id!r} runs story {story_id}, and milestone {tree.id} has no story card with that id"
             )
-        return self._stories.story_plan(
+        plan, levels, tips, keys = self._stories.story_plan(
             tree, story_card, roots, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
         )
+        return plan, levels, tips, keys, ()
+
+    def _stack_warnings(
+        self, root: Path, plan: Census, recorded: RecordedWork, touched: frozenset[str] | None, *, branch_prefix: str,
+    ) -> tuple[str, ...]:
+        strict = plan if touched is None else _stories_in(plan, touched, inside=True)
+        links = links_to_check(strict, recorded)
+        broken = self._stories.unlinked(root, links, branch_prefix=branch_prefix) or before_finished(strict)
+        if broken:
+            raise CardShapeError("stack: " + "; ".join(broken))
+        if touched is None:
+            return ()
+        rest = _stories_in(plan, touched, inside=False)
+        known = [*self._stories.unlinked(root, links_to_check(rest, recorded), branch_prefix=branch_prefix), *before_finished(rest)]
+        return tuple(_KNOWN + text for text in known)
 
 
 def _built(tree: CardNode, resumed: Run | None) -> tuple[CardNode, RecordedWork | None]:
@@ -243,6 +275,10 @@ def _built(tree: CardNode, resumed: Run | None) -> tuple[CardNode, RecordedWork 
         return tree, None
     recorded = recorded_work(resumed, tree)
     return built_tree(tree, recorded), recorded
+
+
+def _stories_in(census: Census, ids: frozenset[str], *, inside: bool) -> Census:
+    return Census(census.milestone_title, [story for story in census.stories if (story.id in ids) is inside])
 
 
 def _outside(roots: Sequence[CardNode], tree: CardNode) -> set[str]:
