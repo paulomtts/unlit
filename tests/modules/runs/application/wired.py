@@ -56,6 +56,8 @@ from unlit.modules.runs.application.services.milestone_preflight_service import 
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -265,6 +267,10 @@ class Wired:
             ports.records, ports.board, self.fakes.clock, MilestoneResumeService(ports.records),
             RepositoryUpkeepService(ports.steps), StoryCensusService(ports.steps),
         )
+
+    def replans(self) -> ReplanService:
+        """A replan over `milestone_preflights()`, the program's board and the real watch, as `bootstrap/` builds it."""
+        return ReplanService(self.milestone_preflights(), self.app.ports.runs.board, PlanWatchService)
 
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
