@@ -564,6 +564,7 @@ def test_a_board_run_with_a_failed_milestone_is_still_reported():
         RunReported, False, "escalated",
     )
 
+
 @pytest.mark.parametrize("target, built, launches", [
     pytest.param(RunMilestone, ["a1", "a2", "a3"], 1, id="a milestone run builds it"),
     pytest.param(RunStory, ["a1", "a2"], 0, id="a story run plans once"),
