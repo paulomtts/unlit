@@ -2365,3 +2365,55 @@ def test_no_story_is_left_started_in_a_run_that_ended(
     assert ([card for card, seen in rows.items() if seen == "started"], rows[w.ids[story]], run_rows(w)[-1]) == (
         [], status, ended_as,
     )
+
+
+def test_a_resume_of_a_run_killed_after_a_storys_last_card_ends_with_that_story_done():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): raising(Killed())})
+    with pytest.raises(Killed):
+        drive(w, of_m(w))
+    run = stored(w)
+    [a_row] = [story for story in run.stories if story.card_id == w.ids["A"]]
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run.model_copy(update={"status": "escalated"}))
+        records.record_story(a_row.model_copy(update={"status": "started"}))
+        for row in a_row.subtasks:
+            records.record_subtask(w.ids["A"], row.model_copy(update={"status": "done"}))
+    playing(w)
+    launches, seeded = len(phases(w)), len(written(w, "story_upsert"))
+
+    drive(w, resumed(w), replans=w.replans())
+
+    a_writes = [row["status"] for row in written(w, "story_upsert")[seeded:] if row["card_id"] == w.ids["A"]]
+    [a_status] = [story.status for story in stored(w).stories if story.card_id == w.ids["A"]]
+    relaunched = [title for title, _phase in phases(w)[launches:] if title == "a1"]
+    assert (run_rows(w)[-1], a_status, a_writes, relaunched) == ("done", "done", ["done"], [])
+
+
+def test_the_run_end_total_counts_a_story_that_was_canceled_after_its_cards_were_built():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): lambda: marked(w, "A", "canceled")})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert (report["completed"], run_rows(w)[-1]) == ([w.ids["a1"], w.ids["b1"]], "done")
+    assert posted(w)[-1] == (w.ids["M"], ended(w, report, total=2))
+
+
+@pytest.mark.parametrize("replanned", [
+    pytest.param(True, id="with_replans"), pytest.param(False, id="without_replans"),
+])
+def test_a_run_on_a_merged_base_whose_board_did_not_change_writes_no_new_row(replanned: bool):
+    w = two_stories_and_their_dependent()
+    titles = {card: title for title, card in w.ids.items()}
+
+    drive(w, of_m(w), replans=w.replans() if replanned else None)
+
+    rows = [(titles.get(row["card_id"], row["card_id"]), row["status"]) for row in written(w, "story_upsert")]
+    bases = [story.status for story in stored(w).stories if story.card_id == BASES_STORY_ID]
+    assert (rows, run_rows(w)[-1], bases) == ([
+        ("A", "pending"), ("B", "pending"), ("C", "pending"), ("A", "started"), ("A", "done"), ("B", "started"),
+        ("B", "done"), (BASES_STORY_ID, "started"), ("C", "started"), ("C", "done"), (INTEGRATE_STORY_ID, "started"),
+        (INTEGRATE_STORY_ID, "done"),
+    ], "done", ["started"])

@@ -27,6 +27,7 @@ from unlit.modules.runs.application.logic.relaunch_command import flow_name, rel
 from unlit.modules.runs.application.logic.resumable_run import resumable_run
 from unlit.modules.runs.application.logic.resume_refusals import unresolved_workflow
 from unlit.modules.runs.application.logic.resume_report import with_resume
+from unlit.modules.runs.application.logic.run_total import run_total
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -252,7 +253,8 @@ class MilestoneEngineService:
         ends the run `escalated`, a success `done`. For a milestone run with `replans`, at every end that writes the run
         row's end, each story row of the board the store still shows `started` is written first, `done` or `stopped`
         (`left_started`), the rows `integrate` and `bases` left as they are. One run-end comment is then posted on the
-        milestone. Every comment goes through the poster; a comment the board refuses is one more warning.
+        milestone, its total the number of distinct subtasks of the last plan's stories and of the completed cards
+        (`run_total`). Every comment goes through the poster; a comment the board refuses is one more warning.
 
         Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
         on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
@@ -296,7 +298,7 @@ class MilestoneEngineService:
             completed.extend(outcome.completed)
             warnings.extend(outcome.warnings)
         built = bases_payload(outcomes)
-        total = sum(len(story.subtasks) for story in pre.plan.stories)
+        total = run_total(pre.plan.stories, completed)
         if stop.requested == "cancel":
             self._ended(pre, rows, outcomes, CANCELED)
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
