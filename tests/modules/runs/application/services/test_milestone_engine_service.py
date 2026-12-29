@@ -77,6 +77,7 @@ from tests.modules.runs.application.wired import (
     git,
     marked,
     saved,
+    unscripted,
 )
 from tests.modules.runs.builders import a_checkpoint
 from tests.modules.runs.graph_works import Killed
@@ -95,6 +96,7 @@ from unlit.modules.runs.application.ports.graph_runner import GraphRunner
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
@@ -1606,3 +1608,42 @@ def test_a_milestone_run_without_replans_is_supervised_once_with_no_watch():
     assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
         ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
     )
+
+
+
+class Answered(ReplanService):
+    """The replan `w.replans()` builds, adding what each `replan` answered to `answers`."""
+
+    def __init__(self, w: Wired, answers: list[object]) -> None:
+        ports = w.app.ports.runs
+        super().__init__(
+            w.milestone_preflights(), ports.board, ports.records, unscripted(w), PlanWatchService, w.fakes.clock,
+        )
+        self.answers = answers
+
+    async def replan(self, pre: MilestonePreflight, *args: Any, **given: Any) -> Any:
+        answer = await super().replan(pre, *args, **given)
+        self.answers.append(answer is pre or answer)
+        return answer
+
+
+@pytest.mark.parametrize("plays, command", [
+    pytest.param({"review": [BLOCKED]}, None, id="escalated"),
+    pytest.param({}, "pause", id="paused"),
+    pytest.param({}, "cancel", id="canceled"),
+])
+def test_a_round_that_escalates_or_is_stopped_is_not_planned_again(plays, command):
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+
+    def join() -> None:
+        joined(w, CardSeed("a3", parent="A"))
+        if command is not None:
+            steer.stop.request(command)
+
+    playing(w, plays, calls={("a1", "implement"): join})
+    answers: list[object] = []
+
+    drive(w, of_m(w), steer.supervisors, replans=Answered(w, answers))
+
+    assert (answers, "a3" in launched(w), len(steer.stops)) == ([], False, 1)
