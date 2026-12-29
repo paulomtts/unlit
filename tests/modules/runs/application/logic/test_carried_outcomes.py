@@ -141,3 +141,13 @@ def test_inputs_are_not_changed():
     carried_outcomes(earlier, latest, stories)
 
     assert (earlier, latest, stories) == snapshot
+
+
+def test_an_earlier_escalation_and_a_story_with_work_left_are_kept_unchanged():
+    escalated = a_lane_outcome("escalated", "c", subtask="c2", completed=("c1",))
+    earlier = [escalated, a_lane_outcome("stopped", "a", subtask="a2", completed=("a1",))]
+    latest = [a_lane_outcome("done", "b", completed=("b1",))]
+
+    answer = carried_outcomes(earlier, latest, [a_story_plan("a", subtasks=[a_subtask_plan("a1", "done"), a_subtask_plan("a2")])])
+
+    assert answer == [*latest, *earlier]
