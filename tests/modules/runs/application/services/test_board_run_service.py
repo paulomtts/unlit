@@ -11,7 +11,7 @@ import pytest
 from tests.fakes.edges import NOW, REPO, fresh_sandbox
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Answers, Passes
-from tests.modules.runs.application.services.milestone_program import joined, phases, playing
+from tests.modules.runs.application.services.milestone_program import CallingAgent, joined, phases, playing, written
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
@@ -21,6 +21,8 @@ from tests.modules.runs.application.wired import (
     endless,
     events,
     marked,
+    moved,
+    rechained,
     wired,
 )
 from tests.modules.runs.builders import a_board_prefix
@@ -1094,3 +1096,110 @@ def test_a_board_run_built_with_no_replans_leaves_a_card_added_inside_a_running_
     run_board(w, w.board_runs(replans=None))
 
     assert (w.statuses()["Story 1 subtask 2"], phases(w).count(("Story 1 subtask 2", "implement"))) == ("todo", 0)
+
+
+def holder_of(w: Wired, key: str) -> str | None:
+    """The run whose claim `key` the store of `w` holds now, or `None` when no run claims it; each call opens its own
+    connection, so it may be called from a lane's thread and from the event loop."""
+    with w.app.run_store.connect() as connection:
+        row = connection.execute("SELECT run_id FROM run_claims WHERE key = ?", (key,)).fetchone()
+    return None if row is None else row["run_id"]
+
+
+def test_a_card_moved_from_one_running_milestone_to_the_other_is_built_once_by_the_receiver(monkeypatch):
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    sender, receiver = mint_run_id(m1, NOW), mint_run_id(m2, NOW)
+    joined(w, CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]), prefix=a_prefix(m2))
+    card = w.ids["Story 1 subtask 2"]
+    key = card_claim(card)
+    move_made, go, freed = threading.Event(), threading.Event(), threading.Event()
+    came: dict[str, bool] = {}
+    seen: dict[str, object] = {}
+    pauses: list[float] = []
+
+    def move() -> None:
+        moved(w, "Story 1 subtask 2", "Story 2")
+        rechained(w, "Story 1 subtask 2", "Story 2 subtask 1")
+        move_made.set()
+        came["go"] = go.wait(HANG_GUARD)
+
+    def after_the_move() -> None:
+        came["moved"] = move_made.wait(HANG_GUARD)
+
+    def build() -> None:
+        seen["building"] = holder_of(w, key)
+
+    playing(w, calls={
+        ("Story 1 subtask 1", "implement"): move,
+        ("Story 2 subtask 1", "implement"): after_the_move,
+        ("Story 1 subtask 2", "implement"): build,
+    })
+    records = w.app.ports.runs.records
+    real = records.reclaim
+
+    def reclaim(token: str, claims: Sequence[str]) -> None:
+        real(token, claims)
+        if holder_of(w, key) != sender:
+            freed.set()
+
+    monkeypatch.setattr(records, "reclaim", reclaim)
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        if len(pauses) > 1:
+            return
+        seen["refused"] = holder_of(w, key)
+        seen["launched"] = [phase for title, phase in phases(w) if title == "Story 1 subtask 2"]
+        go.set()
+        came["freed"] = await asyncio.to_thread(freed.wait, HANG_GUARD)
+
+    payload = run_board(w, w.board_runs(replans=w.replans(pause)), max_concurrent=2)
+
+    refusals = [each["text"] for each in written(w, "warning") if each.get("code") == "board_change_refused"]
+    assert (payload["ok"], statuses(payload)) == (True, [(m1, "done"), (m2, "done")])
+    assert (came, pauses) == ({"moved": True, "go": True, "freed": True}, [BLOCKER_POLL_SECONDS])
+    assert refusals == [
+        f"ClaimedError: card {card} is being driven by run {sender}; wait for it, or `unlit pause {sender}`",
+    ]
+    assert seen == {"refused": sender, "launched": [], "building": receiver}
+    assert (phases(w).count(("Story 1 subtask 2", "implement")), w.statuses()["Story 1 subtask 2"]) == (1, "done")
+
+
+def test_a_card_run_on_a_card_a_milestone_took_in_a_replan_is_refused():
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    answers: list[Exception | None] = []
+
+    def card_run() -> None:
+        try:
+            w.card_runs().run(
+                w.ids["Story 1 subtask 3"], root=REPO, branch_prefix="pcard", base_branch="main", commands=VERIFIED,
+            )
+        except Exception as error:
+            answers.append(error)
+        else:
+            answers.append(None)
+
+    def join() -> None:
+        joined(
+            w,
+            CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
+            CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 2"]),
+            prefix=a_prefix(m1),
+        )
+        agent.calls[(w.ids["Story 1 subtask 2"], "implement")] = card_run
+
+    playing(w, calls={("Story 1 subtask 1", "implement"): join})
+    agent = w.fakes.launcher.agent
+    assert isinstance(agent, CallingAgent)
+
+    payload = run_board(w)
+
+    [answer] = answers
+    assert isinstance(answer, ClaimedError)
+    assert (answer.key, answer.run_id) == (card_claim(w.ids["Story 1 subtask 3"]), mint_run_id(m1, NOW))
+    assert sorted(recorded(w)) == sorted(mint_run_id(each, NOW) for each in (m1, m2))
+    assert (
+        statuses(payload), phases(w).count(("Story 1 subtask 3", "implement")), w.statuses()["Story 1 subtask 3"],
+    ) == ([(m1, "done"), (m2, "done")], 1, "done")
