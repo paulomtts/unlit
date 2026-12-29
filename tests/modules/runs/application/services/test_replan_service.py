@@ -1,5 +1,6 @@
 import asyncio
 import re
+import sqlite3
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -769,3 +770,53 @@ def test_the_reason_is_recorded_and_commented_once_per_distinct_refusal():
     )
     assert refused_comments(w) == [refused_body(w, pre, first), refused_body(w, pre, second)]
     assert pauses.seconds == [60.0] * 6
+
+
+def test_a_refusal_the_store_could_not_take_is_told_at_the_next_read():
+    w = two_stories()
+    pre = fresh(w)
+    outbox = w.app.ports.runs.outbox
+    snapshots: list[tuple[object, ...]] = []
+
+    with w.engine().recorded(pre):
+        ids = with_unchained_a3(w)
+        text = refusal(w, pre)
+        lock = sqlite3.connect(w.app.settings.data_dir / "runs.db", isolation_level=None)
+        lock.execute("BEGIN IMMEDIATE")
+
+        def released() -> None:
+            snapshots.append((refusal_notices(w), refused_comments(w), outbox.pending_comments(None, None)))
+            lock.execute("ROLLBACK")
+            lock.close()
+
+        pauses = Pauses({1: released, 2: lambda: rechained(replace(w, ids={**w.ids, **ids}), "a3", "a2")})
+        try:
+            answer = replan_of(w, pre, pause=pauses)
+        finally:
+            lock.close()
+
+    [notice] = refusal_notices(w)
+    assert snapshots == [([], [], [])]
+    assert (notice, refused_comments(w), isinstance(answer, MilestonePreflight), pauses.seconds) == (
+        {"code": "board_change_refused", "text": text}, [refused_body(w, pre, text)], True, [60.0, 60.0],
+    )
+
+
+def test_an_error_of_the_comment_other_than_a_store_refusal_ends_the_wait(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    poster = poster_of(w, pre)
+    pauses = Pauses()
+
+    def broken(*_: object) -> list[str]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(poster, "post", broken)
+
+    with w.engine().recorded(pre):
+        with_unchained_a3(w)
+        text = refusal(w, pre)
+        with pytest.raises(RuntimeError, match="boom"):
+            replan_of(w, pre, pause=pauses, poster=poster)
+
+    assert ([notice["text"] for notice in refusal_notices(w)], pauses.seconds) == ([text], [])

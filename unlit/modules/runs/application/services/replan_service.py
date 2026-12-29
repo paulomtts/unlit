@@ -22,6 +22,7 @@ from unlit.modules.runs.domain.errors import (
     ClaimedError,
     DependencyCycleError,
     NotResumableError,
+    RecordsRefusedError,
     StoryBlockedError,
 )
 from unlit.modules.runs.domain.preflight import MilestonePreflight, PlanRefused
@@ -111,8 +112,11 @@ class ReplanService:
         payload exactly `code` `board_change_refused` and `text`, then `poster.post` of `compose_board_refused` for
         `pre.run_id`, `poster.token`, the id of `pre.milestone_card`, the text, `BOARD_WAIT_POLLS` and
         `BLOCKER_POLL_SECONDS`, at `pre.root`. The text is told once `post` returned; the warnings `post` answers are
-        dropped, so a comment the board refused stays queued in the outbox and is not tried again by this call. A told
-        text that comes back after another text is not told again in this call. Then, when it is the
+        dropped, so a comment the board refused stays queued in the outbox and is not tried again by this call. When
+        `post` raises `RecordsRefusedError` (the store did not queue the comment) the text stays untold, the read stays
+        a refused read and the wait goes on, and the next read with that text tells it again, notice included; a
+        notice alone never makes a text told. A told text that comes back after another text is not told again in this
+        call. Then, when it is the
         `BOARD_WAIT_POLLS`-th refused read in a row with one text, or the `BOARD_WAIT_LIMIT`-th refused read of this
         call whatever the texts, the answer is `PlanRefused` of its text, with no pause after it; otherwise
         `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The counts and the told texts belong to
@@ -137,8 +141,7 @@ class ReplanService:
                 text = f"{type(error).__name__}: {error}"
             else:
                 return pre if new is None else await self._adopt(pre, watch, new, waited)
-            if text not in told:
-                await self._tell(pre, poster, text, waited)
+            if text not in told and await self._tell(pre, poster, text, waited):
                 told.add(text)
             refused += 1
             in_a_row = in_a_row + 1 if text == last else 1
@@ -164,7 +167,7 @@ class ReplanService:
             allow_no_verification=allow_no_verification,
         )
 
-    async def _tell(self, pre: MilestonePreflight, poster: RunCommentService, text: str, waited: Waited) -> None:
+    async def _tell(self, pre: MilestonePreflight, poster: RunCommentService, text: str, waited: Waited) -> bool:
         comment = compose_board_refused(
             run_id=pre.run_id,
             token=poster.token,
@@ -174,11 +177,15 @@ class ReplanService:
             seconds=BLOCKER_POLL_SECONDS,
         )
 
-        def both() -> None:
+        def both() -> bool:
             self._records.record_notice("warning", {"code": "board_change_refused", "text": text})
-            poster.post(comment, pre.root)
+            try:
+                poster.post(comment, pre.root)
+            except RecordsRefusedError:
+                return False
+            return True
 
-        await waited(both)
+        return await waited(both)
 
     async def _adopt(
         self, pre: MilestonePreflight, watch: PlanWatchService, new: MilestonePreflight, waited: Waited,
