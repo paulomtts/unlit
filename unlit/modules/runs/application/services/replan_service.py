@@ -116,19 +116,18 @@ class ReplanService:
         `post` raises `RecordsRefusedError` (the store did not queue the comment) the text stays untold, the read stays
         a refused read and the wait goes on, and the next read with that text tells it again, notice included; a
         notice alone never makes a text told. A told text that comes back after another text is not told again in this
-        call. Then, when it is the
-        `BOARD_WAIT_POLLS`-th refused read in a row with one text, or the `BOARD_WAIT_LIMIT`-th refused read of this
-        call whatever the texts, the answer is `PlanRefused` of its text, with no pause after it; otherwise
-        `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The counts and the told texts belong to
-        the call: a second call starts from zero and tells again.
+        call. Then, when it is the `BOARD_WAIT_POLLS`-th refused read in a row with one text, or the
+        `BOARD_WAIT_LIMIT`-th refused read of this call whatever the texts, the answer is `PlanRefused` of its text,
+        with no pause after it; otherwise `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The
+        counts and the told texts belong to the call: a second call starts from zero and tells again.
 
         Any other exception, of the pick, the preflight, `record_notice` (`LeaseLostError`, `ValueError`), `post`
         (`LeaseLostError`, any error of the flush that is not a board refusal), `watch.replanned` or the pause,
         propagates unchanged and ends the call, with no notice written and `watch.replanned` not called when it came
-        before them; a store refusal `record_notice` swallows lets the replan
-        go on. `asyncio.CancelledError` is never caught. When the awaiting task is cancelled while a notice or a
-        comment is written, the `waited` call ends first, then the cancellation propagates and `watch.replanned` is
-        not called. The event loop stays free during both reads and the writes.
+        before them; a store refusal `record_notice` swallows lets the replan go on. `asyncio.CancelledError` is never
+        caught. When the awaiting task is cancelled while a notice or a comment is written, the `waited` call ends
+        first, then the cancellation propagates and `watch.replanned` is not called. The event loop stays free during
+        both reads and the writes.
         """
         refused, in_a_row, last = 0, 0, ""
         told: set[str] = set()
