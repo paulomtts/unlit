@@ -103,7 +103,8 @@ class DbRunStore:
     they never wait for a job, never start the writer, and from inside a job see only what was committed.
 
     The lease methods write this run's `run_leases`, `run_claims` and `run_controls` rows through `DbLeases`, each as one
-    unfenced job. Every one but `take_lease` touches only rows whose token matches: any other token is a silent no-op.
+    job, unfenced but for `replace_claims`, the one fenced lease method, which writes no event. Every one but
+    `take_lease` and `replace_claims` touches only rows whose token matches: any other token is a silent no-op.
     `take_lease` and `mark_control_handled` insert their live event in the same transaction; it spends a `run_seq` and
     is no node line. `beat`, `close_window` and `set_lease_holder` may share a transaction with each other.
     `pending_controls` reads on the read connection.
@@ -691,6 +692,28 @@ class DbRunStore:
     def release_claims(self, token: str) -> None:
         """Delete this run's claims held under `token`; any other row is untouched. Unfenced. Raises as `submit` does."""
         self.submit(lambda connection: self._leases.release_claims(self._run_id, token), operation="release_claims")
+
+    def replace_claims(
+        self, token: str, *, now: datetime, is_live: Callable[[LeaseRow], bool], claims: Iterable[str]
+    ) -> None:
+        """Make this run's claims under `token` in this project exactly the keys of `claims`, in one transaction, or
+        change nothing.
+
+        `claims` is read once, before the job, so a busy re-run writes the same keys. Fenced: once the store is bound,
+        a bound token that no longer holds the run's lease raises `LeaseLostError`. Then the first key, in the order
+        given, that another run of this project holds under a live lease (by `is_live`) raises `ClaimHeldError`, the
+        same object `DbLeases.replace_claims` raised. Either refusal writes nothing. Otherwise the rows become what
+        `DbLeases.replace_claims` makes them, a kept key keeping its `claimed_at` and a new one claimed at `now`. No
+        event is written and no `run_seq` is spent, on success or on a refusal. Raises as `submit` does.
+        """
+        keys = tuple(claims)
+        self.submit(
+            lambda connection: self._leases.replace_claims(
+                self._run_id, project_id=self._project_id, token=token, now=now, is_live=is_live, claims=keys
+            ),
+            operation="replace_claims",
+            fenced=True,
+        )
 
     def beat(self, token: str, now: datetime) -> None:
         """Move this run's lease heartbeat to `now`, if `token` still holds it; otherwise nothing changes.
