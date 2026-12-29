@@ -363,8 +363,8 @@ class MilestoneEngineService:
             if any(outcome.kind == "escalated" for outcome in outcomes):
                 return outcomes, pre, rows, warnings, carried
             new = await replans.replan(
-                pre, watch, stop, poster, accepted=accepted, waited=_to_completion, commands=commands,
-                allow_no_verification=allow_no_verification,
+                pre, watch, stop, poster, accepted=accepted, prepare=lambda _new: None, waited=_to_completion,
+                commands=commands, allow_no_verification=allow_no_verification,
             )
             if not isinstance(new, MilestonePreflight) or new is pre:
                 return outcomes, pre, rows, warnings, carried
