@@ -214,11 +214,16 @@ class MilestoneEngineService:
         only) and carries the outcomes of the rounds before it (`carried_outcomes`). After a round the loop ends when a
         pause or a cancel was requested or an outcome escalated; otherwise `replans.replan` reads the board again with
         `commands` and `allow_no_verification`, and the loop ends when it answers the preflight in force, `None` or
-        `PlanRefused`. A new preflight has its plan recorded on a worker thread (story and subtask rows only) and is in
-        force for the next round. The rows in force are then the earlier rows with the recorded ones over them: a
-        story the new plan records has its new story row and the earlier subtask rows with the new ones over them,
-        subtask by subtask; a story it does not record keeps its rows. The merge is in memory only. No lease is taken or released between
-        rounds; the run row is written `started` once, by `recorded`, and its end once, after the loop. Everything
+        `PlanRefused`, and then nothing more is written for that replan. A new preflight first has, in this order and
+        each on a worker thread: the marks the board missed written and the stories that gained an open card written
+        `in_progress`, as `recorded` writes them on a resume; its plan recorded (story and subtask rows only); its
+        stale stories re-rolled; and each text of its `warnings` the run has not met before recorded as one `warning`
+        notice `{"code": "board_fault_known", "text": <text>}` with no story id and no card id, so each text is one
+        notice and one warning per run however many replans meet it. Then it is in force for the next round. The rows
+        in force are then the earlier rows with the recorded ones over them: a story the new plan records has its new
+        story row and the earlier subtask rows with the new ones over them, subtask by subtask; a story it does not
+        record keeps its rows. The merge is in memory only. No lease is taken or released between rounds; the run row
+        is written `started` once, by `recorded`, and its end once, after the loop. Everything
         below reads the last preflight and rows; Integrate runs once, after the loop, over the last plan's stories.
 
         The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one cancel
@@ -239,8 +244,10 @@ class MilestoneEngineService:
         last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
         `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
         lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
-        recorded stage's, the start flush's, the re-roll's, the lanes' in wave order, then Integrate's, then the engine's
-        comments'. An exception of the supervisor, the lanes, a replan, a watch, a plan's record, the integration factory
+        recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of its marks and
+        story writes, of its re-roll and its new fault texts, then the lanes' in wave order, then Integrate's, then the
+        engine's comments'. An exception of the supervisor, the lanes, a replan, a watch, a replan's mark, story write,
+        re-roll or notice, a plan's record, the integration factory
         or Integrate propagates unchanged, with no final run row and no run-end comment; one of a record or of a flush
         that is not a board refusal propagates unchanged. A cancellation that arrives while Integrate's thread runs
         aborts the run's stop, killing the resolver's agent, and is held until the thread returns, then propagates, its
@@ -254,7 +261,7 @@ class MilestoneEngineService:
         stop = StopSignal()
         supervise = self._supervisors(pre.run_record, poster)
         task_digest = _run_digests(self._workflow_digests, pre.run_record)[CARD_WORKFLOW]
-        outcomes, pre, rows = await self._records.controlled_async(
+        outcomes, pre, rows, rounds = await self._records.controlled_async(
             self._supervised(
                 pre, recorded.rows, recorded.checkpoints, supervise, stop, poster, commands=tuple(commands),
                 allow_no_verification=allow_no_verification, task_digest=task_digest, slots=slots,
@@ -262,6 +269,7 @@ class MilestoneEngineService:
             token=recorded.token,
             stop=stop,
         )
+        warnings.extend(rounds)
         completed: list[str] = []
         for outcome in outcomes:
             completed.extend(outcome.completed)
@@ -323,12 +331,14 @@ class MilestoneEngineService:
         allow_no_verification: bool,
         task_digest: str,
         slots: asyncio.Semaphore | None,
-    ) -> tuple[list[LaneOutcome], MilestonePreflight, _Rows]:
+    ) -> tuple[list[LaneOutcome], MilestonePreflight, _Rows, list[str]]:
         replans = self._replans if pre.run_record.config.story_id is None else None
         watch = None if replans is None else replans.watch(pre)
         watched = {} if watch is None else {"watch": watch}
         accepted = pre.milestone_card if pre.resumed is None else None
         outcomes: list[LaneOutcome] = []
+        warnings: list[str] = []
+        known: set[str] = set()
         while True:
             plan = supervisor_plan(
                 pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
@@ -340,18 +350,26 @@ class MilestoneEngineService:
             )
             outcomes = carried_outcomes(outcomes, latest, pre.plan.stories)
             if replans is None or watch is None or stop.requested is not None:
-                return outcomes, pre, rows
+                return outcomes, pre, rows, warnings
             if any(outcome.kind == "escalated" for outcome in outcomes):
-                return outcomes, pre, rows
+                return outcomes, pre, rows, warnings
             new = await replans.replan(
                 pre, watch, stop, poster, accepted=accepted, waited=_to_completion, commands=commands,
                 allow_no_verification=allow_no_verification,
             )
             if not isinstance(new, MilestonePreflight) or new is pre:
-                return outcomes, pre, rows
+                return outcomes, pre, rows, warnings
+            warnings.extend(await _to_completion(partial(self._board_caught_up, new)))
             rows = _rows_over(rows, await _to_completion(partial(
                 self._plans.record_plan, new.levels, root=new.root, branch_prefix=new.branch_prefix,
             )))
+            warnings.extend(
+                await _to_completion(partial(self._upkeep.reroll_stale_stories, new.plan.stories, new.root)),
+            )
+            faults = [text for text in dict.fromkeys(new.warnings) if text not in known]
+            known.update(faults)
+            await _to_completion(partial(_tell_known, self._records, faults))
+            warnings.extend(faults)
             pre, checkpoints = new, None
 
 
@@ -370,6 +388,11 @@ def _rows_over(earlier: _Rows, new: _Rows) -> _Rows:
         kept = earlier[story_id][1] if story_id in earlier else {}
         merged[story_id] = (story_row, {**kept, **subtasks})
     return merged
+
+
+def _tell_known(records: RunRecords, faults: Sequence[str]) -> None:
+    for text in faults:
+        records.record_notice("warning", {"code": "board_fault_known", "text": text})
 
 
 def _comment_cancels(

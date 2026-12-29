@@ -1514,15 +1514,17 @@ def joining_a3(w: Wired, then: Call = lambda: None) -> None:
     playing(w, calls={("a1", "implement"): join})
 
 
+def calling(w: Wired, title: str, phase: str, call: Call) -> None:
+    """From now on the agent of `w` calls `call` before it plays a launch of `phase` for the card `title`, a title
+    `w.ids` holds when this is called."""
+    agent = w.fakes.launcher.agent
+    assert isinstance(agent, CallingAgent)
+    agent.calls[(w.ids[title], phase)] = call
+
+
 def asked_at_a3(w: Wired, steer: Steering, command: Command) -> Call:
     """A call that, made once `a3` joined, has `command` asked of the run's own stop while the agent explores `a3`."""
-
-    def ask() -> None:
-        agent = w.fakes.launcher.agent
-        assert isinstance(agent, CallingAgent)
-        agent.calls[(w.ids["a3"], "explore")] = lambda: steer.stop.request(command)
-
-    return ask
+    return lambda: calling(w, "a3", "explore", lambda: steer.stop.request(command))
 
 
 def test_a_card_added_to_a_running_story_is_run_by_the_same_run():
@@ -1834,3 +1836,110 @@ def test_a_subtask_planned_in_both_rounds_has_the_new_rounds_row_and_a_built_one
     assert [rows[a][1][a2].base_branch for rows in seen] == [branch(w, "a1"), branch(w, "a2b")]
     assert list(seen[1][a][1]) == [w.ids["a1"], a2, w.ids["a2b"]]
     assert seen[1][a][0].tip_branch == branch(w, "a2")
+
+
+def test_a_card_added_under_a_done_story_is_built_and_the_story_is_in_progress_before_its_lane_starts():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
+    finished(w, "b1")
+    seen: list[str] = []
+
+    def add_b2() -> None:
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        calling(w, "b2", "explore", lambda: seen.append(w.statuses()["B"]))
+
+    playing(w, calls={("a1", "implement"): add_b2})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert seen == ["in_progress"]
+    assert [phase for title, phase in phases(w) if title == "b2"] == list(TASK_PHASES)
+    assert w.ids["b2"] in report["completed"]
+    assert run_rows(w) == ["started", "done"]
+
+
+def test_a_story_whose_last_open_card_was_canceled_is_rolled_up():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "b2", "canceled")})
+
+    drive(w, of_m(w), replans=w.replans())
+
+    assert "b2" not in launched(w)
+    assert (w.statuses()["B"], run_rows(w)) == ("done", ["started", "done"])
+
+
+def test_a_built_card_the_board_shows_in_progress_is_marked_before_the_next_round_and_not_driven():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    seen: list[str] = []
+
+    def undo_a1_and_add_b2() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        calling(w, "b2", "explore", lambda: seen.append(w.statuses()["a1"]))
+
+    playing(w, calls={("b1", "implement"): undo_a1_and_add_b2})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    assert (seen, phases(w).count(("a1", "implement")), report["warnings"].count(mark)) == (["done"], 1, 1)
+
+
+KNOWN = "on the board since the run started: "
+
+
+def joining_a2_then_a3(w: Wired) -> None:
+    """While `a1` is implemented, `a2` joins the story `A`, blocked by `a1`; while `a2` is implemented, `a3` joins it,
+    blocked by `a2`: two replans."""
+
+    def add_a2() -> None:
+        joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+        calling(w, "a2", "implement", lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"])))
+
+    playing(w, calls={("a1", "implement"): add_a2})
+
+
+def test_a_fault_from_the_start_is_one_notice_and_one_warning_over_two_replans():
+    w = a_board(a_story("A", "a1"), a_story("C", "c1", "c2", done=["C", "c1"]))
+    finished(w, "c2")
+    joining_a2_then_a3(w)
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    [told] = [payload for payload in written(w, "warning") if payload.get("code") == "board_fault_known"]
+    assert told["text"].startswith(KNOWN)
+    assert report["warnings"].count(told["text"]) == 1
+    assert ("c2" not in launched(w), w.statuses()["C"]) == (True, "done")
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+
+
+def test_two_faults_from_the_start_are_one_notice_each_in_the_order_met():
+    w = a_board(
+        a_story("A", "a1"), a_story("C", "c1", "c2", done=["C", "c1"]), a_story("D", "d1", "d2", done=["D", "d1"]),
+    )
+    finished(w, "c2", "d2")
+    joining_a2_then_a3(w)
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    told = [payload["text"] for payload in written(w, "warning") if payload.get("code") == "board_fault_known"]
+    assert [text[:len(KNOWN)] for text in told] == [KNOWN, KNOWN]
+    assert (w.ids["c1"] in told[0], w.ids["d1"] in told[1]) == (True, True)
+    assert [text for text in report["warnings"] if text.startswith(KNOWN)] == told
+
+
+def test_a_cancel_after_a_replan_reports_the_replans_warnings():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    steer = Steering(w)
+
+    def undo_a1_and_add_b2() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        calling(w, "b2", "explore", lambda: steer.stop.request("cancel"))
+
+    playing(w, calls={("b1", "implement"): undo_a1_and_add_b2})
+
+    report = drive(w, of_m(w), steer.supervisors, replans=w.replans())
+
+    mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    assert (run_rows(w), report["warnings"].count(mark)) == (["started", "canceled"], 1)
