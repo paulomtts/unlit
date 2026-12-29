@@ -1653,3 +1653,105 @@ def test_a_resume_after_a_refused_board_that_nobody_fixed_refuses_with_the_same_
     assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started", "escalated"], "escalated", [])
     assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
     assert launched(w) == ["a1"]
+
+
+def test_swapped_built_cards_end_the_run_escalated_and_lose_nothing():
+    w = a_then_b()
+    waited: list[float] = []
+
+    def swapped_and_added() -> None:
+        rechained(w, "a2")
+        rechained(w, "a1", "a2")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    playing(w, calls={("b1", "implement"): swapped_and_added})
+
+    first = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: built work: card {w.ids['a1']} was built on main and the board now puts it after card "
+        f"{w.ids['a2']}; put the cards before it back as they were"
+    )
+    assert (first["escalated"], first["phase"], first["detail"]) == (True, "replan", refusal)
+    assert (run_rows(w), lease_rows(w)) == (["started", "escalated"], [])
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert noticed(w, "board_replan") == []
+    assert launched(w) == ["a1", "a2", "b1"]
+
+    rechained(w, "a1")
+    rechained(w, "a2", "a1")
+    report = resume_milestone(w)
+
+    titles = ("a1", "a2", "b1", "b2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "escalated", "started", "done"])
+    assert report["completed"] == [w.ids["b2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("b1", branch(w, "a2")), ("b2", branch(w, "b1"))]
+    assert [git(REPO, "merge-base", "--is-ancestor", branch(w, title), INTEGRATED_BRANCH) for title in ("a1", "a2")] == ["", ""]
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+    assert lease_rows(w) == []
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+
+
+def test_a_resumed_run_plans_again_and_still_reports_resumed():
+    w = a_board(a_story("A", "a1", "a2"))
+    seed = Run(id=run_id(w), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX, status="escalated")
+    records = w.app.ports.runs.records
+    with records.hold(seed.id, ()):
+        records.record_run(seed)
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))})
+
+    report = resume_milestone(w)
+
+    titles = ("a1", "a2", "a3")
+    assert (report["done"], report["resumed"], report["run_id"]) == (True, True, run_id(w))
+    assert run_rows(w) == ["escalated", "started", "done"]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["a3"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert report["completed"] == [w.ids[title] for title in titles]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert (stored(w).status, stored(w).milestone_id, lease_rows(w)) == ("done", w.ids["M"], [])
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_resume_that_repaired_a_mark_does_not_plan_again_for_it():
+    w = a_board(a_story("A", "a1", "a2"))
+    on_the_board(refusing(w, "a1"))
+
+    paused_during(w, "a2", "implement")
+
+    assert (run_rows(w), lease_rows(w)) == (["started", "stopped"], [])
+    assert w.statuses()["a1"] == "in_progress"
+    assert noticed(w, "mark_repaired") == []
+
+    on_the_board("DROP TRIGGER refuse_the_mark")
+    report = resume_milestone(w)
+
+    repaired = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    titles = ("a1", "a2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "stopped", "started", "done"])
+    assert [notice["text"] for notice in noticed(w, "mark_repaired")] == [repaired]
+    assert report["warnings"] == [repaired]
+    assert noticed(w, "board_replan") == []
+    assert noticed(w, "board_change_refused") == []
+    assert report["completed"] == [w.ids["a2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert (w.statuses()["a1"], w.statuses()["a2"], w.statuses()["A"]) == ("done", "done", "done")
+    assert lease_rows(w) == []
+    assert report["integrated"]["merged"] == [w.ids["A"]]
