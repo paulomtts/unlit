@@ -89,7 +89,8 @@ now, line 31)
     comment is queued through the store (`CommentOutboxService.enqueue` catches nothing), and the upkeep, the plan
     rows and the re-roll ran outside any refused read (`MarkRepairService._status` re-raises a `BoardError`;
     `reopen_stories` catches only `CardStatusError`). Now a comment the store refuses to queue does not end the run
-    (line 34 says what becomes of it), and the steps that prepare a round run inside the read, so their refusals are waited for and the steps repeated (D4, cards 4.6 and
+    (line 34 says what becomes of it), and the steps that prepare a round run inside the read, so their refusals are
+    waited for and the steps repeated (D4, cards 4.6 and
     4.12). Repeating is safe after the claims were swapped: every step and the swap itself are idempotent.
 25. Major 3, D13 wrote `stopped` on a complete story of a resumed run (killed after its last `subtask_done` and
     before `recorder.done()`): `left_started` now reads the last plan, and a planned story with nothing remaining
@@ -518,7 +519,8 @@ would add a stored field, and a resume has the full judgment anyway.
 **`S/milestone_preflight_service.py`** (changed, D14): `preflight(..., accepted: CardNode | None = None)`, read
 only for a resumed run with no story id. With it: the tree that is planned is `closed_again(built_tree(tree,
 recorded), tree, accepted, gained)`; the links of touched stories refuse as today; the links of the other stories,
-and their `before_finished` texts, are the answer's `warnings`, each with the words `on the board since the run started: `
+and their `before_finished` texts, are the answer's `warnings`, each with the words `on the board since the run
+started: `
 before it. Without it the service does exactly what it does today. `MilestonePreflight` gains `warnings:
 tuple[str, ...] = ()`.
 
@@ -867,7 +869,8 @@ Nothing is open for the owner.
 
 Pausing or restarting a card in hand. Renaming the branch of a card that has not started. Moving built work.
 Skipping a card or a story by setting it `done`. Moving the stack of a story that already started when it gets a
-new blocker (the order is honoured, section 9). Going on with the other stories while a card is held by another run. Building a merged base again when a blocker's tip
+new blocker (the order is honoured, section 9). Going on with the other stories while a card is held by another run.
+Building a merged base again when a blocker's tip
 moved. Ending a slot wait for a replan. Ending the wait for the board at once on a pause. Planning again only
 because a card this process built was set back to `todo`. A file or database watch. Live story and card runs. A
 change after Integrate started. Dropping the work of a canceled card by the run itself. Canceling the milestone
