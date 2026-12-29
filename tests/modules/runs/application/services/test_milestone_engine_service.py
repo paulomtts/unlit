@@ -2013,3 +2013,14 @@ def test_a_fresh_run_is_resuming_in_no_round():
     drive(w, of_m(w), plans_seen(w, seen), replans=w.replans())
 
     assert seen == [PlanSeen(False, frozenset())] * 3
+
+
+def test_the_reports_levels_hold_a_story_finished_before_the_replan():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert report["levels"] == [{"level": 0, "stories": [w.ids["B"], w.ids["A"]]}]
+    assert phases(w).count(("a1", "implement")) == 1
+    assert sorted(report["completed"]) == sorted(w.ids[title] for title in ("a1", "b1", "b2"))

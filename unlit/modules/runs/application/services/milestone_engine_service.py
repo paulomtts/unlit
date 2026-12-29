@@ -10,6 +10,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.bases_payload import bases_payload, with_bases
 from unlit.modules.runs.application.logic.built_tree import missed_marks, reopened_stories
+from unlit.modules.runs.application.logic.carried_levels import carried_levels
 from unlit.modules.runs.application.logic.carried_outcomes import carried_outcomes
 from unlit.modules.runs.application.logic.check_cap import check_cap
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_run_end
@@ -49,6 +50,7 @@ from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight, RecordedMilestoneRun
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, RunCheckpoint
+from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 SuperviseFactory = Callable[[Run, RunCommentService], SuperviseService]
 """Builds the lanes' supervisor bound to the run `run`: its lanes write through the run's records, post their comments
@@ -212,8 +214,11 @@ class MilestoneEngineService:
         milestone run's lanes are supervised in rounds, all inside one control window, by the one supervisor, under the
         one stop, poster and lease token: one watch is made from `pre` before the first round and handed to every
         round's lanes, and the milestone node of `pre` is the accepted node of every replan of a fresh run (none on a
-        resume). Each round supervises the plan in force with its rows (the recorded checkpoints in the first round
-        only) and carries the outcomes of the rounds before it (`carried_outcomes`). After a round the loop ends when a
+        resume). Each round supervises the levels of the preflight in force with its rows and carries the outcomes of
+        the rounds before it (`carried_outcomes`). On a resume every round's plan is `resuming`, with the recorded
+        checkpoints less every card any pick of the watch took and less the resolver card `base-<story>` of every
+        merged base an outcome carries, so a checkpoint is continued at most once; on a fresh run no round's plan is
+        `resuming`. After a round the loop ends when a
         pause or a cancel was requested or an outcome escalated; otherwise `replans.replan` reads the board again with
         `commands` and `allow_no_verification`, and the loop ends when it answers the preflight in force, `None` or
         `PlanRefused`, and then nothing more is written for that replan. A new preflight first has, in this order and
@@ -242,8 +247,9 @@ class MilestoneEngineService:
         on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
 
         The report is `controlled_payload`'s on a cancel or pause, `escalated_payload`'s on a lane escalation,
-        `integrate_escalated_payload`'s on an Integrate escalation, else `done_payload`'s, with `integrated` as its
-        last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
+        `integrate_escalated_payload`'s on an Integrate escalation, else `done_payload`'s over the levels carried over
+        every round (`carried_levels`), so a story finished in a round before a replan is still listed, with
+        `integrated` as its last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
         `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
         lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
         recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of its marks and
@@ -263,7 +269,7 @@ class MilestoneEngineService:
         stop = StopSignal()
         supervise = self._supervisors(pre.run_record, poster)
         task_digest = _run_digests(self._workflow_digests, pre.run_record)[CARD_WORKFLOW]
-        outcomes, pre, rows, rounds = await self._records.controlled_async(
+        outcomes, pre, rows, rounds, levels = await self._records.controlled_async(
             self._supervised(
                 pre, recorded.rows, recorded.checkpoints, supervise, stop, poster, commands=tuple(commands),
                 allow_no_verification=allow_no_verification, task_digest=task_digest, slots=slots,
@@ -298,7 +304,7 @@ class MilestoneEngineService:
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if pre.run_record.config.story_id is not None:
             self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
-            payload = _report(pre, recorded, done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings), built)
+            payload = _report(pre, recorded, done_payload(pre.run_id, levels, completed, pre.tips, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         integration = self._integrations(pre.run_record)
         result = await _to_completion(partial(
@@ -313,7 +319,7 @@ class MilestoneEngineService:
         else:
             self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
             payload = {
-                **done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings),
+                **done_payload(pre.run_id, levels, completed, pre.tips, warnings),
                 "integrated": integrated_payload(result),
             }
         return await _to_completion(partial(
@@ -333,7 +339,7 @@ class MilestoneEngineService:
         allow_no_verification: bool,
         task_digest: str,
         slots: asyncio.Semaphore | None,
-    ) -> tuple[list[LaneOutcome], MilestonePreflight, _Rows, list[str]]:
+    ) -> tuple[list[LaneOutcome], MilestonePreflight, _Rows, list[str], Sequence[Sequence[PlannedStory]]]:
         replans = self._replans if pre.run_record.config.story_id is None else None
         watch = None if replans is None else replans.watch(pre)
         watched = {} if watch is None else {"watch": watch}
@@ -341,6 +347,7 @@ class MilestoneEngineService:
         outcomes: list[LaneOutcome] = []
         warnings: list[str] = []
         known: set[str] = set()
+        carried: Sequence[Sequence[PlannedStory]] = pre.levels
         while True:
             plan = supervisor_plan(
                 pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
@@ -352,15 +359,15 @@ class MilestoneEngineService:
             )
             outcomes = carried_outcomes(outcomes, latest, pre.plan.stories)
             if replans is None or watch is None or stop.requested is not None:
-                return outcomes, pre, rows, warnings
+                return outcomes, pre, rows, warnings, carried
             if any(outcome.kind == "escalated" for outcome in outcomes):
-                return outcomes, pre, rows, warnings
+                return outcomes, pre, rows, warnings, carried
             new = await replans.replan(
                 pre, watch, stop, poster, accepted=accepted, waited=_to_completion, commands=commands,
                 allow_no_verification=allow_no_verification,
             )
             if not isinstance(new, MilestonePreflight) or new is pre:
-                return outcomes, pre, rows, warnings
+                return outcomes, pre, rows, warnings, carried
             warnings.extend(await _to_completion(partial(self._board_caught_up, new)))
             rows = _rows_over(rows, await _to_completion(partial(
                 self._plans.record_plan, new.levels, root=new.root, branch_prefix=new.branch_prefix,
@@ -372,6 +379,7 @@ class MilestoneEngineService:
             known.update(faults)
             await _to_completion(partial(_tell_known, self._records, faults))
             warnings.extend(faults)
+            carried = carried_levels(carried, new.levels)
             pre = new
 
 
