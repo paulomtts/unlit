@@ -129,6 +129,16 @@ class DbRunHolds:
         """The lease row the open hold `token` displaced, or `None`."""
         return self._held(token).lease.displaced
 
+    def reclaim(self, token: str, claims: Sequence[str]) -> None:
+        """`Lease.reclaim(claims)` on the open hold `token`, whichever context calls; the calling context's holds play
+        no part, and the other holds are untouched. `NoRunOpenError` with nothing written for a token no open hold has;
+        the lease's refusals propagate unchanged."""
+        with self._lock:
+            held = self._open.get(token)
+        if held is None:
+            raise NoRunOpenError()
+        held.lease.reclaim(claims)
+
     def set_holder(self, root: Path, run_id: str, token: str, pid: int) -> None:
         """Name `pid` on this host as the holder of `token`'s lease, over a store open for this call only."""
         store = self._store(root, run_id)

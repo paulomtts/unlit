@@ -47,6 +47,13 @@ class RunHolds(Protocol):
         """The lease the open hold `token` displaced when it was taken, or `None`."""
         ...
 
+    def reclaim(self, token: str, claims: Sequence[str]) -> None:
+        """Make the claims of the open hold `token` exactly the keys of `claims`, in one step under its lease,
+        whichever context calls; the token, the lease and its heartbeat do not change. `ClaimHeldError` for the first
+        key, in the order given, another run's live lease holds, and `LeaseLostError` once the hold's lease is lost:
+        nothing changed. `NoRunOpenError` for a token no open hold has."""
+        ...
+
     def set_holder(self, root: Path, run_id: str, token: str, pid: int) -> None:
         """Record `pid` on this host as the holder of the lease `token` of `run_id`, over records open for this call."""
         ...
