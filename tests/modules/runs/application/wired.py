@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
@@ -269,8 +270,10 @@ class Wired:
         )
 
     def replans(self) -> ReplanService:
-        """A replan over `milestone_preflights()`, the program's board and the real watch, as `bootstrap/` builds it."""
-        return ReplanService(self.milestone_preflights(), self.app.ports.runs.board, PlanWatchService)
+        """A replan over `milestone_preflights()`, the program's board, the program's records and the real watch, as
+        `bootstrap/` builds it."""
+        ports = self.app.ports.runs
+        return ReplanService(self.milestone_preflights(), ports.board, ports.records, PlanWatchService)
 
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
@@ -502,6 +505,24 @@ def saved(w: Wired, *checkpoints: RunCheckpoint) -> None:
     """Each of `checkpoints` committed in `w`'s store as `wired(checkpoints=...)` commits it, at the time `w`'s clock
     reads."""
     _checkpointed(w.app, w.repository, checkpoints, w.fakes.clock.now())
+
+
+async def to_completion[T](work: Callable[[], T]) -> T:
+    """The result of `work`, a call with no arguments, run on a worker thread with the caller's context copied; an
+    exception of `work` propagates. It is awaited to its end even when the awaiting task is cancelled; once `work` has
+    ended, the cancellation propagates."""
+    future = asyncio.get_running_loop().run_in_executor(None, copy_context().run, work)
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError:
+        while not future.done():
+            try:
+                await asyncio.wait({future})
+            except asyncio.CancelledError:
+                continue
+        if not future.cancelled():
+            future.exception()
+        raise
 
 
 def events(w: Wired) -> list[tuple[str, str]]:

@@ -1,7 +1,8 @@
 import asyncio
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,10 +14,21 @@ from tests.modules.runs.application.services.milestone_program import (
     a_board,
     a_story,
     branch,
+    finished,
     run_id,
     two_stories,
+    written,
 )
-from tests.modules.runs.application.wired import CardSeed, Wired, added, events, marked
+from tests.modules.runs.application.wired import (
+    CardSeed,
+    Wired,
+    added,
+    events,
+    marked,
+    moved,
+    rechained,
+    to_completion,
+)
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
@@ -79,7 +91,9 @@ def replan_of(
     service = w.replans()
     watched = service.watch(pre) if watch is None else watch
     return asyncio.run(
-        service.replan(pre, watched, accepted=accepted, commands=["true"], allow_no_verification=False),
+        service.replan(
+            pre, watched, accepted=accepted, waited=to_completion, commands=["true"], allow_no_verification=False,
+        ),
     )
 
 
@@ -119,6 +133,49 @@ def remaining_ids(pre: MilestonePreflight) -> list[str]:
     return [subtask.id for story in pre.plan.stories for subtask in remaining_subtasks(story)]
 
 
+def replan_notices(w: Wired) -> list[tuple[str, dict[str, Any]]]:
+    """Each `board_replan` warning the store holds, of every run, oldest first, as `(run_id, payload)`."""
+    warnings = [run for run, kind in events(w) if kind == "warning"]
+    return [
+        (run, payload) for run, payload in zip(warnings, written(w, "warning"), strict=True)
+        if payload.get("code") == "board_replan"
+    ]
+
+
+def noticed(w: Wired, pre: MilestonePreflight, change: Change) -> tuple[Replanned, list[tuple[str, str]]]:
+    """One replan of the run of `pre` after `change`, as `replanned` makes it, with the events the replan added to the
+    store, `(run_id, kind)` oldest first; it asserts that the replan queued no comment."""
+    outbox = w.app.ports.runs.outbox
+    seen: list[tuple[list[tuple[str, str]], Sequence[object]]] = []
+
+    def changed(w: Wired) -> Mapping[str, str]:
+        ids = change(w)
+        seen.append((events(w), outbox.pending_comments(None, None)))
+        return ids
+
+    result = replanned(w, pre, changed)
+    [(before, queued)] = seen
+    assert outbox.pending_comments(None, None) == queued
+    return result, events(w)[len(before):]
+
+
+def four_changes(w: Wired) -> Mapping[str, str]:
+    """`d0`, `done`, then `n1` added under `B`, `d0`'s branch cut; `a2` canceled; `b1` moved under `A`, blocked by `a1`."""
+    ids = added(w, [CardSeed("d0", parent="B", status="done"), CardSeed("n1", parent="B", blocked_by=["d0"])])
+    finished(replace(w, ids={**w.ids, **ids}), "d0")
+    marked(w, "a2", "canceled")
+    moved(w, "b1", "A")
+    rechained(w, "b1", "a1")
+    return ids
+
+
+def swapped(w: Wired) -> Mapping[str, str]:
+    """`a2` before `a1` in `A`: `a2` blocked by nothing, `a1` blocked by `a2`."""
+    rechained(w, "a2")
+    rechained(w, "a1", "a2")
+    return {}
+
+
 def an_interrupted_run_that_built_a1(w: Wired) -> None:
     """The run `run_id(w)` of `M`, recorded `escalated` with the row of `a1` `done` on `a1`'s branch, held by nobody."""
     run = Run(
@@ -156,7 +213,7 @@ def test_a_card_added_gives_a_plan_that_holds_it_and_keeps_the_runs_own_record()
     assert (
         answer.root, answer.run_id, answer.run_record, answer.max_concurrent, answer.base_branch, answer.branch_prefix,
     ) == (pre.root, pre.run_id, pre.run_record, pre.max_concurrent, pre.base_branch, pre.branch_prefix)
-    assert result.after == result.before
+    assert result.after == ([*result.before[0], (run_id(w), "warning")], result.before[1])
 
 
 def test_the_new_plan_is_never_marked_resumed_for_a_fresh_run():
@@ -174,7 +231,9 @@ def test_a_resumed_run_whose_mark_was_repaired_has_nothing_to_plan():
     an_interrupted_run_that_built_a1(w)
     pre = w.milestone_preflights().preflight(None, root=REPO, resume_run_id=run_id(w))
     handed: list[list[str]] = []
-    watch = ReplanService(w.milestone_preflights(), w.app.ports.runs.board, keeping(handed)).watch(pre)
+    watch = ReplanService(
+        w.milestone_preflights(), w.app.ports.runs.board, w.app.ports.runs.records, keeping(handed),
+    ).watch(pre)
 
     result = replanned(w, pre, watch=watch)
 
@@ -197,7 +256,9 @@ def test_a_replan_reads_the_board_off_the_loop(monkeypatch: pytest.MonkeyPatch):
 
     async def both() -> tuple[bool, str, MilestonePreflight]:
         replan = asyncio.create_task(
-            service.replan(pre, watch, accepted=None, commands=["true"], allow_no_verification=False),
+            service.replan(
+                pre, watch, accepted=None, waited=to_completion, commands=["true"], allow_no_verification=False,
+            ),
         )
         entered = await asyncio.to_thread(hold.entered.wait, HANG_GUARD)
         ran = await asyncio.create_task(other())
@@ -288,7 +349,7 @@ def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPat
     pre = fresh(w)
     preflights = w.milestone_preflights()
     hold = Held(lambda *_: True)
-    service = ReplanService(preflights, w.app.ports.runs.board, PlanWatchService)
+    service = ReplanService(preflights, w.app.ports.runs.board, w.app.ports.runs.records, PlanWatchService)
     watch = service.watch(pre)
 
     async def other() -> str:
@@ -296,7 +357,9 @@ def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPat
 
     async def both() -> tuple[bool, str, MilestonePreflight]:
         replan = asyncio.create_task(
-            service.replan(pre, watch, accepted=None, commands=["true"], allow_no_verification=False),
+            service.replan(
+                pre, watch, accepted=None, waited=to_completion, commands=["true"], allow_no_verification=False,
+            ),
         )
         entered = await asyncio.to_thread(hold.entered.wait, HANG_GUARD)
         ran = await asyncio.create_task(other())
@@ -309,3 +372,95 @@ def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPat
         entered, ran, answer = asyncio.run(both())
 
     assert (entered, ran, ids["a3"] in remaining_ids(answer), hold.released) == (True, "ran", True, [True])
+
+
+def test_a_replan_is_one_notice_that_names_only_cards_the_new_plan_will_build():
+    w = two_stories()
+    pre = fresh(w)
+
+    result, new = noticed(w, pre, four_changes)
+
+    ids = result.ids
+    [(run, notice)] = replan_notices(w)
+    assert (new, run, sorted(notice), notice["code"], notice["added"], notice["removed"]) == (
+        [(run_id(w), "warning")], run_id(w), ["added", "code", "removed", "text"], "board_replan", [ids["n1"]],
+        [ids["a2"]],
+    )
+    assert isinstance(notice["text"], str) and notice["text"]
+
+
+def test_a_change_that_moves_no_card_still_gives_one_notice_with_two_empty_lists():
+    w = two_stories()
+    pre = fresh(w)
+
+    result, new = noticed(w, pre, swapped)
+
+    [(run, notice)] = replan_notices(w)
+    assert (result.answer is pre, new, run, notice["code"], notice["added"], notice["removed"]) == (
+        False, [(run_id(w), "warning")], run_id(w), "board_replan", [], [],
+    )
+
+
+def test_a_notice_the_records_refuse_propagates_and_the_watch_still_asks(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    records = w.app.ports.runs.records
+    watch = w.replans().watch(pre)
+
+    def refused(*_: object, **__: object) -> None:
+        raise ValueError("refused")
+
+    with w.engine().recorded(pre):
+        with_a3(w)
+        monkeypatch.setattr(records, "record_notice", refused)
+        with pytest.raises(ValueError, match="refused"):
+            replan_of(w, pre, watch)
+
+    assert (watch.asked, replan_notices(w)) == (True, [])
+
+
+def test_a_refused_replan_writes_no_notice():
+    w = an_open_card_before_a_finished_one()
+    pre = fresh(w)
+
+    with pytest.raises(CardShapeError):
+        replanned(w, pre, with_b3, accepted=pre.milestone_card)
+
+    assert replan_notices(w) == []
+
+
+def test_a_cancellation_during_the_notice_is_held_until_the_notice_is_written(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    records = w.app.ports.runs.records
+    hold = Held(lambda *args: args[1].get("code") == "board_replan")
+    service = w.replans()
+    watch = service.watch(pre)
+
+    async def cancelled() -> tuple[bool, bool, bool]:
+        replan = asyncio.create_task(
+            service.replan(
+                pre, watch, accepted=None, waited=to_completion, commands=["true"], allow_no_verification=False,
+            ),
+        )
+        entered = await asyncio.to_thread(hold.entered.wait, HANG_GUARD)
+        replan.cancel()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        held = replan.done()
+        hold.go.set()
+        try:
+            await replan
+        except asyncio.CancelledError:
+            return entered, held, True
+        return entered, held, False
+
+    with w.engine().recorded(pre):
+        with_a3(w)
+        monkeypatch.setattr(records, "record_notice", hold.before(records.record_notice))
+        entered, held, ended_cancelled = asyncio.run(cancelled())
+
+    notices = [run for run, _payload in replan_notices(w)]
+    assert (entered, held, ended_cancelled, hold.released, notices, watch.asked) == (
+        True, False, True, [True], [run_id(w)], True,
+    )
