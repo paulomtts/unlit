@@ -98,7 +98,7 @@ now, line 31)
 26. Major 4, a fresh run accepted boards its first replan refused or widened. A fresh run's preflight makes none of
     the checks of a run that has rows (`milestone_preflight_service.py:216` to `228`), so a finished story whose
     links do not hold, and a `done` story with an open card, were only met at the first replan, after any unrelated
-    edit. The owner decided that an edit must not stop or widen a live run because of something that was on the
+    edit. The maintaining session decided that an edit must not stop or widen a live run because of something that was on the
     board when the run started and that the edit did not touch. D14 is the rule; story S9 builds it.
 27. Minor 5: the ends are looked at in the order cancel, escalated lane, pause, refused board (`LiveControl`
     applies pending requests once more when the work has returned). Minor 6: the default pause of the test wiring
@@ -113,7 +113,7 @@ now, line 31)
     key now holds a digest of the text the card has. Suspected, and taken: the whole-run test cards are split, so
     that no card of S6 holds more than four whole runs.
 29. Settled by the coordinator: a board comment does not move a card's `updated_at`. The open question is gone.
-30. The six questions for the owner are decided as assumed (section 11).
+30. The six open questions are decided as assumed (section 11).
 31. The plan is now 46 cards: story S9 is new (2 cards), S4 has one more card (4.12), S6 has nine in place of
     five.
 
@@ -431,7 +431,7 @@ plan holds the story with nothing remaining (a kill left the row behind after th
 
 ### D14. A replan of a fresh run judges by the full rules only the stories an edit touched
 
-Decision (the owner's: an edit must not stop or widen a live run because of something that was already on the
+Decision (the maintaining session's: an edit must not stop or widen a live run because of something that was already on the
 board when the run started and that the edit did not touch). The run keeps, in memory, the milestone's tree as its
 first preflight read it, when that preflight was a fresh one. Every replan hands it to the preflight as `accepted`.
 With it:
@@ -474,7 +474,7 @@ A run resumed in this process gives no `accepted`: its first plan was the full j
 story in full and can refuse, or open again, what the fresh run let pass. That is what `unlit resume` does today
 and what the README's "Changing the board of a paused run" says; it is not changed.
 
-Rejected: **documenting the difference** (the reviewer's proposal): the owner decided against it. **Carrying the
+Rejected: **documenting the difference** (the reviewer's proposal): decided against. **Carrying the
 texts of the first judgment** as "known": a text names the card and its branch but not the card after it, so a new
 card put behind a broken link would be let through. **A snapshot per card** (the card before, the card after):
 the same information as "the story's cards are the same", in more code. **Storing the first tree in the run:** it
@@ -846,9 +846,10 @@ Read, not run, for this revision: every claim of sections 3, 6.3 and 8.3.
 - the line estimates. The prototype's production code was small (about 500 lines for the whole); most of each
   estimate is tests and docstrings.
 
-## 11. Decided by the owner
+## 11. Decided by the maintaining session
 
-The first corrected version asked six questions. The owner took each assumed answer as the decision, and decided
+The first corrected version asked six questions. Its answers were not put to the owner: the maintaining
+session took each assumed answer as the decision, and decided
 one more.
 
 1. A run waits for a board it cannot plan for 30 reads one minute apart with the same refusal, and never more than
@@ -863,7 +864,7 @@ one more.
 7. An edit does not stop or widen a live run because of something that was on the board when the run started and
    that the edit did not touch (D14).
 
-Nothing is open for the owner.
+Nothing is open. The owner can overrule any of these; only the four behaviours of section 1 are the owner's own.
 
 ## 12. Out of scope
 
