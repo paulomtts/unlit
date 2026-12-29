@@ -6,7 +6,16 @@ import pytest
 
 from tests.fakes.edges import REPO
 from tests.modules.runs.application.services.milestone_program import two_stories
-from tests.modules.runs.application.wired import CardSeed, Wired, added, blocked_into_a_cycle, deleted, marked, retitled
+from tests.modules.runs.application.wired import (
+    CardSeed,
+    Wired,
+    added,
+    blocked_into_a_cycle,
+    deleted,
+    marked,
+    moved,
+    retitled,
+)
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.domain.errors import BoardError
@@ -346,3 +355,64 @@ def test_settled_a_pick_of_none_reads_nothing_and_a_board_error_propagates() -> 
         watch.pick(w.ids["b1"])
     assert watch.asked is False
     assert watch.taken == frozenset()
+
+
+@pytest.mark.parametrize("status", ["canceled", "archived", "done", "merged"])
+def test_settled_it_stops_only_before_a_card_now_canceled_or_done(status: str) -> None:
+    w = two_stories()
+    watch = watching(w)
+    watch.settle()
+    marked(w, "b1", status)
+
+    assert watch.pick(w.ids["b1"]) is False
+    assert w.ids["b1"] not in watch.taken
+    assert watch.asked is False
+
+
+@pytest.mark.parametrize("status", ["todo", "in_progress"])
+def test_settled_an_open_card_starts(status: str) -> None:
+    w = two_stories()
+    watch = watching(w)
+    watch.settle()
+    marked(w, "b1", status)
+
+    assert watch.pick(w.ids["b1"]) is True
+    assert watch.pick(w.ids["a2"]) is True
+    assert watch.taken == ids(w, "b1", "a2")
+
+
+def test_settled_a_stopped_pick_does_not_stop_the_next_one() -> None:
+    w = two_stories()
+    watch = watching(w)
+    watch.settle()
+    marked(w, "a1", "canceled")
+
+    assert watch.pick(w.ids["a1"]) is False
+    assert watch.asked is False
+    assert w.ids["a1"] not in watch.taken
+    assert watch.pick(w.ids["a2"]) is True
+    assert watch.pick(w.ids["b1"]) is True
+    assert watch.taken == ids(w, "a2", "b1")
+    marked(w, "a1", "todo")
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.taken == ids(w, "a1", "a2", "b1")
+
+
+def test_settled_only_the_named_card_counts() -> None:
+    w = two_stories()
+    watch = watching(w)
+    watch.settle()
+    w = replace(w, ids={**w.ids, **added(w, [CardSeed("N")])})
+    moved(w, "b1", "N")
+    marked(w, "A", "canceled")
+
+    assert watch.pick("not-a-card") is False
+    assert watch.pick(w.ids["b1"]) is False
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.pick(w.ids["M"]) is True
+    assert watch.pick(w.ids["B"]) is True
+    assert watch.asked is False
+    assert watch.taken == ids(w, "a1", "M", "B")
+    deleted(w, "a2")
+    assert watch.pick(w.ids["a2"]) is False
+    assert w.ids["a2"] not in watch.taken
