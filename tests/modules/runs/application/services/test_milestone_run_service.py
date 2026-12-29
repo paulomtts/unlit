@@ -68,7 +68,7 @@ from unlit.modules.runs.application.logic.in_hand_comments import (
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
-from unlit.modules.runs.application.services.replan_service import ReplanService
+from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
@@ -1286,4 +1286,103 @@ def test_a_new_card_put_before_the_card_in_hand_is_refused_until_it_is_moved_aft
     assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["a0"]], [])]
     assert (w.statuses()["a0"], w.statuses()["a1"]) == ("done", "done")
     assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def cut(w: Wired, title: str, start: str) -> None:
+    """The branch of the subtask `title` made, pointing at one new commit whose parent is `start` and whose tree is
+    `start`'s; the working directory of `REPO` is not touched."""
+    tree = git(REPO, "rev-parse", f"{start}^{{tree}}").strip()
+    commit = git(REPO, "commit-tree", tree, "-p", start, "-m", f"finish {title}").strip()
+    git(REPO, "branch", branch(w, title), commit)
+
+
+def test_a_card_built_on_main_by_another_run_while_the_milestone_ran_ends_it_escalated_and_starts_nothing_on_it():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    def built_on_main() -> None:
+        joined(
+            w, CardSeed("a3", parent="A", blocked_by=["a2"], status="done"), CardSeed("a4", parent="A", blocked_by=["a3"]),
+        )
+        cut(w, "a3", "main")
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    playing(w, calls={("a2", "review"): built_on_main})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: stack: branch {branch(w, 'a3')} of done card {w.ids['a3']}, which this run did not build, "
+        f"does not hold {branch(w, 'a2')}, the branch of the card before it; merge {branch(w, 'a2')} into "
+        f"{branch(w, 'a3')}, or cancel card {w.ids['a3']}"
+    )
+    assert (report["escalated"], report["phase"], report["story"], report["files"], report["detail"]) == (
+        True, "replan", None, [], refusal,
+    )
+    assert "done" not in report
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
+    assert run_rows(w) == ["started", "escalated"]
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert noticed(w, "board_replan") == []
+    assert launched(w) == ["a1", "a2"]
+    assert phases(w).count(("a4", "implement")) == 0
+    assert git(REPO, "branch", "--list", branch(w, "a4")) == ""
+    assert merged_into_the_integration(w) == []
+    assert git(REPO, "branch", "--list", INTEGRATED_BRANCH) == ""
+    assert (w.statuses()["a3"], w.statuses()["a4"]) == ("done", "todo")
+
+
+def test_a_card_added_and_built_by_another_run_between_two_picks_is_integrated():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def built_on_a2() -> None:
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"], status="done"))
+        cut(w, "a3", branch(w, "a2"))
+
+    playing(w, calls={("a2", "review"): built_on_a2})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert launched(w) == ["a1", "a2"]
+    assert phases(w).count(("a3", "implement")) == 0
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1"))]
+    assert (w.statuses()["a3"], w.statuses()["A"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_card_set_done_by_hand_is_refused_until_it_is_canceled_and_the_next_one_re_chained():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+        if len(waited) == 1:
+            marked(w, "a2", "canceled")
+            rechained(w, "a3", "a1")
+
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "a2", "done")})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: stack: card {w.ids['a2']} is done, this run did not build it, and its branch "
+        f"{branch(w, 'a2')} does not exist; cancel the card to leave it out of the stack"
+    )
+    assert (report["done"], run_rows(w), waited) == (True, ["started", "done"], [60.0])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert launched(w) == ["a1", "a3"]
+    assert driven(w) == [("a1", "main"), ("a3", branch(w, "a1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([], [w.ids["a2"]])]
+    assert w.statuses()["a2"] == "canceled"
+    assert git(REPO, "branch", "--list", branch(w, "a2")) == ""
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
     assert report["integrated"]["merged"] == [w.ids["A"]]
