@@ -269,11 +269,15 @@ class Wired:
             RepositoryUpkeepService(ports.steps), StoryCensusService(ports.steps),
         )
 
-    def replans(self) -> ReplanService:
-        """A replan over `milestone_preflights()`, the program's board, the program's records and the real watch, as
-        `bootstrap/` builds it."""
+    def replans(self, pause: Pause | None = None) -> ReplanService:
+        """A replan over `milestone_preflights()`, the program's board, the program's records, `pause` and the real
+        watch, as `bootstrap/` builds it. With no `pause` it pauses with `unscripted(self)`, so a replan that waits for
+        its board in a test that scripted no wait fails that test instead of hanging the suite."""
         ports = self.app.ports.runs
-        return ReplanService(self.milestone_preflights(), ports.board, ports.records, PlanWatchService)
+        return ReplanService(
+            self.milestone_preflights(), ports.board, ports.records, unscripted(self) if pause is None else pause,
+            PlanWatchService,
+        )
 
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
@@ -533,6 +537,30 @@ def events(w: Wired) -> list[tuple[str, str]]:
             return []
         rows = connection.execute("SELECT run_id, kind FROM events ORDER BY seq").fetchall()
     return [(row["run_id"], row["kind"]) for row in rows]
+
+
+def unscripted(w: Wired) -> Pause:
+    """A replan's pause for a test that scripted none: awaited, it raises `AssertionError` whose message names the
+    `text` of the last event of `w`'s store, of any run and any kind, whose payload has `code` `board_change_refused`,
+    or says that there is no `board_change_refused` notice yet."""
+
+    async def pause(_seconds: float) -> None:
+        texts = [payload.get("text") for payload in _payloads(w) if payload.get("code") == "board_change_refused"]
+        seen = (
+            f"the last board_change_refused notice says {texts[-1]!r}" if texts
+            else "there is no board_change_refused notice yet"
+        )
+        raise AssertionError(f"a replan waited for its board and the test scripted no pause: {seen}")
+
+    return pause
+
+
+def _payloads(w: Wired) -> list[dict[str, Any]]:
+    with w.app.run_store.connect() as connection:
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is None:
+            return []
+        rows = connection.execute("SELECT payload FROM events ORDER BY seq").fetchall()
+    return [payload for payload in (json.loads(row["payload"]) for row in rows) if isinstance(payload, dict)]
 
 
 def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:

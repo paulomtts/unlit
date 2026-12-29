@@ -5,14 +5,24 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.pending_work import plan_changes
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.application.services.board_milestone_service import BLOCKER_POLL_SECONDS, Pause
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
-from unlit.modules.runs.domain.preflight import MilestonePreflight
+from unlit.modules.runs.domain.errors import (
+    CardShapeError,
+    CensusOrderError,
+    ClaimedError,
+    DependencyCycleError,
+    NotResumableError,
+    StoryBlockedError,
+)
+from unlit.modules.runs.domain.preflight import MilestonePreflight, PlanRefused
 from unlit.modules.runs.domain.published import CardNode
 
 WatchFactory = Callable[[RunsBoard, Path, CardNode, Collection[str]], PlanWatchService]
@@ -23,6 +33,16 @@ Waited = Callable[[Callable[[], Any]], Awaitable[Any]]
 """Given a call with no arguments, runs it on a worker thread with the caller's context copied and awaits it to its end,
 even when the awaiting task is cancelled; after the call has ended, the cancellation propagates. Its result is the
 call's result; an exception of the call propagates."""
+
+BOARD_WAIT_POLLS = 30
+"""The refused reads in a row with one text after which a replan gives up."""
+
+BOARD_WAIT_LIMIT = 240
+"""The refused reads of one replan, whatever their texts, after which it gives up."""
+
+_REFUSED = (
+    CensusOrderError, DependencyCycleError, CardShapeError, StoryBlockedError, ClaimedError, NotResumableError,
+)
 
 
 class ReplanService:
@@ -35,11 +55,13 @@ class ReplanService:
     """
 
     def __init__(
-        self, preflight: MilestonePreflightService, board: RunsBoard, records: RunRecords, watches: WatchFactory,
+        self, preflight: MilestonePreflightService, board: RunsBoard, records: RunRecords, pause: Pause,
+        watches: WatchFactory,
     ) -> None:
         self._preflight = preflight
         self._board = board
         self._records = records
+        self._pause = pause
         self._watches = watches
 
     def watch(self, pre: MilestonePreflight) -> PlanWatchService:
@@ -52,35 +74,70 @@ class ReplanService:
         self,
         pre: MilestonePreflight,
         watch: PlanWatchService,
+        stop: StopSignal,
         *,
         accepted: CardNode | None,
         waited: Waited,
         commands: Sequence[str],
         allow_no_verification: bool,
-    ) -> MilestonePreflight:
-        """The preflight in force for the held run of `pre` once the board is read again, `watch` being that run's watch.
+    ) -> MilestonePreflight | PlanRefused | None:
+        """The preflight in force for the held run of `pre` once the board is read again, `watch` being that run's
+        watch; `PlanRefused` when the board stays misshapen; `None` when a stop was requested on `stop`.
 
-        When `watch.asked` is false, `watch.pick(None)` is made on a worker thread; when it answers `True` the answer is
-        `pre` itself, nothing is recorded and `waited` is not called. Otherwise, with no pick when `watch.asked` is
-        true, the resume preflight of the run `pre.run_id` at `pre.root` is made on a worker thread with `accepted`,
-        `commands` and `allow_no_verification`, as `unlit resume` makes it. Then exactly one notice is recorded through
-        `waited`, by `record_notice("warning", payload)` with no story id and no card id, in the run the calling context
-        holds: the payload is exactly `code` `board_replan`, `text` (one plain sentence naming how many cards joined and
-        how many left), and `added` and `removed`, the two sorted lists of `plan_changes(pre.plan, new plan,
-        watch.taken)`. No comment is written. Only after the notice is `watch.replanned` given the new milestone node,
-        the subtask ids of its `missed_marks` and the id of every remaining subtask of the new plan, in census order;
-        and the answer is `pre` with `milestone_card`, `plan`, `levels`, `tips`, `keys` and `warnings` of the new
-        preflight, every other field `pre`'s.
+        Before every read, the first included, `stop.stop_requested()` is asked; when it answers true the answer is
+        `None` and nothing more is read, written or paused.
 
-        An exception of the pick or of the preflight propagates unchanged, with no notice written and `watch.replanned`
-        not called. An exception of `record_notice` (`LeaseLostError`, `ValueError`) propagates through `waited` and
-        `watch.replanned` is not called; a store refusal it swallows lets the replan go on. When the awaiting task is
-        cancelled while the notice is written, the write ends first, then the cancellation propagates and
-        `watch.replanned` is not called. The event loop stays free during both reads.
+        One read: when `watch.asked` is false, `watch.pick(None)` is made on a worker thread; when it answers `True`
+        the answer is `pre` itself, nothing is recorded and `waited` is not called. Otherwise, with no pick when
+        `watch.asked` is true, the resume preflight of the run `pre.run_id` at `pre.root` is made on a worker thread
+        with `accepted`, `commands` and `allow_no_verification`, as `unlit resume` makes it. Then exactly one notice is
+        recorded through `waited`, by `record_notice("warning", payload)` with no story id and no card id, in the run
+        the calling context holds: the payload is exactly `code` `board_replan`, `text` (one plain sentence naming how
+        many cards joined and how many left), and `added` and `removed`, the two sorted lists of `plan_changes(pre.plan,
+        new plan, watch.taken)`. No comment is written. Only after the notice is `watch.replanned` given the new
+        milestone node, the subtask ids of its `missed_marks` and the id of every remaining subtask of the new plan, in
+        census order; and the answer is `pre` with `milestone_card`, `plan`, `levels`, `tips`, `keys` and `warnings` of
+        the new preflight, every other field `pre`'s.
+
+        A read is refused when its pick or its preflight raises `CensusOrderError`, `DependencyCycleError`,
+        `CardShapeError`, `StoryBlockedError`, `ClaimedError` or `NotResumableError`; its text is `<error type name>:
+        <message>`. A refused read writes no notice and leaves `watch` asked. When it is the `BOARD_WAIT_POLLS`-th
+        refused read in a row with one text, or the `BOARD_WAIT_LIMIT`-th refused read of this call whatever the
+        texts, the answer is `PlanRefused` of its text, with no pause after it; otherwise `pause(BLOCKER_POLL_SECONDS)`
+        is awaited and the next read is made. The counts belong to the call: a second call starts from zero.
+
+        Any other exception, of the pick, the preflight, `record_notice` (`LeaseLostError`, `ValueError`),
+        `watch.replanned` or the pause, propagates unchanged and ends the call, with no notice written and
+        `watch.replanned` not called when it came before them; a store refusal `record_notice` swallows lets the replan
+        go on. `asyncio.CancelledError` is never caught. When the awaiting task is cancelled while the notice is
+        written, the write ends first, then the cancellation propagates and `watch.replanned` is not called. The event
+        loop stays free during both reads.
         """
+        refused, in_a_row, last = 0, 0, ""
+        while not stop.stop_requested():
+            try:
+                new = await self._reread(
+                    pre, watch, accepted=accepted, commands=commands, allow_no_verification=allow_no_verification,
+                )
+            except _REFUSED as error:
+                text = f"{type(error).__name__}: {error}"
+            else:
+                return pre if new is None else await self._adopt(pre, watch, new, waited)
+            refused += 1
+            in_a_row = in_a_row + 1 if text == last else 1
+            last = text
+            if in_a_row >= BOARD_WAIT_POLLS or refused >= BOARD_WAIT_LIMIT:
+                return PlanRefused(text)
+            await self._pause(BLOCKER_POLL_SECONDS)
+        return None
+
+    async def _reread(
+        self, pre: MilestonePreflight, watch: PlanWatchService, *, accepted: CardNode | None,
+        commands: Sequence[str], allow_no_verification: bool,
+    ) -> MilestonePreflight | None:
         if not watch.asked and await asyncio.to_thread(watch.pick, None):
-            return pre
-        new = await asyncio.to_thread(
+            return None
+        return await asyncio.to_thread(
             self._preflight.preflight,
             None,
             root=pre.root,
@@ -89,6 +146,10 @@ class ReplanService:
             commands=commands,
             allow_no_verification=allow_no_verification,
         )
+
+    async def _adopt(
+        self, pre: MilestonePreflight, watch: PlanWatchService, new: MilestonePreflight, waited: Waited,
+    ) -> MilestonePreflight:
         changes = plan_changes(pre.plan, new.plan, watch.taken)
         await waited(partial(self._records.record_notice, "warning", _notice(changes)))
         remaining = [subtask.id for story in new.plan.stories for subtask in remaining_subtasks(story)]
