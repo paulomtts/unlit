@@ -17,9 +17,11 @@ from unlit.modules.runstore.contract import (
     HolderEntry,
     HoldRefused,
     HoldRun,
+    LeaseShown,
     ReleaseRun,
     RunHeld,
     SetLeaseHolder,
+    ShowLiveLease,
     SwapClaims,
 )
 from unlit.modules.runstore.domain.errors import NoRunOpenError
@@ -130,3 +132,83 @@ def test_a_swap_of_no_hold_claims_nothing() -> None:
     runstore = controller(alive={os.getpid(): True})
     runstore.swap_claims(SwapClaims("no such token", ("card:c1",)))
     assert _found(runstore, "card:c1") == (ClaimFound(None),)
+
+
+def test_a_swap_to_the_same_keys_in_another_order_keeps_each_key() -> None:
+    runstore = controller(alive={os.getpid(): True})
+    hold = runstore.hold_run(HoldRun(REPO, "r1", ("card:c1", "branch:b")))
+    assert isinstance(hold, RunHeld), hold
+    try:
+        swapped = runstore.swap_claims(SwapClaims(hold.token, ("branch:b", "card:c1")))
+        found = _found(runstore, "card:c1", "branch:b")
+    finally:
+        released = runstore.release_run(ReleaseRun(hold.token))
+    assert (swapped, found, released, _found(runstore, "card:c1", "branch:b")) == (
+        ClaimsSwapped(),
+        (ClaimFound(ClaimEntry("card:c1", ME)), ClaimFound(ClaimEntry("branch:b", ME))),
+        Applied(),
+        (ClaimFound(None), ClaimFound(None)),
+    )
+
+
+def test_a_swap_to_no_keys_frees_every_claim_and_keeps_the_lease() -> None:
+    runstore = controller(alive={os.getpid(): True})
+    hold = runstore.hold_run(HoldRun(REPO, "r1", ("card:c1", "branch:b")))
+    assert isinstance(hold, RunHeld), hold
+    try:
+        swapped = runstore.swap_claims(SwapClaims(hold.token, ()))
+        found = _found(runstore, "card:c1", "branch:b")
+        lease = runstore.show_live_lease(ShowLiveLease(REPO, "r1"))
+    finally:
+        released = runstore.release_run(ReleaseRun(hold.token))
+    assert (swapped, found, lease, released) == (
+        ClaimsSwapped(),
+        (ClaimFound(None), ClaimFound(None)),
+        LeaseShown(ME),
+        Applied(),
+    )
+
+
+def test_a_released_token_is_refused_and_claims_nothing() -> None:
+    runstore = controller(alive={os.getpid(): True})
+    hold = runstore.hold_run(HoldRun(REPO, "r1", ("card:c1",)))
+    assert isinstance(hold, RunHeld), hold
+    assert runstore.release_run(ReleaseRun(hold.token)) == Applied()
+    refused = runstore.swap_claims(SwapClaims(hold.token, ("card:c1", "card:c2")))
+    assert (refused, _found(runstore, "card:c1", "card:c2")) == (NO_RUN_OPEN, (ClaimFound(None), ClaimFound(None)))
+
+
+def test_a_key_whose_holder_is_not_live_is_taken_over() -> None:
+    machine = {77: False, os.getpid(): True}
+    elsewhere("r9", ("card:c2",), host=HERE, pid=77, alive=machine)
+    runstore = controller(alive=machine)
+    hold = runstore.hold_run(HoldRun(REPO, "r1", ("card:c1",)))
+    assert isinstance(hold, RunHeld), hold
+    try:
+        swapped = runstore.swap_claims(SwapClaims(hold.token, ("card:c1", "card:c2")))
+        found = _found(runstore, "card:c1", "card:c2")
+    finally:
+        runstore.release_run(ReleaseRun(hold.token))
+    assert (swapped, found) == (
+        ClaimsSwapped(),
+        (ClaimFound(ClaimEntry("card:c1", ME)), ClaimFound(ClaimEntry("card:c2", ME))),
+    )
+
+
+def test_claim_held_names_the_first_held_key_in_the_order_given() -> None:
+    elsewhere("r9", ("card:c2", "card:c3"))
+    runstore = controller(alive={77: True, os.getpid(): True})
+    hold = runstore.hold_run(HoldRun(REPO, "r1", ("card:c1",)))
+    assert isinstance(hold, RunHeld), hold
+    try:
+        asked = (
+            runstore.swap_claims(SwapClaims(hold.token, ("card:c1", "card:c3", "card:c2"))),
+            runstore.swap_claims(SwapClaims(hold.token, ("card:c2", "card:c1", "card:c3"))),
+        )
+        found = _found(runstore, "card:c1")
+    finally:
+        runstore.release_run(ReleaseRun(hold.token))
+    assert (asked, found) == (
+        (ClaimHeld(ClaimEntry("card:c3", NINE)), ClaimHeld(ClaimEntry("card:c2", NINE))),
+        (ClaimFound(ClaimEntry("card:c1", ME)),),
+    )
