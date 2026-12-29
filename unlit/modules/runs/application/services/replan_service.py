@@ -17,6 +17,7 @@ from unlit.modules.runs.application.services.milestone_preflight_service import 
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.errors import (
+    BoardError,
     CardShapeError,
     CensusOrderError,
     ClaimedError,
@@ -24,6 +25,7 @@ from unlit.modules.runs.domain.errors import (
     NotResumableError,
     RecordsRefusedError,
     StoryBlockedError,
+    WorkflowStepError,
 )
 from unlit.modules.runs.domain.preflight import MilestonePreflight, PlanRefused
 from unlit.modules.runs.domain.published import CardNode
@@ -45,6 +47,7 @@ BOARD_WAIT_LIMIT = 240
 
 _REFUSED = (
     CensusOrderError, DependencyCycleError, CardShapeError, StoryBlockedError, ClaimedError, NotResumableError,
+    BoardError, WorkflowStepError, RecordsRefusedError,
 )
 
 
@@ -106,19 +109,22 @@ class ReplanService:
         the new preflight, every other field `pre`'s.
 
         A read is refused when its pick or its preflight raises `CensusOrderError`, `DependencyCycleError`,
-        `CardShapeError`, `StoryBlockedError`, `ClaimedError` or `NotResumableError`; its text is `<error type name>:
-        <message>`. A refused read leaves `watch` asked. A refused read whose text is not yet told in this call tells
-        it first, in one `waited` call: `record_notice("warning", payload)` with no story id and no card id, the
-        payload exactly `code` `board_change_refused` and `text`, then `poster.post` of `compose_board_refused` for
-        `pre.run_id`, `poster.token`, the id of `pre.milestone_card`, the text, `BOARD_WAIT_POLLS` and
-        `BLOCKER_POLL_SECONDS`, at `pre.root`. The text is told once `post` returned; the warnings `post` answers are
-        dropped, so a comment the board refused stays queued in the outbox and is not tried again by this call. When
-        `post` raises `RecordsRefusedError` (the store did not queue the comment) the text stays untold, the read stays
-        a refused read and the wait goes on, and the next read with that text tells it again, notice included; a
-        notice alone never makes a text told. A told text that comes back after another text is not told again in this
-        call. Then, when it is the `BOARD_WAIT_POLLS`-th refused read in a row with one text, or the
-        `BOARD_WAIT_LIMIT`-th refused read of this call whatever the texts, the answer is `PlanRefused` of its text,
-        with no pause after it; otherwise `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The
+        `CardShapeError`, `StoryBlockedError`, `ClaimedError`, `NotResumableError`, `BoardError` (the board refused a
+        read), `WorkflowStepError` or any of its subclasses (git failed in a lookup of finished cards) or
+        `RecordsRefusedError` (the store refused a read); its text is `<error type name>: <message>`. A refused
+        preflight leaves `watch` asked. A refused pick leaves `watch` not asked, so the next read makes the pick again,
+        and when that pick answers `True` the answer is `pre` itself with nothing more recorded. A refused read whose
+        text is not yet told in this call tells it first, in one `waited` call: `record_notice("warning", payload)` with
+        no story id and no card id, the payload exactly `code` `board_change_refused` and `text`, then `poster.post` of
+        `compose_board_refused` for `pre.run_id`, `poster.token`, the id of `pre.milestone_card`, the text,
+        `BOARD_WAIT_POLLS` and `BLOCKER_POLL_SECONDS`, at `pre.root`. The text is told once `post` returned; the
+        warnings `post` answers are dropped, so a comment the board refused stays queued in the outbox and is not tried
+        again by this call. When `post` raises `RecordsRefusedError` (the store did not queue the comment) the text
+        stays untold, the read stays a refused read and the wait goes on, and the next read with that text tells it
+        again, notice included; a notice alone never makes a text told. A told text that comes back after another text
+        is not told again in this call. Then, when it is the `BOARD_WAIT_POLLS`-th refused read in a row with one text,
+        or the `BOARD_WAIT_LIMIT`-th refused read of this call whatever the texts, the answer is `PlanRefused` of its
+        text, with no pause after it; otherwise `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The
         counts and the told texts belong to the call: a second call starts from zero and tells again.
 
         Any other exception, of the pick, the preflight, `record_notice` (`LeaseLostError`, `ValueError`), `post`

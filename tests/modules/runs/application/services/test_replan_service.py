@@ -1,12 +1,14 @@
 import asyncio
+import contextlib
 import re
 import sqlite3
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.fakes.edges import NOW, REPO
 from tests.modules.runs.application.services.milestone_program import (
@@ -46,12 +48,15 @@ from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_PO
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
+    BoardError,
     CardShapeError,
     CensusOrderError,
     ClaimedError,
     DependencyCycleError,
     NotResumableError,
+    RecordsRefusedError,
     StoryBlockedError,
+    WorkflowStepError,
 )
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight, PlanRefused
@@ -820,3 +825,133 @@ def test_an_error_of_the_comment_other_than_a_store_refusal_ends_the_wait(monkey
             replan_of(w, pre, pause=pauses, poster=poster)
 
     assert ([notice["text"] for notice in refusal_notices(w)], pauses.seconds) == ([text], [])
+
+
+def told(w: Wired) -> list[str]:
+    """The `text` of each `board_change_refused` warning the store holds, of every run, oldest first."""
+    return [notice["text"] for notice in refusal_notices(w)]
+
+
+def relinked(w: Wired, ref: Path, at: Path) -> None:
+    """Point the board's project whose root is `ref` at the folder `at`, through the program's own `init --relink`."""
+    with contextlib.chdir(at):
+        result = CliRunner().invoke(w.app.cli, ["init", "--relink", str(ref)], obj=w.app)
+    assert result.exit_code == 0, result.output
+
+
+@contextlib.contextmanager
+def unregistered(w: Wired, elsewhere: Path) -> Iterator[Callable[[], None]]:
+    """While the block runs, the board's project of `REPO` has its root at `elsewhere`, a new folder, so no project is
+    registered at or above `REPO`. It answers the call that puts the root back at `REPO`. That call relinks once at
+    most, and it is made at the latest when the block ends, on an error too."""
+    elsewhere.mkdir()
+    relinked(w, REPO, elsewhere)
+    back: list[bool] = []
+
+    def relink_back() -> None:
+        if not back:
+            relinked(w, elsewhere, REPO)
+            back.append(True)
+
+    try:
+        yield relink_back
+    finally:
+        relink_back()
+
+
+def a_done_card_before_b1(w: Wired) -> Wired:
+    """`w` with `d0`, `done`, added under `B` and made the only blocker of `b1`; `d0`'s branch is not cut. Answers `w`
+    with `d0` among its ids."""
+    ids = added(w, [CardSeed("d0", parent="B", status="done")])
+    grown = replace(w, ids={**w.ids, **ids})
+    rechained(grown, "b1", "d0")
+    return grown
+
+
+def stamped(w: Wired, version: int) -> int:
+    """Stamp `w`'s run store with the schema version `version`, answering the version it held before."""
+    with contextlib.closing(sqlite3.connect(w.app.settings.data_dir / "runs.db")) as connection:
+        held = connection.execute("PRAGMA user_version").fetchone()[0]
+        connection.execute(f"PRAGMA user_version = {int(version)}")
+    return held
+
+
+def test_a_board_that_cannot_be_read_at_the_last_pick_is_a_refused_read(tmp_path: Path):
+    w = two_stories()
+    pre = fresh(w)
+
+    with w.engine().recorded(pre), unregistered(w, tmp_path / "elsewhere") as relink_back:
+        with pytest.raises(BoardError) as direct:
+            w.app.ports.runs.board.tree(w.ids["M"], repo_dir=REPO)
+        pauses = Pauses({1: relink_back})
+        answer = replan_of(w, pre, pause=pauses)
+
+    text = f"BoardError: {direct.value}"
+    assert (answer is pre, replan_notices(w), told(w), pauses.seconds) == (True, [], [text], [60.0])
+    assert text == f"BoardError: no registered project at or above {REPO}; run `unlit init` there"
+
+
+def test_a_refused_pick_reads_a_changed_board_the_next_time(tmp_path: Path):
+    w = two_stories()
+    pre = fresh(w)
+    grown: dict[str, str] = {}
+
+    with w.engine().recorded(pre), unregistered(w, tmp_path / "elsewhere") as relink_back:
+
+        def back_and_grown() -> None:
+            relink_back()
+            grown.update(with_a3(w))
+
+        answer = replan_of(w, pre, pause=Pauses({1: back_and_grown}))
+
+    assert isinstance(answer, MilestonePreflight)
+    assert (subtask_ids(answer, w.ids["A"]), len(replan_notices(w))) == ([w.ids["a1"], w.ids["a2"], grown["a3"]], 1)
+
+
+def test_a_git_error_of_the_link_check_is_a_refused_read():
+    w = two_stories()
+    pre = fresh(w)
+    config = REPO / ".git" / "config"
+
+    with w.engine().recorded(pre):
+        finished(a_done_card_before_b1(w), "d0")
+        kept = config.read_bytes()
+        pauses = Pauses({1: lambda: config.write_bytes(kept)})
+        config.write_text("[broken\n", encoding="utf-8")
+        try:
+            with pytest.raises(WorkflowStepError) as direct:
+                resume_of(w, pre)
+            answer = replan_of(w, pre, pause=pauses)
+        finally:
+            config.write_bytes(kept)
+
+    text = f"WorkflowStepError: {direct.value}"
+    assert isinstance(answer, MilestonePreflight)
+    assert (text.startswith("WorkflowStepError: "), told(w), pauses.seconds, config.read_bytes() == kept) == (
+        True, [text], [60.0], True,
+    )
+
+
+def test_a_busy_store_is_a_refused_read():
+    w = two_stories()
+    pre = fresh(w)
+
+    with w.engine().recorded(pre):
+        ids = with_a3(w)
+        old = stamped(w, 1000)
+        pauses = Pauses({1: lambda: stamped(w, old)})
+        try:
+            with pytest.raises(RecordsRefusedError) as direct:
+                resume_of(w, pre)
+            answer = replan_of(w, pre, pause=pauses)
+        finally:
+            restored = stamped(w, old)
+
+    text = f"RecordsRefusedError: {direct.value}"
+    assert isinstance(answer, MilestonePreflight)
+    assert (subtask_ids(answer, w.ids["A"]), len(replan_notices(w)), pauses.seconds) == (
+        [w.ids["a1"], w.ids["a2"], ids["a3"]], 1, [60.0],
+    )
+    assert (direct.value.kind, text.startswith("RecordsRefusedError: StoreSchemaError: "), restored) == (
+        "StoreSchemaError", True, old,
+    )
