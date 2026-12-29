@@ -3,8 +3,10 @@ from collections.abc import Collection
 from pathlib import Path
 
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
-from unlit.modules.runs.application.logic.pending_work import drifted
+from unlit.modules.runs.application.logic.pending_work import drifted, misplaced
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.domain.census import Census
+from unlit.modules.runs.domain.errors import CensusOrderError
 from unlit.modules.runs.domain.published import CardNode
 
 
@@ -43,28 +45,39 @@ class PlanWatchService:
             return frozenset(self._taken)
 
     def pick(self, subtask_id: str | None) -> bool:
-        """Whether `subtask_id` may start: true when the board's pending work has not drifted from the held node's.
+        """Whether `subtask_id` may start: true when the board read now has not drifted from the held node.
 
         When `asked` is true it answers `False` and reads nothing. Otherwise it reads the held node's tree once from
-        the board at the watch's root and compares the pending work of both, settled cards left out (`drifted`). With
-        no drift, a `subtask_id` that is not `None` is taken as given, unchecked, and stops being still remaining, so
-        it is settled from then on; the answer is `True`. `None` takes and settles nothing. With drift the answer is
-        `False`, `asked` becomes true, nothing is taken and nothing stops being remaining. The held node is never
-        replaced by the node read, so a change undone before the next pick is no drift. A `BoardError` of the read, or
-        a `CensusOrderError` of either tree, propagates unchanged, leaving `asked` and `taken` as they were.
+        the board at the watch's root. It is drift when that tree cannot be ordered (a `CensusOrderError` of its
+        flatten), when the pending work of both differs, settled cards left out (`drifted`), or when the open cards
+        below a subtask (`misplaced`) of the held node and of the tree read differ. With no drift, a `subtask_id` that
+        is not `None` is taken as given, unchecked, and stops being still remaining, so it is settled from then on; the
+        answer is `True`. `None` takes and settles nothing. With drift the answer is `False`, `asked` becomes true,
+        nothing is taken and nothing stops being remaining. Titles, descriptions, story statuses and a move between
+        `todo` and `in_progress` are never drift. The held node is never replaced by the node read, so a change undone
+        before the next pick is no drift. A `BoardError` of the read, or a `CensusOrderError` of the held node,
+        propagates unchanged, leaving `asked` and `taken` as they were.
         """
         with self._lock:
             if self._asked:
                 return False
             now = self._board.tree(self._milestone.id, repo_dir=self._root)
-            settled = (self._taken - self._remaining) | self._built
-            if drifted(flatten_milestone(self._milestone), flatten_milestone(now), settled):
+            held = flatten_milestone(self._milestone)
+            if self._drifted(held, now):
                 self._asked = True
                 return False
             if subtask_id is not None:
                 self._taken.add(subtask_id)
                 self._remaining = self._remaining - {subtask_id}
             return True
+
+    def _drifted(self, held: Census, now: CardNode) -> bool:
+        try:
+            read = flatten_milestone(now)
+        except CensusOrderError:
+            return True
+        settled = (self._taken - self._remaining) | self._built
+        return drifted(held, read, settled) or misplaced(self._milestone) != misplaced(now)
 
     def replanned(self, milestone: CardNode, built: Collection[str] = (), remaining: Collection[str] = ()) -> None:
         """From now on `milestone` is the measure, `built` the built cards and `remaining` exactly the still remaining

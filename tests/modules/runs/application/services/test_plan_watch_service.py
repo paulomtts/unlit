@@ -6,7 +6,7 @@ import pytest
 
 from tests.fakes.edges import REPO
 from tests.modules.runs.application.services.milestone_program import two_stories
-from tests.modules.runs.application.wired import CardSeed, Wired, added, marked
+from tests.modules.runs.application.wired import CardSeed, Wired, added, blocked_into_a_cycle, deleted, marked, retitled
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.domain.errors import BoardError
@@ -192,3 +192,101 @@ def test_a_board_that_cannot_be_read_raises_and_leaves_the_watch_as_it_was() -> 
     assert watch.taken == frozenset()
     watch.replanned(held(w))
     assert watch.pick(w.ids["a1"]) is True
+
+
+def test_a_retitled_card_stops_nothing() -> None:
+    w = two_stories()
+    watch = watching(w)
+    for title in ("M", "A", "a2"):
+        retitled(w, title, f"renamed {title}")
+
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.pick(w.ids["a2"]) is True
+    assert watch.asked is False
+
+
+@pytest.mark.parametrize("status", ["in_progress", "done", "canceled"])
+def test_a_status_written_on_a_taken_card_stops_nothing(status: str) -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    marked(w, "a1", status)
+
+    assert watch.pick(w.ids["a2"]) is True
+    assert watch.asked is False
+
+
+def test_a_story_rolled_up_or_opened_again_stops_nothing() -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.pick(w.ids["a2"]) is True
+    marked(w, "a1", "done")
+    marked(w, "a2", "done")
+    marked(w, "A", "done")
+
+    assert watch.pick(w.ids["b1"]) is True
+    marked(w, "A", "in_progress")
+    assert watch.pick(None) is True
+    assert watch.asked is False
+
+
+def test_a_card_moved_from_todo_to_in_progress_stops_nothing() -> None:
+    w = two_stories()
+    watch = watching(w)
+    marked(w, "a2", "in_progress")
+
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.asked is False
+
+
+def test_a_sibling_cycle_stops_the_pick() -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    blocked_into_a_cycle(w, "a1", "a2")
+
+    assert watch.pick(w.ids["b1"]) is False
+    assert watch.asked is True
+    assert watch.taken == ids(w, "a1")
+
+
+def test_a_board_error_propagates() -> None:
+    w = two_stories()
+    watch = watching(w)
+    deleted(w, "M")
+
+    with pytest.raises(BoardError):
+        watch.pick(w.ids["b1"])
+
+    assert not watch.asked
+    assert watch.taken == ids(w)
+
+
+def test_an_open_card_added_below_a_subtask_stops_the_pick() -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    added(w, [CardSeed("x", parent="a1")])
+
+    assert watch.pick(w.ids["a2"]) is False
+    assert watch.asked is True
+    assert watch.taken == ids(w, "a1")
+
+
+def test_a_finished_card_added_below_a_subtask_stops_nothing() -> None:
+    w = two_stories()
+    watch = watching(w)
+    added(w, [CardSeed("x", parent="a1", status="done")])
+
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.asked is False
+
+
+def test_a_misplaced_card_already_held_stops_nothing() -> None:
+    w = two_stories()
+    added(w, [CardSeed("x", parent="a1")])
+    watch = watching(w)
+
+    assert watch.pick(w.ids["a2"]) is True
+    assert watch.asked is False
