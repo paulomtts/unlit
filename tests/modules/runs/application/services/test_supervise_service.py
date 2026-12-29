@@ -1030,3 +1030,47 @@ def test_after_one_lane_escalated_a_lane_stops_before_a_card_canceled_since(monk
     assert [card for card, _ in written if card == "b2"] == []
     assert w.ids["b2"] not in watch.taken
     assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_lane_waiting_for_a_slot_when_a_sibling_escalates_asks_the_settled_watch_and_runs(monkeypatch):
+    w = a_board(a_milestone("M", {"F": ["f1"], "N": ["n1"]}))
+    slots = CountingSlots(1)
+    stop = StopSignal()
+
+    def f1() -> None:
+        assert slots.someone_waits.wait(HANG_GUARD)
+        added(w, [CardSeed("n2", parent="N")])
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+        playing = agents(w, lanes, holds={"f1": f1}, plays={"f1": BLOCKED}, slots=slots)
+
+        outcomes = asyncio.run(lanes.supervise(stop, slots=slots, watch=watch))
+
+    assert outcomes == [lane_blocked(w, "F", "f1"), lane_done(w, "N", "n1")]
+    assert playing.driven == ["f1", "n1"]
+    assert settled.is_set()
+    assert watch.taken == {w.ids["f1"], w.ids["n1"]}
+    assert (slots.acquired, slots.held, slots.waiting) == (2, 0, 0)
+
+
+def test_a_base_exception_from_a_lane_leaves_the_watch_unsettled(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1"]}))
+    raised = Killed()
+    stop = StopSignal()
+
+    def a1() -> None:
+        raise raised
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+        agents(w, lanes, holds={"a1": a1})
+
+        with pytest.raises(Killed) as caught:
+            asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert caught.value is raised
+    assert not settled.is_set()
+    assert stop.aborted is True
