@@ -1,16 +1,19 @@
 import asyncio
 import contextlib
+import os
 import re
 import sqlite3
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
-from tests.fakes.edges import NOW, REPO
+from tests.fakes.edges import HERE, NOW, REPO
 from tests.modules.runs.application.services.milestone_program import (
     HANG_GUARD,
     PREFIX,
@@ -26,6 +29,7 @@ from tests.modules.runs.application.services.milestone_program import (
 from tests.modules.runs.application.wired import (
     CardSeed,
     Wired,
+    a_lease_row,
     added,
     deleted,
     events,
@@ -38,6 +42,7 @@ from tests.modules.runs.application.wired import (
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.application.logic.refusal_text import refusal_text
 from unlit.modules.runs.application.logic.replan_comments import compose_board_refused
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
@@ -46,7 +51,7 @@ from unlit.modules.runs.application.services.comment_outbox_service import Comme
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService, WatchFactory
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
-from unlit.modules.runs.domain.claims import ClaimHolder
+from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
     BoardError,
     CardShapeError,
@@ -1007,3 +1012,105 @@ def test_a_done_card_that_is_no_link_is_refused_naming_its_branch():
     assert (told(w), refused_comments(w), pauses.seconds, subtask_ids(answer, w.ids["B"])) == (
         [text], [refused_body(w, pre, text)], [60.0], [d0, w.ids["b1"]],
     )
+
+
+OTHER = "the-other-run"
+"""A run other than the held one, whose live lease holds `a1` in the held-card tests."""
+AGES = (3, 11, 19, 27)
+"""Heartbeat ages, in seconds, each under `LEASE_STALE_SECONDS`, that `aged` cycles through."""
+
+
+def held_by_other(w: Wired, age: float) -> None:
+    """`OTHER`'s lease, of this process on `HERE`, beating `age` seconds before the time `w`'s clock reads, and beside
+    it `OTHER`'s claim of `a1`, claimed at that time, written straight into the store."""
+    now = w.fakes.clock.now()
+    a_lease_row(w, LeaseHolder(OTHER, os.getpid(), HERE, now - timedelta(seconds=age)))
+    with w.app.run_store.connect() as connection:
+        connection.execute(
+            "INSERT OR REPLACE INTO run_claims (project_id, key, run_id, token, claimed_at)"
+            " SELECT project_id, ?, run_id, token, ? FROM run_leases WHERE run_id = ?",
+            (card_claim(w.ids["a1"]), now.isoformat(), OTHER),
+        )
+        connection.commit()
+
+
+def aged(w: Wired, number: int) -> None:
+    """The step of the `number`-th pause: `w`'s clock moves 60 s on and `OTHER`'s hold is written again, its heartbeat
+    the `number`-th age of `AGES`, cycling, before the new time."""
+    w.fakes.clock.advance(60)
+    held_by_other(w, AGES[number % len(AGES)])
+
+
+def held_text(w: Wired) -> str:
+    """The refusal text of `a1` held by `OTHER`."""
+    return f"ClaimedError: card {w.ids['a1']} is being driven by run {OTHER}; wait for it, or `unlit pause {OTHER}`"
+
+
+def blocked_from_outside(w: Wired) -> Wired:
+    """`w` with `X`, an open card outside `M` that no run claims, added and made the only blocker of the story `B`.
+    Answers `w` with `X` among its ids."""
+    grown = replace(w, ids={**w.ids, **added(w, [CardSeed("X")])})
+    rechained(grown, "B", "X")
+    return grown
+
+
+def test_a_held_card_whose_holders_heartbeat_age_changes_is_one_refusal():
+    w = two_stories()
+    pre = fresh(w)
+
+    with w.engine().recorded(pre):
+        with_a3(w)
+        held_by_other(w, 12)
+        with pytest.raises(ClaimedError) as young:
+            resume_of(w, pre)
+        held_by_other(w, 27)
+        with pytest.raises(ClaimedError) as old:
+            resume_of(w, pre)
+        pauses = Pauses({number: partial(aged, w, number) for number in range(1, BOARD_WAIT_POLLS)})
+        answer = replan_of(w, pre, pause=pauses)
+
+    text = held_text(w)
+    assert (str(young.value) != str(old.value), refusal_text(young.value), refusal_text(old.value)) == (
+        True, text, text,
+    )
+    assert (answer, pauses.seconds) == (PlanRefused(text), [60.0] * 29)
+    assert (refusal_notices(w), refused_comments(w)) == (
+        [{"code": "board_change_refused", "text": text}], [refused_body(w, pre, text)],
+    )
+
+
+def test_a_held_card_never_freed_answers_refused_after_thirty_reads_naming_the_card_and_the_run():
+    w = two_stories()
+    pre = fresh(w)
+    pauses = Pauses()
+
+    with w.engine().recorded(pre):
+        with_a3(w)
+        held_by_other(w, 12)
+        with pytest.raises(ClaimedError) as direct:
+            resume_of(w, pre)
+        answer = replan_of(w, pre, pause=pauses)
+
+    text = refusal_text(direct.value)
+    assert (answer, w.ids["a1"] in text, OTHER in text, pauses.seconds, replan_notices(w)) == (
+        PlanRefused(text), True, True, [60.0] * 29, [],
+    )
+
+
+def test_a_story_blocked_from_outside_by_a_card_nobody_runs_answers_refused_after_thirty_reads():
+    w = two_stories()
+    pre = fresh(w)
+    pauses = Pauses()
+
+    with w.engine().recorded(pre):
+        grown = blocked_from_outside(w)
+        with pytest.raises(StoryBlockedError) as direct:
+            resume_of(grown, pre)
+        answer = replan_of(grown, pre, pause=pauses)
+
+    text = refusal_text(direct.value)
+    assert (answer, pauses.seconds) == (PlanRefused(text), [60.0] * 29)
+    assert (text.startswith("StoryBlockedError: "), grown.ids["B"] in text, grown.ids["X"] in text) == (
+        True, True, True,
+    )
+    assert (told(w), refused_comments(w)) == ([text], [refused_body(w, pre, text)])

@@ -8,6 +8,7 @@ from typing import Any
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.pending_work import plan_changes
+from unlit.modules.runs.application.logic.refusal_text import refusal_text
 from unlit.modules.runs.application.logic.replan_comments import compose_board_refused
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -111,8 +112,10 @@ class ReplanService:
         A read is refused when its pick or its preflight raises `CensusOrderError`, `DependencyCycleError`,
         `CardShapeError`, `StoryBlockedError`, `ClaimedError`, `NotResumableError`, `BoardError` (the board refused a
         read), `WorkflowStepError` or any of its subclasses (git failed in a lookup of finished cards) or
-        `RecordsRefusedError` (the store refused a read); its text is `<error type name>: <message>`. A refused
-        preflight leaves `watch` asked. A refused pick leaves `watch` not asked, so the next read makes the pick again,
+        `RecordsRefusedError` (the store refused a read); its text is `refusal_text(error)`, that is
+        `<error type name>: <message>`, and for a `ClaimedError` the message without the holder's pid, host and
+        heartbeat age. A refused preflight leaves `watch` asked. A refused pick leaves `watch` not asked, so the next
+        read makes the pick again,
         and when that pick answers `True` the answer is `pre` itself with nothing more recorded. A refused read whose
         text is not yet told in this call tells it first, in one `waited` call: `record_notice("warning", payload)` with
         no story id and no card id, the payload exactly `code` `board_change_refused` and `text`, then `poster.post` of
@@ -143,7 +146,7 @@ class ReplanService:
                     pre, watch, accepted=accepted, commands=commands, allow_no_verification=allow_no_verification,
                 )
             except _REFUSED as error:
-                text = f"{type(error).__name__}: {error}"
+                text = refusal_text(error)
             else:
                 return pre if new is None else await self._adopt(pre, watch, new, waited)
             if text not in told and await self._tell(pre, poster, text, waited):
