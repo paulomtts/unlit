@@ -2213,3 +2213,53 @@ def test_a_preparation_never_possible_ends_the_run_escalated_with_its_report(mon
         "replan", None, detail, [w.ids["a1"]], False,
     )
     assert report["warnings"][-1] == refused(run_end_key(w, run_id(w)), w.ids["M"])
+
+
+def test_a_pause_while_the_board_is_waited_for_ends_the_run_stopped():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    unchained_a3_while_a1_is_implemented(w)
+    seconds: list[float] = []
+
+    report = drive(
+        w, of_m(w), steer.supervisors, integrations=never_integrated,
+        replans=w.replans(lifting(seconds, {1: lambda: steer.stop.request("pause")})),
+    )
+
+    [parked] = report["stopped"]
+    assert (run_rows(w), report["paused"], seconds, parked["subtask"]) == (
+        ["started", "stopped"], True, [60.0], w.ids["a2"],
+    )
+    assert ({"phase", "escalated", "failed_phase"} & report.keys(), ("a3", "implement") in phases(w)) == (
+        set(), False,
+    )
+
+
+def test_a_cancel_while_the_run_waits_on_a_card_another_run_holds_ends_it_canceled_with_its_report_and_comments():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    seconds: list[float] = []
+    with contextlib.ExitStack() as stack:
+
+        def join_a3_held_elsewhere() -> None:
+            joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+            stack.enter_context(w.app.ports.runs.records.hold(EARLIER_RUN, [f"card:{w.ids['a3']}"]))
+
+        playing(w, calls={("a1", "implement"): join_a3_held_elsewhere})
+        report = drive(
+            w, of_m(w), steer.supervisors, integrations=never_integrated,
+            replans=w.replans(lifting(seconds, {1: lambda: steer.stop.request("cancel")})),
+        )
+
+    [notice] = notices(w, "board_change_refused")
+    [parked] = report["stopped"]
+    canceled = compose_canceled(
+        run_id=run_id(w), card_id=w.ids["a2"], before_phase=parked["before_phase"], branch=branch(w, "a2"),
+        relaunch=f"unlit run --milestone {w.ids['M']} --branch-prefix {PREFIX} --base-branch main",
+    ).body
+    assert (run_rows(w), report["canceled"], seconds, parked["subtask"]) == (
+        ["started", "canceled"], True, [60.0], w.ids["a2"],
+    )
+    assert (notice["text"].startswith("ClaimedError: "), "a3" in launched(w)) == (True, False)
+    assert (w.ids["a2"], canceled) in posted(w)
+    assert posted(w)[-1] == (w.ids["M"], ended(w, report, 2, tokens(w)[0]))

@@ -242,7 +242,10 @@ class MilestoneEngineService:
         comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or
         `unlit run --story <story id>` for a story run), `escalated` when a lane escalated (`control: pause` added on a
         pause), `stopped` on a pause, then `escalated` when a replan answered `PlanRefused`, with no integration built
-        and no Integrate. Otherwise a story run (its row names a story) ends `done` with no Integrate. A milestone run
+        and no Integrate. A replan that answers `None` because a stop was asked while it waited ends the run on that
+        stop, and a pause or a cancel the control window applies after the work returned is on the stop when these
+        ends are looked at, so it wins over a `PlanRefused`. Otherwise a story run (its row names a story) ends `done`
+        with no Integrate. A milestone run
         builds its integration once from `pre.run_record` and integrates every story of the plan, given
         the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
         `recorded.repair_from`, even when no lane had anything to drive, on a worker thread: an Integrate escalation
