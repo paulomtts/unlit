@@ -1,0 +1,63 @@
+import threading
+from collections.abc import Collection
+from pathlib import Path
+
+from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
+from unlit.modules.runs.application.logic.pending_work import drifted
+from unlit.modules.runs.application.ports.runs_board import RunsBoard
+from unlit.modules.runs.domain.published import CardNode
+
+
+class PlanWatchService:
+    """Answers, right before a card starts, whether the board still gives the plan in force.
+
+    The measure is `milestone`, the node of the board's tree the plan was made from, exactly as the board gave it; the
+    watch compares the board read now with that node, never with a plan's census. Construction reads nothing from the
+    board and raises nothing. A card is settled, and never compared, when a pick took it or when it is in `built`, the
+    cards the plan reads finished and the board does not. Safe to call from several threads: one lock is held around
+    every read and write of the watch's state and around the board read of a pick, so two picks never interleave.
+    """
+
+    def __init__(self, board: RunsBoard, root: Path, milestone: CardNode, built: Collection[str] = ()) -> None:
+        self._board = board
+        self._root = root
+        self._lock = threading.Lock()
+        self._milestone = milestone
+        self._built = frozenset(built)
+        self._taken: set[str] = set()
+        self._asked = False
+
+    @property
+    def asked(self) -> bool:
+        """True from a pick that answered `False` on; false at construction."""
+        with self._lock:
+            return self._asked
+
+    @property
+    def taken(self) -> frozenset[str]:
+        """Every subtask id a pick ever took, since construction; it never shrinks. A new frozenset each read, taken
+        under the watch's lock, so it never shows half a pick."""
+        with self._lock:
+            return frozenset(self._taken)
+
+    def pick(self, subtask_id: str | None) -> bool:
+        """Whether `subtask_id` may start: true when the board's pending work has not drifted from the held node's.
+
+        When `asked` is true it answers `False` and reads nothing. Otherwise it reads the held node's tree once from
+        the board at the watch's root and compares the pending work of both, settled cards left out (`drifted`). With
+        no drift, a `subtask_id` that is not `None` is taken as given, unchecked, and the answer is `True`; `None` takes
+        nothing. With drift the answer is `False`, `asked` becomes true and nothing is taken. The held node is never
+        replaced by the node read. A `BoardError` of the read, or a `CensusOrderError` of either tree, propagates
+        unchanged, leaving `asked` and `taken` as they were.
+        """
+        with self._lock:
+            if self._asked:
+                return False
+            now = self._board.tree(self._milestone.id, repo_dir=self._root)
+            settled = self._taken | self._built
+            if drifted(flatten_milestone(self._milestone), flatten_milestone(now), settled):
+                self._asked = True
+                return False
+            if subtask_id is not None:
+                self._taken.add(subtask_id)
+            return True
