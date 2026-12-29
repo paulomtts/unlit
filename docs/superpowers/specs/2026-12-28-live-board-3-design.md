@@ -14,8 +14,9 @@ was proved on `df2f3caf`, 125 commits ago; section 10 says what that evidence is
 `22bb375f` (release 0.4.0); it differs from `35b0a131` in three version lines only.
 
 An independent review of the first corrected version (commit `f61bf8b5`) found four major faults and some minor
-ones. Each was verified in the code and none was refuted; "The review of `f61bf8b5`" below lists what became of
-each.
+ones, and a re-check of the second (commit `23686ddf`) found eight more points. Each was verified in the code and
+none was refuted; the two lists at the end of the next section say what became of each. Where an earlier line of
+that section and a later one differ, the later one holds, and sections 1 to 12 hold over both.
 
 ## Changed since 2026-12-27
 
@@ -87,8 +88,8 @@ now, line 31)
 24. Major 2, a busy store or a refused board around a replan still ended the run with no report: the refusal
     comment is queued through the store (`CommentOutboxService.enqueue` catches nothing), and the upkeep, the plan
     rows and the re-roll ran outside any refused read (`MarkRepairService._status` re-raises a `BoardError`;
-    `reopen_stories` catches only `CardStatusError`). Now a comment the store refuses is dropped, and the steps that
-    prepare a round run inside the read, so their refusals are waited for and the steps repeated (D4, cards 4.6 and
+    `reopen_stories` catches only `CardStatusError`). Now a comment the store refuses to queue does not end the run
+    (line 34 says what becomes of it), and the steps that prepare a round run inside the read, so their refusals are waited for and the steps repeated (D4, cards 4.6 and
     4.12). Repeating is safe after the claims were swapped: every step and the swap itself are idempotent.
 25. Major 3, D13 wrote `stopped` on a complete story of a resumed run (killed after its last `subtask_done` and
     before `recorder.done()`): `left_started` now reads the last plan, and a planned story with nothing remaining
@@ -109,11 +110,39 @@ now, line 31)
     card no longer says the work is not integrated, only that the story's tip is not merged. Suspected, and true:
     the "edited while built" comment had one key per run and card, so a second build edited again got none; the
     key now holds a digest of the text the card has. Suspected, and taken: the whole-run test cards are split, so
-    that none holds more than four whole runs.
+    that no card of S6 holds more than four whole runs.
 29. Settled by the coordinator: a board comment does not move a card's `updated_at`. The open question is gone.
 30. The six questions for the owner are decided as assumed (section 11).
-31. The plan is now 46 cards and about 8 990 lines: story S9 is new (2 cards), S4 has one more card (4.12), S6
-    has nine in place of five.
+31. The plan is now 46 cards: story S9 is new (2 cards), S4 has one more card (4.12), S6 has nine in place of
+    five.
+
+**The re-check of `23686ddf`** (eight points, each verified in the code; seven stand as written, one is solved
+another way)
+
+32. N1: `closed_again` closed every story that is `done` now and gained no card, also one that was open when the
+    run started (a story the re-roll closed, or one a person set `done`, with a card open again). It now closes a
+    story only when the first tree showed it `done` too (D14).
+33. N2: a refused board lock while a round is prepared still ended the run: `set_card_status` lets `workflow`'s own
+    `BoardLockError` through (`unlit/modules/workflow/application/controller.py:375`), a `RuntimeError` that `runs`
+    may not import. The preparation now runs under `RunsBoard.write_lock`, which raises the `BoardLockError` of
+    `runs`, a refused read. The lock is re-entrant for the thread that holds it
+    (`unlit/modules/harness/adapters/process_lock.py:45`), so the writes inside take it again without waiting.
+34. N3: a refusal met while the store is busy was lost: `record_notice` drops a store refusal without a word, and
+    "told once" then kept it from being told later. A refusal now counts as told only when its comment was queued.
+35. N4: with `asyncio.to_thread` a cancellation returns while the thread still writes, and the lease is then
+    released under it. The swap, the preparation, the notices and the comment are now awaited to their end. Solved
+    another way than asked: the engine hands its own waiter to the replan service as an argument; no shared public
+    helper is made, because no part of the profile takes one (`kernel/` is `uses.never: pure`,
+    `architecture/unlit/unlit.yaml:176` to `190`; a service file holds a class).
+36. N5: a story has gained an open card also when that card is one this run began (a built card planned again has
+    its row `pending` and is then a key of `begun`, not of `branches`).
+37. N6: the warnings of a preparation are kept as each step gives them, so a repeated preparation loses none; a
+    known fault is recorded and reported once per run. The engine does both.
+38. N7: "no new card is stacked on a broken link without a refusal" held inside a story only. The sentence is
+    corrected (D14); the rule is kept.
+39. N8: card 4.13 needs 4.12; cards 4.5 and 4.6 show `accepted`; the test of a card planned twice blocks A by B.
+40. Both files were then read from the top and made to agree: one set of signatures (section 6.2), one numbering
+    of cards, the dependencies and the counts.
 
 ## 1. What it delivers
 
@@ -196,7 +225,7 @@ No command, option, exit code, event kind or run status is added. **No stored fi
 | `R-REPORT` | A run that planned again reports every completed card once; its total counts them; a refused end reports them; when it ends, no row of a story of the board is left `started`. | new |
 | `R-SCOPE` | Every milestone run has the feature; a story run and a card run plan once. | new |
 | `R-SAME` | No event kind, run status, command, exit code or stored field changes. A run whose board did not change writes the rows and events it writes today, with two exceptions: a resumed story on a merged base whose first card is finished builds no base, so the report's `bases` no longer lists it; a story a kill left `started` though every card of it was built is written `done` at the end of the resume. | new |
-| `R-KNOWN` | A replan of a run that started fresh in this process judges a story by the full rules only when an edit touched it; what the first plan accepted about the other stories is a warning, and a `done` story is opened again only when it gained or reset an open card. A plan that would lose this run's own work is always refused. | new |
+| `R-KNOWN` | A replan of a run that started fresh in this process judges a story by the full rules only when an edit touched it; what the first plan accepted about the other stories is a warning, and a story that was `done` at the start is opened again only when it gained or reset an open card. A plan that would lose this run's own work is always refused. | new |
 | `R-DOCS` | The README says what a running milestone takes from its board; the decision is an ADR. | new |
 
 ## 3. What is there today (read at `35b0a131`)
@@ -240,7 +269,8 @@ A **fresh** run makes none of steps 1 to 3, 5 and 6 (`_built` answers the tree a
 lines 216 to 228 of the service): it plans a `done` story as closed whatever cards it holds, and looks up no
 finished card. That difference is what D14 is about.
 
-What the new stories rely on, and must not change: the seven steps above and their texts; `_board_caught_up`;
+What the new stories rely on, and must not change for any call without `accepted` (D14): the seven steps above
+and their texts; `_board_caught_up`;
 `LeftOutService`; the README section "Changing the board of a paused run", which states the promises.
 
 ### 3.2 Facts the design uses
@@ -336,7 +366,8 @@ the holder's pid, host and heartbeat age, which change between two reads.
 
 A refused read is one that raises `BoardError`, `CensusOrderError`, `DependencyCycleError`, `CardShapeError`,
 `StoryBlockedError`, `ClaimedError`, `NotResumableError` (the milestone left the board), `WorkflowStepError` (a git
-error of the link lookups) or `RecordsRefusedError` (the store is busy). Any other exception propagates.
+error of the link lookups), `RecordsRefusedError` (the store is busy) or `BoardLockError` of `runs` (the board's
+write lock was not taken). Any other exception propagates.
 
 The read covers the steps that prepare the next round (the marks, the stories opened again, the plan rows, the
 re-roll): one of these errors raised there is a refused read too, and the next read plans, swaps and prepares
@@ -393,9 +424,9 @@ Section 3.1, steps 5 and 6. Nothing to build.
 At every end of a run that has `replans`, the engine loads the run and writes each row of a story of the board that
 the store still shows `started`: `done` when its carried outcome is `done`, or when it has no outcome and the last
 plan holds the story with nothing remaining (a kill left the row behind after the story's last card); else
-`stopped`. The rows `integrate` and
-`bases` are not stories of the board and are left as they are (`bases` stays `started` today). A run whose board did
-not change leaves no story of the board `started`, so it writes nothing more than today.
+`stopped`. The rows `integrate` and `bases` are not stories of the board and are left as they are (`bases` stays
+`started` today). A run whose board did not change, and that no kill interrupted, leaves no story of the board
+`started`, so it writes nothing more than today; the row a kill left behind is the second exception of `R-SAME`.
 
 ### D14. A replan of a fresh run judges by the full rules only the stories an edit touched
 
@@ -407,13 +438,16 @@ With it:
 - **A story is touched** when the first tree does not hold it, or when its in-play subtasks differ from the first
   tree's: their ids, their order in the chain, or, for a card this run neither built nor began, whether it is
   finished.
-- **A touched story is judged as a resume judges it:** its finished cards the run did not build are looked up
-  (`stack:`), an open card before a finished one is refused, and it is opened again when it is `done` and holds an
-  open card.
-- **An untouched story is judged as the start judged it.** What the link lookup and `before_finished` say of it
-  are warnings (`MilestonePreflight.warnings`, recorded as `board_fault_known` and put in the report), never a
-  refusal. It stays closed when it is `done`, unless it **gained an open card**: an open in-play subtask that was
-  not open in the first tree, or that this run built (a built card set back to `todo`).
+- **The links of a touched story are judged as a resume judges them:** its finished cards the run did not build
+  are looked up (`stack:`), and an open card before a finished one is refused.
+- **The links of an untouched story are judged as the start judged them:** what the lookup and `before_finished`
+  say of it are warnings (`MilestonePreflight.warnings`, recorded as `board_fault_known` and put in the report),
+  never a refusal.
+- **Opening a `done` story again** does not depend on "touched". A story that is `done` now **and was `done` in
+  the first tree** stays closed, unless it **gained an open card**: an open in-play subtask that was not open in
+  the first tree, or that this run built or began (a built card set back to `todo`; planned again, its row reads
+  `pending` and it is a card the run began). A story that was open in the first tree, or was not in it, is never
+  closed by this rule: when it is `done` now and holds an open card, it is opened again, as a resume opens it.
 - **Always, touched or not:** the shape check, the outside blockers, `built_work_problems` (this run's own work),
   the kept cards, the recorded branches, the missed marks, the claims.
 
@@ -421,8 +455,11 @@ Why it is sound, against each bar:
 
 - *What the edit broke is refused.* An edit of cards changes the ids, the order or the finished cards of the story
   it is in, so that story is touched and judged in full. A card moved between two stories touches both.
-- *No new card is stacked on a broken link without a refusal.* A new card touches its story, and a touched story's
-  links are all judged.
+- *Inside a story, no new card is stacked on a broken link without a refusal.* A new card touches its story, and
+  a touched story's links are all judged. Across stories the rule is the start's: a new story blocked by an
+  untouched story whose last card is a broken link gets the warning, not a refusal. Its first card is then cut
+  from that story's tip: when the branch is missing the card fails at its worktree and escalates, loudly; when the
+  branch exists the card is built on it. A fresh run of the same board does the same.
 - *This run's own work is never lost.* The checks about its rows are not relaxed. The check before Integrate is
   not relaxed: an open card the start accepted in front of a finished one is built, and when no tip holds it the
   run ends `escalated` at Integrate and names the merge, as it does today without any replan.
@@ -468,8 +505,8 @@ would add a stored field, and a resume has the full judgment anyway.
   `stories` are those of the last plan.
 - `L/accepted_board.py` (D14): `judged_stories(accepted, now, recorded) -> JudgedStories(touched, gained)`, over
   the censuses of the first tree and of the tree now, two sets of story ids;
-  `closed_again(planned, tree, gained) -> CardNode`: `planned` with each story `tree` shows
-  `done` and that is not in `gained` given its `done` status back.
+  `closed_again(planned, tree, accepted, gained) -> CardNode`: `planned` with each story that both `tree` and
+  `accepted` show `done` and that is not in `gained` given its `done` status back.
 - `L/replan_comments.py`: `compose_board_refused`. `L/in_hand_comments.py`: `changed_fields`,
   `compose_edited_while_running`, `compose_canceled_while_running`, `compose_story_canceled_while_running`.
 - `L/comments.py`: `compose_run_end` reads an `escalated` payload whose `phase` is `replan` as "the board could not
@@ -480,8 +517,8 @@ would add a stored field, and a resume has the full judgment anyway.
 
 **`S/milestone_preflight_service.py`** (changed, D14): `preflight(..., accepted: CardNode | None = None)`, read
 only for a resumed run with no story id. With it: the tree that is planned is `closed_again(built_tree(tree,
-recorded), tree, gained)`; the links of touched stories refuse as today; the links of the other stories, and their
-`before_finished` texts, are the answer's `warnings`, each with the words `on the board since the run started: `
+recorded), tree, accepted, gained)`; the links of touched stories refuse as today; the links of the other stories,
+and their `before_finished` texts, are the answer's `warnings`, each with the words `on the board since the run started: `
 before it. Without it the service does exactly what it does today. `MilestonePreflight` gains `warnings:
 tuple[str, ...] = ()`.
 
@@ -493,13 +530,12 @@ several threads (one lock around its state and its read). `milestone` is the raw
   not read, until `replanned`. Otherwise it reads `board.tree(milestone.id, repo_dir=root)` and asks
   `drifted(flatten(<held>), flatten(<read>), <settled>)`, `<settled>` being the taken cards less those the plan
   in force will build again, and `built`. Equal, and `misplaced` of the two trees equal: the subtask, when named,
-  becomes taken and settled; `True`. Different, or a `CensusOrderError` of the flatten: `False`.
-  A `BoardError` propagates, as the card read
-  that follows would.
+  becomes taken and settled; `True`. Different, or a `CensusOrderError` of the flatten: `False`. A `BoardError`
+  propagates, as the card read that follows would.
 - `asked`; `taken`, every card ever taken; `replanned(milestone, built, remaining)`: the node and the built cards
   to compare with from now on, and the ids the new plan will build, which are compared again until picked;
-  `settle()` (D10): from then `pick(subtask_id)` answers `False`
-  only when that card is out of play, finished or gone from the tree, and is never sticky; `pick(None)` is `True`.
+  `settle()` (D10): from then `pick(subtask_id)` answers `False` only when that card is out of play, finished or
+  gone from the tree, and is never sticky; `pick(None)` is `True`.
 
 It compares the board with the board, never with the plan's census, so the rules of section 3.1 cannot read as
 drift.
@@ -528,22 +564,29 @@ state of any run: one instance serves every run of a board run. `watches` builds
 
 - `watch(pre)`: the watch over `pre.root`, `pre.milestone_card` and the ids of `missed_marks(pre.milestone_card,
   pre.plan)`.
-- `async replan(pre, watch, stop, poster, *, accepted, prepare, commands, allow_no_verification)` answers `pre`
-  itself (nothing to plan), a new `MilestonePreflight` (D3), `PlanRefused(detail)` (a new frozen value in
+- `async replan(pre, watch, stop, poster, *, accepted, prepare, waited, commands, allow_no_verification)` answers
+  `pre` itself (nothing to plan), a new `MilestonePreflight` (D3), `PlanRefused(detail)` (a new frozen value in
   `domain/preflight.py`), or `None` (a stop was requested). `accepted` is D14's tree, `None` for a run that was
-  resumed. `prepare` is the engine's: it makes the board and the rows ready for the plan it is given. One read:
+  resumed. `prepare` is the engine's: it makes the board and the rows ready for the plan it is given. `waited` is
+  the engine's too: it runs a call on a worker thread, with the context copied, and awaits it to its end even
+  when the awaiting task is cancelled (the engine's `_to_completion`); every **write** of the replan goes through
+  it, so a cancellation never releases the lease under a write. The two reads (steps 2 and 3) use
+  `asyncio.to_thread`. One read:
   1. `stop.stop_requested()`: `None`;
-  2. when the watch does not ask: `watch.pick(None)` on a worker thread; `True` answers `pre`;
-  3. the resume preflight, with `accepted`, on a worker thread;
-  4. `records.reclaim(poster.token, <the new keys, then card:<id> of each taken card>)`; a `ClaimHeldError` is
-     raised as `ClaimedError`, the clock read once;
-  5. `prepare(new)` on a worker thread;
-  6. the notices `board_replan` (with `plan_changes`) and `board_fault_known` (one for each of `new.warnings`);
-     `watch.replanned(new.milestone_card, <its missed marks>, <its remaining subtasks>)`; the answer.
-  A refused read (D4), from any of steps 2 to 5: the watch still asks, so the next read makes every step again. At
-  the first read with a text not met before in this call: the notice `board_change_refused` and the comment
-  `compose_board_refused`; a comment the store refuses to queue (`RecordsRefusedError`) is dropped, the notice
-  stands. Then the limits; then `await pause(BLOCKER_POLL_SECONDS)`.
+  2. when the watch does not ask: `watch.pick(None)`; `True` answers `pre`;
+  3. the resume preflight, with `accepted`;
+  4. `records.reclaim(poster.token, <the new keys, then card:<id> of each taken card>)`, through `waited`; a
+     `ClaimHeldError` is raised as `ClaimedError`, the clock read once;
+  5. `prepare(new)` inside `board.write_lock(pre.root)`, the lock taken and the call made in one `waited` call, so
+     on one thread;
+  6. the notice `board_replan` (with `plan_changes`), through `waited`; `watch.replanned(new.milestone_card, <its
+     missed marks>, <its remaining subtasks>)`; the answer.
+  A refused read (D4), from any of steps 2 to 5: the watch still asks, so the next read makes every step again. A
+  refusal whose text is not yet told is told: the notice `board_change_refused` and the comment
+  `compose_board_refused`, in one `waited` call. It counts as told when the comment was queued; a comment the store
+  refuses to queue (`RecordsRefusedError`) leaves it untold, and the next read with that text tries both again (the
+  notice may then be there twice; the comment is posted once, by its key). Then the limits; then `await
+  pause(BLOCKER_POLL_SECONDS)`.
 
 **`S/milestone_engine_service.py`**: `__init__(..., replans: ReplanService | None = None)`. For a run with
 `replans` and no story id, the work given to `controlled_async` is a loop over the preflight and rows in force:
@@ -554,8 +597,10 @@ state of any run: one instance serves every run of a board run. `watches` builds
 3. a requested stop or an escalated outcome ends the loop;
 4. `replans.replan(...)`: `pre` itself ends the loop (Integrate follows); `None` ends it; `PlanRefused` ends it; a
    new preflight: again from 1. The engine's `prepare` did, inside the read: `_board_caught_up(new)`,
-   `record_plan`, `reroll_stale_stories`, their warnings and `new.warnings` kept; the rows in force are the earlier
-   rounds' rows with the new rows over them; the levels in force are `carried_levels`.
+   `record_plan`, `reroll_stale_stories`; the warnings of each step are kept as the step returns them, so a
+   preparation that is repeated loses none; each text of `new.warnings` the run has not met before is recorded as
+   one notice `board_fault_known` and kept once. The rows in force are the earlier rounds' rows with the new rows
+   over them; the levels in force are `carried_levels`.
 
 One supervisor, one poster, one stop and one control window serve every round. After the loop every end reads the
 last preflight and rows; the report's `levels` are the carried ones, so a story finished in an earlier round is
@@ -582,7 +627,7 @@ requests once more when the work returns; it then wins. At every end: D13, and t
 | The live-lease check | Not in the preflight (section 3.1). `unlit resume <run>` typed meanwhile is refused by the hold, as for any live run. |
 | The claims check | `live_claim(keys, excluding=<this run>)`: the run's own claims are no conflict. The swap then decides (6.4). |
 | `resumable_run` | Refuses a canceled or `done` run. A live run's row is `started`. |
-| The run's rows | Read when no lane runs. A card that was in hand has ended: `done`, or the loop ended first (escalated, stopped). So `begun` holds only rows an earlier life of the run left open; they are judged as a resume judges them. |
+| The run's rows | Read when no lane runs. A card that was in hand has ended: `done`, or the loop ended first (escalated, stopped). So `begun` holds only rows an earlier life of the run left open, and rows of built cards an earlier round planned again (`pending`, with phases); both are judged as a resume judges them. |
 | Row statuses after `record_plan` | A row a resume reopened as `started` is written `pending` again; its phases stay, so `has_begun` still holds. A row with no phase reads "not begun", which is true. |
 | Checkpoints | Read once, at the recorded stage. A card added later has none and starts afresh. A card taken, and a base built, are filtered out (6.2, step 1). A card an earlier life began, that was out of the first plan and came back, starts afresh on the branch it has. |
 | Orphan attempts, `reopen_rows`, the digest checks, git refresh | The recorded stage only. A replan does none. |
@@ -605,11 +650,13 @@ another reason: the card is remaining in the new plan and its row is written `pe
 settled (section 4), so canceling it, moving it or putting a card before it is drift again, and the run plans once
 more before its lane starts it. When its lane picks it, it is settled again and in hand.
 
-**A store or a board that refuses around a replan.** The refusal comment is queued through the store: a refused
-queue is dropped and the notice stands. The marks, the stories opened again, the plan rows and the re-roll run
-inside the read (step 5): a `BoardError`, a `RecordsRefusedError` or a `WorkflowStepError` there is a refused
-read. The claims were already swapped to the new plan; the next read plans from the board again and swaps again,
-which changes nothing when the plan is the same and moves the claims to the newer plan when it is not. Rows of a
+**A store or a board that refuses around a replan.** The refusal comment is queued through the store: when the
+queue is refused the refusal stays untold and is told at a later read. The marks, the stories opened again, the
+plan rows and the re-roll run inside the read (step 5), under the board's write lock as `runs` takes it: a
+`BoardLockError`, a `BoardError`, a `RecordsRefusedError` or a `WorkflowStepError` there is a refused read. Without
+that outer lock a refused lock would reach the engine as `workflow`'s own error, which `runs` cannot name. The
+claims were already swapped to the new plan; the next read plans from the board again and swaps again, which
+changes nothing when the plan is the same and moves the claims to the newer plan when it is not. Rows of a
 plan that was then replaced are `pending` rows of cards not started, as after a kill in the middle of
 `record_plan`. A run can no longer end with no report because the store was busy for a moment between two cards.
 
@@ -660,8 +707,9 @@ base whose first card is finished does not build the base again (new, section 6.
 - *A kill at any point:* the run row stays `started`, the lease goes stale, `unlit resume` plans from the board by
   the same rules. During the wait: the resume refuses the same board with the same text until it is fixed. After
   `_board_caught_up` and before the rows: the story is open on the board, which is what the next plan reads.
-- *A cancellation of the run's task* (a board run torn down): the pause, the preflight thread (read-only) and the
-  writes (waited for) all let it through; the hold releases the claims.
+- *A cancellation of the run's task* (a board run torn down): the pause and the two reads let it through at once
+  (their threads only read); every write of the replan is awaited to its end first (`waited`), so the hold is
+  released only when no thread of the run still writes.
 
 **A board run.** Each milestone run of `unlit run --board` plans again by itself, in the one event loop. The
 replan's reads run on worker threads; its wait holds no slot and no thread. The board loop does not take part:
@@ -695,8 +743,8 @@ Notices are `warning` events with `code` and `text`; no new event kind.
 | Code | Extra keys | When | Comment |
 |---|---|---|---|
 | `board_replan` | `added`, `removed` | the run planned again | none |
-| `board_change_refused` | none | first read with this refusal | milestone card: the refusal, that no new card starts, that the board is read every minute, and `unlit resume <run>` after 30 minutes |
-| `board_fault_known` | none | a replan of a fresh run met a fault of a story no edit touched (D14) | none; the text is in the report's `warnings` |
+| `board_change_refused` | none | the first read at which this refusal could be told (D4, section 6.2) | milestone card: the refusal, that no new card starts, that the board is read every minute, and `unlit resume <run>` after 30 minutes |
+| `board_fault_known` | none | a replan of a fresh run met a fault of a story no edit touched (D14); once per run for each text | none; the text is in the report's `warnings`, once |
 | `card_edited_while_running` | `fields` | a card's text differs when its walk ends | the card: `unlit: review needed, this card was edited while it was built`, with the fields. Its key holds a digest of the card's text now, so a second build edited again gets its own comment |
 | `card_canceled_while_running` | `status`, `branch` | a card is out of play when its walk ends | the card: it was finished; its work is kept on `<branch>` and stays in its story's stack; leave its `blocked_by` edges as they are; to drop the work, revert its commits in a later card |
 | (none) | | a card's story is out of play when its walk ends | the card: no other card of the story starts and the run does not merge the story's tip; work another story already stands on stays in that story |
@@ -756,12 +804,12 @@ it needs a new field, table, column or event kind, it stops and says so: that is
 | Cancel the story of the card being built | That card ends as planned; no other card of the story starts; the story's tip is not merged; the card says so and the report warns `the work of card X is left out`. |
 | Cancel a story whose cards are all built, before Integrate starts | The run plans again without it; its tip is not merged; the report warns for each built card. |
 | Set a card that has not started `done` by hand | **Refused** unless its branch exists and holds the card before it. Cancel it to skip it. |
-| Set a story `done` by hand while it has open cards | Its cards are built all the same, and the story is opened again. Cancel the story to skip it. |
+| Set a story `done` by hand, during the run, while it has open cards | Its cards are built all the same, and the story is opened again. Cancel the story to skip it. |
 | Swap two built cards, move a built card to another story or milestone | **Refused** at the next replan, by the built rules, and by `unlit resume` with the same text. If nothing else changes, the run does not plan again and integrates the card where it was built. |
 | Set a card the run built back to `todo` | While its story's lane runs: the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended: nothing by itself; at the next replan it is built again when no built or started card stands after it, else **refused**. To be sure it is built again: pause, set it, resume. |
 | Block a story that already started by another story | The run plans again. The story's cards that have not started now wait for the new blocker: when the blocker is open they start after it has ended, and when it escalates they do not start. The stack is not moved: the story keeps the root it started on, its cards stack on its own cards, and no merged base is built for it. So its cards do not see the blocker's work; Integrate merges both stories. |
 | Edit one story of a run that started fresh, while another story has an old fault (a finished card of an earlier run whose branch is gone, a `done` story with a forgotten open card) | The run plans again for your edit. The old fault is a warning (`board_fault_known`), the `done` story stays closed. A resume after a kill judges everything in full and can refuse it; the text says what to do. |
-| Add a card to a `done` story that also holds a forgotten open card | The story is opened again and both cards are built: the edit touched that story. |
+| Add a card to a `done` story that also holds a forgotten open card | The story is opened again and both cards are built: the story gained an open card. |
 | Add an open card below a subtask (the wrong depth) | **Refused**: the run plans again and the shape check names the card. Move it under the story. |
 | Move a card that has not started to another milestone that also runs | The run it left drops it at its next replan and frees it. The run that receives it is refused meanwhile and goes on when the card is free; after 30 minutes it ends `escalated`. |
 | Start `unlit run --card` or `--story` on a card the run plans | Refused with `ClaimedError`, also for a card the run took in a replan. |
@@ -819,8 +867,7 @@ Nothing is open for the owner.
 
 Pausing or restarting a card in hand. Renaming the branch of a card that has not started. Moving built work.
 Skipping a card or a story by setting it `done`. Moving the stack of a story that already started when it gets a
-new blocker (the order is honoured, section 9). Going on
-with the other stories while a card is held by another run. Building a merged base again when a blocker's tip
+new blocker (the order is honoured, section 9). Going on with the other stories while a card is held by another run. Building a merged base again when a blocker's tip
 moved. Ending a slot wait for a replan. Ending the wait for the board at once on a pause. Planning again only
 because a card this process built was set back to `todo`. A file or database watch. Live story and card runs. A
 change after Integrate started. Dropping the work of a canceled card by the run itself. Canceling the milestone
