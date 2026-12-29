@@ -1585,3 +1585,54 @@ def test_a_story_canceled_since_the_start_is_judged_in_neither_set():
     assert ([each.id for each in pre.plan.stories], wave_ids(pre.levels), pre.warnings) == (
         [w.ids["Story 1"]], [[w.ids["Story 1"]]], (),
     )
+
+
+def test_a_done_story_with_an_open_card_from_the_start_stays_closed():
+    w = a_done_story_with_an_open_card()
+
+    pre = accepted(w, partial(resumed, accepted=start_of(w)), ran=probes(branch_of(w, "Story 1 subtask 1")))
+
+    assert (pre.plan.stories[0].status, wave_ids(pre.levels), pre.warnings) == ("done", [[w.ids["Story 2"]]], ())
+
+
+def test_a_story_that_was_open_at_the_start_and_is_done_now_with_an_open_card_is_planned():
+    w = a_board(story(1, subtasks=2, first_status="done"))
+    b1 = a_tip(branch_of(w, "Story 1 subtask 1"))
+    with_rows(w, story_row(w, "Story 1"))
+    start = start_of(w)
+    marked(w, "Story 1", "done")
+    today = resumed(w)
+
+    pre = accepted(w, partial(resumed, accepted=start), ran=probes(b1))
+
+    assert (geometry(pre), census_of(pre), pre.plan.stories[0].status, pre.warnings) == (
+        geometry(today), census_of(today), "in_progress", (),
+    )
+
+
+def test_a_done_story_that_gained_a_card_is_opened_and_its_old_open_card_is_planned_too():
+    w = a_board(story(1, subtasks=2, status="done"))
+    marked(w, "Story 1 subtask 2", "todo")
+    b1 = a_tip(branch_of(w, "Story 1 subtask 1"))
+    with_rows(w)
+    start = start_of(w)
+    s3 = added(w, [CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 2"])])["Story 1 subtask 3"]
+
+    pre = accepted(w, partial(resumed, accepted=start), ran=probes(b1))
+
+    assert (wave_ids(pre.levels), [card_claim(each) in pre.keys for each in (w.ids["Story 1 subtask 2"], s3)]) == (
+        [[w.ids["Story 1"]]], [True, True],
+    )
+
+
+def test_a_built_card_set_back_to_todo_opens_its_done_story_again():
+    w = a_board(story(1, status="done"))
+    with_rows(w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), status="done"))
+    start = start_of(w)
+    marked(w, "Story 1 subtask 1", "todo")
+
+    pre = accepted(w, partial(resumed, accepted=start))
+
+    assert (wave_ids(pre.levels), census_of(pre)[w.ids["Story 1 subtask 1"]]) == (
+        [[w.ids["Story 1"]]], ("todo", branch_of(w, "Story 1 subtask 1")),
+    )

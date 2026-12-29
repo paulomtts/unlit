@@ -2,7 +2,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 from unlit.kernel.time import Clock
-from unlit.modules.runs.application.logic.accepted_board import judged_stories
+from unlit.modules.runs.application.logic.accepted_board import closed_again, judged_stories
 from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.built_tree import built_tree, planned_branches
 from unlit.modules.runs.application.logic.built_work import built_work_problems
@@ -123,7 +123,8 @@ class MilestonePreflightService:
         raises `CensusOrderError` as one on the board does, and the `stack: ` refusals above judge only the stories the
         edits since touched, as `judged_stories` judges them, their lookups first; the other stories' texts of `unlinked`,
         then of `before_finished`, each in census order and after `on the board since the run started: `, are `warnings`,
-        never a refusal. The shape check, the outside blockers, `built_work_problems` and the claims judge every story.
+        never a refusal. A story `done` on the board now and in `accepted` that gained no open card reads `done` and is
+        not planned. The shape check, the outside blockers, `built_work_problems` and the claims judge every story.
         Without `accepted` every story is judged in full and `warnings` is `()`.
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
@@ -230,7 +231,8 @@ class MilestonePreflightService:
             planned, recorded = _built(tree, resumed)
             touched: frozenset[str] | None = None
             if recorded is not None and accepted is not None:
-                touched = judged_stories(flatten_milestone(accepted), flatten_milestone(tree), recorded).touched
+                judged = judged_stories(flatten_milestone(accepted), flatten_milestone(tree), recorded)
+                planned, touched = closed_again(planned, tree, accepted, judged.gained), judged.touched
             plan = flatten_milestone(planned, None if recorded is None else planned_branches(planned, recorded))
             levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             assert_card_shape(planned)
