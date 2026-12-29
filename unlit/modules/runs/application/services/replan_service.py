@@ -8,6 +8,7 @@ from typing import Any
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.built_tree import missed_marks
+from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.pending_work import plan_changes
 from unlit.modules.runs.application.logic.refusal_text import refusal_text
 from unlit.modules.runs.application.logic.replan_comments import compose_board_refused
@@ -58,10 +59,10 @@ class ReplanService:
 
     Holds no state of any run: every call takes all it needs from its arguments, so calls for different runs, on one
     event loop or on several threads, never see each other. Construction reads and writes nothing. Its only writes are
-    the one `board_replan` notice of each replan that plans again, and the `board_change_refused` notice and the
-    milestone card's comment of each told refusal, all made by the `waited` given, the notices through `records` and
-    the comment through the poster's outbox; nothing else is written to the board, and nothing to git. Time is read
-    from `clock`.
+    the one claim swap and the one `board_replan` notice of each replan that plans again, and the
+    `board_change_refused` notice and the milestone card's comment of each told refusal, all made by the `waited`
+    given, the swap and the notices through `records` and the comment through the poster's outbox; nothing else is
+    written to the board, and nothing to git. Time is read from `clock`.
     """
 
     def __init__(
@@ -95,29 +96,35 @@ class ReplanService:
     ) -> MilestonePreflight | PlanRefused | None:
         """The preflight in force for the held run of `pre` once the board is read again, `watch` being that run's
         watch; `PlanRefused` when the board stays misshapen; `None` when a stop was requested on `stop`. `poster` posts
-        the run's comments.
+        the run's comments, and its `token` is the token of the run's hold.
 
         Before every read, the first included, `stop.stop_requested()` is asked; when it answers true the answer is
         `None` and nothing more is read, written or paused.
 
         One read: when `watch.asked` is false, `watch.pick(None)` is made on a worker thread; when it answers `True`
-        the answer is `pre` itself, nothing is recorded and `waited` is not called. Otherwise, with no pick when
-        `watch.asked` is true, the resume preflight of the run `pre.run_id` at `pre.root` is made on a worker thread
-        with `accepted`, `commands` and `allow_no_verification`, as `unlit resume` makes it. Then exactly one notice is
-        recorded through `waited`, by `record_notice("warning", payload)` with no story id and no card id, in the run
-        the calling context holds: the payload is exactly `code` `board_replan`, `text` (one plain sentence naming how
-        many cards joined and how many left), and `added` and `removed`, the two sorted lists of `plan_changes(pre.plan,
-        new plan, watch.taken)`. No comment is written. Only after the notice is `watch.replanned` given the new
-        milestone node, the subtask ids of its `missed_marks` and the id of every remaining subtask of the new plan, in
-        census order; and the answer is `pre` with `milestone_card`, `plan`, `levels`, `tips`, `keys` and `warnings` of
-        the new preflight, every other field `pre`'s.
+        the answer is `pre` itself, nothing is swapped or recorded and `waited` is not called. Otherwise, with no pick
+        when `watch.asked` is true, the resume preflight of the run `pre.run_id` at `pre.root` is made on a worker
+        thread with `accepted`, `commands` and `allow_no_verification`, as `unlit resume` makes it. Then the run's
+        claims are swapped in one `waited` call, `records.reclaim(poster.token, keys)`: `keys` are the new preflight's
+        `keys` in their order, then `card_claim` of each id of `watch.taken`, read after the preflight answered, in
+        sorted order, each key once, a key already listed keeping its first place; so a card the run took keeps its
+        claim when it is finished. Then exactly one notice is recorded through `waited`, by
+        `record_notice("warning", payload)` with no story id and no card id, in the run the calling context holds: the
+        payload is exactly `code` `board_replan`, `text` (one plain sentence naming how many cards joined and how many
+        left), and `added` and `removed`, the two sorted lists of `plan_changes(pre.plan, new plan, watch.taken)`. No
+        comment is written. Only after the notice is `watch.replanned` given the new milestone node, the subtask ids of
+        its `missed_marks` and the id of every remaining subtask of the new plan, in census order; and the answer is
+        `pre` with `milestone_card`, `plan`, `levels`, `tips` and `warnings` of the new preflight, `keys` the swapped
+        `keys`, every other field `pre`'s.
 
         A read is refused when its pick or its preflight raises `CensusOrderError`, `DependencyCycleError`,
         `CardShapeError`, `StoryBlockedError`, `ClaimedError`, `NotResumableError`, `BoardError` (the board refused a
         read), `WorkflowStepError` or any of its subclasses (git failed in a lookup of finished cards) or
-        `RecordsRefusedError` (the store refused a read); its text is `refusal_text(error)`, that is
+        `RecordsRefusedError` (the store refused a read), or when its swap raises `RecordsRefusedError` (the store
+        refused the swap, a token no open hold has included); its text is `refusal_text(error)`, that is
         `<error type name>: <message>`, and for a `ClaimedError` the message without the holder's pid, host and
-        heartbeat age. A refused preflight leaves `watch` asked. A refused pick leaves `watch` not asked, so the next
+        heartbeat age. A refused swap changes no claim and records no `board_replan` notice. A refused preflight or
+        swap leaves `watch` asked. A refused pick leaves `watch` not asked, so the next
         read makes the pick again, and when that pick answers `True` the answer is `pre` itself with nothing more
         recorded. A refused read whose
         text is not yet told in this call tells it first, in one `waited` call: `record_notice("warning", payload)` with
@@ -133,25 +140,29 @@ class ReplanService:
         text, with no pause after it; otherwise `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The
         counts and the told texts belong to the call: a second call starts from zero and tells again.
 
-        Any other exception, of the pick, the preflight, `record_notice` (`LeaseLostError`, `ValueError`), `post`
-        (`LeaseLostError`, any error of the flush that is not a board refusal), `watch.replanned` or the pause,
-        propagates unchanged and ends the call, with no notice written and `watch.replanned` not called when it came
-        before them; a store refusal `record_notice` swallows lets the replan go on. `asyncio.CancelledError` is never
-        caught. When the awaiting task is cancelled while a notice or a comment is written, the `waited` call ends
-        first, then the cancellation propagates and `watch.replanned` is not called. The event loop stays free during
-        both reads and the writes.
+        Any other exception, of the pick, the preflight, `reclaim` (`LeaseLostError`), `record_notice`
+        (`LeaseLostError`, `ValueError`), `post` (`LeaseLostError`, any error of the flush that is not a board
+        refusal), `watch.replanned` or the pause, propagates unchanged and ends the call, with no notice written and
+        `watch.replanned` not called when it came before them; a store refusal `record_notice` swallows lets the
+        replan go on. `asyncio.CancelledError` is never caught. When the awaiting task is cancelled while a notice or a
+        comment is written, the `waited` call ends first, then the cancellation propagates and `watch.replanned` is
+        not called. The event loop stays free during both reads and the writes.
         """
         refused, in_a_row, last = 0, 0, ""
         told: set[str] = set()
         while not stop.stop_requested():
             try:
-                new = await self._reread(
-                    pre, watch, accepted=accepted, commands=commands, allow_no_verification=allow_no_verification,
+                read = await self._reread(
+                    pre, watch, poster.token, waited=waited, accepted=accepted, commands=commands,
+                    allow_no_verification=allow_no_verification,
                 )
             except _REFUSED as error:
                 text = refusal_text(error)
             else:
-                return pre if new is None else await self._adopt(pre, watch, new, waited)
+                if read is None:
+                    return pre
+                new, keys = read
+                return await self._adopt(pre, watch, new, keys, waited)
             if text not in told and await self._tell(pre, poster, text, waited):
                 told.add(text)
             refused += 1
@@ -163,12 +174,12 @@ class ReplanService:
         return None
 
     async def _reread(
-        self, pre: MilestonePreflight, watch: PlanWatchService, *, accepted: CardNode | None,
-        commands: Sequence[str], allow_no_verification: bool,
-    ) -> MilestonePreflight | None:
+        self, pre: MilestonePreflight, watch: PlanWatchService, token: str, *, waited: Waited,
+        accepted: CardNode | None, commands: Sequence[str], allow_no_verification: bool,
+    ) -> tuple[MilestonePreflight, list[str]] | None:
         if not watch.asked and await asyncio.to_thread(watch.pick, None):
             return None
-        return await asyncio.to_thread(
+        new = await asyncio.to_thread(
             self._preflight.preflight,
             None,
             root=pre.root,
@@ -177,6 +188,9 @@ class ReplanService:
             commands=commands,
             allow_no_verification=allow_no_verification,
         )
+        keys = _swapped_keys(new.keys, watch.taken)
+        await waited(partial(self._records.reclaim, token, keys))
+        return new, keys
 
     async def _tell(self, pre: MilestonePreflight, poster: RunCommentService, text: str, waited: Waited) -> bool:
         comment = compose_board_refused(
@@ -199,7 +213,8 @@ class ReplanService:
         return await waited(both)
 
     async def _adopt(
-        self, pre: MilestonePreflight, watch: PlanWatchService, new: MilestonePreflight, waited: Waited,
+        self, pre: MilestonePreflight, watch: PlanWatchService, new: MilestonePreflight, keys: list[str],
+        waited: Waited,
     ) -> MilestonePreflight:
         changes = plan_changes(pre.plan, new.plan, watch.taken)
         await waited(partial(self._records.record_notice, "warning", _notice(changes)))
@@ -211,13 +226,17 @@ class ReplanService:
             plan=new.plan,
             levels=new.levels,
             tips=new.tips,
-            keys=new.keys,
+            keys=keys,
             warnings=new.warnings,
         )
 
 
 def _built(pre: MilestonePreflight) -> list[str]:
     return [card for _story, cards in missed_marks(pre.milestone_card, pre.plan) for card in cards]
+
+
+def _swapped_keys(keys: Sequence[str], taken: Collection[str]) -> list[str]:
+    return list(dict.fromkeys([*keys, *(card_claim(card) for card in sorted(taken))]))
 
 
 def _notice(changes: dict[str, list[str]]) -> dict[str, object]:

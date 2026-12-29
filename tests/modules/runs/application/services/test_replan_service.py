@@ -1040,14 +1040,28 @@ AGES = (3, 11, 19, 27)
 def held_by_other(w: Wired, age: float) -> None:
     """`OTHER`'s lease, of this process on `HERE`, beating `age` seconds before the time `w`'s clock reads, and beside
     it `OTHER`'s claim of `a1`, claimed at that time, written straight into the store."""
+    claimed_by_other(w, card_claim(w.ids["a1"]), age)
+
+
+def claimed_by_other(w: Wired, key: str, age: float) -> None:
+    """`OTHER`'s lease, of this process on `HERE`, beating `age` seconds before the time `w`'s clock reads, and beside
+    it `OTHER`'s claim of `key`, claimed at that time, written straight into the store."""
     now = w.fakes.clock.now()
     a_lease_row(w, LeaseHolder(OTHER, os.getpid(), HERE, now - timedelta(seconds=age)))
     with w.app.run_store.connect() as connection:
         connection.execute(
             "INSERT OR REPLACE INTO run_claims (project_id, key, run_id, token, claimed_at)"
             " SELECT project_id, ?, run_id, token, ? FROM run_leases WHERE run_id = ?",
-            (card_claim(w.ids["a1"]), now.isoformat(), OTHER),
+            (key, now.isoformat(), OTHER),
         )
+        connection.commit()
+
+
+def freed(w: Wired) -> None:
+    """`OTHER`'s claims and lease deleted straight from the store."""
+    with w.app.run_store.connect() as connection:
+        connection.execute("DELETE FROM run_claims WHERE run_id = ?", (OTHER,))
+        connection.execute("DELETE FROM run_leases WHERE run_id = ?", (OTHER,))
         connection.commit()
 
 
@@ -1131,3 +1145,94 @@ def test_a_story_blocked_from_outside_by_a_card_nobody_runs_answers_refused_afte
         True, True, True,
     )
     assert (told(w), refused_comments(w)) == ([text], [refused_body(w, pre, text)])
+
+
+def claims(w: Wired) -> dict[str, tuple[str, str, str]]:
+    """Each `run_claims` row of `w`'s store, of every run, as `key -> (run_id, token, claimed_at)`."""
+    with w.app.run_store.connect() as connection:
+        rows = connection.execute("SELECT key, run_id, token, claimed_at FROM run_claims").fetchall()
+    return {row["key"]: (row["run_id"], row["token"], row["claimed_at"]) for row in rows}
+
+
+def test_the_claims_are_those_of_the_new_plan():
+    w = two_stories()
+    pre = fresh(w)
+    watch = w.replans().watch(pre)
+
+    with w.engine().recorded(pre) as run:
+        taken = watch.pick(w.ids["a1"])
+        ids = {**w.ids, **four_changes(w)}
+        w.fakes.clock.advance(5)
+        before = claims(w)
+        answer = replan_of(w, pre, watch)
+        after = claims(w)
+        lease = open_token(w, pre.run_id)
+
+    left, joined, a1 = card_claim(ids["a2"]), card_claim(ids["n1"]), card_claim(ids["a1"])
+    stayed = [card_claim(ids[title]) for title in ("M", "A", "a1", "B", "b1")]
+    assert isinstance(answer, MilestonePreflight)
+    assert (taken, left in before, left in after, after[joined][:2], lease) == (
+        True, True, False, (pre.run_id, run.token), run.token,
+    )
+    assert [after[key] for key in stayed] == [before[key] for key in stayed]
+    assert set(answer.keys) == {key for key, (owner, _token, _at) in after.items() if owner == pre.run_id}
+    assert (answer.keys.count(a1), len(answer.keys)) == (1, len(set(answer.keys)))
+
+
+def test_a_card_the_run_took_keeps_its_claim_when_it_is_finished():
+    w = two_stories()
+    pre = fresh(w)
+    watch = w.replans().watch(pre)
+    a1 = card_claim(w.ids["a1"])
+
+    with w.engine().recorded(pre) as run:
+        taken = watch.pick(w.ids["a1"])
+        finished(w, "a1")
+        marked(w, "a1", "done")
+        with_a3(w)
+        w.fakes.clock.advance(5)
+        before = claims(w)
+        answer = replan_of(w, pre, watch)
+        own = resume_of(w, pre).keys
+        after = claims(w)
+
+    assert isinstance(answer, MilestonePreflight)
+    assert (taken, a1 in own, w.ids["a1"] in remaining_ids(answer), answer.keys) == (True, False, False, [*own, a1])
+    assert (after[a1], before[a1][:2]) == (before[a1], (pre.run_id, run.token))
+
+
+def test_a_swap_the_store_refuses_is_a_refused_read_and_changes_no_claim():
+    w = two_stories()
+    pre = fresh(w)
+    poster = poster_of(w, pre)
+    pauses = Pauses()
+
+    with w.engine().recorded(pre):
+        with_a3(w)
+        before = claims(w)
+        answer = replan_of(w, pre, pause=pauses, poster=poster)
+        after = claims(w)
+
+    assert isinstance(answer, PlanRefused)
+    assert (poster.token, answer.detail.startswith("RecordsRefusedError: "), after, replan_notices(w)) == (
+        TOKEN, True, before, [],
+    )
+    assert (told(w), pauses.seconds) == ([answer.detail], [60.0] * 29)
+
+
+def test_a_held_card_freed_after_two_reads_is_then_claimed_and_planned():
+    w = two_stories()
+    pre = fresh(w)
+    pauses = Pauses({2: lambda: freed(w)})
+    a1 = card_claim(w.ids["a1"])
+
+    with w.engine().recorded(pre) as run:
+        with_a3(w)
+        held_by_other(w, 12)
+        answer = replan_of(w, pre, pause=pauses)
+        after = claims(w)
+
+    assert isinstance(answer, MilestonePreflight)
+    assert (pauses.seconds, a1 in answer.keys, after[a1][:2], len(replan_notices(w))) == (
+        [60.0, 60.0], True, (pre.run_id, run.token), 1,
+    )
