@@ -42,7 +42,7 @@ from unlit.modules.runs.domain.errors import (
 )
 from unlit.modules.runs.domain.integration import CHECK_CARD_ID, IntegrateEscalation
 from unlit.modules.runs.domain.lane import LaneOutcome
-from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight, RecordedMilestoneRun
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, RunCheckpoint
 
@@ -59,6 +59,8 @@ IntegrationFactory = Callable[[Run], IntegrationService]
 timeouts."""
 
 _WORKFLOWS = (CARD_WORKFLOW, "integrate")
+
+_Rows = dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
 
 REPAIR_WORKFLOW = "repair"
 """The workflow the repair walk of the integrated branch's check is saved under."""
@@ -232,15 +234,11 @@ class MilestoneEngineService:
         poster = self._posters(pre.run_id, recorded.token)
         stop = StopSignal()
         supervise = self._supervisors(pre.run_record, poster)
-        plan = supervisor_plan(
-            pre.plan.stories, pre.levels, recorded.rows, branch_prefix=pre.branch_prefix,
-            base_branch=pre.base_branch, checkpoints=recorded.checkpoints,
-        )
         task_digest = _run_digests(self._workflow_digests, pre.run_record)[CARD_WORKFLOW]
-        outcomes = await self._records.controlled_async(
-            supervise.supervise(
-                plan, repo_dir=pre.root, commands=tuple(commands), allow_no_verification=allow_no_verification,
-                task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots,
+        outcomes, pre, rows = await self._records.controlled_async(
+            self._supervised(
+                pre, recorded.rows, recorded.checkpoints, supervise, stop, commands=tuple(commands),
+                allow_no_verification=allow_no_verification, task_digest=task_digest, slots=slots,
             ),
             token=recorded.token,
             stop=stop,
@@ -254,7 +252,7 @@ class MilestoneEngineService:
         if stop.requested == "cancel":
             self._records.record_run(pre.run_record.model_copy(update={"status": CANCELED}))
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
-            await _to_completion(partial(_comment_cancels, pre, poster, recorded, outcomes, payload))
+            await _to_completion(partial(_comment_cancels, pre, poster, rows, outcomes, payload))
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if any(outcome.kind == "escalated" for outcome in outcomes):
             self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
@@ -293,6 +291,29 @@ class MilestoneEngineService:
             _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
         ))
 
+    async def _supervised(
+        self,
+        pre: MilestonePreflight,
+        rows: _Rows,
+        checkpoints: dict[str, RunCheckpoint] | None,
+        supervise: SuperviseService,
+        stop: StopSignal,
+        *,
+        commands: tuple[str, ...],
+        allow_no_verification: bool,
+        task_digest: str,
+        slots: asyncio.Semaphore | None,
+    ) -> tuple[list[LaneOutcome], MilestonePreflight, _Rows]:
+        plan = supervisor_plan(
+            pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
+            base_branch=pre.base_branch, checkpoints=checkpoints,
+        )
+        outcomes = await supervise.supervise(
+            plan, repo_dir=pre.root, commands=commands, allow_no_verification=allow_no_verification,
+            task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots,
+        )
+        return outcomes, pre, rows
+
 
 def _run_digests(
     workflow_digests: Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]], run: Run,
@@ -306,7 +327,7 @@ def _run_digests(
 def _comment_cancels(
     pre: MilestonePreflight,
     poster: RunCommentService,
-    recorded: RecordedMilestoneRun,
+    rows: _Rows,
     outcomes: Sequence[LaneOutcome],
     payload: dict[str, Any],
 ) -> None:
@@ -317,7 +338,7 @@ def _comment_cancels(
             run_id=pre.run_id,
             card_id=outcome.subtask,
             before_phase=outcome.before_phase,
-            branch=recorded.rows[outcome.story][1][outcome.subtask].branch,
+            branch=rows[outcome.story][1][outcome.subtask].branch,
             relaunch=with_run_flags(
                 f"{relaunch_command(pre.run_record)} {pre.run_record.config.story_id or pre.milestone_card.id}",
                 pre.branch_prefix, pre.base_branch, flow_name(pre.run_record.config.task_edits),
