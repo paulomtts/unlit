@@ -4,6 +4,7 @@ import json
 import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -16,7 +17,7 @@ from typer.testing import CliRunner
 from tests.fakes.edges import DATA, HERE, NOW, REPO, SANDBOX, fresh_sandbox
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import a_result
-from tests.fakes.scripted_agent import Answers, Garbles, Play
+from tests.fakes.scripted_agent import Answers, Garbles, Passes, Play
 from tests.modules.runs.application.services.milestone_program import (
     BLOCKED,
     BLOCKED_DETAIL,
@@ -43,10 +44,12 @@ from tests.modules.runs.application.services.milestone_program import (
     board_lock,
     board_lock_refused,
     branch,
+    busy_at_the_next_story_write,
     data_files,
     ended,
     finished,
     integrated,
+    joined,
     launched,
     lease_rows,
     merged_into_the_integration,
@@ -67,6 +70,7 @@ from tests.modules.runs.application.services.milestone_program import (
 )
 from tests.modules.runs.application.wired import (
     TASK_PHASES,
+    CardSeed,
     Wired,
     WorkflowDigests,
     a_lease_row,
@@ -74,7 +78,9 @@ from tests.modules.runs.application.wired import (
     events,
     git,
     marked,
+    rechained,
     saved,
+    unscripted,
 )
 from tests.modules.runs.builders import a_checkpoint
 from tests.modules.runs.graph_works import Killed
@@ -89,10 +95,16 @@ from unlit.modules.runs.application.logic.milestone_integration import (
     integrate_resolver_detail,
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.ports.graph_runner import GraphRunner
+from unlit.modules.runs.application.services.board_milestone_service import Pause
 from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.domain.bases import BASES_STORY_ID
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
@@ -104,10 +116,13 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     WorkflowStepError,
 )
+from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID
+from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW, RunCheckpoint
 from unlit.modules.runs.domain.steps import SuiteVerdict, WalkEnd
+from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
 
 TURNS = 20
 
@@ -136,11 +151,12 @@ def of_m(w: Wired, **overrides: Any) -> MilestonePreflight:
 
 def drive(
     w: Wired, pre: MilestonePreflight, supervisors: SuperviseFactory | None = None,
-    integrations: IntegrationFactory | None = None, workflow_digests: WorkflowDigests | None = None, **given: Any,
+    integrations: IntegrationFactory | None = None, workflow_digests: WorkflowDigests | None = None,
+    replans: ReplanService | None = None, **given: Any,
 ) -> dict[str, Any]:
-    """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations` and
-    `workflow_digests`, with the suite `true` and `given`."""
-    engine = w.engine(supervisors, workflow_digests, integrations)
+    """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations`,
+    `workflow_digests` and `replans` (no replan when none is given), with the suite `true` and `given`."""
+    engine = w.engine(supervisors, workflow_digests, integrations, replans)
 
     async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
@@ -977,11 +993,11 @@ def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock):
     assert (posted(w), report["warnings"]) == expected
 
 
-def killed_at_the_review() -> Wired:
-    """A board of `A` (`a1`, then `a2`) and of `B` (`b1`), blocked by `A`, whose run of `M` died while the review of `a1`
-    ran: the attempt and the checkpoint of that review are open, and the rows of the run and of `a1` are then recorded
-    `escalated`. The agents pass from now on."""
-    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+def killed_at_the_review(a_cards: Sequence[str] = ("a1", "a2")) -> Wired:
+    """A board of `A` (the subtasks `a_cards` in order, `a1` first) and of `B` (`b1`), blocked by `A`, whose run of `M`
+    died while the review of `a1` ran: the attempt and the checkpoint of that review are open, and the rows of the run
+    and of `a1` are then recorded `escalated`. The agents pass from now on."""
+    w = a_board(a_story("A", *a_cards), a_story("B", "b1", blocked_by=["A"]))
     playing(w, calls={("a1", "review"): raising(Killed())})
     with pytest.raises(Killed):
         drive(w, of_m(w))
@@ -1466,3 +1482,935 @@ def test_a_board_lock_refused_at_the_story_write_propagates_with_the_run_row_kep
     assert ([kind for _run, kind in events(w)[before:]], stored(w).status, lease_rows(w)) == (
         ["lease_acquired", "run_upsert"], "started", [],
     )
+
+
+UNWATCHED = ["allow_no_verification", "commands", "max_concurrent", "repo_dir", "slots", "stop", "task_digest"]
+"""The keywords of a `supervise` call that hands its lanes no watch, sorted."""
+
+
+class KeywordsSeen(SuperviseService):
+    """A supervisor that adds the sorted keywords of each `supervise` call to `seen` before it supervises."""
+
+    def __init__(self, graph: GraphRunner, lane: LaneService, seen: list[list[str]]) -> None:
+        super().__init__(graph, lane)
+        self.seen = seen
+
+    async def supervise(self, plan: SupervisorPlan, **given: Any) -> list[LaneOutcome]:
+        self.seen.append(sorted(given))
+        return await super().supervise(plan, **given)
+
+
+def seeing(w: Wired, seen: list[list[str]]) -> SuperviseFactory:
+    """The supervisors of `w`, each adding the keywords of its calls to `seen`."""
+    return lambda run, poster: KeywordsSeen(w.app.ports.runs.graph, w.lanes(run, poster), seen)
+
+
+def joining_a3(w: Wired, then: Call = lambda: None) -> None:
+    """While `a1` is implemented, `a3` joins the story `A`, blocked by `a2`; then `then` is called."""
+
+    def join() -> None:
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        then()
+
+    playing(w, calls={("a1", "implement"): join})
+
+
+def calling(w: Wired, title: str, phase: str, call: Call) -> None:
+    """From now on the agent of `w` calls `call` before it plays a launch of `phase` for the card `title`, a title
+    `w.ids` holds when this is called."""
+    agent = w.fakes.launcher.agent
+    assert isinstance(agent, CallingAgent)
+    agent.calls[(w.ids[title], phase)] = call
+
+
+def asked_at_a3(w: Wired, steer: Steering, command: Command) -> Call:
+    """A call that, made once `a3` joined, has `command` asked of the run's own stop while the agent explores `a3`."""
+    return lambda: calling(w, "a3", "explore", lambda: steer.stop.request(command))
+
+
+def test_a_card_added_to_a_running_story_is_run_by_the_same_run():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    pre = of_m(w)
+    built: list[Run] = []
+    seen: list[list[str]] = []
+
+    report = drive(w, pre, seeing(w, seen), integrations=built_by(w, built), replans=w.replans())
+
+    assert (run_rows(w), len(built), report["integrated"]["merged"], "resumed" in report, len(tokens(w))) == (
+        ["started", "done"], 1, [w.ids["A"]], False, 1,
+    )
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+    assert phases(w).count(("a3", "implement")) == 1
+    assert seen == [[*UNWATCHED, "watch"], [*UNWATCHED, "watch"]]
+
+
+def test_a_cancel_after_a_replan_comments_with_the_branch_of_the_added_card():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    joining_a3(w, then=asked_at_a3(w, steer, "cancel"))
+    pre = of_m(w)
+
+    report = drive(w, pre, steer.supervisors, replans=w.replans())
+
+    [parked] = report["stopped"]
+    comment = compose_canceled(
+        run_id=pre.run_id, card_id=w.ids["a3"], before_phase=parked["before_phase"], branch=branch(w, "a3"),
+        relaunch=f"unlit run --milestone {w.ids['M']} --branch-prefix {PREFIX} --base-branch main",
+    ).body
+    assert (run_rows(w), merged_into_the_integration(w), parked["subtask"]) == (
+        ["started", "canceled"], [], w.ids["a3"],
+    )
+    assert (w.ids["a3"], comment) in posted(w)
+    assert (len(steer.stops), steer.stops[0] is steer.stops[1]) == (2, True)
+
+
+def test_a_pause_in_a_round_after_a_replan_stops_the_run_under_the_same_stop():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    joining_a3(w, then=asked_at_a3(w, steer, "pause"))
+    built: list[Run] = []
+
+    report = drive(w, of_m(w), steer.supervisors, integrations=built_by(w, built), replans=w.replans())
+
+    assert (run_rows(w), report["paused"], built, len(steer.stops), steer.stops[0] is steer.stops[1]) == (
+        ["started", "stopped"], True, [], 2, True,
+    )
+
+
+@pytest.mark.parametrize("steer, status", [
+    pytest.param(Steering, "done", id="unchanged"),
+    pytest.param(blocked_at_the_review, "escalated", id="escalated"),
+])
+def test_a_round_that_changes_nothing_or_escalates_is_the_last_round(steer, status):
+    w = a_board(a_story("A", "a1", "a2"))
+    steering = steer(w)
+
+    report = drive(w, of_m(w), steering.supervisors, replans=w.replans())
+
+    assert (run_rows(w), report[status], len(steering.stops)) == (["started", status], True, 1)
+
+
+def test_a_story_run_given_replans_does_not_plan_again():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    seen: list[list[str]] = []
+
+    report = drive(w, of_a(w), seeing(w, seen), replans=w.replans())
+
+    assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
+        ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
+    )
+
+
+def test_a_milestone_run_without_replans_is_supervised_once_with_no_watch():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    seen: list[list[str]] = []
+
+    report = drive(w, of_m(w), seeing(w, seen))
+
+    assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
+        ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
+    )
+
+
+
+class Answered(ReplanService):
+    """The replan `w.replans()` builds, adding what each `replan` answered to `answers`."""
+
+    def __init__(self, w: Wired, answers: list[object]) -> None:
+        ports = w.app.ports.runs
+        super().__init__(
+            w.milestone_preflights(), ports.board, ports.records, unscripted(w), PlanWatchService, w.fakes.clock,
+        )
+        self.answers = answers
+
+    async def replan(self, pre: MilestonePreflight, *args: Any, **given: Any) -> Any:
+        answer = await super().replan(pre, *args, **given)
+        self.answers.append(answer is pre or answer)
+        return answer
+
+
+@pytest.mark.parametrize("plays, command", [
+    pytest.param({"review": [BLOCKED]}, None, id="escalated"),
+    pytest.param({}, "pause", id="paused"),
+    pytest.param({}, "cancel", id="canceled"),
+])
+def test_a_round_that_escalates_or_is_stopped_is_not_planned_again(plays, command):
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+
+    def join() -> None:
+        joined(w, CardSeed("a3", parent="A"))
+        if command is not None:
+            steer.stop.request(command)
+
+    playing(w, plays, calls={("a1", "implement"): join})
+    answers: list[object] = []
+
+    drive(w, of_m(w), steer.supervisors, replans=Answered(w, answers))
+
+    assert (answers, "a3" in launched(w), len(steer.stops)) == ([], False, 1)
+
+
+def test_a_card_canceled_before_it_starts_is_never_driven():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "a3", "canceled")})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert (launched(w), (w.ids["a3"], "started") in recorded_rows(w)) == (["a1", "a2"], False)
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
+    assert (merged_into_the_integration(w), report["integrated"]["merged"]) == ([branch(w, "a2")], [w.ids["A"]])
+    assert (w.statuses()["a3"], w.posts()["a3"]) == ("canceled", [])
+    assert run_rows(w) == ["started", "done"]
+
+
+def test_a_card_inserted_before_a_card_not_started_runs_in_the_new_order():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def insert() -> None:
+        joined(w, CardSeed("a2b", parent="A", blocked_by=["a1"]))
+        rechained(w, "a2", "a2b")
+
+    playing(w, calls={("a1", "implement"): insert})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert launched(w) == ["a1", "a2b", "a2"]
+    assert (phases(w).count(("a2", "implement")), phases(w).count(("a2b", "implement"))) == (1, 1)
+    bases = [(row.card_id, row.base_branch) for story in stored(w).stories for row in story.subtasks]
+    assert sorted(bases) == sorted([
+        (w.ids["a1"], "main"), (w.ids["a2b"], branch(w, "a1")), (w.ids["a2"], branch(w, "a2b")),
+    ])
+    assert report["completed"] == [w.ids["a1"], w.ids["a2b"], w.ids["a2"]]
+    assert (merged_into_the_integration(w), run_rows(w)) == ([branch(w, "a2")], ["started", "done"])
+
+
+def test_a_story_added_meanwhile_is_run_and_integrated():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a1", "implement"): lambda: joined(w, *a_story("B", "b1"))})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    bases = [(row.card_id, row.base_branch) for story in stored(w).stories for row in story.subtasks]
+    assert ("b1" in launched(w), phases(w).count(("b1", "implement"))) == (True, 1)
+    assert {w.ids["a1"], w.ids["a2"], w.ids["b1"]} <= set(report["completed"])
+    assert (w.ids["b1"], "main") in bases
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+    assert merged_into_the_integration(w) == [branch(w, "a2"), branch(w, "b1")]
+    assert (w.statuses()["b1"], run_rows(w)) == ("done", ["started", "done"])
+
+
+def test_a_card_added_after_the_last_lane_ended_is_run_before_integrate(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"))
+    pre = of_m(w)
+    built: list[Run] = []
+    held = Held(lambda _watch, subtask: subtask is None)
+    monkeypatch.setattr(PlanWatchService, "pick", held.before(PlanWatchService.pick))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        ran = pool.submit(drive, w, pre, integrations=built_by(w, built), replans=w.replans())
+        try:
+            assert held.entered.wait(HANG_GUARD)
+            assert (launched(w), w.statuses()["a2"], built) == (["a1", "a2"], "done", [])
+            joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        finally:
+            held.go.set()
+        report = ran.result()
+
+    assert held.released == [True]
+    assert launched(w) == ["a1", "a2", "a3"]
+    assert [phase for title, phase in phases(w) if title == "a3"] == list(TASK_PHASES)
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+    assert (len(built), merged_into_the_integration(w), report["integrated"]["merged"]) == (
+        1, [branch(w, "a3")], [w.ids["A"]],
+    )
+    assert (run_rows(w), w.statuses()["a3"]) == (["started", "done"], "done")
+
+
+def test_with_two_lanes_every_card_is_driven_once_and_the_report_carries_all_of_them():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1"))
+    b_in_hand, added = threading.Event(), threading.Event()
+    waits: list[bool] = []
+
+    def hold_b() -> None:
+        b_in_hand.set()
+        waits.append(added.wait(HANG_GUARD))
+
+    def add_a2() -> None:
+        waits.append(b_in_hand.wait(HANG_GUARD))
+        joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+        added.set()
+
+    playing(w, calls={("b1", "implement"): hold_b, ("a1", "implement"): add_a2})
+
+    report = drive(w, of_m(w, max_concurrent=2), replans=w.replans())
+
+    assert waits == [True, True]
+    assert sorted(launched(w)) == ["a1", "a2", "b1"]
+    for title in ("a1", "a2", "b1"):
+        assert [phase for card, phase in phases(w) if card == title] == list(TASK_PHASES)
+    assert len(report["completed"]) == 3
+    assert sorted(report["completed"]) == sorted(w.ids[title] for title in ("a1", "a2", "b1"))
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+    assert sorted(merged_into_the_integration(w)) == sorted([branch(w, "a2"), branch(w, "b1")])
+    assert run_rows(w) == ["started", "done"]
+
+
+def test_a_story_run_never_plans_again():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    steer = Steering(w)
+    answers: list[object] = []
+
+    report = drive(w, of_a(w), steer.supervisors, replans=Answered(w, answers))
+
+    assert (answers, len(steer.stops)) == ([], 1)
+    assert ("a3" in launched(w), report["completed"]) == (False, [w.ids["a1"], w.ids["a2"]])
+    assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
+
+
+def test_an_engine_with_no_replans_plans_once():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    steer = Steering(w)
+
+    report = drive(w, of_m(w), steer.supervisors, replans=None)
+
+    assert len(steer.stops) == 1
+    assert ("a3" in launched(w), phases(w).count(("a3", "implement"))) == (False, 0)
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
+    assert merged_into_the_integration(w) == [branch(w, "a2")]
+    assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
+
+
+Rows = dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
+
+
+class RowsSeen(SuperviseService):
+    """A supervisor that adds the rows of the plan of each `supervise` call to `seen` before it supervises."""
+
+    def __init__(self, graph: GraphRunner, lane: LaneService, seen: list[Rows]) -> None:
+        super().__init__(graph, lane)
+        self.seen = seen
+
+    async def supervise(self, plan: SupervisorPlan, **given: Any) -> list[LaneOutcome]:
+        self.seen.append(plan.rows)
+        return await super().supervise(plan, **given)
+
+
+def rows_seen(w: Wired, seen: list[Rows]) -> SuperviseFactory:
+    """The supervisors of `w`, each adding the rows of the plan of its calls to `seen`."""
+    return lambda run, poster: RowsSeen(w.app.ports.runs.graph, w.lanes(run, poster), seen)
+
+
+def test_the_rows_of_a_story_the_new_plan_does_not_plan_are_still_there():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+    seen: list[Rows] = []
+
+    drive(w, of_m(w), rows_seen(w, seen), replans=w.replans())
+
+    assert len(seen) == 2
+    rows = seen[1]
+    a, b = w.ids["A"], w.ids["B"]
+    assert rows[a][1][w.ids["a1"]].branch == branch(w, "a1")
+    assert set(rows[b][1]) == {w.ids["b1"], w.ids["b2"]}
+    assert rows[b][1][w.ids["b2"]].branch == branch(w, "b2")
+
+
+def test_a_subtask_planned_in_both_rounds_has_the_new_rounds_row_and_a_built_one_keeps_its_own():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def insert() -> None:
+        joined(w, CardSeed("a2b", parent="A", blocked_by=["a1"]))
+        rechained(w, "a2", "a2b")
+
+    playing(w, calls={("a1", "implement"): insert})
+    seen: list[Rows] = []
+
+    drive(w, of_m(w), rows_seen(w, seen), replans=w.replans())
+
+    a, a2 = w.ids["A"], w.ids["a2"]
+    assert [rows[a][1][a2].base_branch for rows in seen] == [branch(w, "a1"), branch(w, "a2b")]
+    assert list(seen[1][a][1]) == [w.ids["a1"], a2, w.ids["a2b"]]
+    assert seen[1][a][0].tip_branch == branch(w, "a2")
+
+
+def test_a_card_added_under_a_done_story_is_built_and_the_story_is_in_progress_before_its_lane_starts():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
+    finished(w, "b1")
+    seen: list[str] = []
+
+    def add_b2() -> None:
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        calling(w, "b2", "explore", lambda: seen.append(w.statuses()["B"]))
+
+    playing(w, calls={("a1", "implement"): add_b2})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert seen == ["in_progress"]
+    assert [phase for title, phase in phases(w) if title == "b2"] == list(TASK_PHASES)
+    assert w.ids["b2"] in report["completed"]
+    assert run_rows(w) == ["started", "done"]
+
+
+def test_a_story_whose_last_open_card_was_canceled_is_rolled_up():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "b2", "canceled")})
+
+    drive(w, of_m(w), replans=w.replans())
+
+    assert "b2" not in launched(w)
+    assert (w.statuses()["B"], run_rows(w)) == ("done", ["started", "done"])
+
+
+def test_a_built_card_the_board_shows_in_progress_is_marked_before_the_next_round_and_not_driven():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    seen: list[str] = []
+
+    def undo_a1_and_add_b2() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        calling(w, "b2", "explore", lambda: seen.append(w.statuses()["a1"]))
+
+    playing(w, calls={("b1", "implement"): undo_a1_and_add_b2})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    assert (seen, phases(w).count(("a1", "implement")), report["warnings"].count(mark)) == (["done"], 1, 1)
+
+
+KNOWN = "on the board since the run started: "
+
+
+def joining_a2_then_a3(w: Wired) -> None:
+    """While `a1` is implemented, `a2` joins the story `A`, blocked by `a1`; while `a2` is implemented, `a3` joins it,
+    blocked by `a2`: two replans."""
+
+    def add_a2() -> None:
+        joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+        calling(w, "a2", "implement", lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"])))
+
+    playing(w, calls={("a1", "implement"): add_a2})
+
+
+def test_a_fault_from_the_start_is_one_notice_and_one_warning_over_two_replans():
+    w = a_board(a_story("A", "a1"), a_story("C", "c1", "c2", done=["C", "c1"]))
+    finished(w, "c2")
+    joining_a2_then_a3(w)
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    [told] = [payload for payload in written(w, "warning") if payload.get("code") == "board_fault_known"]
+    assert told["text"].startswith(KNOWN)
+    assert report["warnings"].count(told["text"]) == 1
+    assert ("c2" not in launched(w), w.statuses()["C"]) == (True, "done")
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+
+
+def test_two_faults_from_the_start_are_one_notice_each_in_the_order_met():
+    w = a_board(
+        a_story("A", "a1"), a_story("C", "c1", "c2", done=["C", "c1"]), a_story("D", "d1", "d2", done=["D", "d1"]),
+    )
+    finished(w, "c2", "d2")
+    joining_a2_then_a3(w)
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    told = [payload["text"] for payload in written(w, "warning") if payload.get("code") == "board_fault_known"]
+    assert [text[:len(KNOWN)] for text in told] == [KNOWN, KNOWN]
+    assert (w.ids["c1"] in told[0], w.ids["d1"] in told[1]) == (True, True)
+    assert [text for text in report["warnings"] if text.startswith(KNOWN)] == told
+
+
+def test_a_cancel_after_a_replan_reports_the_replans_warnings():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    steer = Steering(w)
+
+    def undo_a1_and_add_b2() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        calling(w, "b2", "explore", lambda: steer.stop.request("cancel"))
+
+    playing(w, calls={("b1", "implement"): undo_a1_and_add_b2})
+
+    report = drive(w, of_m(w), steer.supervisors, replans=w.replans())
+
+    mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    assert (run_rows(w), report["warnings"].count(mark)) == (["started", "canceled"], 1)
+
+
+@dataclass(frozen=True)
+class PlanSeen:
+    resuming: bool
+    checkpoints: frozenset[str]
+
+
+class PlansSeen(SuperviseService):
+    """A supervisor that adds, for the plan of each `supervise` call, whether it is `resuming` and the card ids of its
+    checkpoints to `seen` before it supervises."""
+
+    def __init__(self, graph: GraphRunner, lane: LaneService, seen: list[PlanSeen]) -> None:
+        super().__init__(graph, lane)
+        self.seen = seen
+
+    async def supervise(self, plan: SupervisorPlan, **given: Any) -> list[LaneOutcome]:
+        self.seen.append(PlanSeen(plan.resuming, frozenset(plan.checkpoints)))
+        return await super().supervise(plan, **given)
+
+
+def plans_seen(w: Wired, seen: list[PlanSeen]) -> SuperviseFactory:
+    """The supervisors of `w`, each adding what the plan of its calls resumes to `seen`."""
+    return lambda run, poster: PlansSeen(w.app.ports.runs.graph, w.lanes(run, poster), seen)
+
+
+def reset_a1_and_add_b2(w: Wired) -> None:
+    """While `b1` is implemented, `a1` is set back to `todo` and `b2` joins `B`, blocked by `b1`: the run plans again."""
+
+    def reset_and_add() -> None:
+        marked(w, "a1", "todo")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    playing(w, calls={("b1", "implement"): reset_and_add})
+
+
+def test_a_resumed_runs_checkpoint_is_continued_once_and_not_after_a_replan():
+    """Round 2 starts `a1` at `explore`; the phases of its earlier validated spec and plan are skipped by the workflow."""
+    w = killed_at_the_review(a_cards=("a1",))
+    reset_a1_and_add_b2(w)
+
+    drive(w, resumed(w), replans=w.replans())
+
+    assert [step for step in phases(w) if step[0] == "a1"] == [
+        ("a1", "review"), ("a1", "explore"), ("a1", "implement"), ("a1", "review"),
+    ]
+    assert ("b2" in launched(w), stored(w).status) == (True, "done")
+
+
+def test_a_resumed_run_is_resuming_in_every_round_with_the_recorded_checkpoints_less_the_taken_cards():
+    w = killed_at_the_review(a_cards=("a1",))
+    pre = resumed(w)
+    reset_a1_and_add_b2(w)
+    seen: list[PlanSeen] = []
+
+    drive(w, pre, plans_seen(w, seen), replans=w.replans())
+
+    first, second = seen
+    assert (first.resuming, w.ids["a1"] in first.checkpoints) == (True, True)
+    assert second == PlanSeen(True, first.checkpoints - {w.ids["a1"], w.ids["b1"]})
+
+
+def test_a_fresh_run_is_resuming_in_no_round():
+    w = a_board(a_story("A", "a1"))
+    joining_a2_then_a3(w)
+    seen: list[PlanSeen] = []
+
+    drive(w, of_m(w), plans_seen(w, seen), replans=w.replans())
+
+    assert seen == [PlanSeen(False, frozenset())] * 3
+
+
+def test_the_reports_levels_hold_a_story_finished_before_the_replan():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert report["levels"] == [{"level": 0, "stories": [w.ids["B"], w.ids["A"]]}]
+    assert phases(w).count(("a1", "implement")) == 1
+    assert sorted(report["completed"]) == sorted(w.ids[title] for title in ("a1", "b1", "b2"))
+
+
+def lifting(seconds: list[float], lifts: Mapping[int, Call] | None = None) -> Pause:
+    """A replan's pause that never sleeps: it adds each `seconds` it is handed to `seconds`, then makes the call `lifts`
+    holds for that pause's number, from 1, when there is one."""
+    steps = dict(lifts or {})
+
+    async def pause(given: float) -> None:
+        seconds.append(given)
+        steps.get(len(seconds), lambda: None)()
+
+    return pause
+
+
+def after_the_swap(w: Wired, monkeypatch: pytest.MonkeyPatch, then: Call) -> None:
+    """The program's next `records.reclaim`, which only a replan's swap makes, calls `then` once it has swapped; every
+    later call goes straight to the store."""
+    records = w.app.ports.runs.records
+    real = records.reclaim
+
+    def swapped(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(records, "reclaim", real)
+        answer = real(*args, **kwargs)
+        then()
+        return answer
+
+    monkeypatch.setattr(records, "reclaim", swapped)
+
+
+def busy_after_the_mark_of(w: Wired, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
+    """The program's next `steps.set_card_status` of the card `title` makes the next `record_story` meet a busy store
+    (`busy_at_the_next_story_write`) once it has written; every later status write goes straight to the board."""
+    steps = w.app.ports.runs.steps
+    real = steps.set_card_status
+
+    def marked_then_busy(repo: Any, card_id: str, status: str) -> None:
+        real(repo, card_id, status)
+        if card_id == w.ids[title]:
+            monkeypatch.setattr(steps, "set_card_status", real)
+            busy_at_the_next_story_write(w, monkeypatch)
+
+    monkeypatch.setattr(steps, "set_card_status", marked_then_busy)
+
+
+def undoing_a1_and_adding_b2(w: Wired, then: Call = lambda: None) -> None:
+    """While `b1` is implemented, `a1` is set back to `in_progress` and `b2` joins `B`, blocked by `b1`, then `then` is
+    called: the run plans again and its preparation writes the mark of `a1` again."""
+
+    def undo_and_add() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        then()
+
+    playing(w, calls={("b1", "implement"): undo_and_add})
+
+
+def notices(w: Wired, code: str) -> list[dict[str, Any]]:
+    """The payload of each `warning` notice with `code` the store holds, of every run, oldest first."""
+    return [payload for payload in written(w, "warning") if payload.get("code") == code]
+
+
+def test_a_busy_store_while_the_plan_is_recorded_is_waited_for_and_the_run_goes_on(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    joining_a3(w)
+    after_the_swap(w, monkeypatch, partial(busy_at_the_next_story_write, w, monkeypatch))
+    seconds: list[float] = []
+
+    drive(w, of_m(w), replans=w.replans(lifting(seconds)))
+
+    assert [phase for title, phase in phases(w) if title == "a3"] == list(TASK_PHASES)
+    assert (run_rows(w)[-1], len(notices(w, "board_change_refused")), len(notices(w, "board_replan")), seconds) == (
+        "done", 1, 1, [60.0],
+    )
+
+
+def test_a_board_lock_held_while_a_round_is_prepared_is_waited_for_and_the_mark_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    undoing_a1_and_adding_b2(w)
+    after_the_swap(w, monkeypatch, partial(board_lock_refused, w))
+    seconds: list[float] = []
+
+    drive(w, of_m(w), replans=w.replans(lifting(seconds, {1: lambda: board_lock().rmdir()})))
+
+    [notice] = notices(w, "board_change_refused")
+    assert notice["text"] == f"BoardLockError: [Errno 21] Is a directory: '{board_lock()}'"
+    assert (run_rows(w)[-1], w.statuses()["a1"], phases(w).count(("b2", "implement")), seconds) == (
+        "done", "done", 1, [60.0],
+    )
+
+
+def test_a_mark_repaired_before_the_plan_rows_were_refused_is_warned_of_once(monkeypatch: pytest.MonkeyPatch):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    undoing_a1_and_adding_b2(w, lambda: busy_after_the_mark_of(w, monkeypatch, "a1"))
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), replans=w.replans(lifting(seconds)))
+
+    mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    assert (report["warnings"].count(mark), len(notices(w, "board_change_refused")), run_rows(w)[-1], seconds) == (
+        1, 1, "done", [60.0],
+    )
+
+
+def test_a_fault_told_by_a_preparation_after_a_refused_one_is_one_notice_and_one_warning(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    w = a_board(a_story("A", "a1"), a_story("C", "c1", "c2", done=["C", "c1"]))
+    finished(w, "c2")
+    joining_a2_then_a3(w)
+    after_the_swap(w, monkeypatch, partial(busy_at_the_next_story_write, w, monkeypatch))
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), replans=w.replans(lifting(seconds)))
+
+    [told] = notices(w, "board_fault_known")
+    assert (report["warnings"].count(told["text"]), len(notices(w, "board_change_refused")), seconds) == (
+        1, 1, [60.0],
+    )
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+
+
+def unchained_a3_while_a1_is_implemented(w: Wired) -> None:
+    """While `a1` is implemented, `a3` joins the story `A` with no blocker, so `A` is not one chain and every read of
+    the board is refused with a `CardShapeError` until `a3` is chained."""
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A"))})
+
+
+def never_integrated(run: Run) -> IntegrationService:
+    """An integration factory that fails the test it is called in."""
+    pytest.fail(f"the run {run.id} built its integration")
+
+
+def test_an_unsound_board_is_waited_for_and_the_run_then_goes_on():
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), replans=w.replans(lifting(seconds, {1: lambda: rechained(w, "a3", "a2")})))
+
+    [notice] = notices(w, "board_change_refused")
+    assert (run_rows(w)[-1], seconds, notice["text"].startswith("CardShapeError: ")) == ("done", [60.0], True)
+    assert [phase for title, phase in phases(w) if title == "a3"] == list(TASK_PHASES)
+    assert w.ids["a3"] in report["completed"]
+
+
+def test_a_board_never_fixed_ends_the_run_escalated_without_integrate_and_reports_what_was_built():
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    pre = of_m(w)
+    seconds: list[float] = []
+
+    report = drive(w, pre, integrations=never_integrated, replans=w.replans(lifting(seconds)))
+
+    *_, notice = notices(w, "board_change_refused")
+    text = notice["text"]
+    expected = {
+        "escalated": True, "phase": "replan", "story": None, "files": [], "detail": text, "run_id": run_id(w),
+        "completed": [w.ids["a1"]], "warnings": [],
+    }
+    assert (list(report.items()), text.startswith("CardShapeError: ")) == (list(expected.items()), True)
+    assert (run_rows(w), seconds) == (["started", "escalated"], [60.0] * (BOARD_WAIT_POLLS - 1))
+    comment = ended(w, report, sum(len(story.subtasks) for story in pre.plan.stories))
+    assert posted(w)[-1] == (w.ids["M"], comment)
+    assert ("done: 1 of 2" in comment, "the board could not be planned" in comment) == (True, True)
+    assert f"unlit resume {run_id(w)}" in comment
+    assert (merged_into_the_integration(w), git(REPO, "branch", "--list", INTEGRATED_BRANCH).strip()) == ([], "")
+    assert ("a3", "implement") not in phases(w)
+
+
+def test_a_preparation_never_possible_ends_the_run_escalated_with_its_report(monkeypatch: pytest.MonkeyPatch):
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    after_the_swap(w, monkeypatch, partial(board_lock_refused, w))
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), integrations=never_integrated, replans=w.replans(lifting(seconds)))
+
+    detail = f"BoardLockError: [Errno 21] Is a directory: '{board_lock()}'"
+    assert (run_rows(w), seconds, len(notices(w, "board_change_refused"))) == (
+        ["started", "escalated"], [60.0] * (BOARD_WAIT_POLLS - 1), 1,
+    )
+    assert (report["phase"], report["story"], report["detail"], report["completed"], "failed_phase" in report) == (
+        "replan", None, detail, [w.ids["a1"]], False,
+    )
+    assert report["warnings"][-1] == refused(run_end_key(w, run_id(w)), w.ids["M"])
+
+
+def test_a_pause_while_the_board_is_waited_for_ends_the_run_stopped():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    unchained_a3_while_a1_is_implemented(w)
+    seconds: list[float] = []
+
+    report = drive(
+        w, of_m(w), steer.supervisors, integrations=never_integrated,
+        replans=w.replans(lifting(seconds, {1: lambda: steer.stop.request("pause")})),
+    )
+
+    [parked] = report["stopped"]
+    assert (run_rows(w), report["paused"], seconds, parked["subtask"]) == (
+        ["started", "stopped"], True, [60.0], w.ids["a2"],
+    )
+    assert ({"phase", "escalated", "failed_phase"} & report.keys(), ("a3", "implement") in phases(w)) == (
+        set(), False,
+    )
+
+
+def test_a_cancel_while_the_run_waits_on_a_card_another_run_holds_ends_it_canceled_with_its_report_and_comments():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    seconds: list[float] = []
+    with contextlib.ExitStack() as stack:
+
+        def join_a3_held_elsewhere() -> None:
+            joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+            stack.enter_context(w.app.ports.runs.records.hold(EARLIER_RUN, [f"card:{w.ids['a3']}"]))
+
+        playing(w, calls={("a1", "implement"): join_a3_held_elsewhere})
+        report = drive(
+            w, of_m(w), steer.supervisors, integrations=never_integrated,
+            replans=w.replans(lifting(seconds, {1: lambda: steer.stop.request("cancel")})),
+        )
+
+    [notice] = notices(w, "board_change_refused")
+    [parked] = report["stopped"]
+    canceled = compose_canceled(
+        run_id=run_id(w), card_id=w.ids["a2"], before_phase=parked["before_phase"], branch=branch(w, "a2"),
+        relaunch=f"unlit run --milestone {w.ids['M']} --branch-prefix {PREFIX} --base-branch main",
+    ).body
+    assert (run_rows(w), report["canceled"], seconds, parked["subtask"]) == (
+        ["started", "canceled"], True, [60.0], w.ids["a2"],
+    )
+    assert (notice["text"].startswith("ClaimedError: "), "a3" in launched(w)) == (True, False)
+    assert posted(w).count((w.ids["a2"], canceled)) == 1
+    assert posted(w)[-1] == (w.ids["M"], ended(w, report, 2, tokens(w)[0]))
+
+
+def test_an_escalation_in_a_card_in_hand_wins_over_a_replan(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    started, changed, settled = threading.Event(), threading.Event(), threading.Event()
+    waits: list[bool] = []
+    real = PlanWatchService.settle
+
+    def settling(watch: PlanWatchService) -> None:
+        real(watch)
+        settled.set()
+
+    def change_the_board() -> None:
+        waits.append(started.wait(HANG_GUARD))
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        changed.set()
+
+    monkeypatch.setattr(PlanWatchService, "settle", settling)
+    playing(w, {"review": [BLOCKED, Passes()]}, calls={
+        ("b1", "explore"): started.set,
+        ("a1", "implement"): change_the_board,
+        ("b1", "review"): lambda: waits.append(changed.wait(HANG_GUARD)),
+        ("a1", "review"): lambda: waits.append(settled.wait(HANG_GUARD)),
+    })
+
+    answers: list[object] = []
+
+    report = drive(w, of_m(w, max_concurrent=2), integrations=never_integrated, replans=Answered(w, answers))
+
+    assert (waits, run_rows(w), report["escalated"]) == ([True, True, True], ["started", "escalated"], True)
+    assert (answers, notices(w, "board_replan"), "a3" in launched(w)) == ([], [], False)
+
+
+def test_a_cancel_asked_as_the_wait_gives_up_ends_the_run_canceled():
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    seconds: list[float] = []
+
+    def cancel_through_the_store() -> None:
+        w.app.ports.runs.records.request_control(run_id(w), "cancel", REPO)
+
+    report = drive(
+        w, of_m(w), integrations=never_integrated,
+        replans=w.replans(lifting(seconds, {BOARD_WAIT_POLLS - 1: cancel_through_the_store})),
+    )
+
+    assert (run_rows(w), report["canceled"], seconds) == (
+        ["started", "canceled"], True, [60.0] * (BOARD_WAIT_POLLS - 1),
+    )
+    assert ({"phase", "escalated"} & report.keys(), posted(w)[-1][0]) == (set(), w.ids["M"])
+
+
+def stopped_while_waited_for(command: Command) -> tuple[Wired, dict[str, Any]]:
+    """The board `A` (`a1`, then `a2`) whose `a3` joins unchained while `a1` is implemented, and the engine's arguments
+    under which `command` is asked of the run's stop at the replan's first pause, with no integration ever built."""
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    unchained_a3_while_a1_is_implemented(w)
+    lifts = {1: lambda: steer.stop.request(command)}
+    return w, {
+        "supervisors": steer.supervisors, "integrations": never_integrated, "replans": w.replans(lifting([], lifts)),
+    }
+
+
+def never_fixed() -> tuple[Wired, dict[str, Any]]:
+    """The board `A` (`a1`, then `a2`) whose `a3` joins unchained while `a1` is implemented and is never chained, and
+    the engine's arguments under which the replan waits until it gives up, with no integration ever built."""
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    return w, {"integrations": never_integrated, "replans": w.replans(lifting([]))}
+
+
+def losing_the_last_open_card_of_b() -> tuple[Wired, dict[str, Any]]:
+    """The board `A` (`a1`) and `B` (`b1` built and `done`, then `b2`) blocked by `A`, where `b2` is canceled while
+    `a1` is implemented, and the engine's arguments of a run that plans again and ends `done`."""
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "b2", "canceled")})
+    return w, {"replans": w.replans()}
+
+
+@pytest.mark.parametrize("arrange, story, status, ended_as", [
+    pytest.param(partial(stopped_while_waited_for, "pause"), "A", "stopped", "stopped", id="a_pause"),
+    pytest.param(partial(stopped_while_waited_for, "cancel"), "A", "stopped", "canceled", id="a_cancel"),
+    pytest.param(never_fixed, "A", "stopped", "escalated", id="a_refused_board"),
+    pytest.param(losing_the_last_open_card_of_b, "A", "done", "done", id="a_done_run_through_a_replan"),
+])
+def test_no_story_is_left_started_in_a_run_that_ended(
+    arrange: Callable[[], tuple[Wired, dict[str, Any]]], story: str, status: str, ended_as: str,
+):
+    w, engine = arrange()
+
+    drive(w, of_m(w), **engine)
+
+    rows = {
+        row.card_id: row.status for row in stored(w).stories if row.card_id not in (INTEGRATE_STORY_ID, BASES_STORY_ID)
+    }
+    assert ([card for card, seen in rows.items() if seen == "started"], rows[w.ids[story]], run_rows(w)[-1]) == (
+        [], status, ended_as,
+    )
+
+
+def test_a_resume_of_a_run_killed_after_a_storys_last_card_ends_with_that_story_done():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): raising(Killed())})
+    with pytest.raises(Killed):
+        drive(w, of_m(w))
+    run = stored(w)
+    [a_row] = [story for story in run.stories if story.card_id == w.ids["A"]]
+    records = w.app.ports.runs.records
+    with records.hold(run.id, ()):
+        records.record_run(run.model_copy(update={"status": "escalated"}))
+        records.record_story(a_row.model_copy(update={"status": "started"}))
+        for row in a_row.subtasks:
+            records.record_subtask(w.ids["A"], row.model_copy(update={"status": "done"}))
+    playing(w)
+    launches, seeded = len(phases(w)), len(written(w, "story_upsert"))
+
+    drive(w, resumed(w), replans=w.replans())
+
+    a_writes = [row["status"] for row in written(w, "story_upsert")[seeded:] if row["card_id"] == w.ids["A"]]
+    [a_status] = [story.status for story in stored(w).stories if story.card_id == w.ids["A"]]
+    relaunched = [title for title, _phase in phases(w)[launches:] if title == "a1"]
+    assert (run_rows(w)[-1], a_status, a_writes, relaunched) == ("done", "done", ["done"], [])
+
+
+def test_the_run_end_total_counts_a_story_that_was_canceled_after_its_cards_were_built():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): lambda: marked(w, "A", "canceled")})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert (report["completed"], run_rows(w)[-1]) == ([w.ids["a1"], w.ids["b1"]], "done")
+    assert posted(w)[-1] == (w.ids["M"], ended(w, report, total=2))
+
+
+@pytest.mark.parametrize("replanned", [
+    pytest.param(True, id="with_replans"), pytest.param(False, id="without_replans"),
+])
+def test_a_run_on_a_merged_base_whose_board_did_not_change_writes_no_new_row(replanned: bool):
+    w = two_stories_and_their_dependent()
+    titles = {card: title for title, card in w.ids.items()}
+
+    drive(w, of_m(w), replans=w.replans() if replanned else None)
+
+    rows = [(titles.get(row["card_id"], row["card_id"]), row["status"]) for row in written(w, "story_upsert")]
+    bases = [story.status for story in stored(w).stories if story.card_id == BASES_STORY_ID]
+    assert (rows, run_rows(w)[-1], bases) == ([
+        ("A", "pending"), ("B", "pending"), ("C", "pending"), ("A", "started"), ("A", "done"), ("B", "started"),
+        ("B", "done"), (BASES_STORY_ID, "started"), ("C", "started"), ("C", "done"), (INTEGRATE_STORY_ID, "started"),
+        (INTEGRATE_STORY_ID, "done"),
+    ], "done", ["started"])

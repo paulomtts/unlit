@@ -2,6 +2,7 @@ import asyncio
 import logging
 import threading
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import datetime
 from types import TracebackType
 from typing import NoReturn, Protocol, cast
 
@@ -52,10 +53,12 @@ class Lease:
     attempted after a failed claims release. When the block raised, a `StoreBusyError` from either release is logged
     as a warning and not raised, so the block's exception propagates and the unreleased row goes stale; any other
     release error propagates. A lease taken over by another process releases nothing of the new holder's.
-    `hand_off()` stops the heartbeat and unbinds the store but releases nothing, for `unlit run --detach`'s child to
-    adopt; the exit then does nothing. An entry that fails after the store is bound (the adopting beat, the thread
-    start) stops the heartbeat and unbinds the store; a taken lease also releases its claims and lease (a busy release
-    is logged), an adopted one releases nothing, for its parent handed them off.
+    `reclaim(claims)` makes the lease's claims exactly `claims` under the same token, fenced, while the heartbeat goes
+    on; the exit then releases the claims held at that moment. `hand_off()` stops the heartbeat and unbinds the store
+    but releases nothing, for `unlit run --detach`'s child to adopt; the exit then does nothing. An entry that fails
+    after the store is bound (the adopting beat, the thread start) stops the heartbeat and unbinds the store; a taken
+    lease also releases its claims and lease (a busy release is logged), an adopted one releases nothing, for its parent
+    handed them off.
     """
 
     def __init__(
@@ -89,14 +92,13 @@ class Lease:
     def __enter__(self) -> "Lease":
         if self._adopt is None:
             self.token = self._ids.new().hex
-            now = self._clock.now()
-            here = self._processes.host()
+            now, is_live = self._liveness()
             taken = self._store.take_lease(
                 token=self.token,
                 pid=self._processes.pid() if self._pid is None else self._pid,
-                host=here if self._host is None else self._host,
+                host=self._processes.host() if self._host is None else self._host,
                 now=now,
-                is_live=lambda row: row.is_live(now=now, here=here, pid_alive=self._processes.alive(row.pid)),
+                is_live=is_live,
                 claims=self._claims,
             )
             self.displaced = taken.displaced
@@ -160,6 +162,23 @@ class Lease:
     def beat(self) -> None:
         """Move this lease's heartbeat to the clock's reading now."""
         self._store.beat(self.token, self._clock.now())
+
+    def reclaim(self, claims: Sequence[str]) -> None:
+        """Make this lease's claims exactly the keys of `claims`, in one transaction fenced by this lease, with `now`
+        read once from the clock and liveness judged as on entry.
+
+        A kept key keeps its `claimed_at`, a new key is claimed at `now`, a key that left is released. The token, the
+        lease row, `displaced`, the heartbeat thread and the store's binding do not change. `ClaimHeldError` (another
+        run's live lease holds a key), `LeaseLostError` (the bound token no longer holds the run) and `StoreBusyError`
+        propagate with nothing changed, and the lease is still held: its exit releases as before.
+        """
+        now, is_live = self._liveness()
+        self._store.replace_claims(self.token, now=now, is_live=is_live, claims=claims)
+
+    def _liveness(self) -> tuple[datetime, Callable[[LeaseRow], bool]]:
+        now = self._clock.now()
+        here = self._processes.host()
+        return now, lambda row: row.is_live(now=now, here=here, pid_alive=self._processes.alive(row.pid))
 
     def close_window(self) -> None:
         """Stop this lease accepting control requests."""

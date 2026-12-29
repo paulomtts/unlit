@@ -27,6 +27,7 @@ from unlit.modules.runstore.contract import (
     ClaimEntry,
     ClaimFound,
     ClaimHeld,
+    ClaimsSwapped,
     CommentsPending,
     ControlRecorded,
     ControlRequestRefused,
@@ -118,6 +119,8 @@ from unlit.modules.runstore.contract import (
     StatusShown,
     StepCostsRefused,
     StepCostsShown,
+    SwapClaims,
+    SwapClaimsResult,
     TakeBackup,
     TakeoverShown,
     WatchBroken,
@@ -317,6 +320,19 @@ class RunstoreController:
             return ClaimHeld(ClaimEntry(error.key, holder_entry(error.holder)))
         except _REFUSED as error:
             return HoldRefused(_kind(error), str(error))
+
+    def swap_claims(self, cmd: SwapClaims) -> SwapClaimsResult:
+        """`ClaimsSwapped()` once the claims of the open hold `cmd.token` are exactly `cmd.claims`, under the same token;
+        `ClaimHeld` for the first key, in the order given, another run's live lease holds, the hold's claims as they
+        were; `HoldRefused` for a token no open hold has, nothing written, or a store refusal, the hold's claims as they
+        were. `LeaseLostError` and any other exception propagate."""
+        try:
+            self._holds.reclaim(cmd)
+        except ClaimHeldError as error:
+            return ClaimHeld(ClaimEntry(error.key, holder_entry(error.holder)))
+        except (*_REFUSED, NoRunOpenError) as error:
+            return HoldRefused(_kind(error), str(error))
+        return ClaimsSwapped()
 
     def adopt_run(self, cmd: AdoptRun) -> AdoptRunResult:
         """`RunAdopted()` once the lease is taken over and the run's records are open; `LeaseNotHeld` when the lease

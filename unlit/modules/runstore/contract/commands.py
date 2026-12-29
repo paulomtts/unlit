@@ -141,6 +141,14 @@ class HoldRun:
 
 
 @dataclass(frozen=True)
+class SwapClaims:
+    """Make the claims of the open hold `token` exactly the keys of `claims`, under the same token and lease."""
+
+    token: str
+    claims: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class AdoptRun:
     """Take over the handed-off lease `token` of the run `run_id` of the repository `repo_dir` (as typed), with no
     claim, and open the run's records for writing until `ReleaseRun`."""

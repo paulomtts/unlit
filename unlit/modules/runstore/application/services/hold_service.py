@@ -20,6 +20,7 @@ from unlit.modules.runstore.contract import (
     SetLeaseHolder,
     ShowCheckpoint,
     ShowTakeover,
+    SwapClaims,
 )
 from unlit.modules.runstore.domain.published import HolderEntry, SavedEntry
 
@@ -42,6 +43,10 @@ class HoldService(RepoFolderService[RunHolds]):
     def hand_off(self, cmd: HandOffRun) -> None:
         """Hand the command's hold off."""
         self._reader.hand_off(cmd.token)
+
+    def reclaim(self, cmd: SwapClaims) -> None:
+        """Make the command's hold's claims the command's keys; the port's refusals propagate."""
+        self._reader.reclaim(cmd.token, cmd.claims)
 
     def took_over(self, cmd: ShowTakeover) -> HolderEntry | None:
         """The holder the command's hold displaced, or `None`."""

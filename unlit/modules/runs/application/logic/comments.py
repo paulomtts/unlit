@@ -63,7 +63,7 @@ def _cmd(command: str) -> str:
     return f"`{command}`"
 
 
-def _render(
+def render(
     first: str,
     before: Sequence[str],
     last: str,
@@ -120,7 +120,7 @@ def compose_escalated(
     before = [f"phase: {failed_phase}"]
     if detail:
         before.append(f"detail: {_unlink(detail)}")
-    body = _render(
+    body = render(
         f"unlit · escalated · run {run_id}",
         before,
         f"unlit-key: {comment_key}",
@@ -200,7 +200,7 @@ def compose_done(
         lines.append(f"review findings fixed: {len(findings)}")
     lines.extend(_advice(results))
     comment_key = key(run_id, card_id, "done")
-    body = _render(f"unlit · done · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}")
+    body = render(f"unlit · done · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}")
     return Comment(card_id=card_id, key=comment_key, body=body)
 
 
@@ -222,7 +222,7 @@ def compose_canceled(
     lines.append(f"branch: {branch}")
     lines.append(f"relaunch: {_cmd(relaunch)}")
     comment_key = key(run_id, card_id, "cancelled")
-    body = _render(
+    body = render(
         f"unlit · {CANCELED} · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
     )
     return Comment(card_id=card_id, key=comment_key, body=body)
@@ -240,7 +240,7 @@ def compose_base_failed(
     if detail:
         lines.append(f"detail: {_unlink(detail)}")
     comment_key = key(run_id, story_id, "base-failed")
-    body = _render(
+    body = render(
         f"unlit · base failed · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
     )
     return Comment(card_id=story_id, key=comment_key, body=body)
@@ -292,16 +292,21 @@ def compose_run_end(
     `--branch-prefix`, `--base-branch` and `--workflow` as given (`with_run_flags`).
 
     The outcome is `canceled` when `canceled` or `cancelled` holds a truthy value, else the first truthy of
-    `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key and no `failed_phase` key is
-    an integrate failure. Lines: the done count (`of <total>` when `total` is an `int`), the escalated card, the
-    parked cards, the integrated branch, the integrate failure, and the next command. A payload of any shape composes;
-    an unreadable value reads as absent. The key is scoped to the lease `token`.
+    `escalated`, `paused`, `done`, else `ended`. An `escalated` payload with a `phase` key equal to `"replan"` and no
+    `failed_phase` key is a refused board: its line is `the board could not be planned`, followed by `: <detail>`
+    when `detail` is truthy, and its next command is `unlit resume <run_id>`. An `escalated` payload with any other
+    `phase` key and no `failed_phase` key is an integrate failure, whose next command is the relaunch. Lines: the done
+    count (`of <total>` when `total` is an `int`), the escalated card, the parked cards, the integrated branch, the
+    refused board or the integrate failure, and the next command. Every `[[` of a detail is broken. A payload of any
+    shape composes; an unreadable value reads as absent. The key is scoped to the lease `token`.
     """
     if any(payload.get(name) for name in CANCELED_STATUSES):
         outcome = CANCELED
     else:
         outcome = next((name for name in _RUN_OUTCOMES if payload.get(name)), "ended")
-    integrate_failed = outcome == "escalated" and "phase" in payload and "failed_phase" not in payload
+    stopped = outcome == "escalated" and "phase" in payload and "failed_phase" not in payload
+    refused = stopped and payload["phase"] == "replan"
+    integrate_failed = stopped and not refused
     completed = payload.get("completed") or []
     total = payload.get("total")
     lines = [f"done: {len(completed)} of {total}" if isinstance(total, int) else f"done: {len(completed)}"]
@@ -316,10 +321,13 @@ def compose_run_end(
     integrated = _field(payload.get("integrated"), "branch")
     if integrated:
         lines.append(f"integrated: {integrated}")
+    detail = payload.get("detail")
+    if refused:
+        line = "the board could not be planned"
+        lines.append(f"{line}: {_unlink(str(detail))}" if detail else line)
     if integrate_failed:
         story = payload.get("story")
         where = f"{payload['phase']} on {_ref(story)}" if story else str(payload["phase"])
-        detail = payload.get("detail")
         line = f"integrate failed at {where}"
         lines.append(f"{line}: {_unlink(str(detail))}" if detail else line)
     following = _next_command(
@@ -332,7 +340,7 @@ def compose_run_end(
     if following:
         lines.append(f"next: {_cmd(following)}")
     comment_key = key(run_id, milestone_id, f"run-end:{token}")
-    body = _render(
+    body = render(
         f"unlit · {outcome} · run {run_id}", lines, f"unlit-key: {comment_key}", see=f"unlit status {run_id}"
     )
     return Comment(card_id=milestone_id, key=comment_key, body=body)

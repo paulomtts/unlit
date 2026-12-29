@@ -11,6 +11,7 @@ import pytest
 from tests.fakes.edges import NOW, REPO, fresh_sandbox
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Answers, Passes
+from tests.modules.runs.application.services.milestone_program import joined, phases, playing
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
@@ -1065,3 +1066,31 @@ def test_run_takes_a_milestone_added_while_the_board_runs():
         [("run", m1), ("run", m2)], [(m1, "done"), (m2, "done")], True,
         sorted(mint_run_id(each, NOW) for each in (m1, m2)),
     )
+
+
+def adding_a_second_subtask(w: Wired) -> None:
+    """While `Story 1 subtask 1` is implemented, `Story 1 subtask 2` joins `Story 1`, blocked by it, its worktrees held
+    under `Milestone 1`'s prefix."""
+    playing(w, calls={("Story 1 subtask 1", "implement"): lambda: joined(
+        w, CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
+        prefix=a_prefix(milestone(w, 1)),
+    )})
+
+
+def test_a_board_run_takes_a_card_added_inside_a_running_milestone():
+    w = a_board((1, ()))
+    adding_a_second_subtask(w)
+
+    payload = run_board(w)
+
+    assert (payload["ok"], statuses(payload), payload["changes"]) == (True, [(milestone(w, 1), "done")], [])
+    assert (w.statuses()["Story 1 subtask 2"], phases(w).count(("Story 1 subtask 2", "implement"))) == ("done", 1)
+
+
+def test_a_board_run_built_with_no_replans_leaves_a_card_added_inside_a_running_milestone():
+    w = a_board((1, ()))
+    adding_a_second_subtask(w)
+
+    run_board(w, w.board_runs(replans=None))
+
+    assert (w.statuses()["Story 1 subtask 2"], phases(w).count(("Story 1 subtask 2", "implement"))) == ("todo", 0)
