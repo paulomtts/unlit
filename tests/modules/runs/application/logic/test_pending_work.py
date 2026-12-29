@@ -4,7 +4,7 @@ import pytest
 
 from tests.modules.runs.builders import a_card, a_story_plan, a_subtask_plan
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
-from unlit.modules.runs.application.logic.pending_work import PendingWork, drifted, pending_work, plan_changes
+from unlit.modules.runs.application.logic.pending_work import PendingWork, drifted, misplaced, pending_work, plan_changes
 from unlit.modules.runs.domain.census import Census, StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.published import CardNode
 
@@ -327,3 +327,59 @@ PLAN_CHANGE_ROWS = [
 def test_plan_changes(before: Census, after: Census, taken: Collection[str], expected: dict[str, list[str]]) -> None:
     assert plan_changes(before, after, taken) == expected
     assert list(plan_changes(before, after, taken)) == ["added", "removed"]
+
+
+def an_open_card_below_a_subtask() -> CardNode:
+    return a_card("m", "in_progress", [
+        a_card("s1", "todo", [a_card("t1", "todo", [a_card("x", "todo", [a_card("y")])])]),
+        a_card("s2", "done", [a_card("t3", "todo", [a_card("z", "in_progress")])]),
+    ])
+
+
+def every_text_changed(node: CardNode) -> CardNode:
+    return node.model_copy(
+        update={
+            "title": f"renamed {node.id}",
+            "description": "new text",
+            "children": [every_text_changed(child) for child in node.children],
+        },
+    )
+
+
+@pytest.mark.parametrize("root, expected", [
+    pytest.param(
+        a_card("m", "in_progress", [
+            a_card("s1", "todo", [a_card("t1", "done"), a_card("t2")]),
+            a_card("s2", "todo", [a_card("t3")]),
+        ]),
+        (),
+        id="none",
+    ),
+    pytest.param(an_open_card_below_a_subtask(), ("x", "y", "z"), id="an_open_card_below_a_subtask"),
+    pytest.param(
+        a_card("m", "in_progress", [
+            a_card("s1", "todo", [
+                a_card("t1", "done", [a_card("x", "done", [a_card("y")])]),
+                a_card("t2", "todo", [a_card("w", "merged")]),
+            ]),
+        ]),
+        ("y",),
+        id="a_finished_one_is_not_named_but_the_cards_below_it_are",
+    ),
+    pytest.param(
+        a_card("m", "in_progress", [
+            a_card("s1", "todo", [
+                a_card("t1", "todo", [a_card("x", "canceled", [a_card("y")])]),
+                a_card("t2", "archived", [a_card("z")]),
+            ]),
+            a_card("s2", "canceled", [a_card("t3", "todo", [a_card("w")])]),
+        ]),
+        (),
+        id="below_a_canceled_card_nothing_is_named",
+    ),
+    pytest.param(
+        every_text_changed(an_open_card_below_a_subtask()), ("x", "y", "z"), id="a_retitled_card_gives_the_same_ids",
+    ),
+])
+def test_misplaced(root: CardNode, expected: tuple[str, ...]) -> None:
+    assert misplaced(root) == expected

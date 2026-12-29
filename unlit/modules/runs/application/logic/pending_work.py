@@ -1,8 +1,9 @@
 from collections.abc import Collection
 
-from unlit.modules.runs.application.logic.card_status import is_finished
+from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.domain.census import Census
+from unlit.modules.runs.domain.published import CardNode
 
 type PendingWork = tuple[tuple[str, tuple[str, ...], tuple[tuple[str, bool], ...]], ...]
 """Per story, in order: its id, its `blocked_by` ids, and its unsettled subtasks as `(id, finished)` pairs."""
@@ -56,9 +57,41 @@ def plan_changes(before: Census, after: Census, taken: Collection[str]) -> dict[
     }
 
 
+def misplaced(root: CardNode) -> tuple[str, ...]:
+    """The ids of the open cards at the wrong depth under the milestone node `root`.
+
+    A story (a child of `root`) or a subtask (a child of a story) is live when it is not out of play (`canceled`,
+    `archived`, any case); a finished one is still live. The result holds, in tree order (depth first, a card before
+    the cards below it, `children` lists as given), the id of every card below a live subtask of a live story that is
+    not finished (`done`, `merged`, any case); an unknown status is open. A finished card is not named but the open
+    cards below it are; an out-of-play card hides itself and every card below it, whatever their status. Titles,
+    descriptions and `blocked_by` are never read. `root` is not changed; the result is a new tuple, `()` when there is
+    no such card.
+    """
+    return tuple(
+        card_id
+        for story in _live(root.children)
+        for subtask in _live(story.children)
+        for card_id in _open_below(subtask)
+    )
+
+
 def _finished_ids(census: Census) -> frozenset[str]:
     return frozenset(subtask.id for story in census.stories for subtask in story.subtasks if is_finished(subtask.status))
 
 
 def _remaining_ids(census: Census) -> frozenset[str]:
     return frozenset(subtask.id for story in census.stories for subtask in remaining_subtasks(story))
+
+
+def _live(cards: list[CardNode]) -> list[CardNode]:
+    return [card for card in cards if not is_out_of_play(card.status)]
+
+
+def _open_below(parent: CardNode) -> list[str]:
+    found: list[str] = []
+    for card in _live(parent.children):
+        if not is_finished(card.status):
+            found.append(card.id)
+        found.extend(_open_below(card))
+    return found
