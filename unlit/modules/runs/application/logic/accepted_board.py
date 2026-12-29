@@ -70,6 +70,5 @@ def _gained(story: StoryPlan, start: StoryPlan | None, marked: Set[str]) -> bool
     )
 
 
-
 def _done_story_ids(root: CardNode) -> set[str]:
     return {story.id for story in root.children if story.status.lower() == "done"}

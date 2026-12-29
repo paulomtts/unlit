@@ -132,7 +132,6 @@ def test_inputs_are_not_changed():
     assert recorded == recorded_before
 
 
-
 def a_closing_tree(s1: str, t1: str = "done") -> CardNode:
     return a_board(a_card("s1", s1, [a_card("t1", t1)]), a_card("s2", "todo", [a_card("t3")]))
 
