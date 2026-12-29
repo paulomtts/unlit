@@ -25,7 +25,7 @@ from unlit.modules.runs.application.services.run_comment_service import RunComme
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import BaseFailed
+from unlit.modules.runs.domain.errors import BaseFailed, BoardError
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import Card
@@ -132,9 +132,10 @@ class LaneService:
         its `fields` those that differ, title before description, a missing description reading as `""`. Then its done
         comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the walk
         continued from a checkpoint) and, after it, when the card's text changed, the review comment naming the
-        changed fields, each comment's warnings kept for every later outcome. The card stays `done` and the lane goes
-        on. A board refusal of any comment is one more warning, nothing else changed. The story card gets no comment
-        when the lane ends `done`.
+        changed fields, each comment's warnings kept for every later outcome. A `BoardError` of either read is one
+        warning `could not read <card id> again after its walk: <message>`, nothing compared, recorded or posted for it
+        beyond the done comment. The card stays `done` and the lane goes on. A board refusal of any comment is one more
+        warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
         story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
@@ -298,16 +299,22 @@ class LaneService:
             )
             raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
         recorder.subtask_done(subtask.id, row.branch)
-        review = self._read_again(story_id, card, repo_dir)
+        review = self._read_again(recorder, story_id, card, repo_dir)
         done = compose_done(
             run_id=self._comments.run_id, card_id=subtask.id, results=result.results, branch=row.branch,
             resumed_at=result.resumed_at,
         )
         return (done, *review)
 
-    def _read_again(self, story_id: str, before: Card, repo_dir: Path) -> tuple[Comment, ...]:
-        now = self._board.show(before.id, repo_dir=repo_dir)
-        self._board.show(story_id, repo_dir=repo_dir)
+    def _read_again(
+        self, recorder: StoryRecorderService, story_id: str, before: Card, repo_dir: Path,
+    ) -> tuple[Comment, ...]:
+        try:
+            now = self._board.show(before.id, repo_dir=repo_dir)
+            self._board.show(story_id, repo_dir=repo_dir)
+        except BoardError as error:
+            recorder.add_warnings([f"could not read {before.id} again after its walk: {error}"])
+            return ()
         fields = changed_fields(before, now)
         if not fields:
             return ()

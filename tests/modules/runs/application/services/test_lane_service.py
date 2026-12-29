@@ -1841,3 +1841,46 @@ def test_a_review_comment_the_board_refuses_is_queued_after_the_done_comment():
     event = review.key.removeprefix(f"{lane.run_id}/{w.ids['s1']}/")
     assert not_posted(lane, "s1", event) in finished[w.ids[S]].warnings
     assert notices(lane, EDITED) == [edited_notice(w, "description")]
+
+
+@pytest.mark.parametrize("change, unread", [
+    pytest.param(without_the_subtask, "s1", id="the card"),
+    pytest.param(without_the_story, S, id="the story"),
+])
+def test_a_board_that_cannot_be_read_after_the_walk_is_a_warning_and_the_card_stays_done(change, unread):
+    w = a_board()
+    playing(w, calls={launch_at("s1", "implement"): partial(change, w)})
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        ended(lane, finished)
+
+    with pytest.raises(BoardError) as gone:
+        w.app.ports.runs.board.show(w.ids[unread], repo_dir=w.repository)
+    end = finished[w.ids[S]]
+    assert [each for each in end.warnings if each.startswith("could not read")] == [
+        f"could not read {w.ids['s1']} again after its walk: {gone.value}",
+    ]
+    assert lane.stored()["s1"] == "done"
+    assert w.ids["s1"] in end.completed
+    assert end.subtask != w.ids["s1"]
+    keys = [key for key, _ in outbox(w)]
+    assert f"{lane.run_id}/{w.ids['s1']}/done" in keys
+    assert not any("/edited:" in key for key in keys)
+    assert notices(lane, EDITED) == []
+
+
+def test_a_card_deleted_before_its_escalation_is_not_read_again():
+    w = a_board()
+    playing(w, {"review": [BLOCKED]}, calls={launch_at("s1", "implement"): partial(without_the_subtask, w)})
+
+    with held_lane(w) as lane, pytest.raises(LaneEscalated) as caught:
+        lane.run(StopSignal(), {})
+
+    escalated = caught.value.outcome
+    assert (escalated.kind, escalated.subtask, escalated.failed_phase, escalated.detail) == (
+        "escalated", w.ids["s1"], "review", BLOCKED_DETAIL,
+    )
+    assert not any(each.startswith("could not read") for each in escalated.warnings)
+    assert [key for key, _ in outbox(w)] == [f"{lane.run_id}/{w.ids['s1']}/escalated:{lane.token}"]
+    assert notices(lane, EDITED) == []
