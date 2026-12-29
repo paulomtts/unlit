@@ -144,6 +144,13 @@ def with_unchained_a3(w: Wired) -> Mapping[str, str]:
     return added(w, [CardSeed("a3", parent="A")])
 
 
+def refusal(w: Wired, pre: MilestonePreflight) -> str:
+    """The text `CardShapeError: <message>` of the refusal the resume preflight of the run of `pre` makes now."""
+    with pytest.raises(CardShapeError) as direct:
+        resume_of(w, pre)
+    return f"CardShapeError: {direct.value}"
+
+
 def raising_at(error: Exception, *numbers: int) -> Callable[[int], None]:
     """A `read` for `reading` that raises `error` at each read whose number, from 1, is in `numbers`."""
 
@@ -614,3 +621,82 @@ def test_a_wait_the_test_did_not_script_fails_it():
         with_unchained_a3(w)
         with pytest.raises(AssertionError, match="there is no board_change_refused notice yet"):
             replan_of(w, pre)
+
+
+def test_an_unsound_board_is_read_again_after_each_pause_until_it_is_sound():
+    w = two_stories()
+    pre = fresh(w)
+
+    with w.engine().recorded(pre):
+        ids = with_unchained_a3(w)
+        pauses = Pauses({2: lambda: rechained(replace(w, ids={**w.ids, **ids}), "a3", "a2")})
+        answer = replan_of(w, pre, pause=pauses)
+
+    assert isinstance(answer, MilestonePreflight)
+    assert (pauses.seconds, subtask_ids(answer, w.ids["A"]), len(replan_notices(w))) == (
+        [60.0, 60.0], [w.ids["a1"], w.ids["a2"], ids["a3"]], 1,
+    )
+
+
+def test_a_board_never_fixed_answers_refused_after_thirty_reads():
+    w = two_stories()
+    pre = fresh(w)
+    pauses = Pauses()
+
+    with w.engine().recorded(pre):
+        with_unchained_a3(w)
+        text = refusal(w, pre)
+        answer = replan_of(w, pre, pause=pauses)
+        waited = list(pauses.seconds)
+        again = replan_of(w, pre, pause=pauses)
+
+    assert (answer, waited, text.startswith("CardShapeError: card shape: ")) == (
+        PlanRefused(text), [60.0] * 29, True,
+    )
+    assert (again, len(pauses.seconds)) == (PlanRefused(text), 58)
+
+
+def test_a_refusal_that_changed_is_counted_from_one_again():
+    w = two_stories()
+    pre = fresh(w)
+    pauses = Pauses({10: lambda: added(w, [CardSeed("a4", parent="A")])})
+
+    with w.engine().recorded(pre):
+        with_unchained_a3(w)
+        first = refusal(w, pre)
+        answer = replan_of(w, pre, pause=pauses)
+        second = refusal(w, pre)
+
+    assert (answer, len(pauses.seconds), set(pauses.seconds), first != second) == (
+        PlanRefused(second), 39, {60.0}, True,
+    )
+
+
+def test_refusals_that_keep_changing_end_at_the_limit(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    pauses = Pauses()
+    cycle = DependencyCycleError("a cycle the test made")
+    service, reads = reading(w, monkeypatch, pauses, raising_at(cycle, *range(2, 241, 2)))
+
+    with w.engine().recorded(pre):
+        with_unchained_a3(w)
+        answer = replan_of(w, pre, service=service)
+
+    assert (answer, len(reads), len(pauses.seconds), set(pauses.seconds)) == (
+        PlanRefused("DependencyCycleError: a cycle the test made"), 240, 239, {60.0},
+    )
+
+
+def test_a_stop_requested_during_the_wait_ends_it_with_no_plan(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    stop = StopSignal()
+    pauses = Pauses({1: lambda: stop.request("pause")})
+    service, reads = reading(w, monkeypatch, pauses)
+
+    with w.engine().recorded(pre):
+        with_unchained_a3(w)
+        answer = replan_of(w, pre, service=service, stop=stop)
+
+    assert (answer, pauses.seconds, reads) == (None, [60.0], [1])
