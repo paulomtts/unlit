@@ -19,6 +19,7 @@ from unlit.modules.runs.application.logic.done_payload import done_payload
 from unlit.modules.runs.application.logic.escalated_payload import escalated_payload
 from unlit.modules.runs.application.logic.integrate_escalated_payload import integrate_escalated_payload
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
+from unlit.modules.runs.application.logic.left_started import left_started
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
 from unlit.modules.runs.application.logic.open_cards import open_cards
@@ -248,8 +249,10 @@ class MilestoneEngineService:
         with no Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story
         of the plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
         `recorded.repair_from`, even when no lane had anything to drive, on a worker thread: an Integrate escalation
-        ends the run `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment
-        goes through the poster; a comment the board refuses is one more warning.
+        ends the run `escalated`, a success `done`. For a milestone run with `replans`, at every end that writes the run
+        row's end, each story row of the board the store still shows `started` is written first, `done` or `stopped`
+        (`left_started`), the rows `integrate` and `bases` left as they are. One run-end comment is then posted on the
+        milestone. Every comment goes through the poster; a comment the board refuses is one more warning.
 
         Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
         on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
@@ -295,12 +298,12 @@ class MilestoneEngineService:
         built = bases_payload(outcomes)
         total = sum(len(story.subtasks) for story in pre.plan.stories)
         if stop.requested == "cancel":
-            self._records.record_run(pre.run_record.model_copy(update={"status": CANCELED}))
+            self._ended(pre, rows, outcomes, CANCELED)
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
             await _to_completion(partial(_comment_cancels, pre, poster, rows, outcomes, payload))
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if any(outcome.kind == "escalated" for outcome in outcomes):
-            self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
+            self._ended(pre, rows, outcomes, "escalated")
             primary = next((outcome.story for outcome in outcomes if outcome.primary), None)
             payload = escalated_payload(pre.run_id, primary, outcomes, warnings)
             if stop.requested == "pause":
@@ -309,15 +312,15 @@ class MilestoneEngineService:
                 _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
             ))
         if stop.requested == "pause":
-            self._records.record_run(pre.run_record.model_copy(update={"status": "stopped"}))
+            self._ended(pre, rows, outcomes, "stopped")
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "pause", outcomes, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if refused is not None:
-            self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
+            self._ended(pre, rows, outcomes, "escalated")
             payload = _report(pre, recorded, _refused_payload(pre.run_id, refused, completed, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if pre.run_record.config.story_id is not None:
-            self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
+            self._ended(pre, rows, outcomes, "done")
             payload = _report(pre, recorded, done_payload(pre.run_id, levels, completed, pre.tips, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         integration = self._integrations(pre.run_record)
@@ -328,10 +331,10 @@ class MilestoneEngineService:
             warnings=warnings,
         ), stop)
         if isinstance(result, IntegrateEscalation):
-            self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
+            self._ended(pre, rows, outcomes, "escalated")
             payload = integrate_escalated_payload(pre.run_id, result, warnings)
         else:
-            self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
+            self._ended(pre, rows, outcomes, "done")
             payload = {
                 **done_payload(pre.run_id, levels, completed, pre.tips, warnings),
                 "integrated": integrated_payload(result),
@@ -339,6 +342,20 @@ class MilestoneEngineService:
         return await _to_completion(partial(
             _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
         ))
+
+    def _ended(self, pre: MilestonePreflight, rows: _Rows, outcomes: Sequence[LaneOutcome], status: str) -> None:
+        """Write the run row of `pre` with only its status changed to `status`. For a milestone run of an engine with
+        `replans`, the run is loaded first and each story row of the board it still shows `started` is written with
+        the status `left_started` gives over `outcomes` and the stories of `pre`'s plan, in its order: the row of
+        `rows` when it holds the story, else the stored row's card id, title, level and tip branch. A run the store
+        does not hold has no story row written. An exception of the load or of a write propagates unchanged, and the
+        rows after it, the run row among them, are not written."""
+        if self._replans is not None and pre.run_record.config.story_id is None:
+            loaded = self._records.load_run(pre.run_id)
+            if loaded is not None:
+                for story_id, closed in left_started(loaded, outcomes, pre.plan.stories):
+                    self._records.record_story(_in_force(rows, loaded, story_id).model_copy(update={"status": closed}))
+        self._records.record_run(pre.run_record.model_copy(update={"status": status}))
 
     async def _supervised(
         self,
@@ -409,6 +426,15 @@ def _run_digests(
         return workflow_digests(check_cap(run.config), run.config.task_edits)
     except InvalidWorkflowError as error:
         raise unresolved_workflow(run, error) from error
+
+
+def _in_force(rows: _Rows, run: Run, story_id: str) -> StoryRun:
+    """The story row of `story_id` in `rows` when `rows` holds it, else a row with the card id, title, level and tip
+    branch of `run`'s row of `story_id`, which `run` must hold."""
+    if story_id in rows:
+        return rows[story_id][0]
+    row = next(story for story in run.stories if story.card_id == story_id)
+    return StoryRun(card_id=row.card_id, title=row.title, level=row.level, tip_branch=row.tip_branch)
 
 
 def _refused_payload(

@@ -104,6 +104,7 @@ from unlit.modules.runs.application.services.plan_watch_service import PlanWatch
 from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.domain.bases import BASES_STORY_ID
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.errors import (
     CheckpointMismatchError,
@@ -115,6 +116,7 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     WorkflowStepError,
 )
+from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID
 from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
@@ -2313,3 +2315,53 @@ def test_a_cancel_asked_as_the_wait_gives_up_ends_the_run_canceled():
         ["started", "canceled"], True, [60.0] * (BOARD_WAIT_POLLS - 1),
     )
     assert ({"phase", "escalated"} & report.keys(), posted(w)[-1][0]) == (set(), w.ids["M"])
+
+
+def stopped_while_waited_for(command: Command) -> tuple[Wired, dict[str, Any]]:
+    """The board `A` (`a1`, then `a2`) whose `a3` joins unchained while `a1` is implemented, and the engine's arguments
+    under which `command` is asked of the run's stop at the replan's first pause, with no integration ever built."""
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    unchained_a3_while_a1_is_implemented(w)
+    lifts = {1: lambda: steer.stop.request(command)}
+    return w, {
+        "supervisors": steer.supervisors, "integrations": never_integrated, "replans": w.replans(lifting([], lifts)),
+    }
+
+
+def never_fixed() -> tuple[Wired, dict[str, Any]]:
+    """The board `A` (`a1`, then `a2`) whose `a3` joins unchained while `a1` is implemented and is never chained, and
+    the engine's arguments under which the replan waits until it gives up, with no integration ever built."""
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    return w, {"integrations": never_integrated, "replans": w.replans(lifting([]))}
+
+
+def losing_the_last_open_card_of_b() -> tuple[Wired, dict[str, Any]]:
+    """The board `A` (`a1`) and `B` (`b1` built and `done`, then `b2`) blocked by `A`, where `b2` is canceled while
+    `a1` is implemented, and the engine's arguments of a run that plans again and ends `done`."""
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "b2", "canceled")})
+    return w, {"replans": w.replans()}
+
+
+@pytest.mark.parametrize("arrange, story, status, ended_as", [
+    pytest.param(partial(stopped_while_waited_for, "pause"), "A", "stopped", "stopped", id="a_pause"),
+    pytest.param(partial(stopped_while_waited_for, "cancel"), "A", "stopped", "canceled", id="a_cancel"),
+    pytest.param(never_fixed, "A", "stopped", "escalated", id="a_refused_board"),
+    pytest.param(losing_the_last_open_card_of_b, "A", "done", "done", id="a_done_run_through_a_replan"),
+])
+def test_no_story_is_left_started_in_a_run_that_ended(
+    arrange: Callable[[], tuple[Wired, dict[str, Any]]], story: str, status: str, ended_as: str,
+):
+    w, engine = arrange()
+
+    drive(w, of_m(w), **engine)
+
+    rows = {
+        row.card_id: row.status for row in stored(w).stories if row.card_id not in (INTEGRATE_STORY_ID, BASES_STORY_ID)
+    }
+    assert ([card for card, seen in rows.items() if seen == "started"], rows[w.ids[story]], run_rows(w)[-1]) == (
+        [], status, ended_as,
+    )
