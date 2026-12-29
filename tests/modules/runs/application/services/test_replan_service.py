@@ -10,6 +10,8 @@ from tests.modules.runs.application.services.milestone_program import (
     HANG_GUARD,
     PREFIX,
     Held,
+    a_board,
+    a_story,
     branch,
     run_id,
     two_stories,
@@ -21,6 +23,7 @@ from unlit.modules.runs.application.logic.story_doneness import remaining_subtas
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.replan_service import ReplanService, WatchFactory
+from unlit.modules.runs.domain.errors import CardShapeError
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.published import CardNode
@@ -206,3 +209,75 @@ def test_a_replan_reads_the_board_off_the_loop(monkeypatch: pytest.MonkeyPatch):
         entered, ran, answer = asyncio.run(both())
 
     assert (entered, ran, answer is pre, hold.released) == (True, "ran", True, [True])
+
+
+def with_b3(w: Wired) -> Mapping[str, str]:
+    """A subtask `b3` added under `B`, blocked by `b2`."""
+    return added(w, [CardSeed("b3", parent="B", blocked_by=["b2"])])
+
+
+def an_open_card_before_a_finished_one() -> Wired:
+    """`a_board` of `A` (`a1`, then `a2`) and `B` (`b1`, then `b2`, `done`): `b1` is open before the finished `b2`."""
+    return a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2", done=["b2"]))
+
+
+def test_the_watch_measures_from_the_new_board_afterwards():
+    w = two_stories()
+    pre = fresh(w)
+    watch = w.replans().watch(pre)
+    asked: list[tuple[bool, bool]] = []
+
+    def drifted_at_a_pick(w: Wired) -> Mapping[str, str]:
+        taken = watch.pick(w.ids["a1"])
+        ids = with_a3(w)
+        asked.append((taken, watch.pick(w.ids["a2"])))
+        return ids
+
+    result = replanned(w, pre, drifted_at_a_pick, watch=watch)
+    settled = (watch.asked, watch.pick(None))
+    added(w, [CardSeed("b2", parent="B", blocked_by=["b1"])])
+
+    assert (asked, result.answer is pre, settled, watch.pick(None)) == ([(True, False)], False, (False, True), False)
+
+
+def test_the_tree_of_the_start_reaches_the_preflight():
+    w = two_stories()
+    marked(w, "B", "done")
+    pre = fresh(w)
+
+    with w.engine().recorded(pre):
+        with_a3(w)
+        watch = w.replans().watch(pre)
+        kept = replan_of(w, pre, watch, accepted=pre.milestone_card)
+        settled = watch.pick(None)
+        reopened = replan_of(w, pre, accepted=None)
+
+    b, b1 = w.ids["B"], w.ids["b1"]
+    assert (b in planned_ids(pre), b in planned_ids(kept), b1 in remaining_ids(kept), settled) == (
+        False, False, False, True,
+    )
+    assert (b in planned_ids(reopened), b1 in remaining_ids(reopened)) == (True, True)
+
+
+def test_the_warnings_of_the_new_plan_reach_the_answer():
+    w = an_open_card_before_a_finished_one()
+    pre = fresh(w)
+
+    answer = replanned(w, pre, with_a3, accepted=pre.milestone_card).answer
+
+    known = resume_of(w, pre, accepted=pre.milestone_card).warnings
+    assert (pre.warnings, answer.warnings) == ((), known)
+    assert known and all(text.startswith(KNOWN) for text in known)
+
+
+def test_a_refused_replan_propagates_and_the_watch_still_asks():
+    w = an_open_card_before_a_finished_one()
+    pre = fresh(w)
+    watch = w.replans().watch(pre)
+
+    with pytest.raises(CardShapeError) as caught:
+        replanned(w, pre, with_b3, accepted=pre.milestone_card, watch=watch)
+
+    with pytest.raises(CardShapeError) as direct:
+        resume_of(w, pre, accepted=pre.milestone_card)
+    assert (str(caught.value), str(caught.value).startswith("stack: "), watch.asked) == (str(direct.value), True, True)
