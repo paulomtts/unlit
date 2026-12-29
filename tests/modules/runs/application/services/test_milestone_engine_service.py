@@ -76,6 +76,7 @@ from tests.modules.runs.application.wired import (
     events,
     git,
     marked,
+    rechained,
     saved,
     unscripted,
 )
@@ -1647,3 +1648,52 @@ def test_a_round_that_escalates_or_is_stopped_is_not_planned_again(plays, comman
     drive(w, of_m(w), steer.supervisors, replans=Answered(w, answers))
 
     assert (answers, "a3" in launched(w), len(steer.stops)) == ([], False, 1)
+
+
+def test_a_card_canceled_before_it_starts_is_never_driven():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "a3", "canceled")})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert (launched(w), (w.ids["a3"], "started") in recorded_rows(w)) == (["a1", "a2"], False)
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
+    assert (merged_into_the_integration(w), report["integrated"]["merged"]) == ([branch(w, "a2")], [w.ids["A"]])
+    assert (w.statuses()["a3"], w.posts()["a3"]) == ("canceled", [])
+    assert run_rows(w) == ["started", "done"]
+
+
+def test_a_card_inserted_before_a_card_not_started_runs_in_the_new_order():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def insert() -> None:
+        joined(w, CardSeed("a2b", parent="A", blocked_by=["a1"]))
+        rechained(w, "a2", "a2b")
+
+    playing(w, calls={("a1", "implement"): insert})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    assert launched(w) == ["a1", "a2b", "a2"]
+    assert (phases(w).count(("a2", "implement")), phases(w).count(("a2b", "implement"))) == (1, 1)
+    bases = [(row.card_id, row.base_branch) for story in stored(w).stories for row in story.subtasks]
+    assert sorted(bases) == sorted([
+        (w.ids["a1"], "main"), (w.ids["a2b"], branch(w, "a1")), (w.ids["a2"], branch(w, "a2b")),
+    ])
+    assert report["completed"] == [w.ids["a1"], w.ids["a2b"], w.ids["a2"]]
+    assert (merged_into_the_integration(w), run_rows(w)) == ([branch(w, "a2")], ["started", "done"])
+
+
+def test_a_story_added_meanwhile_is_run_and_integrated():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a1", "implement"): lambda: joined(w, *a_story("B", "b1"))})
+
+    report = drive(w, of_m(w), replans=w.replans())
+
+    bases = [(row.card_id, row.base_branch) for story in stored(w).stories for row in story.subtasks]
+    assert ("b1" in launched(w), phases(w).count(("b1", "implement"))) == (True, 1)
+    assert {w.ids["a1"], w.ids["a2"], w.ids["b1"]} <= set(report["completed"])
+    assert (w.ids["b1"], "main") in bases
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+    assert merged_into_the_integration(w) == [branch(w, "a2"), branch(w, "b1")]
+    assert (w.statuses()["b1"], run_rows(w)) == ("done", ["started", "done"])
