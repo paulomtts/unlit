@@ -955,3 +955,53 @@ def test_a_busy_store_is_a_refused_read():
     assert (direct.value.kind, text.startswith("RecordsRefusedError: StoreSchemaError: "), restored) == (
         "StoreSchemaError", True, old,
     )
+
+
+def test_built_work_that_moved_is_refused_naming_the_card():
+    w = two_stories()
+    marked(w, "a1", "in_progress")
+    an_interrupted_run_that_built_a1(w)
+    pre = w.milestone_preflights().preflight(None, root=REPO, resume_run_id=run_id(w))
+
+    def put_back() -> None:
+        moved(w, "a1", "A")
+        rechained(w, "a1")
+        rechained(w, "a2", "a1")
+
+    with w.engine().recorded(pre):
+        ids = with_a3(w)
+        moved(w, "a1", "B")
+        rechained(w, "a1", "b1")
+        rechained(w, "a2")
+        text = refusal(w, pre)
+        pauses = Pauses({1: put_back})
+        answer = replan_of(w, pre, pause=pauses)
+
+    assert isinstance(answer, MilestonePreflight)
+    assert (text.startswith("CardShapeError: built work: "), w.ids["a1"] in text, told(w), pauses.seconds) == (
+        True, True, [text], [60.0],
+    )
+    assert (refused_comments(w), subtask_ids(answer, w.ids["A"])) == (
+        [refused_body(w, pre, text)], [w.ids["a1"], w.ids["a2"], ids["a3"]],
+    )
+
+
+def test_a_done_card_that_is_no_link_is_refused_naming_its_branch():
+    w = two_stories()
+    pre = fresh(w)
+
+    with w.engine().recorded(pre):
+        grown = a_done_card_before_b1(w)
+        text = refusal(w, pre)
+        pauses = Pauses({1: lambda: finished(grown, "d0")})
+        answer = replan_of(w, pre, pause=pauses)
+
+    d0 = grown.ids["d0"]
+    assert isinstance(answer, MilestonePreflight)
+    assert text == (
+        f"CardShapeError: stack: card {d0} is done, this run did not build it, and its branch {branch(grown, 'd0')} "
+        "does not exist; cancel the card to leave it out of the stack"
+    )
+    assert (told(w), refused_comments(w), pauses.seconds, subtask_ids(answer, w.ids["B"])) == (
+        [text], [refused_body(w, pre, text)], [60.0], [d0, w.ids["b1"]],
+    )
