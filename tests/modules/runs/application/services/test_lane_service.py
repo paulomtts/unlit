@@ -1657,3 +1657,74 @@ def test_a_story_whose_first_card_is_finished_does_not_build_its_merged_base_aga
     assert holds(w, tip, joined.base_branch) and tip == joined.branch
     assert finished == {OTHER_STORY: OTHERS_OUTCOME, w.ids[J]: outcome(w, "done", completed=["j2"], story=J, level=1)}
     assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_lane_stops_before_its_merged_base_when_the_board_changed():
+    w = a_merged_board()
+    agent = playing(w)
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with held_lane(w) as lane:
+        finished_blockers(lane)
+        watch = watching(lane)
+        added(w, [CardSeed("j2", parent=J)])
+        with pytest.raises(LaneStopped) as caught:
+            lane.run(stop, finished, J, watch=watch)
+
+    assert caught.value.outcome == outcome(w, "stopped", "j1", story=J, level=1)
+    assert (caught.value.outcome.base, caught.value.outcome.before_phase) == (None, None)
+    assert lane.written() == []
+    assert (launched(w, agent), suites(w), worktree_of(lane, J).exists()) == ([], [], False)
+    assert lane.root(J).branch not in branches(w)
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+    assert (watch.asked, watch.taken) == (True, frozenset())
+
+
+@pytest.mark.parametrize("stopping, written, triggered, taken", [
+    pytest.param(False, JOINED, (False, None), ("j1",), id="an unchanged board builds the base"),
+    pytest.param(True, [(J, "stopped")], (True, OTHER_STORY), (), id="a triggered stop wins over a changed board"),
+])
+def test_the_watch_is_asked_before_the_merged_base_after_the_stop(stopping, written, triggered, taken):
+    w = a_merged_board()
+    agent = playing(w)
+    stop = StopSignal()
+    if stopping:
+        stop.trigger(OTHER_STORY)
+
+    with held_lane(w) as lane:
+        finished_blockers(lane)
+        watch = watching(lane)
+        if stopping:
+            added(w, [CardSeed("j2", parent=J)])
+        with pytest.raises(LaneStopped) if stopping else contextlib.nullcontext():
+            lane.run(stop, {}, J, watch=watch)
+
+    assert lane.written() == written
+    assert launched(w, agent) == ([] if stopping else phases("j1"))
+    assert (lane.root(J).branch in branches(w)) is not stopping
+    assert (stop.triggered, stop.primary) == triggered
+    assert (watch.asked, watch.taken) == (False, frozenset(w.ids[each] for each in taken))
+
+
+def test_a_board_error_of_the_pick_before_the_base_escalates_the_story_with_no_subtask():
+    w = a_merged_board()
+    agent = playing(w)
+    stop = StopSignal()
+
+    with held_lane(w) as lane:
+        finished_blockers(lane)
+        watch = watching(lane)
+        deleted(w, "M")
+        with pytest.raises(LaneEscalated) as caught:
+            lane.run(stop, {}, J, watch=watch)
+
+    ended = caught.value.outcome
+    assert (ended.kind, ended.subtask, ended.failed_phase, ended.base) == ("escalated", None, None, None)
+    assert str(ended.detail).startswith("BoardError: ")
+    assert isinstance(caught.value.__cause__, BoardError)
+    assert lane.written() == [(J, "escalated")]
+    assert (launched(w, agent), suites(w), worktree_of(lane, J).exists()) == ([], [], False)
+    assert lane.root(J).branch not in branches(w)
+    assert (stop.triggered, stop.primary) == (True, w.ids[J])

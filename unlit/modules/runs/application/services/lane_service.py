@@ -107,11 +107,15 @@ class LaneService:
 
         Before the base and before each subtask, a stop already triggered raises `LaneStopped` at that subtask (the
         first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. Then,
-        before each subtask and before any card is read, a given `watch` is asked `pick` with the subtask's id; the base
-        never asks it, a lane given no `watch` reads nothing more, and a subtask once driven is never shown to it. A
-        `False` raises `LaneStopped` at that subtask with the outcome `yielded` answers, no phase, nothing read,
-        recorded, driven or posted for it and the stop not triggered; a `BoardError` of the pick is handled as any other
-        error in hand at that subtask. For each remaining subtask in order, its card and its story's card are read from
+        before the base, a given `watch` is asked `pick(None)`: a `False` raises `LaneStopped` at the first remaining
+        subtask with the outcome `yielded` answers, nothing built, read, recorded, driven or posted and the stop not
+        triggered; a `BoardError` of that pick is handled as any other error before a subtask is in hand. Before each
+        subtask and before any card is read, a given `watch` is asked `pick` with the subtask's id; a lane given no
+        `watch` reads nothing more, a subtask once driven is never shown to it, and a story whose merged base is built
+        alone by `base_only` asks no watch. A `False` raises `LaneStopped` at that subtask with the outcome `yielded`
+        answers, no phase, nothing read, recorded, driven or posted for it and the stop not triggered; a `BoardError`
+        of the pick is handled as any other error in hand at that subtask. For each remaining subtask in order, its
+        card and its story's card are read from
         `board`, the subtask is recorded `started` (the story too, on the first), and it is driven with `stop` as it is.
         The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is
         the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a turn, else
@@ -167,7 +171,7 @@ class LaneService:
                 if root_plan.kind == "merged" and remaining and remaining[0].id == planned.story.subtasks[0].id:
                     self._build_base(
                         recorder, story.id, root_plan, tips, remaining, plan=plan, repo_dir=repo_dir, commands=suite,
-                        allow_no_verification=allow_no_verification, stop=stop,
+                        allow_no_verification=allow_no_verification, stop=stop, watch=watch,
                     )
                 for position, subtask in enumerate(remaining):
                     current = subtask
@@ -218,9 +222,12 @@ class LaneService:
         commands: tuple[str, ...],
         allow_no_verification: bool,
         stop: StopSignal,
+        watch: PlanWatchService | None,
     ) -> None:
         if stop.triggered:
             raise LaneStopped(recorder.stopped(remaining[0].id, None))
+        if watch is not None and not watch.pick(None):
+            raise LaneStopped(recorder.yielded(remaining[0].id))
         try:
             self._bases.build(
                 root_plan,
