@@ -101,7 +101,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
-from unlit.modules.runs.application.services.replan_service import ReplanService
+from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.claims import LeaseHolder
@@ -2147,3 +2147,69 @@ def test_a_fault_told_by_a_preparation_after_a_refused_one_is_one_notice_and_one
         1, 1, [60.0],
     )
     assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+
+
+def unchained_a3_while_a1_is_implemented(w: Wired) -> None:
+    """While `a1` is implemented, `a3` joins the story `A` with no blocker, so `A` is not one chain and every read of
+    the board is refused with a `CardShapeError` until `a3` is chained."""
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A"))})
+
+
+def never_integrated(run: Run) -> IntegrationService:
+    """An integration factory that fails the test it is called in."""
+    pytest.fail(f"the run {run.id} built its integration")
+
+
+def test_an_unsound_board_is_waited_for_and_the_run_then_goes_on():
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), replans=w.replans(lifting(seconds, {1: lambda: rechained(w, "a3", "a2")})))
+
+    [notice] = notices(w, "board_change_refused")
+    assert (run_rows(w)[-1], seconds, notice["text"].startswith("CardShapeError: ")) == ("done", [60.0], True)
+    assert [phase for title, phase in phases(w) if title == "a3"] == list(TASK_PHASES)
+    assert w.ids["a3"] in report["completed"]
+
+
+def test_a_board_never_fixed_ends_the_run_escalated_without_integrate_and_reports_what_was_built():
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    pre = of_m(w)
+    seconds: list[float] = []
+
+    report = drive(w, pre, integrations=never_integrated, replans=w.replans(lifting(seconds)))
+
+    *_, notice = notices(w, "board_change_refused")
+    text = notice["text"]
+    expected = {
+        "escalated": True, "phase": "replan", "story": None, "files": [], "detail": text, "run_id": run_id(w),
+        "completed": [w.ids["a1"]], "warnings": [],
+    }
+    assert (list(report.items()), text.startswith("CardShapeError: ")) == (list(expected.items()), True)
+    assert (run_rows(w), seconds) == (["started", "escalated"], [60.0] * (BOARD_WAIT_POLLS - 1))
+    comment = ended(w, report, sum(len(story.subtasks) for story in pre.plan.stories))
+    assert posted(w)[-1] == (w.ids["M"], comment)
+    assert ("done: 1 of 2" in comment, "the board could not be planned" in comment) == (True, True)
+    assert f"unlit resume {run_id(w)}" in comment
+    assert (merged_into_the_integration(w), git(REPO, "branch", "--list", INTEGRATED_BRANCH).strip()) == ([], "")
+    assert ("a3", "implement") not in phases(w)
+
+
+def test_a_preparation_never_possible_ends_the_run_escalated_with_its_report(monkeypatch: pytest.MonkeyPatch):
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    after_the_swap(w, monkeypatch, partial(board_lock_refused, w))
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), integrations=never_integrated, replans=w.replans(lifting(seconds)))
+
+    detail = f"BoardLockError: [Errno 21] Is a directory: '{board_lock()}'"
+    assert (run_rows(w), seconds, len(notices(w, "board_change_refused"))) == (
+        ["started", "escalated"], [60.0] * (BOARD_WAIT_POLLS - 1), 1,
+    )
+    assert (report["phase"], report["story"], report["detail"], report["completed"], "failed_phase" in report) == (
+        "replan", None, detail, [w.ids["a1"]], False,
+    )
+    assert report["warnings"][-1] == refused(run_end_key(w, run_id(w)), w.ids["M"])
