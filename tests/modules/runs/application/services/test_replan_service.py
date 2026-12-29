@@ -1236,3 +1236,52 @@ def test_a_held_card_freed_after_two_reads_is_then_claimed_and_planned():
     assert (pauses.seconds, a1 in answer.keys, after[a1][:2], len(replan_notices(w))) == (
         [60.0, 60.0], True, (pre.run_id, run.token), 1,
     )
+
+
+def preflighted_then(
+    w: Wired, monkeypatch: pytest.MonkeyPatch, pause: Pause, then: Callable[[], object],
+) -> ReplanService:
+    """A replan as `w.replans(pause)` builds it, whose preflight makes the real preflight, then calls `then` before it
+    answers."""
+    preflights = w.milestone_preflights()
+    real = preflights.preflight
+
+    def answered(*args: Any, **kwargs: Any) -> MilestonePreflight:
+        new = real(*args, **kwargs)
+        then()
+        return new
+
+    monkeypatch.setattr(preflights, "preflight", answered)
+    ports = w.app.ports.runs
+    return ReplanService(preflights, ports.board, ports.records, pause, PlanWatchService, w.fakes.clock)
+
+
+def test_a_claim_lost_between_the_preflight_and_the_swap_refuses_and_changes_no_claim(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    stop = StopSignal()
+    ids: dict[str, str] = {}
+    seen: list[tuple[object, ...]] = []
+
+    def snapshot() -> None:
+        seen.append((claims(w), replan_notices(w), watch.asked))
+        stop.request("pause")
+
+    pauses = Pauses({1: snapshot})
+    service = preflighted_then(w, monkeypatch, pauses, lambda: claimed_by_other(w, card_claim(ids["a3"]), 12))
+    watch = service.watch(pre)
+
+    with w.engine().recorded(pre):
+        ids.update(with_a3(w))
+        before = claims(w)
+        now = w.fakes.clock.now()
+        answer = replan_of(w, pre, watch, service=service, stop=stop)
+
+    a3 = card_claim(ids["a3"])
+    holder = ClaimHolder(a3, OTHER, os.getpid(), HERE, now - timedelta(seconds=12))
+    text = refusal_text(ClaimedError(holder, now))
+    [(after, notices, asked)] = seen
+    assert (answer, pauses.seconds, notices, asked) == (None, [60.0], [], True)
+    assert after == {**before, a3: (OTHER, "their-token", now.isoformat())}
+    assert text == f"ClaimedError: card {ids['a3']} is being driven by run {OTHER}; wait for it, or `unlit pause {OTHER}`"
+    assert (told(w), refused_comments(w)) == ([text], [refused_body(w, pre, text)])

@@ -24,6 +24,7 @@ from unlit.modules.runs.domain.errors import (
     CardShapeError,
     CensusOrderError,
     ClaimedError,
+    ClaimHeldError,
     DependencyCycleError,
     NotResumableError,
     RecordsRefusedError,
@@ -121,10 +122,11 @@ class ReplanService:
         `CardShapeError`, `StoryBlockedError`, `ClaimedError`, `NotResumableError`, `BoardError` (the board refused a
         read), `WorkflowStepError` or any of its subclasses (git failed in a lookup of finished cards) or
         `RecordsRefusedError` (the store refused a read), or when its swap raises `RecordsRefusedError` (the store
-        refused the swap, a token no open hold has included); its text is `refusal_text(error)`, that is
-        `<error type name>: <message>`, and for a `ClaimedError` the message without the holder's pid, host and
-        heartbeat age. A refused swap changes no claim and records no `board_replan` notice. A refused preflight or
-        swap leaves `watch` asked. A refused pick leaves `watch` not asked, so the next
+        refused the swap, a token no open hold has included) or `ClaimHeldError` (another run's live lease took a key
+        since the preflight), which is raised as `ClaimedError(error.holder, clock.now())`, the clock read once; its
+        text is `refusal_text(error)`, that is `<error type name>: <message>`, and for a `ClaimedError` the message
+        without the holder's pid, host and heartbeat age. A refused swap changes no claim and records no `board_replan`
+        notice. A refused preflight or swap leaves `watch` asked. A refused pick leaves `watch` not asked, so the next
         read makes the pick again, and when that pick answers `True` the answer is `pre` itself with nothing more
         recorded. A refused read whose
         text is not yet told in this call tells it first, in one `waited` call: `record_notice("warning", payload)` with
@@ -189,7 +191,10 @@ class ReplanService:
             allow_no_verification=allow_no_verification,
         )
         keys = _swapped_keys(new.keys, watch.taken)
-        await waited(partial(self._records.reclaim, token, keys))
+        try:
+            await waited(partial(self._records.reclaim, token, keys))
+        except ClaimHeldError as error:
+            raise ClaimedError(error.holder, self._clock.now()) from error
         return new, keys
 
     async def _tell(self, pre: MilestonePreflight, poster: RunCommentService, text: str, waited: Waited) -> bool:
