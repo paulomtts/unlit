@@ -992,11 +992,11 @@ def test_an_escalated_lane_comments_only_its_subtask_and_the_milestone(lock):
     assert (posted(w), report["warnings"]) == expected
 
 
-def killed_at_the_review() -> Wired:
-    """A board of `A` (`a1`, then `a2`) and of `B` (`b1`), blocked by `A`, whose run of `M` died while the review of `a1`
-    ran: the attempt and the checkpoint of that review are open, and the rows of the run and of `a1` are then recorded
-    `escalated`. The agents pass from now on."""
-    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+def killed_at_the_review(a_cards: Sequence[str] = ("a1", "a2")) -> Wired:
+    """A board of `A` (the subtasks `a_cards` in order, `a1` first) and of `B` (`b1`), blocked by `A`, whose run of `M`
+    died while the review of `a1` ran: the attempt and the checkpoint of that review are open, and the rows of the run
+    and of `a1` are then recorded `escalated`. The agents pass from now on."""
+    w = a_board(a_story("A", *a_cards), a_story("B", "b1", blocked_by=["A"]))
     playing(w, calls={("a1", "review"): raising(Killed())})
     with pytest.raises(Killed):
         drive(w, of_m(w))
@@ -1943,3 +1943,73 @@ def test_a_cancel_after_a_replan_reports_the_replans_warnings():
 
     mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
     assert (run_rows(w), report["warnings"].count(mark)) == (["started", "canceled"], 1)
+
+
+@dataclass(frozen=True)
+class PlanSeen:
+    resuming: bool
+    checkpoints: frozenset[str]
+
+
+class PlansSeen(SuperviseService):
+    """A supervisor that adds, for the plan of each `supervise` call, whether it is `resuming` and the card ids of its
+    checkpoints to `seen` before it supervises."""
+
+    def __init__(self, graph: GraphRunner, lane: LaneService, seen: list[PlanSeen]) -> None:
+        super().__init__(graph, lane)
+        self.seen = seen
+
+    async def supervise(self, plan: SupervisorPlan, **given: Any) -> list[LaneOutcome]:
+        self.seen.append(PlanSeen(plan.resuming, frozenset(plan.checkpoints)))
+        return await super().supervise(plan, **given)
+
+
+def plans_seen(w: Wired, seen: list[PlanSeen]) -> SuperviseFactory:
+    """The supervisors of `w`, each adding what the plan of its calls resumes to `seen`."""
+    return lambda run, poster: PlansSeen(w.app.ports.runs.graph, w.lanes(run, poster), seen)
+
+
+def reset_a1_and_add_b2(w: Wired) -> None:
+    """While `b1` is implemented, `a1` is set back to `todo` and `b2` joins `B`, blocked by `b1`: the run plans again."""
+
+    def reset_and_add() -> None:
+        marked(w, "a1", "todo")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    playing(w, calls={("b1", "implement"): reset_and_add})
+
+
+def test_a_resumed_runs_checkpoint_is_continued_once_and_not_after_a_replan():
+    """Round 2 starts `a1` at `explore`; the phases of its earlier validated spec and plan are skipped by the workflow."""
+    w = killed_at_the_review(a_cards=("a1",))
+    reset_a1_and_add_b2(w)
+
+    drive(w, resumed(w), replans=w.replans())
+
+    assert [step for step in phases(w) if step[0] == "a1"] == [
+        ("a1", "review"), ("a1", "explore"), ("a1", "implement"), ("a1", "review"),
+    ]
+    assert ("b2" in launched(w), stored(w).status) == (True, "done")
+
+
+def test_a_resumed_run_is_resuming_in_every_round_with_the_recorded_checkpoints_less_the_taken_cards():
+    w = killed_at_the_review(a_cards=("a1",))
+    pre = resumed(w)
+    reset_a1_and_add_b2(w)
+    seen: list[PlanSeen] = []
+
+    drive(w, pre, plans_seen(w, seen), replans=w.replans())
+
+    first, second = seen
+    assert (first.resuming, w.ids["a1"] in first.checkpoints) == (True, True)
+    assert second == PlanSeen(True, first.checkpoints - {w.ids["a1"], w.ids["b1"]})
+
+
+def test_a_fresh_run_is_resuming_in_no_round():
+    w = a_board(a_story("A", "a1"))
+    joining_a2_then_a3(w)
+    seen: list[PlanSeen] = []
+
+    drive(w, of_m(w), plans_seen(w, seen), replans=w.replans())
+
+    assert seen == [PlanSeen(False, frozenset())] * 3

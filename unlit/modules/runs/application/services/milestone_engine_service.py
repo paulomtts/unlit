@@ -18,6 +18,7 @@ from unlit.modules.runs.application.logic.done_payload import done_payload
 from unlit.modules.runs.application.logic.escalated_payload import escalated_payload
 from unlit.modules.runs.application.logic.integrate_escalated_payload import integrate_escalated_payload
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
+from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
 from unlit.modules.runs.application.logic.open_cards import open_cards
 from unlit.modules.runs.application.logic.relaunch_command import flow_name, relaunch_command, with_run_flags
@@ -31,6 +32,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -322,7 +324,7 @@ class MilestoneEngineService:
         self,
         pre: MilestonePreflight,
         rows: _Rows,
-        checkpoints: dict[str, RunCheckpoint] | None,
+        recorded_checkpoints: dict[str, RunCheckpoint] | None,
         supervise: SuperviseService,
         stop: StopSignal,
         poster: RunCommentService,
@@ -342,7 +344,7 @@ class MilestoneEngineService:
         while True:
             plan = supervisor_plan(
                 pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
-                base_branch=pre.base_branch, checkpoints=checkpoints,
+                base_branch=pre.base_branch, checkpoints=_unspent(recorded_checkpoints, watch, outcomes),
             )
             latest = await supervise.supervise(
                 plan, repo_dir=pre.root, commands=commands, allow_no_verification=allow_no_verification,
@@ -370,7 +372,7 @@ class MilestoneEngineService:
             known.update(faults)
             await _to_completion(partial(_tell_known, self._records, faults))
             warnings.extend(faults)
-            pre, checkpoints = new, None
+            pre = new
 
 
 def _run_digests(
@@ -388,6 +390,22 @@ def _rows_over(earlier: _Rows, new: _Rows) -> _Rows:
         kept = earlier[story_id][1] if story_id in earlier else {}
         merged[story_id] = (story_row, {**kept, **subtasks})
     return merged
+
+
+def _unspent(
+    recorded: Mapping[str, RunCheckpoint] | None, watch: PlanWatchService | None, outcomes: Sequence[LaneOutcome],
+) -> dict[str, RunCheckpoint] | None:
+    """The checkpoints of `recorded` whose card no pick of `watch` took and that resolve no base an outcome of
+    `outcomes` carries; `None` for `None`. A new dict; `recorded` is not changed."""
+    if recorded is None:
+        return None
+    spent = set() if watch is None else set(watch.taken)
+    spent.update(
+        resolver_card_id(outcome.story)
+        for outcome in outcomes
+        if outcome.base is not None and outcome.story is not None
+    )
+    return {card: checkpoint for card, checkpoint in recorded.items() if card not in spent}
 
 
 def _tell_known(records: RunRecords, faults: Sequence[str]) -> None:
