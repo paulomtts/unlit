@@ -1,11 +1,15 @@
 """What the tests of a milestone run share: a board of one milestone `M` over the wired program, the agent, the stop, the
 suite and the board's lock they steer its runs with, and the reads of what a run left."""
+import contextlib
 import json
+import sqlite3
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID
+
+import pytest
 
 from tests.fakes.edges import DATA, NOW, REPO
 from tests.fakes.fake_clock import FakeClock
@@ -24,7 +28,7 @@ from unlit.modules.runs.application.services.run_comment_service import RunComme
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.lane import LaneOutcome
-from unlit.modules.runs.domain.models import CheckConfig, Run
+from unlit.modules.runs.domain.models import CheckConfig, Run, StoryRun
 from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
 
 PREFIX = "m3"
@@ -367,3 +371,19 @@ def blocked_at_the_review(w: Wired) -> Steering:
     """The review of `a1` leaves a blocker."""
     playing(w, {"review": [BLOCKED]})
     return Steering(w)
+
+
+def busy_at_the_next_story_write(w: Wired, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next `record_story` of the program's records is made while a connection of the test's own holds the store
+    for writing, so the store refuses it; the store is let go once that call has raised, and every later call goes
+    straight to the store."""
+    records = w.app.ports.runs.records
+    real = records.record_story
+
+    def busy(story: StoryRun) -> None:
+        monkeypatch.setattr(records, "record_story", real)
+        with contextlib.closing(sqlite3.connect(w.app.settings.data_dir / "runs.db", isolation_level=None)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            real(story)
+
+    monkeypatch.setattr(records, "record_story", busy)

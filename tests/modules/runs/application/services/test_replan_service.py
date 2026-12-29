@@ -24,6 +24,7 @@ from tests.modules.runs.application.services.milestone_program import (
     board_lock,
     board_lock_refused,
     branch,
+    busy_at_the_next_story_write,
     finished,
     run_id,
     two_stories,
@@ -1290,22 +1291,6 @@ def test_a_claim_lost_between_the_preflight_and_the_swap_refuses_and_changes_no_
     assert after == {**before, a3: (OTHER, "their-token", now.isoformat())}
     assert text == f"ClaimedError: card {ids['a3']} is being driven by run {OTHER}; wait for it, or `unlit pause {OTHER}`"
     assert (told(w), refused_comments(w)) == ([text], [refused_body(w, pre, text)])
-
-
-def busy_at_the_next_story_write(w: Wired, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The next `record_story` of the program's records is made while a connection of the test's own holds the store
-    for writing, so the store refuses it; the store is let go once that call has raised, and every later call goes
-    straight to the store."""
-    records = w.app.ports.runs.records
-    real = records.record_story
-
-    def busy(story: StoryRun) -> None:
-        monkeypatch.setattr(records, "record_story", real)
-        with contextlib.closing(sqlite3.connect(w.app.settings.data_dir / "runs.db", isolation_level=None)) as lock:
-            lock.execute("BEGIN IMMEDIATE")
-            real(story)
-
-    monkeypatch.setattr(records, "record_story", busy)
 
 
 def board_refused_at(w: Wired, handed: list[MilestonePreflight], *numbers: int) -> Callable[[MilestonePreflight], None]:

@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import json
 import os
-import sqlite3
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +44,7 @@ from tests.modules.runs.application.services.milestone_program import (
     board_lock,
     board_lock_refused,
     branch,
+    busy_at_the_next_story_write,
     data_files,
     ended,
     finished,
@@ -2053,22 +2053,6 @@ def after_the_swap(w: Wired, monkeypatch: pytest.MonkeyPatch, then: Call) -> Non
         return answer
 
     monkeypatch.setattr(records, "reclaim", swapped)
-
-
-def busy_at_the_next_story_write(w: Wired, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The next `record_story` of the program's records is made while a connection of the test's own holds the store
-    for writing, so the store refuses it; the store is let go once that call has raised, and every later call goes
-    straight to the store."""
-    records = w.app.ports.runs.records
-    real = records.record_story
-
-    def busy(story: StoryRun) -> None:
-        monkeypatch.setattr(records, "record_story", real)
-        with contextlib.closing(sqlite3.connect(w.app.settings.data_dir / "runs.db", isolation_level=None)) as lock:
-            lock.execute("BEGIN IMMEDIATE")
-            real(story)
-
-    monkeypatch.setattr(records, "record_story", busy)
 
 
 def busy_after_the_mark_of(w: Wired, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
