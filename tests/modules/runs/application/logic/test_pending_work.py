@@ -134,6 +134,26 @@ DRIFT_ROWS = [
         id="a_story_added_with_no_card_differs",
     ),
     pytest.param(the_base(t2="done"), the_base(t2="Merged"), {"t1"}, False, id="a_card_finished_in_both_is_left_out"),
+    pytest.param(
+        the_base(),
+        a_board(
+            a_card("s1", "in_progress", [a_card("t1", "done")]),
+            a_card("s2", "todo", [a_card("t2", "Merged"), a_card("t3")]),
+        ),
+        {"t1"},
+        True,
+        id="a_card_finished_in_one_and_moved_differs",
+    ),
+    pytest.param(
+        the_base(t2="done"),
+        a_board(
+            a_card("s1", "in_progress", [a_card("t1", "done")]),
+            a_card("s2", "todo", [a_card("t2", "Merged"), a_card("t3")]),
+        ),
+        {"t1"},
+        False,
+        id="a_card_finished_in_both_and_moved_is_left_out",
+    ),
     pytest.param(the_base(), the_base(), ["t1", "gone"], False, id="the_settled_ids_may_be_a_list_with_unknown_ids"),
 ]
 
