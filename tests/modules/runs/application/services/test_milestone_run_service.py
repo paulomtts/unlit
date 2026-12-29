@@ -76,7 +76,7 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import CheckpointMismatchError, WorkflowStepError
+from unlit.modules.runs.domain.errors import CardShapeError, CheckpointMismatchError, WorkflowStepError
 from unlit.modules.runs.domain.models import Run
 
 EDITS = {"name": "task", "remove": ["validate_plan"]}
@@ -1525,3 +1525,131 @@ def test_a_card_whose_done_mark_was_missed_is_built_once():
     assert noticed(w, "board_change_refused") == []
     assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
     assert w.statuses()["a1"] == "done"
+
+
+def put_before_a1_while_it_is_built(w: Wired) -> None:
+    """From now on `w` launches an agent that, while `a1`'s `implement` runs, adds `a0` under `A` and chains `a1` after
+    it."""
+
+    def put_before_a1() -> None:
+        joined(w, CardSeed("a0", parent="A"))
+        rechained(w, "a1", "a0")
+
+    playing(w, calls={("a1", "implement"): put_before_a1})
+
+
+def built_work_refusal(w: Wired) -> str:
+    """The refusal text of a plan in which the open `a0` stands before the built `a1`."""
+    return (
+        f"CardShapeError: built work: card {w.ids['a0']} is open and stands before card {w.ids['a1']}, which this run "
+        "already built; set it done again, or move it after the built cards"
+    )
+
+
+def test_a_run_killed_while_it_waits_for_the_board_resumes_from_the_board():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    async def killing(seconds: float) -> None:
+        waited.append(seconds)
+        raise Killed()
+
+    put_before_a1_while_it_is_built(w)
+
+    with pytest.raises(Killed):
+        run_milestone(w, replans=w.replans(killing))
+
+    refusal = built_work_refusal(w)
+    assert waited == [60.0]
+    assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started"], "started", [])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert noticed(w, "board_replan") == []
+    assert launched(w) == ["a1"]
+
+    rechained(w, "a1")
+    rechained(w, "a0", "a1")
+    rechained(w, "a2", "a0")
+    report = resume_milestone(w)
+
+    titles = ("a1", "a0", "a2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "started", "done"])
+    assert report["completed"] == [w.ids["a0"], w.ids["a2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("a0", branch(w, "a1")), ("a2", branch(w, "a0"))]
+    assert lease_rows(w) == []
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_run_killed_right_after_a_replan_recorded_its_plan_resumes_and_builds_the_added_card():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
+    finished(w, "b1")
+
+    def killed() -> None:
+        raise Killed()
+
+    def added_under_b() -> None:
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls[(w.ids["b2"], "explore")] = killed
+
+    playing(w, calls={("a1", "implement"): added_under_b})
+
+    with pytest.raises(Killed):
+        run_milestone(w)
+
+    replanned = [([w.ids["b2"]], [])]
+    assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started"], "started", [])
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == replanned
+    assert launched(w) == ["a1"]
+    assert (w.statuses()["B"], w.statuses()["b2"]) == ("in_progress", "todo")
+
+    agent = w.fakes.launcher.agent
+    assert isinstance(agent, CallingAgent)
+    agent.calls.pop((w.ids["b2"], "explore"))
+    report = resume_milestone(w)
+
+    titles = ("a1", "b2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "started", "done"])
+    assert report["completed"] == [w.ids["b2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("b2", branch(w, "b1"))]
+    assert (w.statuses()["b2"], w.statuses()["B"]) == ("done", "done")
+    assert lease_rows(w) == []
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == replanned
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "b2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+
+
+def test_a_resume_after_a_refused_board_that_nobody_fixed_refuses_with_the_same_text():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    put_before_a1_while_it_is_built(w)
+
+    first = run_milestone(w, replans=w.replans(pause))
+
+    refusal = built_work_refusal(w)
+    assert (first["escalated"], first["phase"], first["detail"]) == (True, "replan", refusal)
+    assert run_rows(w) == ["started", "escalated"]
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+
+    with pytest.raises(CardShapeError) as refused_again:
+        resume_milestone(w, replans=w.replans(pause))
+
+    assert f"CardShapeError: {refused_again.value}" == first["detail"]
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started", "escalated"], "escalated", [])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert launched(w) == ["a1"]
