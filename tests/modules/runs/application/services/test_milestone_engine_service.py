@@ -4,6 +4,7 @@ import json
 import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -1697,3 +1698,86 @@ def test_a_story_added_meanwhile_is_run_and_integrated():
     assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
     assert merged_into_the_integration(w) == [branch(w, "a2"), branch(w, "b1")]
     assert (w.statuses()["b1"], run_rows(w)) == ("done", ["started", "done"])
+
+
+def test_a_card_added_after_the_last_lane_ended_is_run_before_integrate(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"))
+    pre = of_m(w)
+    built: list[Run] = []
+    held = Held(lambda _watch, subtask: subtask is None)
+    monkeypatch.setattr(PlanWatchService, "pick", held.before(PlanWatchService.pick))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        ran = pool.submit(drive, w, pre, integrations=built_by(w, built), replans=w.replans())
+        try:
+            assert held.entered.wait(HANG_GUARD)
+            assert (launched(w), w.statuses()["a2"], built) == (["a1", "a2"], "done", [])
+            joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        finally:
+            held.go.set()
+        report = ran.result()
+
+    assert held.released == [True]
+    assert launched(w) == ["a1", "a2", "a3"]
+    assert [phase for title, phase in phases(w) if title == "a3"] == list(TASK_PHASES)
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+    assert (len(built), merged_into_the_integration(w), report["integrated"]["merged"]) == (
+        1, [branch(w, "a3")], [w.ids["A"]],
+    )
+    assert (run_rows(w), w.statuses()["a3"]) == (["started", "done"], "done")
+
+
+def test_with_two_lanes_every_card_is_driven_once_and_the_report_carries_all_of_them():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1"))
+    b_in_hand, added = threading.Event(), threading.Event()
+    waits: list[bool] = []
+
+    def hold_b() -> None:
+        b_in_hand.set()
+        waits.append(added.wait(HANG_GUARD))
+
+    def add_a2() -> None:
+        waits.append(b_in_hand.wait(HANG_GUARD))
+        joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+        added.set()
+
+    playing(w, calls={("b1", "implement"): hold_b, ("a1", "implement"): add_a2})
+
+    report = drive(w, of_m(w, max_concurrent=2), replans=w.replans())
+
+    assert waits == [True, True]
+    assert sorted(launched(w)) == ["a1", "a2", "b1"]
+    for title in ("a1", "a2", "b1"):
+        assert [phase for card, phase in phases(w) if card == title] == list(TASK_PHASES)
+    assert len(report["completed"]) == 3
+    assert sorted(report["completed"]) == sorted(w.ids[title] for title in ("a1", "a2", "b1"))
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+    assert sorted(merged_into_the_integration(w)) == sorted([branch(w, "a2"), branch(w, "b1")])
+    assert run_rows(w) == ["started", "done"]
+
+
+def test_a_story_run_never_plans_again():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    steer = Steering(w)
+    answers: list[object] = []
+
+    report = drive(w, of_a(w), steer.supervisors, replans=Answered(w, answers))
+
+    assert (answers, len(steer.stops)) == ([], 1)
+    assert ("a3" in launched(w), report["completed"]) == (False, [w.ids["a1"], w.ids["a2"]])
+    assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
+
+
+def test_an_engine_with_no_replans_plans_once():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    steer = Steering(w)
+
+    report = drive(w, of_m(w), steer.supervisors, replans=None)
+
+    assert len(steer.stops) == 1
+    assert ("a3" in launched(w), phases(w).count(("a3", "implement"))) == (False, 0)
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
+    assert merged_into_the_integration(w) == [branch(w, "a2")]
+    assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
