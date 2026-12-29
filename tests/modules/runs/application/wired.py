@@ -297,11 +297,12 @@ class Wired:
 
     def engine(
         self, supervisors: SuperviseFactory | None = None, workflow_digests: WorkflowDigests | None = None,
-        integrations: IntegrationFactory | None = None,
+        integrations: IntegrationFactory | None = None, replans: ReplanService | None = None,
     ) -> MilestoneEngineService:
         """An engine as `bootstrap/` builds it, its lanes' supervisor made by `supervisors` (`self.supervisors` when none is
-        given), its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given) and its
-        integration made by `integrations` (`self.integrations` when none is given)."""
+        given), its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given), its
+        integration made by `integrations` (`self.integrations` when none is given) and its replan `replans` (none when
+        none is given)."""
         ports = self.app.ports.runs
         comments = self._comments()
         return MilestoneEngineService(
@@ -310,7 +311,7 @@ class Wired:
             partial(RunCommentService, comments, self.fakes.clock),
             self.supervisors if supervisors is None else supervisors,
             self.integrations if integrations is None else integrations, self.fakes.clock,
-            ports.steps.workflow_digests if workflow_digests is None else workflow_digests,
+            ports.steps.workflow_digests if workflow_digests is None else workflow_digests, replans,
         )
 
     def story_runs(self) -> StoryRunService:

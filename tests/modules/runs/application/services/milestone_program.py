@@ -11,7 +11,7 @@ from tests.fakes.edges import DATA, NOW, REPO
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, git, wired
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, git, wired
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.comments import compose_run_end
 from unlit.modules.runs.application.logic.integration_order import integration_branch
@@ -198,6 +198,23 @@ def playing(
     phase."""
     by_card = {(w.ids[title], phase): call for (title, phase), call in (calls or {}).items()}
     w.fakes.launcher.agent = CallingAgent(plays or {}, by_card)
+
+
+def joined(w: Wired, *seeds: CardSeed, prefix: str = PREFIX) -> None:
+    """`seeds` added to `w`'s board as `added` adds them, a seed's `parent` and `blocked_by` naming titles of `w.ids` or
+    of earlier seeds of this call; each new title's id put into `w.ids`; and the worktree under `REPO` of each new
+    card's subtask branch and of its merged base, both under `prefix`, made a directory of the command runner, so a run
+    may cut them. Safe to call from an agent's phase on a lane's thread while one card at a time changes the board; it
+    changes the working directory while it runs."""
+    new = added(w, seeds)
+    ids = w.ids
+    assert isinstance(ids, dict)
+    ids.update(new)
+    w.fakes.commands.directories.update(
+        str(worktree_for(REPO, name))
+        for title, card in new.items()
+        for name in (subtask_branch(prefix, SubtaskPlan(card, title, "todo")), f"{prefix}/base-{card[:8]}")
+    )
 
 
 def verifying(w: Wired, *answers: object) -> None:

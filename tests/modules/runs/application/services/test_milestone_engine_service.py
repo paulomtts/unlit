@@ -47,6 +47,7 @@ from tests.modules.runs.application.services.milestone_program import (
     ended,
     finished,
     integrated,
+    joined,
     launched,
     lease_rows,
     merged_into_the_integration,
@@ -67,6 +68,7 @@ from tests.modules.runs.application.services.milestone_program import (
 )
 from tests.modules.runs.application.wired import (
     TASK_PHASES,
+    CardSeed,
     Wired,
     WorkflowDigests,
     a_lease_row,
@@ -89,8 +91,11 @@ from unlit.modules.runs.application.logic.milestone_integration import (
     integrate_resolver_detail,
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.ports.graph_runner import GraphRunner
 from unlit.modules.runs.application.services.integration_service import IntegrationService
+from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.claims import LeaseHolder
@@ -104,10 +109,12 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
     WorkflowStepError,
 )
+from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW, RunCheckpoint
 from unlit.modules.runs.domain.steps import SuiteVerdict, WalkEnd
+from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
 
 TURNS = 20
 
@@ -136,11 +143,15 @@ def of_m(w: Wired, **overrides: Any) -> MilestonePreflight:
 
 def drive(
     w: Wired, pre: MilestonePreflight, supervisors: SuperviseFactory | None = None,
-    integrations: IntegrationFactory | None = None, workflow_digests: WorkflowDigests | None = None, **given: Any,
+    integrations: IntegrationFactory | None = None, workflow_digests: WorkflowDigests | None = None,
+    replans: ReplanService | None = None, **given: Any,
 ) -> dict[str, Any]:
-    """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations` and
-    `workflow_digests`, with the suite `true` and `given`."""
-    engine = w.engine(supervisors, workflow_digests, integrations)
+    """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations`,
+    `workflow_digests` and, only when one is given, `replans`, with the suite `true` and `given`."""
+    engine = (
+        w.engine(supervisors, workflow_digests, integrations) if replans is None
+        else w.engine(supervisors, workflow_digests, integrations, replans)
+    )
 
     async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
@@ -1465,4 +1476,133 @@ def test_a_board_lock_refused_at_the_story_write_propagates_with_the_run_row_kep
 
     assert ([kind for _run, kind in events(w)[before:]], stored(w).status, lease_rows(w)) == (
         ["lease_acquired", "run_upsert"], "started", [],
+    )
+
+
+UNWATCHED = ["allow_no_verification", "commands", "max_concurrent", "repo_dir", "slots", "stop", "task_digest"]
+"""The keywords of a `supervise` call that hands its lanes no watch, sorted."""
+
+
+class KeywordsSeen(SuperviseService):
+    """A supervisor that adds the sorted keywords of each `supervise` call to `seen` before it supervises."""
+
+    def __init__(self, graph: GraphRunner, lane: LaneService, seen: list[list[str]]) -> None:
+        super().__init__(graph, lane)
+        self.seen = seen
+
+    async def supervise(self, plan: SupervisorPlan, **given: Any) -> list[LaneOutcome]:
+        self.seen.append(sorted(given))
+        return await super().supervise(plan, **given)
+
+
+def seeing(w: Wired, seen: list[list[str]]) -> SuperviseFactory:
+    """The supervisors of `w`, each adding the keywords of its calls to `seen`."""
+    return lambda run, poster: KeywordsSeen(w.app.ports.runs.graph, w.lanes(run, poster), seen)
+
+
+def joining_a3(w: Wired, then: Call = lambda: None) -> None:
+    """While `a1` is implemented, `a3` joins the story `A`, blocked by `a2`; then `then` is called."""
+
+    def join() -> None:
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        then()
+
+    playing(w, calls={("a1", "implement"): join})
+
+
+def asked_at_a3(w: Wired, steer: Steering, command: Command) -> Call:
+    """A call that, made once `a3` joined, has `command` asked of the run's own stop while the agent explores `a3`."""
+
+    def ask() -> None:
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls[(w.ids["a3"], "explore")] = lambda: steer.stop.request(command)
+
+    return ask
+
+
+def test_a_card_added_to_a_running_story_is_run_by_the_same_run():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    pre = of_m(w)
+    built: list[Run] = []
+    seen: list[list[str]] = []
+
+    report = drive(w, pre, seeing(w, seen), integrations=built_by(w, built), replans=w.replans())
+
+    assert (run_rows(w), len(built), report["integrated"]["merged"], "resumed" in report, len(tokens(w))) == (
+        ["started", "done"], 1, [w.ids["A"]], False, 1,
+    )
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
+    assert phases(w).count(("a3", "implement")) == 1
+    assert seen == [[*UNWATCHED, "watch"], [*UNWATCHED, "watch"]]
+
+
+def test_a_cancel_after_a_replan_comments_with_the_branch_of_the_added_card():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    joining_a3(w, then=asked_at_a3(w, steer, "cancel"))
+    pre = of_m(w)
+
+    report = drive(w, pre, steer.supervisors, replans=w.replans())
+
+    [parked] = report["stopped"]
+    comment = compose_canceled(
+        run_id=pre.run_id, card_id=w.ids["a3"], before_phase=parked["before_phase"], branch=branch(w, "a3"),
+        relaunch=f"unlit run --milestone {w.ids['M']} --branch-prefix {PREFIX} --base-branch main",
+    ).body
+    assert (run_rows(w), merged_into_the_integration(w), parked["subtask"]) == (
+        ["started", "canceled"], [], w.ids["a3"],
+    )
+    assert (w.ids["a3"], comment) in posted(w)
+    assert (len(steer.stops), steer.stops[0] is steer.stops[1]) == (2, True)
+
+
+def test_a_pause_in_a_round_after_a_replan_stops_the_run_under_the_same_stop():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    joining_a3(w, then=asked_at_a3(w, steer, "pause"))
+    built: list[Run] = []
+
+    report = drive(w, of_m(w), steer.supervisors, integrations=built_by(w, built), replans=w.replans())
+
+    assert (run_rows(w), report["paused"], built, len(steer.stops), steer.stops[0] is steer.stops[1]) == (
+        ["started", "stopped"], True, [], 2, True,
+    )
+
+
+@pytest.mark.parametrize("steer, status", [
+    pytest.param(Steering, "done", id="unchanged"),
+    pytest.param(blocked_at_the_review, "escalated", id="escalated"),
+])
+def test_a_round_that_changes_nothing_or_escalates_is_the_last_round(steer, status):
+    w = a_board(a_story("A", "a1", "a2"))
+    steering = steer(w)
+
+    report = drive(w, of_m(w), steering.supervisors, replans=w.replans())
+
+    assert (run_rows(w), report[status], len(steering.stops)) == (["started", status], True, 1)
+
+
+def test_a_story_run_given_replans_does_not_plan_again():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    seen: list[list[str]] = []
+
+    report = drive(w, of_a(w), seeing(w, seen), replans=w.replans())
+
+    assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
+        ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
+    )
+
+
+def test_a_milestone_run_without_replans_is_supervised_once_with_no_watch():
+    w = a_board(a_story("A", "a1", "a2"))
+    joining_a3(w)
+    seen: list[list[str]] = []
+
+    report = drive(w, of_m(w), seeing(w, seen))
+
+    assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
+        ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
     )

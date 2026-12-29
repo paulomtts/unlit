@@ -10,6 +10,7 @@ from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.bases_payload import bases_payload, with_bases
 from unlit.modules.runs.application.logic.built_tree import missed_marks, reopened_stories
+from unlit.modules.runs.application.logic.carried_outcomes import carried_outcomes
 from unlit.modules.runs.application.logic.check_cap import check_cap
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_run_end
 from unlit.modules.runs.application.logic.controlled_payload import controlled_payload
@@ -30,6 +31,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
@@ -73,7 +75,8 @@ class MilestoneEngineService:
     `workflow_digests` answers, for a cap (`None` for a run with no checker) and a run's task edits (`None` for a run
     with no declaration), each workflow's digest by name, and raises `InvalidWorkflowError` for edits the workflow
     refuses. Construction asks it once, with `(None, None)`, and that answer must name `task` and `integrate`: the
-    first missing raises `ValueError` naming it. Construction does nothing else."""
+    first missing raises `ValueError` naming it. `replans`, when given, plans a milestone run again between rounds of
+    its lanes (see `run`). Construction does nothing else."""
 
     def __init__(
         self,
@@ -88,6 +91,7 @@ class MilestoneEngineService:
         integrations: IntegrationFactory,
         clock: Clock,
         workflow_digests: Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]],
+        replans: ReplanService | None = None,
     ) -> None:
         unchecked = workflow_digests(None, None)
         for workflow in _WORKFLOWS:
@@ -104,6 +108,7 @@ class MilestoneEngineService:
         self._integrations = integrations
         self._clock = clock
         self._workflow_digests = workflow_digests
+        self._replans = replans
 
     @contextmanager
     def recorded(self, pre: MilestonePreflight) -> Iterator[RecordedMilestoneRun]:
@@ -199,7 +204,22 @@ class MilestoneEngineService:
         built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
         reaching every lane through one stop, with `commands` as a tuple, the `task` digest for the cap (`check_cap`)
         and the task edits of `pre.run_record`, and the slots `slots` when given; edits the workflow refuses raise
-        `CheckpointMismatchError` as in `recorded`, before any lane is driven. The run row then ends with only its
+        `CheckpointMismatchError` as in `recorded`, before any lane is driven.
+
+        Without `replans`, or for a story run, the lanes are supervised once and handed no watch. With `replans`, a
+        milestone run's lanes are supervised in rounds, all inside one control window, by the one supervisor, under the
+        one stop, poster and lease token: one watch is made from `pre` before the first round and handed to every
+        round's lanes, and the milestone node of `pre` is the accepted node of every replan of a fresh run (none on a
+        resume). Each round supervises the plan in force with its rows (the recorded checkpoints in the first round
+        only) and carries the outcomes of the rounds before it (`carried_outcomes`). After a round the loop ends when a
+        pause or a cancel was requested or an outcome escalated; otherwise `replans.replan` reads the board again with
+        `commands` and `allow_no_verification`, and the loop ends when it answers the preflight in force, `None` or
+        `PlanRefused`. A new preflight has its plan recorded on a worker thread (story and subtask rows only) and is in
+        force for the next round. No lease is taken or released between rounds; the run row is written `started` once,
+        by `recorded`, and its end once, after the loop. Everything below reads the last preflight and rows; Integrate
+        runs once, after the loop, over the last plan's stories.
+
+        The run row then ends with only its
         status changed, the first match winning: `canceled` on a cancel (one cancel comment on each subtask a lane
         parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or `unlit run --story <story
         id>` for a story run), `escalated` when a lane escalated (`control: pause`
@@ -220,12 +240,11 @@ class MilestoneEngineService:
         `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
         lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
         recorded stage's, the start flush's, the re-roll's, the lanes' in wave order, then Integrate's, then the engine's
-        comments'. An exception of the
-        supervisor, the lanes, the integration factory or Integrate propagates unchanged, with no final run row and no
-        run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation
-        that arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held
-        until the thread returns, then propagates, its result dropped, no final row written and no cancel or run-end
-        comment posted.
+        comments'. An exception of the supervisor, the lanes, a replan, a watch, a plan's record, the integration factory
+        or Integrate propagates unchanged, with no final run row and no run-end comment; one of a record or of a flush
+        that is not a board refusal propagates unchanged. A cancellation that arrives while Integrate's thread runs
+        aborts the run's stop, killing the resolver's agent, and is held until the thread returns, then propagates, its
+        result dropped, no final row written and no cancel or run-end comment posted.
         """
         cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
         warnings = list(recorded.warnings)
@@ -237,7 +256,7 @@ class MilestoneEngineService:
         task_digest = _run_digests(self._workflow_digests, pre.run_record)[CARD_WORKFLOW]
         outcomes, pre, rows = await self._records.controlled_async(
             self._supervised(
-                pre, recorded.rows, recorded.checkpoints, supervise, stop, commands=tuple(commands),
+                pre, recorded.rows, recorded.checkpoints, supervise, stop, poster, commands=tuple(commands),
                 allow_no_verification=allow_no_verification, task_digest=task_digest, slots=slots,
             ),
             token=recorded.token,
@@ -298,21 +317,42 @@ class MilestoneEngineService:
         checkpoints: dict[str, RunCheckpoint] | None,
         supervise: SuperviseService,
         stop: StopSignal,
+        poster: RunCommentService,
         *,
         commands: tuple[str, ...],
         allow_no_verification: bool,
         task_digest: str,
         slots: asyncio.Semaphore | None,
     ) -> tuple[list[LaneOutcome], MilestonePreflight, _Rows]:
-        plan = supervisor_plan(
-            pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
-            base_branch=pre.base_branch, checkpoints=checkpoints,
-        )
-        outcomes = await supervise.supervise(
-            plan, repo_dir=pre.root, commands=commands, allow_no_verification=allow_no_verification,
-            task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots,
-        )
-        return outcomes, pre, rows
+        replans = self._replans if pre.run_record.config.story_id is None else None
+        watch = None if replans is None else replans.watch(pre)
+        watched = {} if watch is None else {"watch": watch}
+        accepted = pre.milestone_card if pre.resumed is None else None
+        outcomes: list[LaneOutcome] = []
+        while True:
+            plan = supervisor_plan(
+                pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
+                base_branch=pre.base_branch, checkpoints=checkpoints,
+            )
+            latest = await supervise.supervise(
+                plan, repo_dir=pre.root, commands=commands, allow_no_verification=allow_no_verification,
+                task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots, **watched,
+            )
+            outcomes = carried_outcomes(outcomes, latest, pre.plan.stories)
+            if replans is None or watch is None or stop.requested is not None:
+                return outcomes, pre, rows
+            if any(outcome.kind == "escalated" for outcome in outcomes):
+                return outcomes, pre, rows
+            new = await replans.replan(
+                pre, watch, stop, poster, accepted=accepted, waited=_to_completion, commands=commands,
+                allow_no_verification=allow_no_verification,
+            )
+            if not isinstance(new, MilestonePreflight) or new is pre:
+                return outcomes, pre, rows
+            rows = await _to_completion(partial(
+                self._plans.record_plan, new.levels, root=new.root, branch_prefix=new.branch_prefix,
+            ))
+            pre, checkpoints = new, None
 
 
 def _run_digests(
