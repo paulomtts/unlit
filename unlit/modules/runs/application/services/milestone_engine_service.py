@@ -215,9 +215,11 @@ class MilestoneEngineService:
         pause or a cancel was requested or an outcome escalated; otherwise `replans.replan` reads the board again with
         `commands` and `allow_no_verification`, and the loop ends when it answers the preflight in force, `None` or
         `PlanRefused`. A new preflight has its plan recorded on a worker thread (story and subtask rows only) and is in
-        force for the next round. No lease is taken or released between rounds; the run row is written `started` once,
-        by `recorded`, and its end once, after the loop. Everything below reads the last preflight and rows; Integrate
-        runs once, after the loop, over the last plan's stories.
+        force for the next round. The rows in force are then the earlier rows with the recorded ones over them: a
+        story the new plan records has its new story row and the earlier subtask rows with the new ones over them,
+        subtask by subtask; a story it does not record keeps its rows. The merge is in memory only. No lease is taken or released between
+        rounds; the run row is written `started` once, by `recorded`, and its end once, after the loop. Everything
+        below reads the last preflight and rows; Integrate runs once, after the loop, over the last plan's stories.
 
         The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one cancel
         comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or
@@ -347,9 +349,9 @@ class MilestoneEngineService:
             )
             if not isinstance(new, MilestonePreflight) or new is pre:
                 return outcomes, pre, rows
-            rows = await _to_completion(partial(
+            rows = _rows_over(rows, await _to_completion(partial(
                 self._plans.record_plan, new.levels, root=new.root, branch_prefix=new.branch_prefix,
-            ))
+            )))
             pre, checkpoints = new, None
 
 
@@ -360,6 +362,14 @@ def _run_digests(
         return workflow_digests(check_cap(run.config), run.config.task_edits)
     except InvalidWorkflowError as error:
         raise unresolved_workflow(run, error) from error
+
+
+def _rows_over(earlier: _Rows, new: _Rows) -> _Rows:
+    merged = dict(earlier)
+    for story_id, (story_row, subtasks) in new.items():
+        kept = earlier[story_id][1] if story_id in earlier else {}
+        merged[story_id] = (story_row, {**kept, **subtasks})
+    return merged
 
 
 def _comment_cancels(

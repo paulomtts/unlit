@@ -1781,3 +1781,56 @@ def test_an_engine_with_no_replans_plans_once():
     assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
     assert merged_into_the_integration(w) == [branch(w, "a2")]
     assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
+
+
+Rows = dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
+
+
+class RowsSeen(SuperviseService):
+    """A supervisor that adds the rows of the plan of each `supervise` call to `seen` before it supervises."""
+
+    def __init__(self, graph: GraphRunner, lane: LaneService, seen: list[Rows]) -> None:
+        super().__init__(graph, lane)
+        self.seen = seen
+
+    async def supervise(self, plan: SupervisorPlan, **given: Any) -> list[LaneOutcome]:
+        self.seen.append(plan.rows)
+        return await super().supervise(plan, **given)
+
+
+def rows_seen(w: Wired, seen: list[Rows]) -> SuperviseFactory:
+    """The supervisors of `w`, each adding the rows of the plan of its calls to `seen`."""
+    return lambda run, poster: RowsSeen(w.app.ports.runs.graph, w.lanes(run, poster), seen)
+
+
+def test_the_rows_of_a_story_the_new_plan_does_not_plan_are_still_there():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+    seen: list[Rows] = []
+
+    drive(w, of_m(w), rows_seen(w, seen), replans=w.replans())
+
+    assert len(seen) == 2
+    rows = seen[1]
+    a, b = w.ids["A"], w.ids["B"]
+    assert rows[a][1][w.ids["a1"]].branch == branch(w, "a1")
+    assert set(rows[b][1]) == {w.ids["b1"], w.ids["b2"]}
+    assert rows[b][1][w.ids["b2"]].branch == branch(w, "b2")
+
+
+def test_a_subtask_planned_in_both_rounds_has_the_new_rounds_row_and_a_built_one_keeps_its_own():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def insert() -> None:
+        joined(w, CardSeed("a2b", parent="A", blocked_by=["a1"]))
+        rechained(w, "a2", "a2b")
+
+    playing(w, calls={("a1", "implement"): insert})
+    seen: list[Rows] = []
+
+    drive(w, of_m(w), rows_seen(w, seen), replans=w.replans())
+
+    a, a2 = w.ids["A"], w.ids["a2"]
+    assert [rows[a][1][a2].base_branch for rows in seen] == [branch(w, "a1"), branch(w, "a2b")]
+    assert list(seen[1][a][1]) == [w.ids["a1"], a2, w.ids["a2b"]]
+    assert seen[1][a][0].tip_branch == branch(w, "a2")
