@@ -37,7 +37,7 @@ code and about 1,250 lines of tests, in 12 cards and one card of documentation.
 | L11 | Nothing stored in `runs.db` changes shape. No new command, option, event kind or exit code. New and visible: the reason `line` and the suffix `; line fault: <error>` in the existing waiting text, and the folder `<data dir>/governor/line/`. |
 | L12 | A forked child holds no place of its parent; a started program inherits none. |
 | L13 | The verification of a merged base and of the integrated branch waits in the same line. |
-| L14 | A line that cannot be used is not silent: a step that waits shows the error in its waiting text. |
+| L14 | A line that cannot be used is not silent: a step that waits shows the error in its waiting text; after a defect that gave the step's place up, once. |
 
 ## 3. Decisions
 
@@ -252,6 +252,9 @@ class LineService:
   it does not hold, or on any error.
 - `fault`: the text of the class's last failure, `None` when its last count worked; `None` on any error.
 - `standing` and `refused` are called under the gate lock; `leave` and `fault` at any time.
+- The service's own `threading.Lock` guards its dictionaries and counter only. No call of the port, and no call of
+  another method of the class, is made while it is held. "No method raises" does not cover a method that hangs: a hang
+  under the gate lock would stop every run on the machine.
 
 ### 4.5 The governor
 
