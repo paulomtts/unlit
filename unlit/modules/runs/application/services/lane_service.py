@@ -39,7 +39,8 @@ does."""
 
 class LaneService:
     """One story's lane: it drives the story's remaining subtasks in order through `driver`, building the story's merged
-    base through `bases` first when its root is `merged`, and answers the story's tip.
+    base through `bases` before its first subtask, when that one is still to be driven and its root is `merged`, and
+    answers the story's tip.
 
     A story the plan holds no pending entry for runs no lane of its own: it answers its tip, or, when it must still
     build its merged base alone, is handed to `base_only`. Every row the lane writes and every outcome it builds go
@@ -94,12 +95,15 @@ class LaneService:
         `base_only` runs it, and its answer and its exceptions are this call's. Otherwise `plan.rows[story.id]` is read,
         a missing entry raising `KeyError`, and `commands` reaches every callee as a tuple.
 
-        On a merged root the base is built from the blockers' tips before the first subtask, its resolver continuing
-        from `plan.checkpoints[base-<story id>]` when the plan holds one; once built, every outcome carries the root as
-        its base. A failed base leaves the stop as it was, records the story `escalated`, posts the base-failed comment
-        on the story card (the base's branch and the failure's detail), then raises `LaneEscalated` with no subtask,
-        `failed_phase="base"`, the failure's detail and the comment's warnings after the recorder's. A base
-        whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it was and no comment posted.
+        On a merged root the base is built from the blockers' tips before the first subtask, and only when the first
+        remaining subtask is the story's first subtask, with or without a `watch`; its resolver continues from
+        `plan.checkpoints[base-<story id>]` when the plan holds one, and once built, every outcome carries the root as
+        its base. Otherwise no base is built and no outcome carries one, and the first remaining subtask is cut from
+        the branch its planned row names. A failed base leaves the stop as it was, records the story `escalated`,
+        posts the base-failed comment on the story card (the base's branch and the failure's detail), then raises
+        `LaneEscalated` with no subtask, `failed_phase="base"`, the failure's detail and the comment's warnings after
+        the recorder's. A base whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it
+        was and no comment posted.
 
         Before the base and before each subtask, a stop already triggered raises `LaneStopped` at that subtask (the
         first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. Then,
@@ -160,7 +164,7 @@ class LaneService:
         repaired = False
         try:
             try:
-                if root_plan.kind == "merged":
+                if root_plan.kind == "merged" and remaining and remaining[0].id == planned.story.subtasks[0].id:
                     self._build_base(
                         recorder, story.id, root_plan, tips, remaining, plan=plan, repo_dir=repo_dir, commands=suite,
                         allow_no_verification=allow_no_verification, stop=stop,

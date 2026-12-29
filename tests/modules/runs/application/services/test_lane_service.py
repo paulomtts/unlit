@@ -1620,3 +1620,40 @@ def test_a_board_error_of_the_pick_ends_the_lane_as_one_of_the_card_read():
     assert ("s2", "started") not in written
     assert (stop.triggered, stop.primary) == (True, w.ids[S])
     assert launched(w, agent) == phases("s1")
+
+
+def test_a_story_whose_first_card_is_finished_does_not_build_its_merged_base_again():
+    w = a_board_of([
+        CardSeed("M"),
+        CardSeed("b", parent="M", status="done"), CardSeed("b1", parent="b", status="done"),
+        CardSeed("a", parent="M"), CardSeed("a1", parent="a"),
+        CardSeed(J, parent="M", blocked_by=["b", "a"]), CardSeed("j1", parent=J, status="done"),
+        CardSeed("j2", parent=J, blocked_by=["j1"]),
+        CardSeed(CLOSED_MERGED, parent="M", blocked_by=["b", "a"], status="done"),
+        CardSeed(DONE_STORY, parent="M", blocked_by=["a"], status="done"), CardSeed("d1", parent=DONE_STORY, status="done"),
+    ])
+    agent = playing(w)
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with held_lane(w) as lane:
+        finished_blockers(lane)
+        base = lane.root(J).branch
+        joined = subtasks_of(w, lane.plan)["j2"]
+        git(w.repository, "branch", base, lane.tip("b"))
+        git(w.repository, "checkout", "-q", "-b", joined.base_branch, base)
+        (w.repository / "j1.txt").write_text("j1\n", encoding="utf-8")
+        git(w.repository, "add", "--all")
+        git(w.repository, "commit", "-q", "-m", "finish j1")
+        git(w.repository, "checkout", "-q", "main")
+        built = git(w.repository, "rev-parse", base)
+        tip = lane.run(stop, finished, J)
+
+    assert git(w.repository, "rev-parse", base) == built
+    assert not worktree_of(lane, J).exists()
+    assert launched(w, agent) == phases("j2")
+    assert suites(w) == [str(joined.worktree_path)]
+    assert lane.written() == [("j2", "started"), (J, "started"), *walked("j2", "done"), (J, "done")]
+    assert holds(w, tip, joined.base_branch) and tip == joined.branch
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME, w.ids[J]: outcome(w, "done", completed=["j2"], story=J, level=1)}
+    assert (stop.triggered, stop.primary) == (False, None)
