@@ -6,11 +6,7 @@ from pathlib import Path
 
 from typer import Typer
 
-from unlit.bootstrap.board_module_runs_board import BoardModuleRunsBoard
-from unlit.bootstrap.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.bootstrap.edges import Edges, real_edges
-from unlit.bootstrap.harness_isolation_probe import HarnessIsolationProbe
-from unlit.bootstrap.harness_run_detacher import HarnessRunDetacher
 from unlit.bootstrap.migrations import MIGRATIONS
 from unlit.bootstrap.ports import (
     BoardPorts,
@@ -24,11 +20,7 @@ from unlit.bootstrap.ports import (
     RunstorePorts,
     WorkflowPorts,
 )
-from unlit.bootstrap.runstore_outbox_records import RunstoreOutboxRecords
-from unlit.bootstrap.runstore_run_records import RunstoreRunRecords
 from unlit.bootstrap.settings import Settings
-from unlit.bootstrap.workflow_controller_steps import WorkflowControllerSteps
-from unlit.bootstrap.workflow_subtask_walker import WorkflowSubtaskWalker
 from unlit.cli import root
 from unlit.cli.commands import backup as backup_commands
 from unlit.cli.commands import board as board_commands
@@ -116,8 +108,16 @@ from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RE
 from unlit.modules.resources.application.services.governor_service import GovernorService
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
+from unlit.modules.runs.adapters.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.modules.runs.adapters.grafo_graph_runner import GrafoGraphRunner
+from unlit.modules.runs.adapters.harness_isolation_probe import HarnessIsolationProbe
+from unlit.modules.runs.adapters.harness_run_detacher import HarnessRunDetacher
 from unlit.modules.runs.adapters.profile_run_settings import ProfileRunSettings
+from unlit.modules.runs.adapters.runstore_outbox_records import RunstoreOutboxRecords
+from unlit.modules.runs.adapters.runstore_run_records import RunstoreRunRecords
+from unlit.modules.runs.adapters.workflow_controller_steps import WorkflowControllerSteps
+from unlit.modules.runs.adapters.workflow_runs_board import WorkflowRunsBoard
+from unlit.modules.runs.adapters.workflow_subtask_walker import WorkflowSubtaskWalker
 from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
@@ -136,6 +136,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
@@ -158,7 +159,6 @@ from unlit.modules.runs.application.services.subtask_drive_service import Subtas
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.contract import Run
-from unlit.modules.runs.domain.settings import AgentPhases
 from unlit.modules.runstore.adapters.busy_retry import BusyRetry
 from unlit.modules.runstore.adapters.db_checkpoints import DbCheckpoints
 from unlit.modules.runstore.adapters.db_control_requests import DbControlRequests
@@ -180,7 +180,6 @@ from unlit.modules.runstore.adapters.local_attempt_files import LocalAttemptFile
 from unlit.modules.runstore.adapters.local_repo_folders import LocalRepoFolders
 from unlit.modules.runstore.adapters.local_run_tree import LocalRunTree
 from unlit.modules.runstore.adapters.run_queries import RunQueries
-from unlit.modules.runstore.adapters.run_replay import RunReplay
 from unlit.modules.runstore.adapters.runs_database import RunsDatabase
 from unlit.modules.runstore.adapters.sqlite_backups import SqliteBackups
 from unlit.modules.runstore.adapters.store_run_journal import StoreRunJournal
@@ -197,6 +196,7 @@ from unlit.modules.runstore.application.services.status_service import StatusSer
 from unlit.modules.runstore.application.services.step_costs_service import StepCostsService
 from unlit.modules.runstore.application.services.store_folders_service import StoreFoldersService
 from unlit.modules.runstore.application.services.watch_service import WatchService
+from unlit.modules.runstore.domain.run_replay import RunReplay
 from unlit.modules.runstore.domain.store_layout import StoreLayout
 from unlit.modules.workflow.adapters.board_module_board import BoardModuleBoard
 from unlit.modules.workflow.adapters.disk_files import DiskFiles
@@ -216,6 +216,7 @@ from unlit.modules.workflow.adapters.thread_bridge import ThreadBridge
 from unlit.modules.workflow.application.controller import WorkflowController
 from unlit.modules.workflow.application.services.agent_runner import AgentRunnerService
 from unlit.modules.workflow.application.services.attempt_service import AttemptService
+from unlit.modules.workflow.application.services.board_service import BoardService
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.checkpoint_service import CheckpointService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
@@ -234,7 +235,6 @@ from unlit.modules.workflow.application.services.suite_verdict_service import Su
 from unlit.modules.workflow.application.services.verify import VerifyService
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
-from unlit.modules.workflow.contract import DescribeWorkflows
 from unlit.modules.workflow.domain.dispatch import RunnerSettings
 from unlit.modules.workflow.domain.step_run import RunPlace, StepSettings
 
@@ -288,8 +288,7 @@ def build_app(settings: Settings, edges: Edges | None = None) -> App:
         profile=profile,
     )
     runs_ports, runs = _runs(
-        settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, board=workflow_board,
-        profile=profile,
+        settings=settings, clock=clock, runstore=runstore, harness=harness, workflow=workflow, profile=profile,
     )
     cli = _cli()
 
@@ -751,6 +750,7 @@ def _workflow(
         checks=checks,
         rollup=rollup,
         workflows=declared,
+        board=BoardService(ports.board),
     )
 
 
@@ -761,7 +761,6 @@ def _runs(
     runstore: RunstoreController,
     harness: HarnessController,
     workflow: WorkflowController,
-    board: BoardModuleBoard,
     profile: ProfileController,
 ) -> tuple[RunsPorts, RunsController]:
     layout = StoreLayout(settings.data_dir)
@@ -769,23 +768,17 @@ def _runs(
     def walker(run: Run) -> WorkflowSubtaskWalker:
         return WorkflowSubtaskWalker(workflow, run, layout.run_path(run.id))
 
-    runs_board = BoardModuleRunsBoard(board)
     ports = RunsPorts(
         records=RunstoreRunRecords(runstore),
         outbox=RunstoreOutboxRecords(runstore),
-        board=runs_board,
+        board=WorkflowRunsBoard(workflow),
         steps=WorkflowControllerSteps(workflow),
         detacher=HarnessRunDetacher(harness),
         isolation=HarnessIsolationProbe(harness),
         graph=GrafoGraphRunner(),
         settings=ProfileRunSettings(profile),
         walker=walker,
-        statuses=BoardRunstoreMilestoneStatuses(runs_board, runstore),
-    )
-    described = {each.name: each for each in workflow.describe_workflows(DescribeWorkflows()).workflows}
-    phases = AgentPhases(
-        task=described["task"].agent_phases,
-        milestone=tuple(dict.fromkeys((*described["task"].agent_phases, *described["integrate"].agent_phases))),
+        statuses=BoardRunstoreMilestoneStatuses(workflow, runstore),
     )
 
     def drivers(run: Run) -> SubtaskDriveService:
@@ -803,13 +796,17 @@ def _runs(
         return SuperviseService(ports.graph, lane)
 
     def integrations(run: Run) -> IntegrationService:
-        return IntegrationService(ports.steps, ports.walker(run), ports.records)
+        return IntegrationService(
+            ports.steps, ports.walker(run), ports.records,
+            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+        )
 
     upkeep = RepositoryUpkeepService(ports.steps)
     census = StoryCensusService(ports.steps)
     milestone_resume = MilestoneResumeService(ports.records)
     engine = MilestoneEngineService(
-        ports.records, PlanRecordService(ports.records), upkeep, milestone_resume, comments, posters, supervisors,
+        ports.records, PlanRecordService(ports.records), upkeep,
+        MarkRepairService(ports.records, ports.board, ports.steps), milestone_resume, comments, posters, supervisors,
         integrations, clock, ports.steps.workflow_digests,
     )
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
@@ -824,23 +821,26 @@ def _runs(
         LiveBoardService(board_preflights, board_milestones, ports.board, asyncio.sleep),
     )
     task_resumes = TaskResumeService(ports.records, ports.board, drivers, comments, clock, ports.steps.workflow_digests)
+    detached = DetachRunService(
+        cards, card_preflights, story_preflights, milestone_preflights, engine, ports.records, ports.detacher,
+        HandOffService(ports.records, ports.detacher), task_resumes,
+    )
 
     return ports, RunsController(
         cards,
         StoryRunService(story_preflights, engine),
         milestones,
         board_runs,
-        DetachRunService(
-            cards, card_preflights, story_preflights, milestone_preflights, engine, ports.records, ports.detacher,
-            HandOffService(ports.records, ports.detacher),
-        ),
+        detached,
         DetachBoardService(board_preflights, board_runs, ports.detacher, clock),
         DryRunService(ports.board, census, board_preflights),
         control=RunsControlService(ports.records),
         reset=ResetService(ports.records, clock),
-        resume=ResumeService(ports.records, clock, ports.isolation, task_resumes, milestones, phases=phases),
+        resume=ResumeService(
+            ports.records, clock, ports.isolation, task_resumes, milestones, steps=ports.steps, detached=detached,
+        ),
         flags=RunFlagsService(
-            ports.records, RunSettingsService(ports.settings), phases, isolation=ports.isolation,
+            ports.records, RunSettingsService(ports.settings), isolation=ports.isolation,
             base=BaseBranchService(ports.steps), workflows=ports.steps,
         ),
         check=ShapeCheckService(ports.records, ports.board),

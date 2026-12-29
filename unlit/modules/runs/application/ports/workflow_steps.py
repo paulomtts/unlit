@@ -4,18 +4,19 @@ from typing import Protocol
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.domain.models import CheckConfig
+from unlit.modules.runs.domain.settings import AgentPhases
 from unlit.modules.runs.domain.steps import CheckVerdict, SuiteVerdict, TipMerge
 
 
 class WorkflowSteps(Protocol):
     """What `runs` needs done in a repository by the workflow.
 
-    Every method but `run_git` and `workflow_digests` raises `ValueError`, its message the workflow's refusal, for an
-    input the workflow refuses before anything runs. Every method but `run_git`, `check`, `set_card_status` and
-    `workflow_digests` raises `WorkflowStepError`, its message the workflow's, when a step failed; `check` answers a
-    checker that could not run with the verdict `broken` instead, and `set_card_status` raises `CardStatusError`, its
-    message the board's, when a board call failed. `workflow_digests` runs no step: its only refusal is
-    `InvalidWorkflowError`.
+    Every method but `run_git`, `workflow_digests` and `agent_phases` raises `ValueError`, its message the workflow's
+    refusal, for an input the workflow refuses before anything runs. Every method but `run_git`, `check`,
+    `set_card_status`, `workflow_digests` and `agent_phases` raises `WorkflowStepError`, its message the workflow's,
+    when a step failed; `check` answers a checker that could not run with the verdict `broken` instead, and
+    `set_card_status` raises `CardStatusError`, its message the board's, when a board call failed. `workflow_digests`
+    and `agent_phases` run no step: their only refusal is `InvalidWorkflowError`.
     """
 
     def run_git(self, repo: Path, argv: tuple[str, ...]) -> str | None:
@@ -104,4 +105,10 @@ class WorkflowSteps(Protocol):
         """The digest of every workflow a run with these settings walks, by name: `task`, `integrate`, and `repair`
         when `max_fixes` is not `None`. Raises `InvalidWorkflowError`, carrying the `(key, message)` problems in order,
         when `task_edits` is refused."""
+        ...
+
+    def agent_phases(self) -> AgentPhases:
+        """The agent phases of the bundled workflows: `task` what a `task` run and a story run dispatch, `milestone`
+        what a milestone or board run dispatches. Raises `InvalidWorkflowError`, carrying the `(key, message)`
+        problems in order, when the workflow refuses to describe them."""
         ...

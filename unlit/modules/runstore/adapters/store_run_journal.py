@@ -1,7 +1,7 @@
-from unlit.modules.runs.contract import PhaseRun, SubtaskRun
 from unlit.modules.runstore.adapters.db_run_store import DbRunStore
 from unlit.modules.runstore.domain.checkpoint_row import TurnFloor
 from unlit.modules.runstore.domain.published import CheckpointEntry, PhaseEntry, SubtaskEntry
+from unlit.modules.runstore.domain.run_tree import PhaseRun, SubtaskRun
 
 
 class StoreRunJournal:

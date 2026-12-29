@@ -18,7 +18,7 @@ from tests.modules.runs.application.wired import (
 from unlit.modules.runs.application.logic.card_status import is_finished
 from unlit.modules.runs.application.logic.stack_geometry import story_root, subtask_branch
 from unlit.modules.runs.application.services.story_census_service import StoryCensusService
-from unlit.modules.runs.domain.census import Census, SubtaskPlan
+from unlit.modules.runs.domain.census import Census, StackLink, SubtaskPlan
 from unlit.modules.runs.domain.errors import CardShapeError, CensusOrderError, StoryBlockedError, WorkflowStepError
 from unlit.modules.runs.domain.stack import RootPlan
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
@@ -290,3 +290,127 @@ def test_a_cycle_elsewhere_wins_over_a_misshapen_story():
 
     with pytest.raises(CensusOrderError, match="could not be ordered"):
         census_of(w, "Story 3", root=PLAIN)
+
+
+def subtask(n: int) -> SubtaskPlan:
+    return SubtaskPlan(str(SPREAD_UUIDS[n]), f"Subtask {n}", "done")
+
+
+def link(card: SubtaskPlan, *before: SubtaskPlan, needed: bool = True) -> StackLink:
+    return StackLink(card, before, needed)
+
+
+def named(card: SubtaskPlan) -> str:
+    return subtask_branch(PREFIX, card)
+
+
+def unlinked(links: Sequence[StackLink], root: Path = REPO) -> list[str]:
+    steps = wired().app.ports.runs.steps
+    return StoryCensusService(steps).unlinked(root, links, branch_prefix=PREFIX)
+
+
+def missing_text(card: SubtaskPlan) -> str:
+    return (
+        f"card {card.id} is done, this run did not build it, and its branch {named(card)} does not exist; "
+        "cancel the card to leave it out of the stack"
+    )
+
+
+def not_holding_text(card: SubtaskPlan, before: SubtaskPlan) -> str:
+    return (
+        f"branch {named(card)} of done card {card.id}, which this run did not build, does not hold {named(before)}, "
+        f"the branch of the card before it; merge {named(before)} into {named(card)}, or cancel card {card.id}"
+    )
+
+
+def test_unlinked_names_a_missing_branch_only_when_it_is_needed():
+    a_repository()
+    needed, optional = subtask(1), subtask(2)
+
+    texts = unlinked([link(needed), link(optional, needed, needed=False)])
+
+    assert texts == [missing_text(needed)]
+
+
+def test_unlinked_names_a_branch_that_does_not_hold_the_one_before_and_says_what_to_merge():
+    first, second, third = subtask(1), subtask(2), subtask(3)
+    a_repository(
+        {named(first): ["one"], named(second): ["two"], named(third): ["three"]}, cut_from={named(third): named(second)},
+    )
+
+    texts = unlinked([link(third, second), link(second, first)])
+
+    assert texts == [not_holding_text(second, first)]
+
+
+def test_a_card_before_whose_branch_was_deleted_is_passed_over_for_the_one_before_it():
+    first, second, third, other = subtask(1), subtask(2), subtask(3), subtask(4)
+    a_repository(
+        {named(first): ["one"], named(third): ["three"], named(other): ["four"]},
+        cut_from={named(third): named(first)},
+    )
+
+    texts = unlinked([link(third, second, first), link(other, second, first)])
+
+    assert texts == [not_holding_text(other, first)]
+
+
+def test_a_branch_only_origin_holds_is_a_link():
+    first, second, third, fourth = subtask(1), subtask(2), subtask(3), subtask(4)
+    a_repository(
+        {
+            named(first): ["one"], f"origin/{named(second)}": ["two"],
+            f"origin/{named(third)}": ["three"], named(fourth): ["four"],
+        },
+        cut_from={
+            f"origin/{named(second)}": named(first), f"origin/{named(third)}": f"origin/{named(second)}",
+            named(fourth): f"origin/{named(third)}",
+        },
+    )
+
+    assert unlinked([link(second, first), link(third, second), link(fourth, third)]) == []
+
+
+def test_with_no_branch_before_it_a_card_is_a_link():
+    first, second, third = subtask(1), subtask(2), subtask(3)
+    a_repository({named(first): ["one"]})
+
+    assert unlinked([link(first), link(first, second, third)]) == []
+
+
+def test_nothing_to_check_asks_no_git():
+    PLAIN.mkdir()
+
+    assert unlinked([], PLAIN) == []
+
+
+def test_a_card_on_origin_is_read_there_and_not_on_its_local_branch():
+    first, second = subtask(1), subtask(2)
+    a_repository(
+        {named(first): ["one"], named(second): ["two"], f"origin/{named(second)}": ["two"]},
+        cut_from={named(second): named(first)},
+    )
+
+    assert unlinked([link(second, first)]) == [not_holding_text(second, first)]
+
+
+def test_a_ref_lookup_failure_of_unlinked_propagates():
+    PLAIN.mkdir()
+
+    with pytest.raises(WorkflowStepError, match="not a git repository"):
+        unlinked([link(subtask(1))], PLAIN)
+
+
+def test_holding_either_branch_of_a_card_before_on_both_is_a_link():
+    first, second, third, fourth = subtask(1), subtask(2), subtask(3), subtask(4)
+    a_repository(
+        {
+            named(first): ["one"], f"origin/{named(first)}": ["one on origin"],
+            named(second): ["two"], named(third): ["three"], named(fourth): ["four"],
+        },
+        cut_from={named(second): named(first), named(third): f"origin/{named(first)}"},
+    )
+
+    texts = unlinked([link(second, first), link(third, first), link(fourth, first)])
+
+    assert texts == [not_holding_text(fourth, first)]

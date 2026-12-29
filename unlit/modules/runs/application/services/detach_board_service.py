@@ -6,6 +6,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.board_stem import board_stem
 from unlit.modules.runs.application.logic.report_text import error_report, ok_report
 from unlit.modules.runs.application.logic.reported_errors import REPORTED_ERRORS
+from unlit.modules.runs.application.logic.suite_warnings import with_trailing_warnings
 from unlit.modules.runs.application.ports.run_detacher import RunDetacher
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
@@ -45,7 +46,7 @@ class DetachBoardService:
     ) -> dict[str, Any]:
         """Start a board run of the repository at `root` whose engine runs in a detached child, and answer
         `{"board": True, "detached": True, "pid", "log", "report", "levels"}`, `log` and `report` as text and `levels`
-        the preflight's `levels_payload`.
+        the preflight's `levels_payload`, and `warnings` with the child's warning when it has one.
 
         The board preflight runs first with `root`, `base_branch`, `branch_prefix_of` and `max_concurrent`, as
         `BoardRunService.run` runs it; its refusals propagate unchanged with nothing opened or detached. The board's
@@ -85,11 +86,11 @@ class DetachBoardService:
 
         child = self._detacher.detach(body, files.log)
         child.go()
-        return {
+        return with_trailing_warnings({
             "board": True,
             "detached": True,
             "pid": child.pid,
             "log": str(files.log),
             "report": str(files.report),
             "levels": pre.levels_payload,
-        }
+        }, child.warning)

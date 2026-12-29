@@ -160,3 +160,19 @@ def test_a_dropped_parent_end_frees_its_child_while_a_later_child_lives(tmp_path
         second.abort()
         _reap(second.pid)
     assert (exited, code, marker.exists()) == (True, 1, False)
+
+
+@pytest.mark.parametrize("kept, warning", [
+    (None, None),
+    ("systemd gave no scope", "detach: the run may end when the session that started it ends: systemd gave no scope"),
+])
+def test_the_child_leaves_the_scope_before_it_is_handed_out(tmp_path: Path, kept: str | None, warning: str | None):
+    seen: list[int] = []
+
+    def leave(pid: int) -> str | None:
+        seen.append(pid)
+        return kept
+
+    spawned = ForkDetacher(lambda body, log: (4242, body, body), leave).spawn(lambda: None, _log(tmp_path))
+
+    assert (spawned.pid, seen, spawned.warning) == (4242, [4242], warning)

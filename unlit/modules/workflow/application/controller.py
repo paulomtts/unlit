@@ -3,6 +3,7 @@ from pathlib import Path
 from unlit.modules.workflow.application.logic.profile_flows import profile_problems, unknown_flow
 from unlit.modules.workflow.application.logic.repository_git import required_repo
 from unlit.modules.workflow.application.logic.slot_wait import SLOT_INTERRUPTED_DETAIL
+from unlit.modules.workflow.application.services.board_service import BoardService
 from unlit.modules.workflow.application.services.check_service import CheckService
 from unlit.modules.workflow.application.services.declared_workflows_service import DeclaredWorkflowsService
 from unlit.modules.workflow.application.services.integrate_service import IntegrateService
@@ -13,8 +14,18 @@ from unlit.modules.workflow.application.services.suite_verdict_service import Su
 from unlit.modules.workflow.application.services.walk_service import WalkService
 from unlit.modules.workflow.application.services.worktree_service import WorktreeService
 from unlit.modules.workflow.contract import (
+    AddCardComment,
+    AddCardCommentResult,
     BoardFailed,
+    BoardLockHeld,
+    BoardLockRefused,
+    BoardRefused,
+    BoardRootsRead,
+    CardCommentAdded,
+    CardCommentsListed,
+    CardRead,
     CardStatusSet,
+    CardTreeRead,
     CheckFlows,
     CheckFlowsResult,
     CheckpointMismatched,
@@ -36,12 +47,22 @@ from unlit.modules.workflow.contract import (
     FlowsRefused,
     GitFailed,
     GitRan,
+    HoldBoardLock,
+    HoldBoardLockResult,
+    ListCardComments,
+    ListCardCommentsResult,
     MeasureMerge,
     MeasureMergeResult,
     MergeInProgress,
     MergeMeasured,
     MergeTip,
     MergeTipResult,
+    ReadBoardRoots,
+    ReadBoardRootsResult,
+    ReadCard,
+    ReadCardResult,
+    ReadCardTree,
+    ReadCardTreeResult,
     RefChecked,
     RefreshRepository,
     RefreshRepositoryResult,
@@ -70,6 +91,7 @@ from unlit.modules.workflow.contract import (
 )
 from unlit.modules.workflow.domain.errors import (
     BoardError,
+    BoardLockError,
     CheckError,
     CheckpointMismatch,
     EngineError,
@@ -102,6 +124,7 @@ class WorkflowController:
         checks: CheckService,
         rollup: RollupService,
         workflows: DeclaredWorkflowsService,
+        board: BoardService,
     ) -> None:
         self._walk = walk
         self._worktree = worktree
@@ -112,6 +135,7 @@ class WorkflowController:
         self._checks = checks
         self._rollup = rollup
         self._workflows = workflows
+        self._board = board
 
     def describe_workflows(self, cmd: DescribeWorkflows) -> DescribeWorkflowsResult:
         """Every declared workflow with its name, current digest and agent phase names: with no `cmd.max_fixes`, `task`
@@ -358,3 +382,106 @@ class WorkflowController:
         except BoardError as error:
             return BoardFailed(str(error))
         return CardStatusSet(str(answer["card"]), str(answer["status"]))
+
+    def read_card(self, cmd: ReadCard) -> ReadCardResult:
+        """The card `card_id` of the board of the repository at `repo`, read with no lock; nothing is written.
+
+        `CardRead` with the card as the board shows it, its status as the board resolves it. `BoardRefused` with the
+        board's message and its kind of failure (`None` when it gave none) when the board refused, an unknown card
+        among them. `StepRefused` when `repo` is not an absolute path: the board is not asked. Any other exception
+        propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "read_card"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardRead(self._board.show(repo, cmd.card_id))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def read_card_tree(self, cmd: ReadCardTree) -> ReadCardTreeResult:
+        """The card `card_id` of the board of the repository at `repo` with its descendants nested, read with no lock;
+        nothing is written.
+
+        `CardTreeRead` with the node as the board shows it: every descendant under `children` at its depth, in the
+        board's order, each status as the board resolves it. `BoardRefused` with the board's message and its kind of
+        failure (`None` when it gave none) when the board refused, an unknown card among them. `StepRefused` when
+        `repo` is not an absolute path: the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "read_card_tree"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardTreeRead(self._board.tree(repo, cmd.card_id))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def read_board_roots(self, cmd: ReadBoardRoots) -> ReadBoardRootsResult:
+        """Every top-level card of the board of the repository at `repo`, each with its descendants nested, read with
+        no lock; nothing is written.
+
+        `BoardRootsRead` with the nodes in the board's order, each as `read_card_tree` gives it; `()` for a registered
+        project with no cards. `BoardRefused` with the board's message and its kind of failure (`None` when it gave
+        none) when the board refused, a folder with no registered project among them. `StepRefused` when `repo` is
+        not an absolute path: the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "read_board_roots"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return BoardRootsRead(tuple(self._board.roots(repo)))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def add_card_comment(self, cmd: AddCardComment) -> AddCardCommentResult:
+        """Adds one comment with `body` exactly as given, by `author`, to the card `card_id` of the board of the
+        repository at `repo`, with no lock. Not safe to repeat: a second call adds a second comment with a new id.
+
+        `CardCommentAdded` with the id the board gave the comment. `BoardRefused` with the board's message and its kind
+        of failure (`None` when it gave none) when the board refused and nothing was written: an unknown card, a blank
+        body and a folder with no registered project among them. `StepRefused` when `repo` is not an absolute path:
+        the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "add_card_comment"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardCommentAdded(self._board.comment_add(repo, cmd.card_id, cmd.body, cmd.author))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def list_card_comments(self, cmd: ListCardComments) -> ListCardCommentsResult:
+        """Every comment of the card `card_id` of the board of the repository at `repo`, read with no lock; nothing is
+        written.
+
+        `CardCommentsListed` with the card's comments only, oldest first, each with its id, its body exactly as written
+        and its author; `()` for a card with no comment. `BoardRefused` with the board's message and its kind of
+        failure (`None` when it gave none) when the board refused, an unknown card among them. `StepRefused` when
+        `repo` is not an absolute path: the board is not asked. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "list_card_comments"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return CardCommentsListed(tuple(self._board.comment_list(repo, cmd.card_id)))
+        except BoardError as error:
+            return BoardRefused(error.message, error.error_type)
+
+    def hold_board_lock(self, cmd: HoldBoardLock) -> HoldBoardLockResult:
+        """The board's write lock for the repository at `repo`, taken by the calling thread before the answer comes
+        back, waiting as the board's lock waits. The answer is entered and left on the thread that asked.
+
+        `BoardLockHeld` with the lock already held: `with lock:` runs its block holding it, and leaving the block
+        releases it, by an exception too, which goes on. On a thread that already holds it, a second hold answers
+        `BoardLockHeld` too, and leaving it keeps the outer hold. `BoardLockRefused` with the lock's kind of failure and
+        its message when the lock was not taken, the wait running out or this thread holding another lock of the
+        repository among them; nothing is held. `StepRefused` when `repo` is not an absolute path: no lock is asked
+        for. Any other exception propagates."""
+        try:
+            repo = Path(required_repo(cmd.repo, "hold_board_lock"))
+        except ValueError as error:
+            return StepRefused(str(error))
+        try:
+            return BoardLockHeld(self._board.held_lock(repo))
+        except BoardLockError as error:
+            return BoardLockRefused(error.kind, error.message)

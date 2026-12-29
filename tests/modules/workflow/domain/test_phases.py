@@ -403,6 +403,16 @@ def test_a_later_looping_step_keeps_an_earlier_phase_out_of_the_fresh_set(phases
         assert workflow.fresh_loop_after() == fresh
 
 
+@pytest.mark.parametrize("phase, loop, after", [
+    pytest.param("recheck", 2, 0, id="a phase in the fresh set starts what follows at loop 0"),
+    pytest.param("fix", 2, 2, id="a phase out of the fresh set keeps the loop"),
+    pytest.param("a", 1, 1, id="a phase without an on_fail keeps the loop"),
+])
+def test_loop_after(phase, loop, after):
+    workflow = wf(agent("a"), agent("fix", on_fail=Goto("a")), Step("recheck", step_fn, on_fail=Goto("a")))
+    assert (workflow.fresh_loop_after(), workflow.loop_after(phase, loop)) == ({"recheck"}, after)
+
+
 def test_a_phase_with_none_of_the_six_keeps_its_digest():
     workflow = wf(
         agent("a"),
@@ -465,6 +475,11 @@ def test_the_six_are_written_after_todays_record():
               f"instructions={hashlib.sha256(b'i').hexdigest()}", "model=claude-sonnet-5-5", "limit=1800.0",
               "blocks=False", "notes=suite,diff"]
     assert wf(phase).digest() == digest_of(record)
+
+
+def test_a_phase_with_the_six_at_their_declared_defaults_keeps_todays_record():
+    defaults = {f.name: f.default for f in dataclasses.fields(AgentPhase) if f.name in SIX}
+    assert (len(defaults), wf(agent("a", **defaults)).digest()) == (6, digest_of(todays_record("a")))
 
 
 def test_a_phase_with_its_defaults_spelled_out_keeps_todays_record():

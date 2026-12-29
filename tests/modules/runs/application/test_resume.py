@@ -1,6 +1,7 @@
 """Use case: pick a stopped, escalated or killed run back up from its checkpoints."""
 
 import contextlib
+import json
 import os
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -115,7 +116,7 @@ def started(w: Wired, settle: SettleRun, target: RunCard | RunMilestone) -> Wire
 def an_escalated_card() -> Wired:
     w = wired(
         cards=CARDS, repository=a_repository(profile=VERIFIED_PROFILE), plays={"review": [Garbles("not json")]},
-        directories=[str(WORKTREE)],
+        directories=[str(WORKTREE)], alive={4242: True},
     )
     return started(
         w, SettleRun(REPO, card=C, branch_prefix=PREFIX, base_branch="main", isolation="none"), RunCard(C, PREFIX),
@@ -131,7 +132,7 @@ def a_resumable_card() -> Wired:
 def a_resumable_milestone() -> Wired:
     w = wired(
         cards=CARDS, repository=a_repository(profile=VERIFIED_PROFILE), plays={"review": [Garbles("not json")]},
-        directories=[str(WORKTREE), str(INTEGRATE_WORKTREE)],
+        directories=[str(WORKTREE), str(INTEGRATE_WORKTREE)], alive={4242: True},
     )
     started(
         w, SettleRun(REPO, milestone=M, branch_prefix=PREFIX, base_branch="main", isolation="none"),
@@ -497,3 +498,89 @@ def test_a_resume_finishes_the_stuck_story_and_its_dependents():
         {"A": "done", "B": "done", "C": "done"},
         [("A", "implement"), ("A", "review"), *(("C", phase) for phase in TASK_PHASES)],
     )
+
+
+LOG = DATA / "unlit/runs" / RUN_ID / "run.log"
+REPORT = LOG.with_name("report.json")
+DETACHED = {"run_id": RUN_ID, "pid": 4242, "log": str(LOG), "detached": True}
+
+
+def recorded_status(w: Wired) -> str | None:
+    run = w.run(RUN_ID)
+    return run.status if run else None
+
+
+@pytest.mark.parametrize("given, then", [
+    pytest.param(a_resumable_card, TASK_DONE, id="card"),
+    pytest.param(a_resumable_milestone, MILESTONE_DONE, id="milestone"),
+])
+def test_a_detached_resume_is_leased_here_and_driven_by_its_child(given, then):
+    w = given()
+    LOG.write_text("the first life\n", encoding="utf-8")
+    REPORT.write_text("the first life's end", encoding="utf-8")
+    before = len(w.agent.launches)
+
+    answer = w.runs.resume(ResumeRun(RUN_ID, REPO, detach=True))
+
+    holder = w.app.ports.runs.records.live_lease(RUN_ID)
+    assert (answer, holder.pid if holder else None, recorded_status(w), len(w.agent.launches), w.fakes.detacher.signals,
+            REPORT.exists()) == (RunResumed(DETACHED), 4242, "started", before, ["go"], False)
+
+    [(body, log)] = w.fakes.detacher.spawns
+    body()
+
+    assert (log, log.read_text(encoding="utf-8"), json.loads(REPORT.read_text(encoding="utf-8"))) == (
+        LOG, "the first life\n", {"ok": True, "data": then},
+    )
+    assert ([launch.phase for launch in w.agent.launches[before:]], recorded_status(w),
+            w.app.ports.runs.records.live_lease(RUN_ID)) == (REVIEW, "done", None)
+
+
+@pytest.mark.parametrize("given, flags, recorded", [
+    pytest.param(a_resumable_card, {}, {"verify": ["uv run pytest"], "harness_timeout": 900.0}, id="card"),
+    pytest.param(
+        a_resumable_milestone, {"max_concurrent": 3, "max_limit_wait_hours": 2.0},
+        {"verify": ["uv run pytest"], "harness_timeout": 900.0, "max_concurrent_stories": 3, "max_limit_wait_hours": 2.0},
+        id="milestone",
+    ),
+])
+def test_the_flags_of_a_detached_resume_are_recorded_and_its_answer_warns_as_in_the_foreground(given, flags, recorded):
+    w = given()
+
+    answer = w.runs.resume(ResumeRun(
+        RUN_ID, REPO, verify=("uv run pytest",), harness_timeouts=("900",), detach=True, **flags,
+    ))
+
+    run = w.run(RUN_ID)
+    assert run is not None
+    assert (answer, {name: getattr(run.config, name) for name in recorded}) == (
+        RunResumed({**DETACHED, "warnings": ["verification: replaced in run record: ['true']"]}), recorded,
+    )
+
+
+@pytest.mark.parametrize("given, kind", [
+    pytest.param(a_canceled_task_run, "NotResumableError", id="canceled"),
+    pytest.param(held_by(RUN_ID, ()), "RunIsLiveError", id="live"),
+    pytest.param(held_by("other-run", (card_claim(C),)), "ClaimedError", id="claimed"),
+    pytest.param(a_mismatched_checkpoint, "CheckpointMismatchError", id="checkpoint-mismatch"),
+    pytest.param(a_run_of_a_card_the_board_lacks, "BoardError", id="board-error"),
+])
+def test_a_refused_detached_resume_starts_no_child(given, kind):
+    w = given()
+
+    answer = w.runs.resume(ResumeRun(RUN_ID, REPO, detach=True))
+
+    assert isinstance(answer, ResumeRefused)
+    assert (answer.kind, w.fakes.detacher.spawns, LOG.exists()) == (kind, [], False)
+
+
+@pytest.mark.parametrize("given", [a_resumable_card, a_resumable_milestone])
+def test_a_child_that_cannot_be_started_is_refused_and_the_run_can_be_resumed_again(given):
+    w = given()
+    w.fakes.detacher.refusal = BlockingIOError(11, "Resource temporarily unavailable")
+
+    refused = w.runs.resume(ResumeRun(RUN_ID, REPO, detach=True))
+    again = w.runs.resume(ResumeRun(RUN_ID, REPO))
+
+    assert refused == ResumeRefused("BlockingIOError", "[Errno 11] Resource temporarily unavailable")
+    assert (isinstance(again, RunResumed), recorded_status(w)) == (True, "done")

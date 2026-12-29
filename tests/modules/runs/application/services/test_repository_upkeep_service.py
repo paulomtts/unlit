@@ -101,3 +101,29 @@ def test_a_status_write_the_board_fails_raises_card_status_error():
         w.app.ports.runs.steps.set_card_status(w.repository, "nope", "done")
 
     assert str(raised.value) == "no card, issue, or document with id nope"
+
+
+def test_reopen_stories_writes_each_and_rolls_the_milestone_up():
+    w = wired(cards=[
+        CardSeed("M", status="done"),
+        CardSeed("1", parent="M", status="done"),
+        CardSeed("11", parent="1", status="done"),
+        CardSeed("2", parent="M", status="done"),
+        CardSeed("21", parent="2", status="done"),
+    ])
+
+    warnings = an_upkeep(w).reopen_stories([w.ids["1"], w.ids["2"]], REPO)
+
+    assert (warnings, w.statuses()) == (
+        [], {"M": "in_progress", "1": "in_progress", "11": "done", "2": "in_progress", "21": "done"},
+    )
+
+
+def test_a_refused_write_is_a_warning():
+    w = wired(cards=[CardSeed("M", status="done"), CardSeed("1", parent="M", status="done")])
+
+    warnings = an_upkeep(w).reopen_stories([MISSING, w.ids["1"]], REPO)
+
+    assert (warnings, w.statuses()["1"]) == (
+        [f"could not open story {MISSING} again: no card, issue, or document with id {MISSING}"], "in_progress",
+    )

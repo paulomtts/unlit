@@ -71,6 +71,15 @@ def resume(
             " and is recorded; without it the run keeps the value it was started with."
         ),
     ),
+    detach: bool = typer.Option(
+        False,
+        "--detach",
+        help=(
+            "Make every check here and record and lease the run, then hand it to a background process in its own session"
+            " and print its pid and log. Its output is added to <data dir>/runs/<run-id>/run.log and its final envelope"
+            " goes to report.json there."
+        ),
+    ),
     pretty: bool = typer.Option(False, "--pretty", help="Indent the JSON envelope."),
 ) -> None:
     """Continue a stopped, escalated or killed run from its checkpoints, and drive it to the end.
@@ -82,6 +91,7 @@ def resume(
         run_id, repo_dir, verify=tuple(verify), allow_no_verification=allow_no_verification, isolation=isolation,
         harness_timeouts=tuple(harness_timeouts), verify_from_env=verify_from_env, verify_json=verify_json(ctx),
         max_concurrent=max_concurrent, max_limit_wait_hours=max_limit_wait,
+        detach=detach,
     )
     try:
         answer = runs_controller(ctx).resume(cmd)

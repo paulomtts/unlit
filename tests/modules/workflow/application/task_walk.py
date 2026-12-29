@@ -30,7 +30,7 @@ from tests.modules.workflow.application.wired import (
     running,
     wired,
 )
-from unlit.bootstrap.runstore_run_records import Run, StoryRun, SubtaskRun
+from unlit.bootstrap.ports import Run
 from unlit.kernel.stop import StopSignal
 from unlit.modules.workflow.application.logic.docs_commit import SUBJECT_TEMPLATE, TRAILER_PREFIX, plan_hash
 from unlit.modules.workflow.application.logic.document_paths import document_paths
@@ -330,10 +330,18 @@ def headed(w: Wired, run_id: str = "run-1") -> None:
     on `BASE`), the story `STORY` and `SUBTASK` under it, through `w`'s run records in a hold of the run. A walk adopts
     only from a run whose head is recorded."""
     records = w.app.ports.runs.records
+    run = Run.model_validate({
+        "id": run_id, "workflow": "task", "repo_dir": REPO, "base_branch": BASE, "branch_prefix": "m1",
+        "stories": [{
+            "card_id": STORY, "title": CARD.title, "level": 0,
+            "subtasks": [{"card_id": CARD_ID, "branch": BRANCH, "base_branch": BASE, "worktree_path": WT}],
+        }],
+    })
+    story = run.stories[0]
     with running(w, run_id):
-        records.record_run(Run(id=run_id, workflow="task", repo_dir=REPO, base_branch=BASE, branch_prefix="m1"))
-        records.record_story(StoryRun(card_id=STORY, title=CARD.title, level=0))
-        records.record_subtask(STORY, SubtaskRun(card_id=CARD_ID, branch=BRANCH, base_branch=BASE, worktree_path=WT))
+        records.record_run(run)
+        records.record_story(story)
+        records.record_subtask(STORY, story.subtasks[0])
 
 
 def attempt_statuses(w: Wired, phase: str, run_id: str = "run-1") -> list[str]:

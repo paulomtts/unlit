@@ -1,10 +1,12 @@
+from collections.abc import Mapping
+
 from unlit.modules.runs.application.logic.card_status import is_out_of_play
 from unlit.modules.runs.application.logic.order_siblings import order_siblings
 from unlit.modules.runs.domain.census import Census, StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.published import CardNode
 
 
-def flatten_milestone(root: CardNode) -> Census:
+def flatten_milestone(root: CardNode, branches: Mapping[str, str] | None = None) -> Census:
     """`root`'s live stories and each story's live subtasks, each list ordered by `order_siblings`.
 
     Out-of-play cards (`canceled`, `archived`, in any case) are dropped at any depth, together with every story
@@ -12,7 +14,11 @@ def flatten_milestone(root: CardNode) -> Census:
     the milestone included. A status of exactly `blocked` reads `todo`; every other status passes through unchanged. A
     root with no live story gives no stories. A cycle among the stories or among one story's subtasks raises
     `CensusOrderError`.
+
+    A live subtask whose id is a key of `branches` carries that value as its `branch`; every other subtask carries
+    `None`. Any other key (not on the board, out of play, a story, the root) is ignored. `branches` is only read.
     """
+    recorded: Mapping[str, str] = {} if branches is None else branches
     out_of_play_ids: set[str] = set()
 
     def collect(card: CardNode) -> None:
@@ -33,7 +39,12 @@ def flatten_milestone(root: CardNode) -> Census:
             status=_stored_status(story.status),
             blocked_by=[dep for dep in story.blocked_by if dep not in out_of_play_ids],
             subtasks=[
-                SubtaskPlan(id=subtask.id, title=subtask.title, status=_stored_status(subtask.status))
+                SubtaskPlan(
+                    id=subtask.id,
+                    title=subtask.title,
+                    status=_stored_status(subtask.status),
+                    branch=recorded.get(subtask.id),
+                )
                 for subtask in order_siblings(live(story.children))
             ],
         )

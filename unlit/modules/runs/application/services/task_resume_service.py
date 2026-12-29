@@ -1,5 +1,5 @@
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ from unlit.modules.runs.domain.errors import (
     RunIsLiveError,
 )
 from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.preflight import RecordedTaskResume
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW
 
 
@@ -58,7 +59,15 @@ class TaskResumeService:
 
     def resume(self, run: Run, *, root: Path, commands: Sequence[str] = ()) -> dict[str, Any]:
         """Continue the one subtask of `run` that `select_resumable` picks, in the repository at `root`, and answer its
-        `task_resume_payload`.
+        `task_resume_payload`: `engine` inside `recorded`, whose refusals and exceptions propagate.
+        """
+        with self.recorded(run, root=root, commands=commands) as recorded:
+            return self.engine(recorded)
+
+    @contextmanager
+    def recorded(self, run: Run, *, root: Path, commands: Sequence[str] = ()) -> Iterator[RecordedTaskResume]:
+        """Hold the run's lease with the claim of its one subtask to continue, record what the resume starts from, and
+        yield what `engine` reads.
 
         `run` is the record the resume runs with: its config drives the walk (its suite and opt-out) and is written
         back. `commands` is the `--verify` as passed, read only to warn when it differs from the suite the checkpoint
@@ -82,15 +91,11 @@ class TaskResumeService:
         subtask whose checkpoint keeps neither suite nor opt-out is then `NotResumableError` (`no_suite_advice`), nothing
         written. Otherwise the run's leftover comments
         are posted (a board refusal is a warning), each attempt left `started` is recorded `harness_error`, the run,
-        story and subtask rows are recorded `started`, the driver is built from the `started` run row, and the card is
-        driven once from the checkpoint under live control. The run row then ends `canceled` on a cancel, else with
-        the walk's status; the story and subtask rows end with the walk's status. The card's outcome comment
-        (`card_outcome_comment`), when there is one, is then queued and posted, a board refusal being a warning. An
-        exception of the drive propagates with the `started` rows left, no outcome row and no comment; the hold is
-        released on every exit.
+        story and subtask rows are recorded `started`, and the block runs. On every exit the hold exits as
+        `RunRecords.hold` says, and an exception raised in the block propagates unchanged; the `started` rows stay.
 
-        The payload's `warnings` are the leftover posting's, then the kept-suite warning, then the drive's, then the
-        outcome comment's; `took_over` is the dead holder the hold displaced, when there was one.
+        The answer's `warnings` are the leftover posting's, then the kept-suite warning; its `took_over` is the dead
+        holder the hold displaced, when there was one.
         """
         story, subtask = select_resumable(run)
         card = self._board.show(subtask.card_id, repo_dir=root)
@@ -134,48 +139,63 @@ class TaskResumeService:
                 self._records.record_attempt(
                     story.card_id, subtask.card_id, phase.name, attempt.model_copy(update={"status": "harness_error"}),
                 )
-            started = run.model_copy(update={"status": "started"})
-            self._records.record_run(started)
+            self._records.record_run(run.model_copy(update={"status": "started"}))
             self._records.record_story(story.model_copy(update={"status": "started"}))
             self._records.record_subtask(story.card_id, resumed)
-            driver = self._drivers(started)
-            stop = StopSignal()
-            drive = self._records.controlled(
-                lambda: driver.drive(
-                    card=card,
-                    parent=parent,
-                    subtask=resumed,
-                    repo_dir=root,
-                    commands=tuple(run.config.verify),
-                    allow_no_verification=run.config.allow_no_verification,
-                    stop=stop,
-                    resume_from=checkpoint,
-                ),
-                token=token,
+            yield RecordedTaskResume(
+                root, run, token, story, subtask, resumed, card, parent, checkpoint, ungated, discarded, displaced,
+                (*flushed, *kept),
+            )
+
+    def engine(self, recorded: RecordedTaskResume) -> dict[str, Any]:
+        """Drive the card of `recorded` once from its checkpoint under live control and answer the resume's
+        `task_resume_payload`, called while the lease `recorded` holds is held.
+
+        The driver is built from the `started` run row. The run row ends `canceled` on a cancel, else with the walk's
+        status; the story and subtask rows end with the walk's status. The card's outcome comment
+        (`card_outcome_comment`), when there is one, is then queued and posted, a board refusal being a warning. An
+        exception of the drive propagates with the `started` rows left, no outcome row and no comment. The payload's
+        `warnings` are those of `recorded`, then the drive's, then the outcome comment's.
+        """
+        run, story, subtask, card = recorded.run, recorded.story, recorded.subtask, recorded.card
+        driver = self._drivers(run.model_copy(update={"status": "started"}))
+        stop = StopSignal()
+        drive = self._records.controlled(
+            lambda: driver.drive(
+                card=card,
+                parent=recorded.parent,
+                subtask=recorded.resumed,
+                repo_dir=recorded.root,
+                commands=tuple(run.config.verify),
+                allow_no_verification=run.config.allow_no_verification,
                 stop=stop,
-            )
-            status = card_run_status(drive.status, stop)
-            self._records.record_run(run.model_copy(update={"status": status}))
-            self._records.record_story(story.model_copy(update={"status": drive.status}))
-            self._records.record_subtask(story.card_id, resumed.model_copy(update={"status": drive.status}))
-            comment = card_outcome_comment(
-                run_id=run.id, card=card, drive=drive, stop=stop, branch=subtask.branch, token=token,
-                branch_prefix=run.branch_prefix, base_branch=subtask.base_branch, gated=not ungated,
-                workflow=flow_name(run.config.task_edits),
-            )
-            posted: list[str] = []
-            if comment is not None:
-                self._comments.enqueue(comment, run_id=run.id, now=self._clock.now())
-                posted = self._comments.flush(root, card_ids=[card.id])
+                resume_from=recorded.checkpoint,
+            ),
+            token=recorded.token,
+            stop=stop,
+        )
+        status = card_run_status(drive.status, stop)
+        self._records.record_run(run.model_copy(update={"status": status}))
+        self._records.record_story(story.model_copy(update={"status": drive.status}))
+        self._records.record_subtask(story.card_id, recorded.resumed.model_copy(update={"status": drive.status}))
+        comment = card_outcome_comment(
+            run_id=run.id, card=card, drive=drive, stop=stop, branch=subtask.branch, token=recorded.token,
+            branch_prefix=run.branch_prefix, base_branch=subtask.base_branch, gated=not recorded.ungated,
+            workflow=flow_name(run.config.task_edits),
+        )
+        posted: list[str] = []
+        if comment is not None:
+            self._comments.enqueue(comment, run_id=run.id, now=self._clock.now())
+            posted = self._comments.flush(recorded.root, card_ids=[card.id])
         return task_resume_payload(
             run_id=run.id,
             story_id=story.card_id,
             subtask=subtask,
             status=status,
             drive=drive,
-            warnings=[*flushed, *kept, *drive.warnings, *posted],
-            discarded=discarded,
-            took_over=displaced,
+            warnings=[*recorded.warnings, *drive.warnings, *posted],
+            discarded=recorded.discarded,
+            took_over=recorded.took_over,
         )
 
 

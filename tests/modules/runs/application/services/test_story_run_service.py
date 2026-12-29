@@ -1,11 +1,13 @@
 import asyncio
-from collections.abc import Mapping, Sequence
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import pytest
 
 from tests.fakes.edges import NOW, REPO
 from tests.fakes.scripted_agent import Garbles, Play
+from tests.modules.runs.application.services.milestone_program import HANG_GUARD, Steered, Steering
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     VERIFIED_PROFILE,
@@ -34,10 +36,51 @@ GARBLED: Mapping[str, Sequence[Play]] = {"explore": [Garbles("not json")]}
 FALLBACK_WARNING = "isolation unavailable: bwrap not found; running direct"
 CHECK = CheckConfig(commands=["uv run pytest -q"], max_fixes=3, protected=["tests/x.py"])
 EDITS = {"name": "task", "remove": ["validate_plan"]}
-STOPS_BEFORE_WORK: tuple[str | None, ...] = (None, "worktree")
-"""Where a cancel asked before a story run starts parks its first subtask: at the lane's check before the subtask starts
-(`None`) or at the walk's check before its first phase; the control watcher that applies the cancel runs beside the
-lane, so either check may be the first to see it."""
+
+
+class Canceling:
+    """A cancel of the held run of `w`, asked once through the real controller; `ask` returns only once the run's stop
+    `steer` holds has taken it."""
+
+    def __init__(self, w: Wired, steer: Steering) -> None:
+        self.w = w
+        self.steer = steer
+        self.answers: list[Any] = []
+        self.taken = threading.Event()
+
+    def pause(self) -> None:
+        self.taken.set()
+
+    def ask(self) -> None:
+        if not self.answers:
+            self.answers.append(self.w.runs.cancel(CancelRun(run_id(self.w), REPO)))
+            self.steer.stop.register(self)
+        assert self.taken.wait(HANG_GUARD)
+
+
+def cancel_before_the_first_subtask_starts(w: Wired, canceling: Canceling, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cancel is taken before any lane starts."""
+    real = Steered.supervise
+
+    async def supervise(self: Steered, plan: Any, *, stop: Any, **given: Any) -> Any:
+        self.stops.append(stop)
+        await asyncio.to_thread(canceling.ask)
+        return await real(self, plan, stop=stop, **given)
+
+    monkeypatch.setattr(Steered, "supervise", supervise)
+
+
+def cancel_as_the_first_subtask_starts(w: Wired, canceling: Canceling, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cancel is taken as the lane reads the first subtask's card, after its check for a stop and before the walk's."""
+    board = w.app.ports.runs.board
+    real = board.show
+
+    def show(card_id: str, *args: Any, **kwargs: Any) -> Any:
+        if card_id == w.ids[A1]:
+            canceling.ask()
+        return real(card_id, *args, **kwargs)
+
+    monkeypatch.setattr(board, "show", show)
 
 
 def story_cards(
@@ -250,18 +293,25 @@ def test_commands_given_as_a_list_reach_the_lanes_as_a_tuple_and_the_run_row_as_
     )
 
 
-def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask():
+@pytest.mark.parametrize("cancel, parked, warned", [
+    pytest.param(cancel_before_the_first_subtask_starts, None, False, id="before-it-starts"),
+    pytest.param(cancel_as_the_first_subtask_starts, "worktree", True, id="as-it-starts"),
+])
+def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_parked_subtask(
+    cancel: Callable[[Wired, Canceling, pytest.MonkeyPatch], None], parked: str | None, warned: bool,
+    monkeypatch: pytest.MonkeyPatch,
+):
     w = a_story_board(story_cards())
     pre = w.preflights().preflight(w.ids[A], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
-    engine = w.engine()
+    steer = Steering(w)
+    canceling = Canceling(w, steer)
+    engine = w.engine(steer.supervisors)
+    cancel(w, canceling, monkeypatch)
 
     with engine.recorded(pre) as recorded:
-        answer = w.runs.cancel(CancelRun(pre.run_id, REPO))
         report = asyncio.run(engine.run(pre, recorded, commands=["true"]))
 
-    [stopped] = report["stopped"]
-    parked = stopped["before_phase"]
-    assert parked in STOPS_BEFORE_WORK, parked
+    remarked = f"re-applied the mark 'in_progress' on {w.ids[A1]}: the board said 'todo'"
     relaunch = f"unlit run --story {w.ids[A]} --branch-prefix {PREFIX} --base-branch main"
     canceled = compose_canceled(
         run_id=run_id(w), card_id=w.ids[A1], before_phase=parked, branch=branch(w, A1), relaunch=relaunch,
@@ -270,18 +320,18 @@ def test_a_cancel_during_the_first_subtask_records_canceled_and_comments_the_par
         run_id=run_id(w), milestone_id=w.ids["M"], token=recorded.token, payload={**report, "total": 2},
         story_id=w.ids[A], branch_prefix=PREFIX, base_branch="main",
     )
-    assert answer == ControlRequested({
+    assert canceling.answers == [ControlRequested({
         "run_id": run_id(w), "command": "cancel", "effective": "cancel", "requested_at": NOW.isoformat(),
         "already_requested": False,
         "message": f"cancel requested for run {run_id(w)}; it stops at its next phase boundary and cannot be resumed",
-    })
+    })]
     assert list(report.items()) == [
         ("canceled", True),
         ("run_id", run_id(w)),
         ("stopped", [{"story": w.ids[A], "subtask": w.ids[A1], "before_phase": parked}]),
         ("completed", []),
         ("pending", []),
-        ("warnings", [f"re-applied the mark 'in_progress' on {w.ids[A1]}: the board said 'todo'"]),
+        ("warnings", [remarked] if warned else []),
     ]
     posts = w.posts()
     assert (stored(w).status, w.agent.launches, posts[A1], posts["M"], posts[A2]) == (

@@ -28,5 +28,4 @@ Review only.
 The message lists every offence, one per line, as `<file>:<line>: assert reads the wall clock`, `<file>:<line>: assert
 compares a duration with a literal budget` or `<file>:<line>: deadline loop outside wait_until`. To wait for another
 thread, call `wait_until` (or a `join` or `Event.wait` with a timeout). For a budget, count the work (calls, pauses,
-rows) or inject a clock (`FakeClock`, as `BusyRetry` is given one: see `docs/project/engine-test-map/README.md`
-l. 303). Never loosen the guard, and never add a second exempt helper.
+rows) or inject a clock (`FakeClock`). Never loosen the guard, and never add a second exempt helper.

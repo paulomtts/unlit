@@ -148,6 +148,36 @@ def test_agent_phases_keep_their_tuples_and_are_frozen():
     )
 
 
+def test_agent_phases_of_keep_the_task_and_put_the_integrate_s_names_after_it():
+    assert AgentPhases.of(("plan", "implement"), ("resolve",)) == AgentPhases(
+        ("plan", "implement"), ("plan", "implement", "resolve"),
+    )
+
+
+@pytest.mark.parametrize("task, integrate, expected", [
+    pytest.param(
+        ("plan", "review"), ("review", "resolve"), AgentPhases(("plan", "review"), ("plan", "review", "resolve")),
+        id="in-both-lists",
+    ),
+    pytest.param(
+        ("plan", "plan"), ("plan",), AgentPhases(("plan", "plan"), ("plan",)),
+        id="twice-in-the-task",
+    ),
+])
+def test_agent_phases_of_list_a_repeated_name_once_in_the_milestone_at_its_first_place(task, integrate, expected):
+    phases = AgentPhases.of(task, integrate)
+
+    assert (phases, phases.task, phases.milestone) == (expected, expected.task, expected.milestone)
+
+
+@pytest.mark.parametrize("task, integrate, expected", [
+    pytest.param((), (), AgentPhases((), ()), id="both-empty"),
+    pytest.param((), ("resolve",), AgentPhases((), ("resolve",)), id="no-task-phase"),
+])
+def test_agent_phases_of_empty_lists(task, integrate, expected):
+    assert AgentPhases.of(task, integrate) == expected
+
+
 def test_a_payload_without_edits_loads_with_none():
     stored = EVERY_FIELD.model_dump(mode="json")
     del stored["task_edits"]

@@ -206,3 +206,42 @@ def test_a_story_edge_to_an_out_of_play_subtask_of_another_story_is_dropped():
 def test_a_subtask_status_blocked_reads_as_todo_but_other_statuses_pass_through(status, stored):
     tree = a_card_node(1, "M", children=[a_card_node(2, "S", children=[a_card_node(3, "T", status=status)])])
     assert flatten_milestone(tree).stories[0].subtasks[0].status == stored
+
+
+def test_branches_given():
+    branches = {an_id(5): "m3/task-old-0005"}
+    census = flatten_milestone(a_milestone_tree(), branches)
+    by_subtask = {subtask.id: subtask.branch for story in census.stories for subtask in story.subtasks}
+    assert by_subtask == {an_id(4): None, an_id(5): "m3/task-old-0005", an_id(6): None}
+    assert branches == {an_id(5): "m3/task-old-0005"}
+
+
+def test_a_branch_for_an_id_not_on_the_board_is_ignored():
+    absent = "ffffffff-0000-4000-8000-000000000000"
+    assert flatten_milestone(a_milestone_tree(), {absent: "m3/task-gone-ffffffff"}) == flatten_milestone(a_milestone_tree())
+
+
+@pytest.mark.parametrize("key", [
+    pytest.param(an_id(1), id="the root"),
+    pytest.param(an_id(2), id="a story"),
+    pytest.param(an_id(7), id="an out-of-play subtask"),
+])
+def test_a_branch_key_that_names_no_live_subtask_is_ignored(key):
+    tree = a_card_node(
+        1,
+        "M",
+        children=[
+            a_card_node(2, "S", children=[a_card_node(4, "live sub"), a_card_node(7, "dead sub", status="canceled")]),
+        ],
+    )
+    census = flatten_milestone(tree, {key: "m3/task-x"})
+    assert census == flatten_milestone(tree)
+    assert [subtask.id for subtask in census.stories[0].subtasks] == [an_id(4)]
+    assert census.stories[0].subtasks[0].branch is None
+
+
+def test_nothing_given_is_as_before():
+    tree = a_milestone_tree()
+    census = flatten_milestone(tree)
+    assert census == flatten_milestone(tree, None) == flatten_milestone(tree, {})
+    assert all(subtask.branch is None for story in census.stories for subtask in story.subtasks)

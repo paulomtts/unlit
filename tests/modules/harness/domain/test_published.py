@@ -18,9 +18,11 @@ def _nothing() -> None:
     return None
 
 
-def test_a_spawned_child_shows_its_pid_go_and_abort_in_this_order():
+def test_a_spawned_child_shows_its_pid_go_abort_and_warning_in_this_order():
     spawned = Spawned(pid=4242, go=_nothing, abort=_nothing)
-    assert ([field.name for field in fields(spawned)], spawned.pid) == (["pid", "go", "abort"], 4242)
+    assert ([field.name for field in fields(spawned)], spawned.pid, spawned.warning) == (
+        ["pid", "go", "abort", "warning"], 4242, None,
+    )
 
 
 def test_a_spawned_child_cannot_be_changed():

@@ -19,6 +19,7 @@ from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.errors import UnfinishedMergeError
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, IntegrateEscalation, IntegrateSuccess
@@ -29,12 +30,16 @@ from unlit.modules.runs.domain.resume import RunCheckpoint
 class IntegrationService:
     """Folds every story tip of a milestone into one integration branch through the workflow, handing a conflicting tip
     to the `integrate` resolver under the story `integrate`; when a checker is configured, checks the integrated branch
-    and hands its findings to the fixer; then verifies the integrated branch once."""
+    and hands its findings to the fixer; then verifies the integrated branch once. With `left_out` given, it first
+    refuses to go on while a card the run finished is in no merged tip."""
 
-    def __init__(self, steps: WorkflowSteps, walker: SubtaskWalker, records: RunRecords) -> None:
+    def __init__(
+        self, steps: WorkflowSteps, walker: SubtaskWalker, records: RunRecords, left_out: LeftOutService | None = None,
+    ) -> None:
         self._steps = steps
         self._walker = walker
         self._records = records
+        self._left_out = left_out
 
     def integrate(
         self,
@@ -48,6 +53,7 @@ class IntegrationService:
         stop: StopSignal | None = None,
         checks: CheckConfig | None = None,
         repair_from: RunCheckpoint | None = None,
+        warnings: list[str] | None = None,
     ) -> IntegrateSuccess | IntegrateEscalation:
         """Merge each story's tip into `<branch_prefix>-integrate`, in its worktree under `repo_dir`, in `merge_order`,
         check the branch when `checks` is given, then verify it once, and answer the outcome; a stop on the way is an
@@ -59,6 +65,11 @@ class IntegrationService:
         with the workflow's message, nothing walked. A conflicting tip is walked through the `integrate` resolver under
         the story `integrate` and a subtask named for the conflicting story (recorded before each walk); a walk that
         does not end `done` escalates naming the story and the unmerged files.
+
+        With every tip merged, `left_out` judges the integration branch when the service was given one. Finished work of a
+        card in play that the branch does not hold escalates with the texts of `missing` joined by `; `, naming no story
+        and no files, nothing checked or verified; the next resume merges and judges again. Its `warnings` are
+        added to the list `warnings`, when one is given.
 
         With `checks` given, every tip merged and no `repair_from`, the worktree is checked once with `checks`, before
         the final verification; with `checks` `None` no check is made and `repair_from` is not read. A worktree holding
@@ -113,6 +124,12 @@ class IntegrationService:
                     return self._escalate(IntegrateEscalation(story.id, merge.files, detail), branch, recorded)
                 resolved.append(story.id)
             merged.append(story.id)
+        if self._left_out is not None:
+            judged = self._left_out.judge(repo_dir, branch, {story.id: tip for story, tip in order})
+            if warnings is not None:
+                warnings.extend(judged.warnings)
+            if judged.missing:
+                return self._escalate(IntegrateEscalation(None, (), "; ".join(judged.missing)), branch, recorded)
         if checks is not None and repair_from is not None:
             subtask = check_subtask(branch, base_branch, worktree)
             recorded = self._record_walked(branch, recorded, subtask)

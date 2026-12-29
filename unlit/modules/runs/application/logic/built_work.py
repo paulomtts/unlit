@@ -1,0 +1,211 @@
+from collections.abc import Collection
+from dataclasses import dataclass
+
+from unlit.kernel.logic.short_id import short_id
+from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
+from unlit.modules.runs.application.logic.recorded_work import has_begun
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
+from unlit.modules.runs.domain.census import Census, StoryPlan, SubtaskPlan
+from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID
+from unlit.modules.runs.domain.models import Run, SubtaskRun
+
+
+@dataclass(frozen=True)
+class _Places:
+    story_of: dict[str, str]
+    cards: dict[str, SubtaskPlan]
+    before: dict[str, str | None]
+    opens: dict[str, tuple[str, ...]]
+    bases: dict[str, str]
+    begun: tuple[SubtaskRun, ...]
+    rows_of: dict[str, str]
+
+
+def built_work_problems(census: Census, run: Run, elsewhere: Collection[str]) -> list[str]:
+    """One text for each way the plan `census` would put a card that `run` built or began where work would be lost.
+
+    `elsewhere` holds the ids of the board's cards in play outside the milestone. A built card is a `done` subtask row of
+    any story row but `integrate`. An open card is a census subtask neither `done`/`merged` nor `canceled`/`archived`, in
+    any case. A card holds another when the bases of the run's begun rows lead down from it to a branch that ends with
+    the other's short id. The first rule that holds decides:
+
+    1. In `elsewhere`: `card <id>, which this run built under story <story id>, is now under another milestone; move it
+       back, or cancel it to leave its work out`; when a begun card of `census` holds it, the end is `or cancel it: its work
+       stays all the same, because card <that id> stands on it`.
+    2. Under no story of `census`: not judged, no text.
+    3. Under another census story: `card <id>, which this run built under story <story id>, is now under story <other id>`,
+       with the same end.
+    4. After open cards of its census story: per open card not yet named, in census order, `card <open id> is open and
+       stands before card <id>, which this run already built; set it done again, or move it after the built cards`; an
+       open card is named with the first built card after it in census order, so a later one may answer nothing.
+    5. Not first, and it does not hold the card before it: `card <id> was built on <base_branch> and the board now puts it
+       after card <id before>; put the cards before it back as they were`. When the run worked on both under one
+       story and neither holds the other: `card <id> and card <id before>, which the board now puts before it, were built
+       side by side: neither holds the other's work; cancel card <one>, which leaves its work out, and add it again after
+       card <the other>`, `<one>` being the card before unless another card stands on it.
+
+    A begun card is one whose row is not `done` and `has_begun`, under any story row but `integrate`. It is judged when it
+    is an open card of `census`, not in `elsewhere`, not the first of its story, and before no built card:
+
+    6. It does not hold the card before it: `card <id>, which this run already started on branch <its branch>, was cut from
+       <base_branch> and the board now puts it after card <id before>, on <the branch before>; `, then `move card <id
+       before> after card <id>, or ` when that card is open and the run did not work on it, or `put the cards before it back
+       as they were, or ` when that card is finished and was not built side by side with it, then `cancel card <id> and add it
+       again`.
+    7. Else the card before it is open: `card <id before> is open and stands before card <id>, which this run already
+       started on branch <its branch>; set it done again to keep its work, or, to build it again, cancel card <id> and add
+       it again`.
+
+    Ids are full card ids, `<story id>` the row's story. Texts follow `run.stories`, a story's begun cards first, then
+    the subtask rows; `[]` when there is none. A census id that is not a card id raises `short_id`'s `ValueError`. No
+    argument is changed.
+    """
+    stories = {story.id: story for story in census.stories}
+    places = _places(census, run)
+    ahead = _ahead(run, places)
+    problems: list[str] = []
+    for story_row in run.stories:
+        if story_row.card_id == INTEGRATE_STORY_ID:
+            continue
+        for row in story_row.subtasks:
+            if row.card_id not in ahead and row.card_id not in elsewhere:
+                problems.extend(_begun(row, run.branch_prefix, places))
+        story_id = story_row.card_id
+        built = [row for row in story_row.subtasks if row.status == "done"]
+        in_place = {row.card_id for row in built if row.card_id not in elsewhere and places.story_of.get(row.card_id) == story_id}
+        claims = _claims(stories[story_id], in_place, places) if in_place else {}
+        for row in built:
+            problems.extend(_judged(row, story_id, elsewhere, places, claims))
+    return problems
+
+
+def _places(census: Census, run: Run) -> _Places:
+    begun = tuple(
+        row for story in run.stories if story.card_id != INTEGRATE_STORY_ID for row in story.subtasks if has_begun(row)
+    )
+    rows_of = {row.card_id: story.card_id for story in run.stories for row in story.subtasks if has_begun(row)}
+    story_of: dict[str, str] = {}
+    cards: dict[str, SubtaskPlan] = {}
+    before: dict[str, str | None] = {}
+    opens: dict[str, tuple[str, ...]] = {}
+    for story in census.stories:
+        previous: str | None = None
+        opened: list[str] = []
+        for subtask in story.subtasks:
+            story_of[subtask.id] = story.id
+            cards[subtask.id] = subtask
+            before[subtask.id] = previous
+            opens[subtask.id] = tuple(opened)
+            if _is_open(subtask):
+                opened.append(subtask.id)
+            previous = subtask.id
+    return _Places(story_of, cards, before, opens, {row.branch[-8:]: row.base_branch for row in begun}, begun, rows_of)
+
+
+def _is_open(card: SubtaskPlan) -> bool:
+    return not is_finished(card.status) and not is_out_of_play(card.status)
+
+
+def _ahead(run: Run, places: _Places) -> set[str]:
+    built = [row.card_id for story in run.stories for row in story.subtasks if row.status == "done"]
+    return {open_id for card in built for open_id in places.opens.get(card, ())}
+
+
+def _claims(story: StoryPlan, in_place: set[str], places: _Places) -> dict[str, list[str]]:
+    named: set[str] = set()
+    claims: dict[str, list[str]] = {}
+    for subtask in story.subtasks:
+        if subtask.id in in_place:
+            claims[subtask.id] = [open_id for open_id in places.opens[subtask.id] if open_id not in named]
+            named.update(claims[subtask.id])
+    return claims
+
+
+def _holds(row: SubtaskRun, before: str, places: _Places) -> bool:
+    base: str | None = row.base_branch
+    seen: set[str] = set()
+    while base is not None and base not in seen:
+        if base.endswith(short_id(before)):
+            return True
+        seen.add(base)
+        base = places.bases.get(base[-8:])
+    return False
+
+
+def _judged(row: SubtaskRun, story_id: str, elsewhere: Collection[str], places: _Places, claims: dict[str, list[str]]) -> list[str]:
+    card = row.card_id
+    if card in elsewhere:
+        return [f"card {card}, which this run built under story {story_id}, is now under another milestone; {_back(row, places)}"]
+    other = places.story_of.get(card)
+    if other is None:
+        return []
+    if other != story_id:
+        return [f"card {card}, which this run built under story {story_id}, is now under story {other}; {_back(row, places)}"]
+    if places.opens[card]:
+        return [
+            f"card {open_id} is open and stands before card {card}, which this run already built; "
+            "set it done again, or move it after the built cards"
+            for open_id in claims[card]
+        ]
+    previous = places.before[card]
+    if previous is None or _holds(row, previous, places):
+        return []
+    beside = _beside(row, previous, places)
+    if beside is not None:
+        out, stays = (row, previous) if _above(beside, places) is not None else (beside, card)
+        return [
+            f"card {card} and card {previous}, which the board now puts before it, were built side by side: neither holds the "
+            f"other's work; cancel card {out.card_id}, which leaves its work out, and add it again after card {stays}"
+        ]
+    return [
+        f"card {card} was built on {row.base_branch} and the board now puts it after card {previous}; "
+        "put the cards before it back as they were"
+    ]
+
+
+def _above(row: SubtaskRun, places: _Places) -> str | None:
+    return next((
+        other.card_id for other in places.begun
+        if other.card_id != row.card_id and other.card_id in places.cards and _holds(other, row.card_id, places)
+    ), None)
+
+
+def _beside(row: SubtaskRun, before: str, places: _Places) -> SubtaskRun | None:
+    if places.rows_of.get(before) != places.rows_of.get(row.card_id):
+        return None
+    other = next((each for each in places.begun if each.card_id == before), None)
+    return None if other is None or _holds(other, row.card_id, places) else other
+
+
+def _back(row: SubtaskRun, places: _Places) -> str:
+    above = _above(row, places)
+    if above is None:
+        return "move it back, or cancel it to leave its work out"
+    return f"move it back, or cancel it: its work stays all the same, because card {above} stands on it"
+
+
+def _way_back(row: SubtaskRun, before: SubtaskPlan, places: _Places) -> str:
+    beside = _beside(row, before.id, places)
+    if _is_open(before):
+        return "" if beside is not None else f"move card {before.id} after card {row.card_id}, or "
+    return "" if beside is not None else "put the cards before it back as they were, or "
+
+
+def _begun(row: SubtaskRun, prefix: str, places: _Places) -> list[str]:
+    card = places.cards.get(row.card_id)
+    previous = None if card is None else places.before[card.id]
+    if row.status == "done" or not has_begun(row) or card is None or previous is None or not _is_open(card):
+        return []
+    before = places.cards[previous]
+    again = f"cancel card {card.id} and add it again"
+    if not _holds(row, previous, places):
+        return [
+            f"card {card.id}, which this run already started on branch {row.branch}, was cut from {row.base_branch} and "
+            f"the board now puts it after card {previous}, on {subtask_branch(prefix, before)}; {_way_back(row, before, places)}{again}"
+        ]
+    if _is_open(before):
+        return [
+            f"card {previous} is open and stands before card {card.id}, which this run already started on branch "
+            f"{row.branch}; set it done again to keep its work, or, to build it again, {again}"
+        ]
+    return []

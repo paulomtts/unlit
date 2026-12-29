@@ -114,17 +114,26 @@ from unlit.modules.runstore.contract.results import (
     WatchShown,
 )
 from unlit.modules.runstore.domain.published import (
+    Attempt,
+    CheckConfig,
     CheckpointEntry,
     ClaimEntry,
     ControlRecord,
+    Dispatch,
     FloorEntry,
+    HarnessAssignment,
     HolderEntry,
     LeaseLostError,
     PhaseEntry,
+    PhaseRun,
     QueuedEntry,
+    Run,
+    RunConfig,
     SavedEntry,
     StepCostEntry,
+    StoryRun,
     SubtaskEntry,
+    SubtaskRun,
 )
 
 __all__ = [
@@ -250,4 +259,13 @@ __all__ = [
     "StepCostsRefused",
     "ShowStepCostsResult",
     "StepCostEntry",
+    "Attempt",
+    "CheckConfig",
+    "Dispatch",
+    "HarnessAssignment",
+    "PhaseRun",
+    "Run",
+    "RunConfig",
+    "StoryRun",
+    "SubtaskRun",
 ]

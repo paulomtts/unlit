@@ -44,6 +44,7 @@ from unlit.modules.runs.application.services.dry_run_service import DryRunServic
 from unlit.modules.runs.application.services.hand_off_service import HandOffService
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
@@ -71,7 +72,6 @@ from unlit.modules.runs.application.services.task_resume_service import TaskResu
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.resume import RunCheckpoint
-from unlit.modules.runs.domain.settings import AgentPhases
 
 SILENT_PROFILE = ""
 """An `unlit.toml` that sets nothing."""
@@ -85,9 +85,6 @@ SPREAD_UUIDS: tuple[UUID, ...] = tuple(UUID(int=(n << 96) | n) for n in range(1,
 
 TASK_PHASES = ("explore", "spec", "validate_spec", "plan", "validate_plan", "implement", "review")
 """The agent phases of the built-in `task` workflow, in order."""
-
-PHASES = AgentPhases(task=TASK_PHASES, milestone=(*TASK_PHASES, "resolve"))
-"""The agent phases `bootstrap/` reads from the built-in `task` and `integrate` workflows."""
 
 TEMPLATE: Path = SANDBOX.parent / "template"
 """The repository every `a_repository` copies, built once per test process beside `SANDBOX`."""
@@ -250,7 +247,10 @@ class Wired:
 
     def integrations(self, run: Run) -> IntegrationService:
         ports = self.app.ports.runs
-        return IntegrationService(ports.steps, ports.walker(run), ports.records)
+        return IntegrationService(
+            ports.steps, ports.walker(run), ports.records,
+            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+        )
 
     def preflights(self) -> StoryPreflightService:
         ports = self.app.ports.runs
@@ -293,7 +293,8 @@ class Wired:
         comments = self._comments()
         return MilestoneEngineService(
             ports.records, PlanRecordService(ports.records), RepositoryUpkeepService(ports.steps),
-            MilestoneResumeService(ports.records), comments, partial(RunCommentService, comments, self.fakes.clock),
+            MarkRepairService(ports.records, ports.board, ports.steps), MilestoneResumeService(ports.records), comments,
+            partial(RunCommentService, comments, self.fakes.clock),
             self.supervisors if supervisors is None else supervisors,
             self.integrations if integrations is None else integrations, self.fakes.clock,
             ports.steps.workflow_digests if workflow_digests is None else workflow_digests,
@@ -339,15 +340,14 @@ class Wired:
         ports = self.app.ports.runs
         return ResumeService(
             ports.records, self.fakes.clock, ports.isolation, self.task_resumes(), self.milestone_runs(),
-            phases=PHASES,
+            steps=ports.steps, detached=self.detach_runs(),
         )
 
     def flags(self) -> RunFlagsService:
-        """A flags service over `app.ports.runs` and the agent phases of the built-in workflows (`PHASES`), as
-        `bootstrap/` builds it."""
+        """A flags service over `app.ports.runs`, as `bootstrap/` builds it."""
         ports = self.app.ports.runs
         return RunFlagsService(
-            ports.records, RunSettingsService(ports.settings), PHASES, isolation=ports.isolation,
+            ports.records, RunSettingsService(ports.settings), isolation=ports.isolation,
             base=BaseBranchService(ports.steps), workflows=ports.steps,
         )
 
@@ -364,7 +364,7 @@ class Wired:
         ports = self.app.ports.runs
         return DetachRunService(
             self.card_runs(), self.card_preflights(), self.preflights(), self.milestone_preflights(), self.engine(),
-            ports.records, ports.detacher, self.hand_offs(),
+            ports.records, ports.detacher, self.hand_offs(), self.task_resumes(),
         )
 
     def _comments(self) -> CommentOutboxService:
@@ -442,6 +442,35 @@ def marked(w: Wired, title: str, status: str) -> None:
     """Set the status of the card `title` of `w`'s board through the program's own `update`."""
     with contextlib.chdir(w.repository):
         _invoked(w.app, "update", w.ids[title], "--status", status)
+
+
+def retitled(w: Wired, title: str, new: str) -> None:
+    """Give the card `title` of `w`'s board the title `new` through the program's own `update`; `w.ids` keeps `title`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "update", w.ids[title], "--title", new)
+
+
+def moved(w: Wired, title: str, parent: str) -> None:
+    """Put the card `title` of `w`'s board under the card `parent` through the program's own `update`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "update", w.ids[title], "--parent", w.ids[parent])
+
+
+def deleted(w: Wired, title: str) -> None:
+    """Delete the card `title`, and the cards under it, from `w`'s board through the program's own `delete`."""
+    with contextlib.chdir(w.repository):
+        _invoked(w.app, "delete", w.ids[title], "--cascade")
+
+
+def rechained(w: Wired, title: str, *blockers: str) -> None:
+    """Make the cards `blockers` the only ones the card `title` of `w`'s board is blocked by, through the program's own
+    `unblock` and `block`."""
+    held = w.app.ports.runs.board.show(w.ids[title], repo_dir=w.repository).blocked_by
+    with contextlib.chdir(w.repository):
+        for blocker in held:
+            _invoked(w.app, "unblock", w.ids[title], "--by", blocker)
+        for blocker in blockers:
+            _invoked(w.app, "block", w.ids[title], "--by", w.ids[blocker])
 
 
 def a_lease_row(w: Wired, holder: LeaseHolder) -> None:

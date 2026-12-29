@@ -41,3 +41,12 @@ class IntegrateEscalation:
     files: tuple[str, ...]
     detail: str
     phase: str = INTEGRATE_PHASE
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    """The finished work an integration branch does not hold, one text a card: `missing` for a card still in play, which
+    keeps the run from ending `done`, `warnings` for one a person took out of play."""
+
+    missing: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()

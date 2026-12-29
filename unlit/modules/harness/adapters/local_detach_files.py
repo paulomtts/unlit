@@ -28,3 +28,7 @@ class LocalDetachFiles:
         """Replace the file at `path` with exactly `text`, at mode 0600, in one step; no temp file stays, and on a
         failure an earlier file is kept and the `OSError` raised. The folder is not created."""
         self._replace_private(path, text, FILE_MODE, ".report-")
+
+    def remove(self, path: Path) -> None:
+        """Remove the file at `path`; one already missing is no error, and any other `OSError` raises."""
+        path.unlink(missing_ok=True)

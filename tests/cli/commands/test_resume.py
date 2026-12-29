@@ -112,6 +112,7 @@ def test_resume_renders_the_controllers_answer(client, answer, args, code, print
                  id="limit-wait-fraction"),
     pytest.param(["resume", "r1", "--max-concurrent", "0"], ResumeRun("r1", Path("."), max_concurrent=0),
                  id="max-concurrent-zero-reaches-the-controller"),
+    pytest.param(["resume", "r1", "--detach"], ResumeRun("r1", Path("."), detach=True), id="detach"),
 ])
 def test_the_options_reach_the_command(client, args, sent):
     runs = Mock(resume=Mock(side_effect=_done))

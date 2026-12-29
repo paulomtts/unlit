@@ -4,6 +4,7 @@ from typing import Any
 
 from unlit.modules.runs.application.logic.report_text import error_report, ok_report
 from unlit.modules.runs.application.logic.reported_errors import REPORTED_ERRORS
+from unlit.modules.runs.application.logic.suite_warnings import with_trailing_warnings
 from unlit.modules.runs.application.ports.run_detacher import RunDetacher
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.domain.detach import RunFiles
@@ -22,7 +23,8 @@ class HandOffService:
 
     def hand_off(self, *, run_id: str, token: str, files: RunFiles, engine: Engine) -> dict[str, Any]:
         """Start the child that runs `engine` for the run `run_id`, point the lease `token` at it, let it go, and answer
-        `{"run_id", "pid", "log", "detached": True}`, `log` as text.
+        `{"run_id", "pid", "log", "detached": True}`, `log` as text, and `warnings` with the child's warning when it has
+        one.
 
         Called once the hold that yielded `token` handed it off and exited, so no records are open. The child is
         detached with its output appended to `files.log`; when that raises, any `BaseException` included, the claims and
@@ -46,7 +48,9 @@ class HandOffService:
             self._records.release_handed_off(run_id, token)
             raise
         child.go()
-        return {"run_id": run_id, "pid": child.pid, "log": str(files.log), "detached": True}
+        return with_trailing_warnings(
+            {"run_id": run_id, "pid": child.pid, "log": str(files.log), "detached": True}, child.warning,
+        )
 
     def child(self, *, run_id: str, token: str, report: Path, engine: Engine) -> None:
         """What the detached child of the run `run_id` runs: `engine` under the adopted lease `token`, then its report.

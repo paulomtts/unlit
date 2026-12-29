@@ -14,6 +14,7 @@ VERSION = ("version", "must be exactly 1")
     pytest.param(None, MachineConfig(), id="no file is the defaults"),
     pytest.param({"version": 1, "resources": {"mode": "fixed", "agents_max": 3, "gates_max": 2, "gate_nice": 15}},
                  MachineConfig("fixed", 3, 2, 15), id="fixed with numbers"),
+    pytest.param({"version": 1, "resources": {"mode": "adaptive"}}, MachineConfig("adaptive"), id="adaptive named"),
     pytest.param({"version": 1, "resources": {"agents_max": "auto", "gates_max": "auto"}}, MachineConfig(),
                  id="auto is none"),
     pytest.param({"version": 1}, MachineConfig(), id="only the version is the defaults"),

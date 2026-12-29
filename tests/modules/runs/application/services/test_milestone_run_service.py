@@ -630,7 +630,7 @@ def test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_row
         refused(f"{run_id(w)}/{card}/{event}", card)
         for card, event in zip(order, ["done", "done", "done", f"run-end:{tokens(w)[0]}"], strict=True)
     ]
-    assert (while_down, again["done"], again["warnings"]) == ([], True, [])
+    assert (while_down, again["escalated"], again["warnings"]) == ([], True, [])
     assert [card for card, _body in posted(w)] == [*order, *order]
 
 

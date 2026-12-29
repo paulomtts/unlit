@@ -8,12 +8,16 @@ SlotKind = Literal["agent", "gate"]
 """The two classes of work the governor counts: an agent step and a gate (verification) step."""
 
 
+Mode = Literal["adaptive", "fixed"]
+"""The governor's two modes."""
+
+
 @dataclass(frozen=True)
 class MachineConfig:
     """The `[resources]` settings of the machine file: the governor's mode, the most agents and gates at once (`None`
     is `auto`, derived from the machine) and the nice level of a gate."""
 
-    mode: Literal["adaptive", "fixed"] = "adaptive"
+    mode: Mode = "adaptive"
     agents_max: int | None = None
     gates_max: int | None = None
     gate_nice: int = 10

@@ -1,10 +1,13 @@
 import json
+import os
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 from typer.testing import CliRunner
 
+from unlit.bootstrap import edges as wiring
 from unlit.bootstrap.app import App, build_app
 from unlit.bootstrap.edges import real_edges
 from unlit.bootstrap.settings import Settings
@@ -118,3 +121,21 @@ def test_the_runs_ports_read_the_profile_the_repository_holds(settings: Settings
     finally:
         _closed(app)
     assert (listed["runs"], verify, one_board) == ([], ("true",), True)
+
+
+def test_the_real_detacher_takes_its_child_out_of_the_callers_scope(settings: Settings, tmp_path: Path, monkeypatch):
+    asked: list[int] = []
+
+    def refused(pid: int) -> str:
+        asked.append(pid)
+        return "no scope"
+
+    monkeypatch.setattr(wiring, "UserScopes", lambda: SimpleNamespace(give_own=refused))
+    log = tmp_path / "run.log"
+    log.touch()
+
+    spawned = real_edges(settings).detacher.spawn(lambda: None, log)
+    spawned.abort()
+    os.waitpid(spawned.pid, 0)
+
+    assert (asked, (spawned.warning or "").endswith(": no scope")) == ([spawned.pid], True)

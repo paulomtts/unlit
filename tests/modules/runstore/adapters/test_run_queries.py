@@ -9,11 +9,12 @@ from typing import get_args
 import pytest
 
 from unlit.infra.sql.client import Migration, SqliteClient
-from unlit.modules.runs.contract import Attempt, Dispatch, PhaseRun, Run, RunConfig, Status, StoryRun, SubtaskRun
 from unlit.modules.runstore.adapters.run_queries import RunQueries
 from unlit.modules.runstore.adapters.runs_database import SCHEMA
+from unlit.modules.runstore.domain.run_config import RunConfig
 from unlit.modules.runstore.domain.run_cursor import ALL_PROJECTS, AllProjects, RunCursor
 from unlit.modules.runstore.domain.run_summary import ProgressCount, ProgressCurrent, RunProgress, RunProject, RunStatus
+from unlit.modules.runstore.domain.run_tree import Attempt, Dispatch, PhaseRun, Run, Status, StoryRun, SubtaskRun
 
 TS = "2026-10-07T12:00:00+00:00"
 T1 = "2026-10-01T09:00:00+00:00"

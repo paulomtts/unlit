@@ -4,7 +4,7 @@ from typing import Any
 
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.claims import LeaseHolder
-from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.models import Attempt, PhaseRun, Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import Card, CardNode
 from unlit.modules.runs.domain.resume import RunCheckpoint
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
@@ -42,7 +42,8 @@ class RecordedMilestoneRun:
     within a story, by subtask id. `checkpoints` are what a resume continues, keyed by card id, and `None` on a fresh
     run. `took_over` is the lease of this run that the hold displaced on a resume, `None` when it displaced none and
     always on a fresh run. `repair_from` is the checkpoint a resume continues the repair walk of the integrated
-    branch's check from, `None` when there is none to continue and always on a fresh run. Equal by value.
+    branch's check from, `None` when there is none to continue and always on a fresh run. `warnings` is what the
+    recorded stage warned of, in order. Equal by value.
     """
 
     run_id: str
@@ -51,6 +52,33 @@ class RecordedMilestoneRun:
     checkpoints: dict[str, RunCheckpoint] | None
     took_over: LeaseHolder | None = None
     repair_from: RunCheckpoint | None = None
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class RecordedTaskResume:
+    """A resumed `task` run past its recorded stage: its lease held and its `started` rows written.
+
+    `run` is the record the resume runs with, `token` the lease token its hold yielded. `story` and `subtask` are the
+    rows as they were loaded and `resumed` the subtask row written; `card` and `parent` the card and its story as the
+    board showed them. The walk goes on from `checkpoint`; `ungated` says whether that keeps neither suite nor opt-out.
+    `discarded` are the attempts closed as `harness_error`, each with its phase, `took_over` the lease the hold displaced
+    (`None` when none), and `warnings` what the recorded stage warned of, in order. Equal by value.
+    """
+
+    root: Path
+    run: Run
+    token: str
+    story: StoryRun
+    subtask: SubtaskRun
+    resumed: SubtaskRun
+    card: Card
+    parent: Card
+    checkpoint: RunCheckpoint
+    ungated: bool
+    discarded: list[tuple[PhaseRun, Attempt]]
+    took_over: LeaseHolder | None
+    warnings: tuple[str, ...]
 
 
 @dataclass(frozen=True)

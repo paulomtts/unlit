@@ -17,15 +17,17 @@ from unlit.modules.runs.application.logic.story_blockers import (
 )
 from unlit.modules.runs.application.logic.story_tips import story_tips
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
-from unlit.modules.runs.domain.census import Census, StoryPlan
+from unlit.modules.runs.domain.census import Census, StackLink, StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.published import CardNode
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 
 class StoryCensusService:
     """Cuts a milestone's census to one story and the done blockers it stacks on; through `WorkflowSteps` it asks only
-    whether a done blocker's tip is a local branch and whether the ref a story is cut from already holds it, and it
-    writes nothing."""
+    whether a done blocker's tip is a local branch and whether the ref a story is cut from already holds it; for
+    `unlinked` it also looks up whether a card's branch exists as `refs/remotes/origin/<branch>` or
+    `refs/heads/<branch>` and whether it holds the branch of the nearest card before it whose branch exists. It writes
+    nothing and fetches nothing."""
 
     def __init__(self, steps: WorkflowSteps) -> None:
         self._steps = steps
@@ -84,6 +86,57 @@ class StoryCensusService:
         ids = {blocker.id for blocker in kept}
         story = replace(selected, blocked_by=[each for each in selected.blocked_by if each in ids])
         return Census(census.milestone_title, [*kept, story])
+
+    def unlinked(self, root: Path, links: Sequence[StackLink], *, branch_prefix: str) -> list[str]:
+        """One text per link of `links`, in order, whose finished card is no real link of its stack; `[]` when every
+        link passes, and with no link no git runs.
+
+        A branch exists when `refs/remotes/origin/<branch>` or `refs/heads/<branch>` does. A card whose branch does not
+        exist fails when `link.needed`, with the text naming the card and its branch and saying to cancel the card, and
+        passes otherwise. A card whose branch exists is read on `origin` when that ref exists, else locally. The card
+        before is the first of `link.before` whose branch exists; with none the link passes. Otherwise the link passes
+        when a ref of the card before, local or on `origin`, is an ancestor of the card's ref, and a check git cannot
+        answer counts as not an ancestor. A link that fails has a text naming both branches and saying to merge the
+        branch before or cancel the card. A `WorkflowStepError` of a ref lookup propagates, with no partial answer. Refs
+        are judged as they are, and nothing is written or fetched.
+        """
+        texts: list[str] = []
+        for each in links:
+            text = self._unlinked_text(root, each, branch_prefix)
+            if text is not None:
+                texts.append(text)
+        return texts
+
+    def _refs(self, root: Path, card: SubtaskPlan, branch_prefix: str) -> list[str]:
+        branch = subtask_branch(branch_prefix, card)
+        refs = (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")
+        return [ref for ref in refs if self._steps.ref_exists(root, ref)]
+
+    def _unlinked_text(self, root: Path, link: StackLink, branch_prefix: str) -> str | None:
+        branch = subtask_branch(branch_prefix, link.card)
+        found = self._refs(root, link.card, branch_prefix)
+        if not found:
+            if not link.needed:
+                return None
+            return (
+                f"card {link.card.id} is done, this run did not build it, and its branch {branch} does not exist; "
+                "cancel the card to leave it out of the stack"
+            )
+        for earlier in link.before:
+            held = self._refs(root, earlier, branch_prefix)
+            if held:
+                break
+        else:
+            return None
+        if any(
+            self._steps.run_git(root, ("merge-base", "--is-ancestor", ref, found[0])) is not None for ref in held
+        ):
+            return None
+        before = subtask_branch(branch_prefix, earlier)
+        return (
+            f"branch {branch} of done card {link.card.id}, which this run did not build, does not hold {before}, "
+            f"the branch of the card before it; merge {before} into {branch}, or cancel card {link.card.id}"
+        )
 
     def story_keys(self, story: CardNode, census: Census, *, branch_prefix: str) -> list[str]:
         """The claim keys of the story run of `story` whose `story_census` is `census`, never the integration branch
