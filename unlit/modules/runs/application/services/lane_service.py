@@ -106,19 +106,18 @@ class LaneService:
         before each subtask and before any card is read, a given `watch` is asked `pick` with the subtask's id; the base
         never asks it, a lane given no `watch` reads nothing more, and a subtask once driven is never shown to it. A
         `False` raises `LaneStopped` at that subtask with the outcome `yielded` answers, no phase, nothing read,
-        recorded, driven or posted for it and the stop not triggered; a `BoardError` of the pick is handled as any
-        other error in hand at that subtask. For each remaining subtask in order, its card and its story's card are read from
-        `board`, the subtask is recorded `started` (the story too, on the first), and it is driven with `stop` as it
-        is. The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run
-        it is the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a
-        turn, else `None`. The drive's
-        warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the phase it names, the
-        stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was, records it
-        `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its phase the
-        drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the drive's
-        phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its done
-        comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the walk
-        continued from a checkpoint), the comment's warnings kept for every later outcome. A board refusal of any
+        recorded, driven or posted for it and the stop not triggered; a `BoardError` of the pick is handled as any other
+        error in hand at that subtask. For each remaining subtask in order, its card and its story's card are read from
+        `board`, the subtask is recorded `started` (the story too, on the first), and it is driven with `stop` as it is.
+        The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is
+        the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a turn, else
+        `None`. The drive's warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the
+        phase it names, the stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was,
+        records it `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its
+        phase the drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the
+        drive's phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its
+        done comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the
+        walk continued from a checkpoint), the comment's warnings kept for every later outcome. A board refusal of any
         comment is one more warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
