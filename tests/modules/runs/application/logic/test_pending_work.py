@@ -154,7 +154,13 @@ DRIFT_ROWS = [
         False,
         id="a_card_finished_in_both_and_moved_is_left_out",
     ),
-    pytest.param(the_base(), the_base(), ["t1", "gone"], False, id="the_settled_ids_may_be_a_list_with_unknown_ids"),
+    pytest.param(
+        the_base(t2="in_progress"),
+        the_base(t2="done"),
+        ["t1", "t2", "gone"],
+        False,
+        id="the_settled_ids_may_be_a_list_with_unknown_ids",
+    ),
 ]
 
 
