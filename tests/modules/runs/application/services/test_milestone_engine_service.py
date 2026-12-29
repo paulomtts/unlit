@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 from tests.fakes.edges import DATA, HERE, NOW, REPO, SANDBOX, fresh_sandbox
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import a_result
-from tests.fakes.scripted_agent import Answers, Garbles, Play
+from tests.fakes.scripted_agent import Answers, Garbles, Passes, Play
 from tests.modules.runs.application.services.milestone_program import (
     BLOCKED,
     BLOCKED_DETAIL,
@@ -2263,3 +2263,51 @@ def test_a_cancel_while_the_run_waits_on_a_card_another_run_holds_ends_it_cancel
     assert (notice["text"].startswith("ClaimedError: "), "a3" in launched(w)) == (True, False)
     assert (w.ids["a2"], canceled) in posted(w)
     assert posted(w)[-1] == (w.ids["M"], ended(w, report, 2, tokens(w)[0]))
+
+
+def test_an_escalation_in_a_card_in_hand_wins_over_a_replan(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    started, changed, settled = threading.Event(), threading.Event(), threading.Event()
+    waits: list[bool] = []
+    real = PlanWatchService.settle
+
+    def settling(watch: PlanWatchService) -> None:
+        real(watch)
+        settled.set()
+
+    def change_the_board() -> None:
+        waits.append(started.wait(HANG_GUARD))
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        changed.set()
+
+    monkeypatch.setattr(PlanWatchService, "settle", settling)
+    playing(w, {"review": [BLOCKED, Passes()]}, calls={
+        ("b1", "explore"): started.set,
+        ("a1", "implement"): change_the_board,
+        ("b1", "review"): lambda: waits.append(changed.wait(HANG_GUARD)),
+        ("a1", "review"): lambda: waits.append(settled.wait(HANG_GUARD)),
+    })
+
+    report = drive(w, of_m(w, max_concurrent=2), integrations=never_integrated, replans=w.replans())
+
+    assert (waits, run_rows(w), report["escalated"]) == ([True, True, True], ["started", "escalated"], True)
+    assert (notices(w, "board_replan"), "a3" in launched(w)) == ([], False)
+
+
+def test_a_cancel_asked_as_the_wait_gives_up_ends_the_run_canceled():
+    w = a_board(a_story("A", "a1", "a2"))
+    unchained_a3_while_a1_is_implemented(w)
+    seconds: list[float] = []
+
+    def cancel_through_the_store() -> None:
+        w.app.ports.runs.records.request_control(run_id(w), "cancel", REPO)
+
+    report = drive(
+        w, of_m(w), integrations=never_integrated,
+        replans=w.replans(lifting(seconds, {BOARD_WAIT_POLLS - 1: cancel_through_the_store})),
+    )
+
+    assert (run_rows(w), report["canceled"], seconds) == (
+        ["started", "canceled"], True, [60.0] * (BOARD_WAIT_POLLS - 1),
+    )
+    assert ({"phase", "escalated"} & report.keys(), posted(w)[-1][0]) == (set(), w.ids["M"])
