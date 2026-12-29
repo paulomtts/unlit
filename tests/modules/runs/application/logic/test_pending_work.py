@@ -4,7 +4,7 @@ import pytest
 
 from tests.modules.runs.builders import a_card, a_story_plan, a_subtask_plan
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
-from unlit.modules.runs.application.logic.pending_work import PendingWork, drifted, pending_work
+from unlit.modules.runs.application.logic.pending_work import PendingWork, drifted, pending_work, plan_changes
 from unlit.modules.runs.domain.census import Census, StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.published import CardNode
 
@@ -221,3 +221,109 @@ def test_pending_work_ignores_text_and_story_status() -> None:
     )
 
     assert pending_work(one, {"t9"}) == pending_work(other, {"t9"})
+
+
+PLAN_CHANGE_ROWS = [
+    pytest.param(the_base(), the_base(), set(), {"added": [], "removed": []}, id="none"),
+    pytest.param(
+        the_base(),
+        a_board(
+            a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2")]),
+            a_card("s2", "todo", [a_card("t3")]),
+            a_card("s3", "todo", [a_card("t5"), a_card("t4")]),
+        ),
+        set(),
+        {"added": ["t4", "t5"], "removed": []},
+        id="added",
+    ),
+    pytest.param(the_base(), the_base(t3="canceled"), set(), {"added": [], "removed": ["t3"]}, id="removed"),
+    pytest.param(
+        the_base(),
+        a_board(
+            a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2"), a_card("t3")]),
+            a_card("s2", "todo"),
+        ),
+        set(),
+        {"added": [], "removed": []},
+        id="moved_is_neither",
+    ),
+    pytest.param(
+        the_base(),
+        a_board(
+            a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2")]),
+            a_card("s2", "todo", [a_card("t3")]),
+            a_card("s3", "done", [a_card("t5")]),
+        ),
+        set(),
+        {"added": [], "removed": []},
+        id="a_card_under_a_story_the_plan_keeps_closed_is_not_added",
+    ),
+    pytest.param(
+        the_base(), the_base(t3="canceled"), ["t3", "gone"], {"added": [], "removed": []}, id="a_taken_card_is_not_removed",
+    ),
+    pytest.param(
+        the_base(t2="done"), the_base(), set(), {"added": [], "removed": []}, id="a_finished_card_set_back_to_todo_is_not_added",
+    ),
+    pytest.param(
+        Census(
+            milestone_title="m",
+            stories=[
+                a_story_plan("s1", status="in_progress", subtasks=[a_subtask_plan("t1", "done"), a_subtask_plan("t2", "canceled")]),
+            ],
+        ),
+        Census(
+            milestone_title="m",
+            stories=[
+                a_story_plan("s1", status="in_progress", subtasks=[a_subtask_plan("t1", "done"), a_subtask_plan("t2")]),
+            ],
+        ),
+        set(),
+        {"added": [], "removed": []},
+        id="a_card_held_out_of_play_is_not_added",
+    ),
+    pytest.param(
+        the_base(s2="done"), the_base(), set(), {"added": [], "removed": []}, id="a_card_held_under_a_closed_story_is_not_added",
+    ),
+    pytest.param(
+        the_base(), the_base(s2="done"), set(), {"added": [], "removed": ["t3"]}, id="a_remaining_card_whose_story_closes_is_removed",
+    ),
+    pytest.param(
+        the_base(),
+        the_base(t2="DONE", t3="Merged"),
+        set(),
+        {"added": [], "removed": ["t2", "t3"]},
+        id="statuses_in_another_case_read_as_finished",
+    ),
+    pytest.param(
+        the_base(),
+        a_board(
+            a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2")]),
+            a_card("s2", "todo", [a_card("t3"), a_card("t4")]),
+        ),
+        frozenset({"t4"}),
+        {"added": ["t4"], "removed": []},
+        id="taken_never_narrows_added",
+    ),
+    pytest.param(
+        the_base(),
+        Census(
+            milestone_title="m",
+            stories=[
+                a_story_plan(
+                    "s1", status="in_progress", subtasks=[a_subtask_plan("t1", "done"), a_subtask_plan("t2"), a_subtask_plan("t4")],
+                ),
+                a_story_plan("s2", subtasks=[a_subtask_plan("t3"), a_subtask_plan("t4")]),
+            ],
+        ),
+        set(),
+        {"added": ["t4"], "removed": []},
+        id="a_card_listed_twice_is_named_once",
+    ),
+    pytest.param(the_base(), the_base_retitled(), set(), {"added": [], "removed": []}, id="titles_are_never_read"),
+]
+
+
+@pytest.mark.parametrize("before, after, taken, expected", PLAN_CHANGE_ROWS)
+def test_plan_changes(before: Census, after: Census, taken: Collection[str], expected: dict[str, list[str]]) -> None:
+    assert plan_changes(before, after, taken) == expected
+    assert list(plan_changes(before, after, taken)) == ["added", "removed"]

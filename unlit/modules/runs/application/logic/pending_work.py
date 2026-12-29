@@ -1,6 +1,7 @@
 from collections.abc import Collection
 
 from unlit.modules.runs.application.logic.card_status import is_finished
+from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.domain.census import Census
 
 type PendingWork = tuple[tuple[str, tuple[str, ...], tuple[tuple[str, bool], ...]], ...]
@@ -37,5 +38,27 @@ def drifted(before: Census, after: Census, settled: Collection[str]) -> bool:
     return pending_work(before, left_out) != pending_work(after, left_out)
 
 
+def plan_changes(before: Census, after: Census, taken: Collection[str]) -> dict[str, list[str]]:
+    """The cards a move from the plan of `before` to the plan of `after` adds and drops, matched by subtask id.
+
+    `added` holds the ids of the remaining subtasks of `after` (`remaining_subtasks`) that `before` does not hold in any
+    status or story. `removed` holds the ids of the remaining subtasks of `before` that are not in `taken` and are not
+    remaining in `after`. The result is a new dict with exactly the keys `added` then `removed`, each a new list of ids
+    sorted ascending without duplicates. `taken` narrows only `removed`; ids in it on neither census are ignored. Titles,
+    branches, `blocked_by` and order are never read; no argument is changed; any two censuses give a result.
+    """
+    held_before = frozenset(subtask.id for story in before.stories for subtask in story.subtasks)
+    remaining_before = _remaining_ids(before)
+    remaining_after = _remaining_ids(after)
+    return {
+        "added": sorted(remaining_after - held_before),
+        "removed": sorted(remaining_before - frozenset(taken) - remaining_after),
+    }
+
+
 def _finished_ids(census: Census) -> frozenset[str]:
     return frozenset(subtask.id for story in census.stories for subtask in story.subtasks if is_finished(subtask.status))
+
+
+def _remaining_ids(census: Census) -> frozenset[str]:
+    return frozenset(subtask.id for story in census.stories for subtask in remaining_subtasks(story))
