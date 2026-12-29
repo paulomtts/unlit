@@ -115,8 +115,8 @@ class ReplanService:
         `RecordsRefusedError` (the store refused a read); its text is `refusal_text(error)`, that is
         `<error type name>: <message>`, and for a `ClaimedError` the message without the holder's pid, host and
         heartbeat age. A refused preflight leaves `watch` asked. A refused pick leaves `watch` not asked, so the next
-        read makes the pick again,
-        and when that pick answers `True` the answer is `pre` itself with nothing more recorded. A refused read whose
+        read makes the pick again, and when that pick answers `True` the answer is `pre` itself with nothing more
+        recorded. A refused read whose
         text is not yet told in this call tells it first, in one `waited` call: `record_notice("warning", payload)` with
         no story id and no card id, the payload exactly `code` `board_change_refused` and `text`, then `poster.post` of
         `compose_board_refused` for `pre.run_id`, `poster.token`, the id of `pre.milestone_card`, the text,
