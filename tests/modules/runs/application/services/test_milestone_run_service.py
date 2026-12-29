@@ -62,6 +62,10 @@ from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
+from unlit.modules.runs.application.logic.in_hand_comments import (
+    compose_canceled_while_running,
+    compose_edited_while_running,
+)
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
 from unlit.modules.runs.application.services.replan_service import ReplanService
@@ -191,12 +195,23 @@ def paused_during(w: Wired, title: str, phase: str) -> None:
     assert run_milestone(w, steer.supervisors)["paused"] is True
 
 
+def updated_by_hand(w: Wired, title: str, *options: str) -> None:
+    """The card `title` updated on the board with the `update` options `options`, as a person does; the command
+    exits 0."""
+    with contextlib.chdir(REPO):
+        result = CliRunner().invoke(w.app.cli, ["update", w.ids[title], *options], obj=w.app)
+        assert result.exit_code == 0, result.output
+
+
 def finished_by_hand(w: Wired, *titles: str) -> None:
     """Each of `titles` set `done` on the board, as a person does."""
-    with contextlib.chdir(REPO):
-        for title in titles:
-            result = CliRunner().invoke(w.app.cli, ["update", w.ids[title], "--status", "done"], obj=w.app)
-            assert result.exit_code == 0, result.output
+    for title in titles:
+        updated_by_hand(w, title, "--status", "done")
+
+
+def described(w: Wired, title: str, text: str) -> None:
+    """The description of the card `title` set to `text` on the board, as a person does."""
+    updated_by_hand(w, title, "--description", text)
 
 
 def saved_under_another_digest(w: Wired, title: str) -> None:
@@ -1090,3 +1105,88 @@ def test_behaviour_1_cards_reordered_before_they_start_are_built_in_the_new_orde
     report = run_milestone(w)
 
     one_run_with_one_replan(w, report, [("a1", "main"), ("a3", branch(w, "a1")), ("a2", branch(w, "a3"))])
+
+
+def first_brief(w: Wired, title: str) -> str:
+    """The text of the brief of the first launch of an agent for the card `title`."""
+    agent = w.fakes.launcher.agent
+    assert agent is not None
+    briefs = [launch.brief for launch in agent.launches if launch.brief.parent.parent.name == w.ids[title]]
+    assert briefs, f"no launch for {title}"
+    return briefs[0].read_text()
+
+
+def noticed(w: Wired, code: str) -> list[dict[str, Any]]:
+    """The payload of each `warning` event of `code` the store took, oldest first."""
+    return [payload for payload in written(w, "warning") if payload.get("code") == code]
+
+
+def comments_on(w: Wired, title: str, first_line: str) -> list[str]:
+    """The body of each comment `unlit` put on the card `title` whose first line is `first_line`, in the order the
+    board added them."""
+    return [body for card, body in posted(w) if card == w.ids[title] and body.splitlines()[0] == first_line]
+
+
+def test_behaviour_2_a_card_edited_before_it_starts_is_built_from_the_new_text():
+    w = a_board(a_story("A", "a1", "a2"))
+    described(w, "a2", "the old text of a2")
+    playing(w, calls={("a1", "implement"): lambda: described(w, "a2", "the new text of a2")})
+
+    report = run_milestone(w)
+
+    assert (report["done"], launched(w)) == (True, ["a1", "a2"])
+    brief = first_brief(w, "a2")
+    assert ("the new text of a2" in brief, "the old text of a2" in brief) == (True, False)
+    assert (noticed(w, "board_replan"), noticed(w, "card_edited_while_running")) == ([], [])
+
+
+def test_behaviour_3_the_card_in_hand_edited_is_not_interrupted_and_gets_a_review_comment():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a1", "implement"): lambda: described(w, "a1", "the new text of a1")})
+
+    report = run_milestone(w)
+
+    expected = compose_edited_while_running(
+        run_id=report["run_id"], card_id=w.ids["a1"], fields=("description",), title="a1",
+        description="the new text of a1",
+    )
+    assert report["done"] is True
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert w.statuses()["a1"] == "done"
+    assert comments_on(w, "a1", "unlit: review needed, this card was edited while it was built") == [expected.body]
+    assert expected.body.splitlines()[1] == "changed: description"
+    assert [(notice["fields"], notice["text"]) for notice in noticed(w, "card_edited_while_running")] == [(
+        ["description"], f"card {w.ids['a1']} was edited while it was built: its description changed; it needs review",
+    )]
+    assert launched(w) == ["a1", "a2"]
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1"))]
+
+
+def test_behaviour_4_the_card_in_hand_canceled_keeps_its_work_in_the_stack_and_says_how_to_drop_it():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def canceled_then_joined() -> None:
+        marked(w, "a1", "canceled")
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+
+    playing(w, calls={("a1", "implement"): canceled_then_joined})
+
+    report = run_milestone(w)
+
+    expected = compose_canceled_while_running(
+        run_id=report["run_id"], card_id=w.ids["a1"], status="canceled", branch=branch(w, "a1"),
+    )
+    assert (report["done"], phases(w).count(("a1", "implement")), w.statuses()["a1"]) == (True, 1, "canceled")
+    assert [notice["added"] for notice in noticed(w, "board_replan")] == [[w.ids["a3"]]]
+    assert launched(w) == ["a1", "a2", "a3"]
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a1"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+    assert comments_on(
+        w, "a1", "unlit: this card is canceled, but it was already being built, so it was finished",
+    ) == [expected.body]
+    assert f"its work is kept on branch {branch(w, 'a1')}" in expected.body
+    assert "to drop the work, revert its commits in a later card" in expected.body
+    assert [(notice["status"], notice["branch"]) for notice in noticed(w, "card_canceled_while_running")] == [
+        ("canceled", branch(w, "a1")),
+    ]
