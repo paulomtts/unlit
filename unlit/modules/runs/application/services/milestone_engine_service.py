@@ -223,8 +223,8 @@ class MilestoneEngineService:
         in force are then the earlier rows with the recorded ones over them: a story the new plan records has its new
         story row and the earlier subtask rows with the new ones over them, subtask by subtask; a story it does not
         record keeps its rows. The merge is in memory only. No lease is taken or released between rounds; the run row
-        is written `started` once, by `recorded`, and its end once, after the loop. Everything
-        below reads the last preflight and rows; Integrate runs once, after the loop, over the last plan's stories.
+        is written `started` once, by `recorded`, and its end once, after the loop. Everything below reads the last
+        preflight and rows; Integrate runs once, after the loop, over the last plan's stories.
 
         The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one cancel
         comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or
@@ -247,11 +247,11 @@ class MilestoneEngineService:
         recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of its marks and
         story writes, of its re-roll and its new fault texts, then the lanes' in wave order, then Integrate's, then the
         engine's comments'. An exception of the supervisor, the lanes, a replan, a watch, a replan's mark, story write,
-        re-roll or notice, a plan's record, the integration factory
-        or Integrate propagates unchanged, with no final run row and no run-end comment; one of a record or of a flush
-        that is not a board refusal propagates unchanged. A cancellation that arrives while Integrate's thread runs
-        aborts the run's stop, killing the resolver's agent, and is held until the thread returns, then propagates, its
-        result dropped, no final row written and no cancel or run-end comment posted.
+        re-roll or notice, a plan's record, the integration factory or Integrate propagates unchanged, with no final run
+        row and no run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A
+        cancellation that arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and
+        is held until the thread returns, then propagates, its result dropped, no final row written and no cancel or
+        run-end comment posted.
         """
         cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
         warnings = list(recorded.warnings)
