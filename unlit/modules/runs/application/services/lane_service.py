@@ -11,6 +11,7 @@ from unlit.modules.runs.application.logic.comments import (
     compose_escalated,
 )
 from unlit.modules.runs.application.logic.continuable_checkpoint import is_continuable, stale_fields
+from unlit.modules.runs.application.logic.in_hand_comments import changed_fields, compose_edited_while_running
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -124,9 +125,16 @@ class LaneService:
         records it `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its
         phase the drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the
         drive's phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its
-        done comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the
-        walk continued from a checkpoint), the comment's warnings kept for every later outcome. A board refusal of any
-        comment is one more warning, nothing else changed. The story card gets no comment when the lane ends `done`.
+        card and its story's card are read from `board` once more, with or without a `watch` alike and without asking
+        it; `escalated` and `stopped` drives read nothing again. When the card's title or description differs from the
+        read before the drive, one `warning` notice `card_edited_while_running` is recorded at the card, its `text`
+        `card <card id> was edited while it was built: its <fields joined with ' and '> changed; it needs review` and
+        its `fields` those that differ, title before description, a missing description reading as `""`. Then its done
+        comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the walk
+        continued from a checkpoint) and, after it, when the card's text changed, the review comment naming the
+        changed fields, each comment's warnings kept for every later outcome. The card stays `done` and the lane goes
+        on. A board refusal of any comment is one more warning, nothing else changed. The story card gets no comment
+        when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
         story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
@@ -175,12 +183,13 @@ class LaneService:
                     )
                 for position, subtask in enumerate(remaining):
                     current = subtask
-                    done = self._run_subtask(
+                    comments = self._run_subtask(
                         recorder, story.id, subtask, position == 0, plan=plan, repo_dir=repo_dir, commands=suite,
                         allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop, watch=watch,
                     )
                     current = None
-                    recorder.add_warnings(self._comments.post(done, repo_dir))
+                    for comment in comments:
+                        recorder.add_warnings(self._comments.post(comment, repo_dir))
                 repaired = True
                 recorder.add_warnings(self._repair(story.id, ids, repo_dir))
                 outcome = recorder.done()
@@ -263,7 +272,7 @@ class LaneService:
         task_digest: str,
         stop: StopSignal,
         watch: PlanWatchService | None,
-    ) -> Comment:
+    ) -> tuple[Comment, ...]:
         if stop.triggered:
             raise LaneStopped(recorder.stopped(subtask.id, None))
         if watch is not None and not watch.pick(subtask.id):
@@ -289,9 +298,34 @@ class LaneService:
             )
             raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
         recorder.subtask_done(subtask.id, row.branch)
-        return compose_done(
+        review = self._read_again(story_id, card, repo_dir)
+        done = compose_done(
             run_id=self._comments.run_id, card_id=subtask.id, results=result.results, branch=row.branch,
             resumed_at=result.resumed_at,
+        )
+        return (done, *review)
+
+    def _read_again(self, story_id: str, before: Card, repo_dir: Path) -> tuple[Comment, ...]:
+        now = self._board.show(before.id, repo_dir=repo_dir)
+        self._board.show(story_id, repo_dir=repo_dir)
+        fields = changed_fields(before, now)
+        if not fields:
+            return ()
+        named = " and ".join(fields)
+        self._records.record_notice(
+            "warning",
+            {
+                "code": "card_edited_while_running",
+                "text": f"card {before.id} was edited while it was built: its {named} changed; it needs review",
+                "fields": list(fields),
+            },
+            story_id=story_id, card_id=before.id,
+        )
+        return (
+            compose_edited_while_running(
+                run_id=self._comments.run_id, card_id=before.id, fields=fields, title=now.title,
+                description=now.description,
+            ),
         )
 
     def _open_checkpoint(self, card_id: str, task_digest: str) -> RunCheckpoint | None:
