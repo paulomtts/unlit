@@ -34,6 +34,7 @@ from unlit.modules.runs.application.logic.comments import compose_base_failed, c
 from unlit.modules.runs.application.logic.in_hand_comments import (
     compose_canceled_while_running,
     compose_edited_while_running,
+    compose_story_canceled_while_running,
 )
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
@@ -1986,3 +1987,44 @@ def test_a_canceled_comment_the_board_refuses_is_queued_after_the_done_comment()
     assert outbox(w)[:2] == [(f"{lane.run_id}/{w.ids['s1']}/done", "pending"), (canceled.key, "pending")]
     assert not_posted(lane, "s1", "canceled-while-running") in finished[w.ids[S]].warnings
     assert notices(lane, CANCELED) == [canceled_notice(lane, "canceled")]
+
+
+def story_comment(lane: HeldLane, subtask: str) -> str:
+    """The comment of `subtask`, finished under the run of `lane` while its story `S` was out of play."""
+    return compose_story_canceled_while_running(
+        run_id=lane.run_id, card_id=lane.w.ids[subtask], story_id=lane.w.ids[S],
+        branch=subtasks_of(lane.w, lane.plan)[subtask].branch,
+    ).body
+
+
+def story_canceled(w: Wired) -> None:
+    """The story `S` marked `canceled`, as a person beside the run does."""
+    marked(w, S, "canceled")
+
+
+def story_and_s1_canceled(w: Wired) -> None:
+    """The story `S`, then its card `s1`, marked `canceled`."""
+    marked(w, S, "canceled")
+    marked(w, "s1", "canceled")
+
+
+@pytest.mark.parametrize("change, card_canceled", [
+    pytest.param(story_canceled, False, id="the story"),
+    pytest.param(story_and_s1_canceled, True, id="the story and the card"),
+])
+def test_a_story_canceled_while_its_card_runs_is_said_on_the_card(change, card_canceled):
+    w = a_board()
+    playing(w, calls={launch_at("s1", "implement"): partial(change, w)})
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        lane.run(StopSignal(), finished)
+
+    canceled = [canceled_comment(lane, "canceled")] if card_canceled else []
+    assert posted(w)["s1"] == [done_comment(lane, "s1"), *canceled, story_comment(lane, "s1")]
+    assert notices(lane, CANCELED) == ([canceled_notice(lane, "canceled")] if card_canceled else [])
+    assert notices(lane, EDITED) == []
+    assert lane.stored()["s1"] == "done"
+    assert lane.stored()["s2"] == "done"
+    assert posted(w)["s2"] == [done_comment(lane, "s2"), story_comment(lane, "s2")]
+    assert w.app.ports.runs.board.show(w.ids[S], repo_dir=w.repository).status == "canceled"

@@ -16,6 +16,7 @@ from unlit.modules.runs.application.logic.in_hand_comments import (
     changed_fields,
     compose_canceled_while_running,
     compose_edited_while_running,
+    compose_story_canceled_while_running,
 )
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
@@ -140,12 +141,13 @@ class LaneService:
         its work is kept on branch <branch>`, its `status` the board's as printed and its `branch` the started row's.
         Then its done comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only
         when the walk continued from a checkpoint) and, after it and in this order, the review comment naming the
-        changed fields when the card's text changed, and the canceled comment naming its status, its branch and how to
-        drop its work when the card is out of play, each comment's warnings kept for every later outcome. A
-        `BoardError` of either read is one warning `could not read <card id> again after its walk: <message>`, nothing
-        compared, recorded or posted for it beyond the done comment. The card stays `done` in every case, the run never
-        writes over a `canceled` or `archived` status, and the lane goes on. A board refusal of any comment is one more
-        warning, nothing else changed. The story card gets no comment when the lane ends `done`.
+        changed fields when the card's text changed, the canceled comment naming its status, its branch and how to
+        drop its work when the card is out of play, and the story-canceled comment naming the story and the branch,
+        with no notice, when its story's card is `canceled` or `archived`, each comment's warnings kept for every later
+        outcome. A `BoardError` of either read is one warning `could not read <card id> again after its walk:
+        <message>`, nothing compared, recorded or posted for it beyond the done comment. The card stays `done` in every
+        case, the run never writes over a `canceled` or `archived` status, and the lane goes on. A board refusal of any
+        comment is one more warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
         story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
@@ -321,7 +323,7 @@ class LaneService:
     ) -> tuple[Comment, ...]:
         try:
             now = self._board.show(before.id, repo_dir=repo_dir)
-            self._board.show(story_id, repo_dir=repo_dir)
+            story = self._board.show(story_id, repo_dir=repo_dir)
         except BoardError as error:
             recorder.add_warnings([f"could not read {before.id} again after its walk: {error}"])
             return ()
@@ -349,6 +351,12 @@ class LaneService:
             )
             comments.append(
                 compose_canceled_while_running(run_id=run_id, card_id=before.id, status=now.status, branch=branch),
+            )
+        if is_out_of_play(story.status):
+            comments.append(
+                compose_story_canceled_while_running(
+                    run_id=run_id, card_id=before.id, story_id=story_id, branch=branch,
+                ),
             )
         return tuple(comments)
 
