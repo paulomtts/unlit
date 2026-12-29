@@ -10,7 +10,8 @@ from unlit.modules.runs.application.logic.collect_outcomes import collect_outcom
 from unlit.modules.runs.application.logic.lane_slot import takes_a_slot
 from unlit.modules.runs.application.ports.graph_runner import GraphNode, GraphRunner, NodeWork
 from unlit.modules.runs.application.services.lane_service import LaneService
-from unlit.modules.runs.domain.lane import LaneOutcome
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome
 from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
 
 
@@ -25,7 +26,8 @@ class SuperviseService:
     answers its tip without a slot. A worker thread cannot be stopped, so when the graph is killed or cancelled the
     run's stop is aborted, which kills what the lanes' agents started, and `supervise` ends only once every lane's
     thread has returned, a further cancellation not shortening the wait. A lane's slot is released when its thread
-    returns. Construction does nothing.
+    returns. A watch handed to `supervise` reaches every lane, and the first lane that escalates settles it on its own
+    thread before its exception reaches the graph. Construction does nothing.
     """
 
     def __init__(self, graph: GraphRunner, lane: LaneService) -> None:
@@ -43,6 +45,7 @@ class SuperviseService:
         max_concurrent: int,
         stop: StopSignal,
         slots: asyncio.Semaphore | None = None,
+        watch: PlanWatchService | None = None,
     ) -> list[LaneOutcome]:
         """Run every story of `plan` as one graph node and answer the lanes' outcomes.
 
@@ -58,6 +61,14 @@ class SuperviseService:
         `Exception`, or a cancellation, propagates from here with nothing collected, after `stop.abort()` and the
         return of every lane's thread.
 
+        `watch`, when given, is handed to every lane of the call, the same one whether the lane runs under a slot, on
+        the loop, or on the loop after a stop ended its wait for a slot. A lane that raises `LaneEscalated`, a base-only
+        lane included, calls `watch.settle()` on its own thread before the exception goes on to the graph unchanged, so
+        no lane yields for drift afterwards; no other ending settles it, and `supervise` itself never picks, replans or
+        settles. A lane that yields ends as any stopped lane: it keeps only its dependents from starting and does not
+        fire the run's stop. Every card in hand ends before `supervise` returns. The wait for a slot does not ask the
+        watch. Without a watch every lane is called with `watch=None` and nothing is settled.
+
         Every lane of one call shares one `finished` mapping, never shared with another call. The answer is
         `collect_outcomes` over the stories whose node answered, the graph's errors in the order raised, and `finished`.
         """
@@ -68,10 +79,13 @@ class SuperviseService:
         nodes: list[GraphNode] = []
         for story in plan.stories:
             blockers = plan.roots[story.id].blockers
-            lane = partial(
+            lane: Callable[[], str] = partial(
                 self._lane.run, story, plan=plan, repo_dir=repo_dir, commands=commands,
                 allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop, finished=finished,
+                watch=watch,
             )
+            if watch is not None:
+                lane = _settling(lane, watch)
             work = _slotted(lane, budget, threads, shared_stop) if takes_a_slot(story, plan) else _on_the_loop(lane)
             nodes.append(GraphNode(id=story.id, blockers=blockers, work=work, forward_as=f"tip_{short_id(story.id)}"))
         try:
@@ -88,6 +102,17 @@ def _on_the_loop(lane: Callable[[], str]) -> NodeWork:
         return lane()
 
     return work
+
+
+def _settling(lane: Callable[[], str], watch: PlanWatchService) -> Callable[[], str]:
+    def settling() -> str:
+        try:
+            return lane()
+        except LaneEscalated:
+            watch.settle()
+            raise
+
+    return settling
 
 
 class _SlotWait:

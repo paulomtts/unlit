@@ -13,13 +13,14 @@ import pytest
 
 from tests.fakes.edges import REPO
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, git, wired
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, git, wired
 from tests.modules.runs.builders import a_card_uuid
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.lane import LaneOutcome
@@ -157,11 +158,16 @@ class Lanes:
     context: Context
 
     async def supervise(
-        self, stop: StopSignal, *, max_concurrent: int = 3, slots: asyncio.Semaphore | None = None,
+        self,
+        stop: StopSignal,
+        *,
+        max_concurrent: int = 3,
+        slots: asyncio.Semaphore | None = None,
+        watch: PlanWatchService | None = None,
     ) -> list[LaneOutcome]:
         supervising = self.service.supervise(
             self.plan, repo_dir=REPO, commands=VERIFIED, allow_no_verification=False, task_digest=self.digest,
-            max_concurrent=max_concurrent, stop=stop, slots=slots,
+            max_concurrent=max_concurrent, stop=stop, slots=slots, watch=watch,
         )
         return await asyncio.create_task(supervising, context=self.context)
 
@@ -203,6 +209,12 @@ def worktrees(w: Wired, *plans: SupervisorPlan) -> dict[Path, str]:
 def titled(w: Wired) -> dict[str, str]:
     """The title of each seeded card by its id."""
     return {card: title for title, card in w.ids.items()}
+
+
+def watching(w: Wired) -> PlanWatchService:
+    """A watch over the real board of `w`, holding `M` as the board gives it now, as the plan of the run was made."""
+    board = w.app.ports.runs.board
+    return PlanWatchService(board, REPO, board.tree(w.ids["M"], repo_dir=REPO))
 
 
 def agents(
@@ -837,3 +849,37 @@ def test_a_blocker_that_is_no_story_raises_before_any_lane():
             asyncio.run(lanes.supervise(StopSignal()))
 
     assert (playing.driven, set(stored(w, lanes).values())) == ([], {"pending"})
+
+
+def test_every_lane_gets_the_watch():
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"], "C": ["c1"]}, blocked_by={"C": ["A"]}))
+    stop = StopSignal()
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        agents(w, lanes)
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert outcomes == [lane_done(w, "A", "a1", "a2"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1", level=1)]
+    assert watch.taken == {w.ids[subtask] for subtask in ("a1", "a2", "b1", "c1")}
+    assert watch.asked is False
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_no_watch_is_as_before():
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"]}))
+    changed = threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        added(w, [CardSeed("a3", parent="A")])
+        changed.set()
+
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds={"a1": a1, "b1": waits(changed)}, plays={"b1": BLOCKED})
+
+        outcomes = asyncio.run(lanes.supervise(stop))
+
+    assert outcomes == [lane_done(w, "A", "a1", "a2"), lane_blocked(w, "B", "b1")]
+    assert sorted(playing.driven) == ["a1", "a2", "b1"]
+    assert (stop.triggered, stop.primary) == (False, None)
