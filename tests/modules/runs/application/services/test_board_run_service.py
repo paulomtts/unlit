@@ -38,6 +38,8 @@ from unlit.modules.runs.application.services.board_run_service import (
     Pause,
 )
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS
+from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import ClaimedError
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig
 from unlit.modules.runs.domain.preflight import BoardPreflight
@@ -1203,3 +1205,91 @@ def test_a_card_run_on_a_card_a_milestone_took_in_a_replan_is_refused():
     assert (
         statuses(payload), phases(w).count(("Story 1 subtask 3", "implement")), w.statuses()["Story 1 subtask 3"],
     ) == ([(m1, "done"), (m2, "done")], 1, "done")
+
+
+def counting(pauses: list[float]) -> Pause:
+    """A replan pause that appends the seconds it is given to `pauses` and returns after one turn of the event loop."""
+
+    async def pause(seconds: float) -> None:
+        pauses.append(seconds)
+        await asyncio.sleep(0)
+
+    return pause
+
+
+def test_two_milestones_that_swap_a_card_both_end_escalated_and_build_neither_twice(monkeypatch):
+    w = a_board((1, ()), (2, ()))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    r1, r2 = mint_run_id(m1, NOW), mint_run_id(m2, NOW)
+    joined(w, CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]), prefix=a_prefix(m1))
+    joined(w, CardSeed("Story 2 subtask 2", parent="Story 2", blocked_by=["Story 2 subtask 1"]), prefix=a_prefix(m2))
+    first, second = threading.Event(), threading.Event()
+    gave_up = {r1: threading.Event(), r2: threading.Event()}
+    other = {r1: r2, r2: r1}
+    refused = {r1: 0, r2: 0}
+    came: dict[str, bool] = {}
+    pauses: list[float] = []
+
+    def send_first() -> None:
+        moved(w, "Story 1 subtask 2", "Story 2")
+        rechained(w, "Story 1 subtask 2", "Story 2 subtask 1")
+        first.set()
+        came["second"] = second.wait(HANG_GUARD)
+
+    def send_second() -> None:
+        came["first"] = first.wait(HANG_GUARD)
+        moved(w, "Story 2 subtask 2", "Story 1")
+        rechained(w, "Story 2 subtask 2", "Story 1 subtask 1")
+        second.set()
+
+    playing(w, calls={
+        ("Story 1 subtask 1", "implement"): send_first,
+        ("Story 2 subtask 1", "implement"): send_second,
+    })
+    records = w.app.ports.runs.records
+    real = records.live_claim
+
+    def live_claim(keys: Sequence[str], *, excluding: str | None) -> ClaimHolder | None:
+        holder = real(keys, excluding=excluding)
+        if holder is not None and excluding in refused:
+            refused[excluding] += 1
+            if refused[excluding] == BOARD_WAIT_POLLS:
+                gave_up[excluding].set()
+                came[excluding] = gave_up[other[excluding]].wait(HANG_GUARD)
+        return holder
+
+    monkeypatch.setattr(records, "live_claim", live_claim)
+
+    payload = run_board(w, w.board_runs(replans=w.replans(counting(pauses))), max_concurrent=2)
+
+    one, two = w.ids["Story 1 subtask 2"], w.ids["Story 2 subtask 2"]
+    texts = [
+        f"ClaimedError: card {two} is being driven by run {r2}; wait for it, or `unlit pause {r2}`",
+        f"ClaimedError: card {one} is being driven by run {r1}; wait for it, or `unlit pause {r1}`",
+    ]
+    refusals = [each["text"] for each in written(w, "warning") if each.get("code") == "board_change_refused"]
+    implemented = [title for title, phase in phases(w) if phase == "implement"]
+    assert (payload["ok"], statuses(payload)) == (False, [(m1, "escalated"), (m2, "escalated")])
+    assert [entry["detail"] for entry in payload["milestones"]] == texts
+    assert came == {"first": True, "second": True, r1: True, r2: True}
+    assert pauses == [BLOCKER_POLL_SECONDS] * 2 * (BOARD_WAIT_POLLS - 1)
+    assert sorted(refusals) == sorted(texts)
+    assert (implemented.count("Story 1 subtask 2"), implemented.count("Story 2 subtask 2")) == (0, 0)
+    assert len(implemented) == len(set(implemented))
+
+
+def test_two_milestones_that_wait_on_each_other_both_end_and_the_board_run_returns():
+    w = a_board((1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    pauses: list[float] = []
+    joined(w, CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]), prefix=a_prefix(m1))
+    playing(w, calls={("Story 1 subtask 1", "implement"): lambda: rechained(w, "Story 1", "Story 2")})
+
+    payload = run_board(w, w.board_runs(replans=w.replans(counting(pauses))))
+
+    first, second = payload["milestones"]
+    assert (payload["ok"], statuses(payload)) == (False, [(m1, "escalated"), (m2, "blocked")])
+    assert pauses == [BLOCKER_POLL_SECONDS] * (BOARD_WAIT_POLLS - 1)
+    assert first["detail"].startswith("StoryBlockedError: ")
+    assert second == {"milestone_id": m2, "status": "blocked", "blocked_by": [m1]}
+    assert recorded(w) == [mint_run_id(m1, NOW)]
