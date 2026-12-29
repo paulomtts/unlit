@@ -2288,10 +2288,12 @@ def test_an_escalation_in_a_card_in_hand_wins_over_a_replan(monkeypatch: pytest.
         ("a1", "review"): lambda: waits.append(settled.wait(HANG_GUARD)),
     })
 
-    report = drive(w, of_m(w, max_concurrent=2), integrations=never_integrated, replans=w.replans())
+    answers: list[object] = []
+
+    report = drive(w, of_m(w, max_concurrent=2), integrations=never_integrated, replans=Answered(w, answers))
 
     assert (waits, run_rows(w), report["escalated"]) == ([True, True, True], ["started", "escalated"], True)
-    assert (notices(w, "board_replan"), "a3" in launched(w)) == ([], False)
+    assert (answers, notices(w, "board_replan"), "a3" in launched(w)) == ([], [], False)
 
 
 def test_a_cancel_asked_as_the_wait_gives_up_ends_the_run_canceled():
