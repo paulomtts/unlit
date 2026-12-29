@@ -914,7 +914,8 @@ def test_a_git_error_of_the_link_check_is_a_refused_read():
     config = REPO / ".git" / "config"
 
     with w.engine().recorded(pre):
-        finished(a_done_card_before_b1(w), "d0")
+        w = a_done_card_before_b1(w)
+        finished(w, "d0")
         kept = config.read_bytes()
         pauses = Pauses({1: lambda: config.write_bytes(kept)})
         config.write_text("[broken\n", encoding="utf-8")
@@ -927,8 +928,9 @@ def test_a_git_error_of_the_link_check_is_a_refused_read():
 
     text = f"WorkflowStepError: {direct.value}"
     assert isinstance(answer, MilestonePreflight)
-    assert (text.startswith("WorkflowStepError: "), told(w), pauses.seconds, config.read_bytes() == kept) == (
-        True, [text], [60.0], True,
+    assert (told(w), pauses.seconds, config.read_bytes() == kept) == ([text], [60.0], True)
+    assert ("bad config line 1" in text, "'rev-parse'" in text, branch(w, "d0") in text, "exit_code=128" in text) == (
+        True, True, True, True,
     )
 
 
