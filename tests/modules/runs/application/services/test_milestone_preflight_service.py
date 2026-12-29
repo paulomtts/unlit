@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes.edges import HERE, REPO, SANDBOX
+from tests.fakes.edges import HERE, REPO, SANDBOX, fresh_sandbox
 from tests.modules.runs.application.services.board_seeds import MILESTONE_TITLE, PREFIX, shape_refusal
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
@@ -21,6 +21,7 @@ from tests.modules.runs.application.wired import (
     events,
     git,
     marked,
+    moved,
     origin_probe,
     wired,
 )
@@ -43,6 +44,7 @@ from unlit.modules.runs.domain.errors import (
 )
 from unlit.modules.runs.domain.models import CheckConfig, Run, RunConfig, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.preflight import MilestonePreflight
+from unlit.modules.runs.domain.published import CardNode
 from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 NOW = datetime(2026, 9, 30, 8, 0, 30, tzinfo=UTC)
@@ -1409,3 +1411,177 @@ def test_a_built_card_after_a_card_an_earlier_run_finished_and_a_person_renamed_
     pre = accepted(w, ran=probes(branch_of(w, "Story 1 subtask 1")))
 
     assert (pre.levels[0][0].bases[s3], card_claim(s3) in pre.keys) == (b2, True)
+
+
+KNOWN = "on the board since the run started: "
+
+
+def start_of(w: Wired) -> CardNode:
+    return w.app.ports.runs.board.tree(w.ids[MILESTONE_TITLE], repo_dir=REPO)
+
+
+def stands_before(open_id: str, finished_id: str) -> str:
+    return (
+        f"card {open_id} is open and stands before card {finished_id}, which is already finished; "
+        "move it after the finished cards"
+    )
+
+
+def a_card_done_by_hand_beside_a_run() -> Wired:
+    """`Story 1` with its first of two subtasks `done` on no branch, `Story 2`; a run whose rows hold `Story 2` alone."""
+    w = a_board(story(1, subtasks=2, first_status="done"), story(2))
+    with_rows(w, story_row(w, "Story 2"))
+    return w
+
+
+def a_done_story_with_an_open_card() -> Wired:
+    """`Story 1` `done` with its second of two subtasks `todo`, `Story 2`; a run whose rows hold `Story 2` alone."""
+    w = a_board(story(1, subtasks=2, status="done"), story(2))
+    marked(w, "Story 1 subtask 2", "todo")
+    a_tip(branch_of(w, "Story 1 subtask 1"))
+    with_rows(w, story_row(w, "Story 2"))
+    return w
+
+
+def test_a_broken_link_of_a_story_nobody_touched_is_a_warning_with_the_tree_of_the_start():
+    w = a_card_done_by_hand_beside_a_run()
+    start = start_of(w)
+    added(w, [CardSeed("Story 2 subtask 2", parent="Story 2", blocked_by=["Story 2 subtask 1"])])
+    b1 = branch_of(w, "Story 1 subtask 1")
+
+    pre = accepted(w, partial(resumed, accepted=start), ran=probes(b1))
+
+    assert (wave_ids(pre.levels), card_claim(w.ids["Story 1 subtask 2"]) in pre.keys, pre.warnings) == (
+        [[w.ids["Story 1"], w.ids["Story 2"]]], True, (KNOWN + missing(w.ids["Story 1 subtask 1"], b1),),
+    )
+
+
+def test_the_same_link_refuses_once_a_card_is_added_to_its_story():
+    w = a_card_done_by_hand_beside_a_run()
+    start = start_of(w)
+    added(w, [CardSeed("Story 1 subtask 3", parent="Story 1", blocked_by=["Story 1 subtask 2"])])
+    b1 = branch_of(w, "Story 1 subtask 1")
+
+    error = refused(w, CardShapeError, partial(resumed, accepted=start), ran=probes(b1))
+
+    assert str(error) == "stack: " + missing(w.ids["Story 1 subtask 1"], b1)
+
+
+def test_a_new_card_behind_a_missing_branch_is_refused_though_the_fault_is_old():
+    w = a_board(story(1, first_status="done"))
+    with_rows(w, story_row(w, "Story 1"))
+    start = start_of(w)
+    added(w, [CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"])])
+    b1 = branch_of(w, "Story 1 subtask 1")
+
+    error = refused(w, CardShapeError, partial(resumed, accepted=start), ran=probes(b1))
+
+    assert str(error) == "stack: " + missing(w.ids["Story 1 subtask 1"], b1)
+
+
+def test_an_open_card_before_a_finished_one_from_the_start_is_a_warning():
+    w = a_board(story(1, subtasks=2))
+    marked(w, "Story 1 subtask 2", "done")
+    with_rows(w)
+
+    pre = accepted(w, partial(resumed, accepted=start_of(w)), ran=probes(branch_of(w, "Story 1 subtask 2")))
+
+    assert pre.warnings == (KNOWN + stands_before(w.ids["Story 1 subtask 1"], w.ids["Story 1 subtask 2"]),)
+
+
+def test_built_work_that_moved_is_refused_whatever_the_start_held():
+    w = an_open_card_before_a_built_one()
+
+    error = refused(w, CardShapeError, partial(resumed, accepted=start_of(w)))
+
+    assert str(error) == named(OPEN_BEFORE_BUILT, w.ids)
+
+
+def test_without_the_tree_of_the_start_every_story_is_judged_in_full():
+    broken = a_card_done_by_hand_beside_a_run()
+    b1 = branch_of(broken, "Story 1 subtask 1")
+    text, expected = str(refused(broken, CardShapeError, resumed, ran=probes(b1))), missing(broken.ids["Story 1 subtask 1"], b1)
+    fresh_sandbox()
+    w = a_done_story_with_an_open_card()
+
+    pre = accepted(w, ran=probes(branch_of(w, "Story 1 subtask 1")))
+
+    assert (text, pre.plan.stories[0].status, wave_ids(pre.levels), card_claim(w.ids["Story 1 subtask 2"]) in pre.keys) == (
+        "stack: " + expected, "in_progress", [[w.ids["Story 1"], w.ids["Story 2"]]], True,
+    )
+
+
+def test_a_fresh_run_and_a_story_resume_read_no_such_tree():
+    cycle = start_of(a_sibling_cycle())
+    fresh_sandbox()
+    w = a_chained_milestone()
+    started = accepted(w, partial(fresh, accepted=cycle), ran=REFRESH, reads=1)
+    an_escalated_run(w, story_id=w.ids["Story 1"])
+
+    pre = accepted(w, partial(resumed, accepted=cycle))
+
+    assert (started.warnings, pre.warnings, wave_ids(pre.levels)) == ((), (), [[w.ids["Story 1"]]])
+
+
+def test_a_cycle_in_the_tree_of_the_start_refuses_a_resumed_milestone_run_before_git():
+    cycle = start_of(a_sibling_cycle())
+    fresh_sandbox()
+    w = a_chained_milestone()
+    an_escalated_run(w)
+
+    assert "could not be ordered" in str(refused(w, CensusOrderError, partial(resumed, accepted=cycle)))
+
+
+def test_a_touched_story_refuses_before_an_untouched_one_is_looked_up():
+    w = a_board(story(1, subtasks=2, first_status="done"), story(2, subtasks=2, first_status="done", blocked_by=["Story 1"]))
+    with_rows(w)
+    start = start_of(w)
+    added(w, [CardSeed("Story 2 subtask 3", parent="Story 2", blocked_by=["Story 2 subtask 2"])])
+    b2 = branch_of(w, "Story 2 subtask 1")
+
+    error = refused(w, CardShapeError, partial(resumed, accepted=start), ran=probes(b2))
+
+    assert str(error) == "stack: " + missing(w.ids["Story 2 subtask 1"], b2)
+
+
+def test_warnings_hold_every_lookup_text_then_every_before_finished_text_in_census_order():
+    w = a_board(story(1, subtasks=3, first_status="done"), story(2, subtasks=3, first_status="done", blocked_by=["Story 1"]))
+    marked(w, "Story 1 subtask 3", "done")
+    marked(w, "Story 2 subtask 3", "done")
+    with_rows(w)
+    titles = {(n, k): f"Story {n} subtask {k}" for n in (1, 2) for k in (1, 2, 3)}
+    card = {key: w.ids[title] for key, title in titles.items()}
+    branch = {key: branch_of(w, title) for key, title in titles.items()}
+    ran = [argv for key in ((1, 1), (1, 3), (2, 1), (2, 3)) for argv in probes(branch[key])]
+
+    pre = accepted(w, partial(resumed, accepted=start_of(w)), ran=ran)
+
+    assert pre.warnings == tuple(KNOWN + text for text in (
+        missing(card[1, 1], branch[1, 1]), missing(card[2, 1], branch[2, 1]),
+        stands_before(card[1, 2], card[1, 3]), stands_before(card[2, 2], card[2, 3]),
+    ))
+
+
+def test_a_card_moved_to_another_story_touches_the_story_it_left():
+    w = a_board([*story(1, subtasks=2, first_status="done"), CardSeed("Loose card", parent="Story 1")], story(2, subtasks=0))
+    with_rows(w)
+    start = start_of(w)
+    moved(w, "Loose card", "Story 2")
+    b1 = branch_of(w, "Story 1 subtask 1")
+
+    error = refused(w, CardShapeError, partial(resumed, accepted=start), ran=probes(b1))
+
+    assert str(error) == "stack: " + missing(w.ids["Story 1 subtask 1"], b1)
+
+
+def test_a_story_canceled_since_the_start_is_judged_in_neither_set():
+    w = a_board(story(1), story(2, first_status="done"))
+    with_rows(w)
+    start = start_of(w)
+    marked(w, "Story 2", "canceled")
+
+    pre = accepted(w, partial(resumed, accepted=start))
+
+    assert ([each.id for each in pre.plan.stories], wave_ids(pre.levels), pre.warnings) == (
+        [w.ids["Story 1"]], [[w.ids["Story 1"]]], (),
+    )
