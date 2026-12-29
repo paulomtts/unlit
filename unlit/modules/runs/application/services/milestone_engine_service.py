@@ -216,22 +216,22 @@ class MilestoneEngineService:
         round's lanes, and the milestone node of `pre` is the accepted node of every replan of a fresh run (none on a
         resume). Each round supervises the levels of the preflight in force with its rows and carries the outcomes of
         the rounds before it (`carried_outcomes`). On a resume every round's plan is `resuming`, with the recorded
-        checkpoints less every card any pick of the watch took and less the resolver card `base-<story>` of every
-        merged base an outcome carries, so a checkpoint is continued at most once; on a fresh run no round's plan is
-        `resuming`. After a round the loop ends when a
-        pause or a cancel was requested or an outcome escalated; otherwise `replans.replan` reads the board again with
-        `commands` and `allow_no_verification`, and the loop ends when it answers the preflight in force, `None` or
-        `PlanRefused`, and then nothing more is written for that replan. A new preflight first has, in this order and
-        each on a worker thread: the marks the board missed written and the stories that gained an open card written
-        `in_progress`, as `recorded` writes them on a resume; its plan recorded (story and subtask rows only); its
-        stale stories re-rolled; and each text of its `warnings` the run has not met before recorded as one `warning`
-        notice `{"code": "board_fault_known", "text": <text>}` with no story id and no card id, so each text is one
-        notice and one warning per run however many replans meet it. Then it is in force for the next round. The rows
-        in force are then the earlier rows with the recorded ones over them: a story the new plan records has its new
-        story row and the earlier subtask rows with the new ones over them, subtask by subtask; a story it does not
-        record keeps its rows. The merge is in memory only. No lease is taken or released between rounds; the run row
-        is written `started` once, by `recorded`, and its end once, after the loop. Everything below reads the last
-        preflight and rows; Integrate runs once, after the loop, over the last plan's stories.
+        checkpoints less every card any pick of the watch took and less the resolver card `base-<story>` of every merged
+        base an outcome carries, so a checkpoint is continued at most once; on a fresh run no round's plan is
+        `resuming`. After a round the loop ends when a pause or a cancel was requested or an outcome escalated;
+        otherwise `replans.replan` reads the board again with `commands` and `allow_no_verification`, and the loop ends
+        when it answers the preflight in force, `None` or `PlanRefused`, and then nothing more is written for that
+        replan. A new preflight first has, in this order and each on a worker thread: the marks the board missed written
+        and the stories that gained an open card written `in_progress`, as `recorded` writes them on a resume; its plan
+        recorded (story and subtask rows only); its stale stories re-rolled; and each text of its `warnings` the run has
+        not met before recorded as one `warning` notice `{"code": "board_fault_known", "text": <text>}` with no story id
+        and no card id, so each text is one notice and one warning per run however many replans meet it. Then it is in
+        force for the next round. The rows in force are then the earlier rows with the recorded ones over them: a story
+        the new plan records has its new story row and the earlier subtask rows with the new ones over them, subtask by
+        subtask; a story it does not record keeps its rows. The merge is in memory only. No lease is taken or released
+        between rounds; the run row is written `started` once, by `recorded`, and its end once, after the loop.
+        Everything below reads the last preflight and rows; Integrate runs once, after the loop, over the last plan's
+        stories.
 
         The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one cancel
         comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or
@@ -249,17 +249,17 @@ class MilestoneEngineService:
         The report is `controlled_payload`'s on a cancel or pause, `escalated_payload`'s on a lane escalation,
         `integrate_escalated_payload`'s on an Integrate escalation, else `done_payload`'s over the levels carried over
         every round (`carried_levels`), so a story finished in a round before a replan is still listed, with
-        `integrated` as its last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
-        `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
-        lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
-        recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of its marks and
-        story writes, of its re-roll and its new fault texts, then the lanes' in wave order, then Integrate's, then the
-        engine's comments'. An exception of the supervisor, the lanes, a replan, a watch, a replan's mark, story write,
-        re-roll or notice, a plan's record, the integration factory or Integrate propagates unchanged, with no final run
-        row and no run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A
-        cancellation that arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and
-        is held until the thread returns, then propagates, its result dropped, no final row written and no cancel or
-        run-end comment posted.
+        `integrated` as its last key on a milestone run; `bases` is added when a lane built a merged base. On a resume
+        every report carries `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the
+        hold displaced a lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is
+        one list: the recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of
+        its marks and story writes, of its re-roll and its new fault texts, then the lanes' in wave order, then
+        Integrate's, then the engine's comments'. An exception of the supervisor, the lanes, a replan, a watch, a
+        replan's mark, story write, re-roll or notice, a plan's record, the integration factory or Integrate propagates
+        unchanged, with no final run row and no run-end comment; one of a record or of a flush that is not a board
+        refusal propagates unchanged. A cancellation that arrives while Integrate's thread runs aborts the run's stop,
+        killing the resolver's agent, and is held until the thread returns, then propagates, its result dropped, no
+        final row written and no cancel or run-end comment posted.
         """
         cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
         warnings = list(recorded.warnings)
