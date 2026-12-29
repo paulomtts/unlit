@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import json
 import os
+import sqlite3
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -95,6 +96,7 @@ from unlit.modules.runs.application.logic.milestone_integration import (
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.graph_runner import GraphRunner
+from unlit.modules.runs.application.services.board_milestone_service import Pause
 from unlit.modules.runs.application.services.integration_service import IntegrationService
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.milestone_engine_service import IntegrationFactory, SuperviseFactory
@@ -2024,3 +2026,140 @@ def test_the_reports_levels_hold_a_story_finished_before_the_replan():
     assert report["levels"] == [{"level": 0, "stories": [w.ids["B"], w.ids["A"]]}]
     assert phases(w).count(("a1", "implement")) == 1
     assert sorted(report["completed"]) == sorted(w.ids[title] for title in ("a1", "b1", "b2"))
+
+
+def lifting(seconds: list[float], lifts: Mapping[int, Call] | None = None) -> Pause:
+    """A replan's pause that never sleeps: it adds each `seconds` it is handed to `seconds`, then makes the call `lifts`
+    holds for that pause's number, from 1, when there is one."""
+    steps = dict(lifts or {})
+
+    async def pause(given: float) -> None:
+        seconds.append(given)
+        steps.get(len(seconds), lambda: None)()
+
+    return pause
+
+
+def after_the_swap(w: Wired, monkeypatch: pytest.MonkeyPatch, then: Call) -> None:
+    """The program's next `records.reclaim`, which only a replan's swap makes, calls `then` once it has swapped; every
+    later call goes straight to the store."""
+    records = w.app.ports.runs.records
+    real = records.reclaim
+
+    def swapped(*args: Any, **kwargs: Any) -> Any:
+        monkeypatch.setattr(records, "reclaim", real)
+        answer = real(*args, **kwargs)
+        then()
+        return answer
+
+    monkeypatch.setattr(records, "reclaim", swapped)
+
+
+def busy_at_the_next_story_write(w: Wired, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next `record_story` of the program's records is made while a connection of the test's own holds the store
+    for writing, so the store refuses it; the store is let go once that call has raised, and every later call goes
+    straight to the store."""
+    records = w.app.ports.runs.records
+    real = records.record_story
+
+    def busy(story: StoryRun) -> None:
+        monkeypatch.setattr(records, "record_story", real)
+        with contextlib.closing(sqlite3.connect(w.app.settings.data_dir / "runs.db", isolation_level=None)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            real(story)
+
+    monkeypatch.setattr(records, "record_story", busy)
+
+
+def busy_after_the_mark_of(w: Wired, monkeypatch: pytest.MonkeyPatch, title: str) -> None:
+    """The program's next `steps.set_card_status` of the card `title` makes the next `record_story` meet a busy store
+    (`busy_at_the_next_story_write`) once it has written; every later status write goes straight to the board."""
+    steps = w.app.ports.runs.steps
+    real = steps.set_card_status
+
+    def marked_then_busy(repo: Any, card_id: str, status: str) -> None:
+        real(repo, card_id, status)
+        if card_id == w.ids[title]:
+            monkeypatch.setattr(steps, "set_card_status", real)
+            busy_at_the_next_story_write(w, monkeypatch)
+
+    monkeypatch.setattr(steps, "set_card_status", marked_then_busy)
+
+
+def undoing_a1_and_adding_b2(w: Wired, then: Call = lambda: None) -> None:
+    """While `b1` is implemented, `a1` is set back to `in_progress` and `b2` joins `B`, blocked by `b1`, then `then` is
+    called: the run plans again and its preparation writes the mark of `a1` again."""
+
+    def undo_and_add() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        then()
+
+    playing(w, calls={("b1", "implement"): undo_and_add})
+
+
+def notices(w: Wired, code: str) -> list[dict[str, Any]]:
+    """The payload of each `warning` notice with `code` the store holds, of every run, oldest first."""
+    return [payload for payload in written(w, "warning") if payload.get("code") == code]
+
+
+def test_a_busy_store_while_the_plan_is_recorded_is_waited_for_and_the_run_goes_on(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    joining_a3(w)
+    after_the_swap(w, monkeypatch, partial(busy_at_the_next_story_write, w, monkeypatch))
+    seconds: list[float] = []
+
+    drive(w, of_m(w), replans=w.replans(lifting(seconds)))
+
+    assert [phase for title, phase in phases(w) if title == "a3"] == list(TASK_PHASES)
+    assert (run_rows(w)[-1], len(notices(w, "board_change_refused")), len(notices(w, "board_replan")), seconds) == (
+        "done", 1, 1, [60.0],
+    )
+
+
+def test_a_board_lock_held_while_a_round_is_prepared_is_waited_for_and_the_mark_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    undoing_a1_and_adding_b2(w)
+    after_the_swap(w, monkeypatch, partial(board_lock_refused, w))
+    seconds: list[float] = []
+
+    drive(w, of_m(w), replans=w.replans(lifting(seconds, {1: lambda: board_lock().rmdir()})))
+
+    [notice] = notices(w, "board_change_refused")
+    assert notice["text"] == f"BoardLockError: [Errno 21] Is a directory: '{board_lock()}'"
+    assert (run_rows(w)[-1], w.statuses()["a1"], phases(w).count(("b2", "implement")), seconds) == (
+        "done", "done", 1, [60.0],
+    )
+
+
+def test_a_mark_repaired_before_the_plan_rows_were_refused_is_warned_of_once(monkeypatch: pytest.MonkeyPatch):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    undoing_a1_and_adding_b2(w, lambda: busy_after_the_mark_of(w, monkeypatch, "a1"))
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), replans=w.replans(lifting(seconds)))
+
+    mark = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    assert (report["warnings"].count(mark), len(notices(w, "board_change_refused")), run_rows(w)[-1], seconds) == (
+        1, 1, "done", [60.0],
+    )
+
+
+def test_a_fault_told_by_a_preparation_after_a_refused_one_is_one_notice_and_one_warning(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    w = a_board(a_story("A", "a1"), a_story("C", "c1", "c2", done=["C", "c1"]))
+    finished(w, "c2")
+    joining_a2_then_a3(w)
+    after_the_swap(w, monkeypatch, partial(busy_at_the_next_story_write, w, monkeypatch))
+    seconds: list[float] = []
+
+    report = drive(w, of_m(w), replans=w.replans(lifting(seconds)))
+
+    [told] = notices(w, "board_fault_known")
+    assert (report["warnings"].count(told["text"]), len(notices(w, "board_change_refused")), seconds) == (
+        1, 1, [60.0],
+    )
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
