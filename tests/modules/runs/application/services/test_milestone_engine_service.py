@@ -155,11 +155,8 @@ def drive(
     replans: ReplanService | None = None, **given: Any,
 ) -> dict[str, Any]:
     """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations`,
-    `workflow_digests` and, only when one is given, `replans`, with the suite `true` and `given`."""
-    engine = (
-        w.engine(supervisors, workflow_digests, integrations) if replans is None
-        else w.engine(supervisors, workflow_digests, integrations, replans)
-    )
+    `workflow_digests` and `replans` (no replan when none is given), with the suite `true` and `given`."""
+    engine = w.engine(supervisors, workflow_digests, integrations, replans)
 
     async def whole() -> dict[str, Any]:
         with engine.recorded(pre) as recorded:
