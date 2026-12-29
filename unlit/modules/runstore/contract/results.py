@@ -230,21 +230,30 @@ class LeaseHeld:
 
 @dataclass(frozen=True)
 class ClaimHeld:
-    """Another run's live lease holds a claim of the hold, `claim`; nothing was taken or written."""
+    """Another run's live lease holds `claim`, a key the hold asked for; nothing was taken or written, and a hold
+    already open keeps its claims as they were."""
 
     claim: ClaimEntry
 
 
 @dataclass(frozen=True)
 class HoldRefused:
-    """The store refused the hold and nothing was taken: `kind` is the refusing error's class name, `message` its
-    text."""
+    """The store refused the hold or its swap; nothing was taken and an open hold's claims are as they were: `kind` is
+    the refusing error's class name, `message` its text."""
 
     kind: str
     message: str
 
 
 HoldRunResult = RunHeld | LeaseHeld | ClaimHeld | HoldRefused
+
+
+@dataclass(frozen=True)
+class ClaimsSwapped:
+    """The hold's claims are now exactly the keys asked for, under the same token."""
+
+
+SwapClaimsResult = ClaimsSwapped | ClaimHeld | HoldRefused
 
 
 @dataclass(frozen=True)
