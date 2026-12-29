@@ -2261,7 +2261,7 @@ def test_a_cancel_while_the_run_waits_on_a_card_another_run_holds_ends_it_cancel
         ["started", "canceled"], True, [60.0], w.ids["a2"],
     )
     assert (notice["text"].startswith("ClaimedError: "), "a3" in launched(w)) == (True, False)
-    assert (w.ids["a2"], canceled) in posted(w)
+    assert posted(w).count((w.ids["a2"], canceled)) == 1
     assert posted(w)[-1] == (w.ids["M"], ended(w, report, 2, tokens(w)[0]))
 
 
