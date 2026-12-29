@@ -219,17 +219,15 @@ class MilestoneEngineService:
         by `recorded`, and its end once, after the loop. Everything below reads the last preflight and rows; Integrate
         runs once, after the loop, over the last plan's stories.
 
-        The run row then ends with only its
-        status changed, the first match winning: `canceled` on a cancel (one cancel comment on each subtask a lane
-        parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or `unlit run --story <story
-        id>` for a story run), `escalated` when a lane escalated (`control: pause`
-        added on a pause), `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no
-        Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story of the
-        plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
-        `recorded.repair_from`, even when
-        no lane had anything to drive, on a worker thread: an Integrate escalation ends the run
-        `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment goes through
-        the poster; a comment the board refuses is one more warning.
+        The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one cancel
+        comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or
+        `unlit run --story <story id>` for a story run), `escalated` when a lane escalated (`control: pause` added on a
+        pause), `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no Integrate. A
+        milestone run builds its integration once from `pre.run_record` and integrates every story of the plan, given
+        the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
+        `recorded.repair_from`, even when no lane had anything to drive, on a worker thread: an Integrate escalation
+        ends the run `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment
+        goes through the poster; a comment the board refuses is one more warning.
 
         Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
         on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
