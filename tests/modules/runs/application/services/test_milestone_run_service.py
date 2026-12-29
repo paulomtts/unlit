@@ -3,7 +3,7 @@ import contextlib
 import fcntl
 import shlex
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 from typing import Any, Literal
 
@@ -58,7 +58,7 @@ from tests.modules.runs.application.services.milestone_program import (
     verifying,
     written,
 )
-from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, git, retitled, wired
+from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, git, marked, rechained, retitled, wired
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
@@ -1029,3 +1029,64 @@ def test_a_cancel_during_a_write_of_a_replan_waits_for_it_before_the_hold_is_rel
     waiting = asyncio.run(cancelled())
 
     assert (waiting, held.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], ["started"])
+
+
+def one_run_with_one_replan(
+    w: Wired, report: dict[str, Any], built: list[tuple[str, str]], *, added: Sequence[str] = (),
+    removed: Sequence[str] = (),
+) -> None:
+    """Assert that `report` is of one run of `M` that ended `done` under one run id and one lease, its run rows
+    `started` then `done`; that the run completed and launched the subtasks `built` names, in its order, each launched
+    for `implement` once and on the base `built` gives it; that `a1` is `done` on the board; that the run recorded
+    exactly one `board_replan` notice, whose `added` and `removed` are the ids of the titles `added` and `removed`; and
+    that the integration merged only the story `A` and holds the branch of the last subtask of `built`."""
+    titles = [title for title, _ in built]
+    notices = [payload for payload in written(w, "warning") if payload.get("code") == "board_replan"]
+    assert (report["done"], report["run_id"], len(tokens(w)), run_rows(w)) == (True, run_id(w), 1, ["started", "done"])
+    assert (report["completed"], launched(w), driven(w)) == ([w.ids[title] for title in titles], titles, built)
+    assert [phases(w).count((title, "implement")) for title in titles] == [1] * len(titles)
+    assert w.statuses()["a1"] == "done"
+    assert [(notice["added"], notice["removed"]) for notice in notices] == [
+        ([w.ids[title] for title in added], [w.ids[title] for title in removed]),
+    ]
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, titles[-1]), INTEGRATED_BRANCH) == ""
+
+
+def test_behaviour_1_a_card_added_while_the_milestone_runs_is_built_by_the_same_run():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))})
+
+    report = run_milestone(w)
+
+    one_run_with_one_replan(w, report, [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))], added=["a3"])
+
+
+def test_behaviour_1_a_card_canceled_before_it_starts_is_never_built():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+
+    def canceled_and_rechained() -> None:
+        marked(w, "a2", "canceled")
+        rechained(w, "a3", "a1")
+
+    playing(w, calls={("a1", "implement"): canceled_and_rechained})
+
+    report = run_milestone(w)
+
+    one_run_with_one_replan(w, report, [("a1", "main"), ("a3", branch(w, "a1"))], removed=["a2"])
+    assert ([title for title, _ in phases(w) if title == "a2"], w.statuses()["a2"]) == ([], "canceled")
+    assert git(REPO, "branch", "--list", branch(w, "a2")) == ""
+
+
+def test_behaviour_1_cards_reordered_before_they_start_are_built_in_the_new_order():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+
+    def reordered() -> None:
+        rechained(w, "a3", "a1")
+        rechained(w, "a2", "a3")
+
+    playing(w, calls={("a1", "implement"): reordered})
+
+    report = run_milestone(w)
+
+    one_run_with_one_replan(w, report, [("a1", "main"), ("a3", branch(w, "a1")), ("a2", branch(w, "a3"))])
