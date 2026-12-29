@@ -8,12 +8,14 @@ from typing import Any
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.pending_work import plan_changes
+from unlit.modules.runs.application.logic.replan_comments import compose_board_refused
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.board_milestone_service import BLOCKER_POLL_SECONDS, Pause
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.errors import (
     CardShapeError,
     CensusOrderError,
@@ -49,9 +51,10 @@ class ReplanService:
     """Answers, for a milestone run that is being driven, whether its plan still stands or what the new plan is.
 
     Holds no state of any run: every call takes all it needs from its arguments, so calls for different runs, on one
-    event loop or on several threads, never see each other. Construction reads and writes nothing. Its only write is
-    the one `board_replan` notice of each replan that plans again, made through `records` by the `waited` given;
-    nothing it does writes to the board or git.
+    event loop or on several threads, never see each other. Construction reads and writes nothing. Its only writes are
+    the one `board_replan` notice of each replan that plans again, and the `board_change_refused` notice and the
+    milestone card's comment of each told refusal, all made by the `waited` given, the notices through `records` and
+    the comment through the poster's outbox; nothing else is written to the board, and nothing to git.
     """
 
     def __init__(
@@ -75,6 +78,7 @@ class ReplanService:
         pre: MilestonePreflight,
         watch: PlanWatchService,
         stop: StopSignal,
+        poster: RunCommentService,
         *,
         accepted: CardNode | None,
         waited: Waited,
@@ -82,7 +86,8 @@ class ReplanService:
         allow_no_verification: bool,
     ) -> MilestonePreflight | PlanRefused | None:
         """The preflight in force for the held run of `pre` once the board is read again, `watch` being that run's
-        watch; `PlanRefused` when the board stays misshapen; `None` when a stop was requested on `stop`.
+        watch; `PlanRefused` when the board stays misshapen; `None` when a stop was requested on `stop`. `poster` posts
+        the run's comments.
 
         Before every read, the first included, `stop.stop_requested()` is asked; when it answers true the answer is
         `None` and nothing more is read, written or paused.
@@ -101,19 +106,28 @@ class ReplanService:
 
         A read is refused when its pick or its preflight raises `CensusOrderError`, `DependencyCycleError`,
         `CardShapeError`, `StoryBlockedError`, `ClaimedError` or `NotResumableError`; its text is `<error type name>:
-        <message>`. A refused read writes no notice and leaves `watch` asked. When it is the `BOARD_WAIT_POLLS`-th
-        refused read in a row with one text, or the `BOARD_WAIT_LIMIT`-th refused read of this call whatever the
-        texts, the answer is `PlanRefused` of its text, with no pause after it; otherwise `pause(BLOCKER_POLL_SECONDS)`
-        is awaited and the next read is made. The counts belong to the call: a second call starts from zero.
+        <message>`. A refused read leaves `watch` asked. A refused read whose text is not yet told in this call tells
+        it first, in one `waited` call: `record_notice("warning", payload)` with no story id and no card id, the
+        payload exactly `code` `board_change_refused` and `text`, then `poster.post` of `compose_board_refused` for
+        `pre.run_id`, `poster.token`, the id of `pre.milestone_card`, the text, `BOARD_WAIT_POLLS` and
+        `BLOCKER_POLL_SECONDS`, at `pre.root`. The text is told once `post` returned; the warnings `post` answers are
+        dropped, so a comment the board refused stays queued in the outbox and is not tried again by this call. A told
+        text that comes back after another text is not told again in this call. Then, when it is the
+        `BOARD_WAIT_POLLS`-th refused read in a row with one text, or the `BOARD_WAIT_LIMIT`-th refused read of this
+        call whatever the texts, the answer is `PlanRefused` of its text, with no pause after it; otherwise
+        `pause(BLOCKER_POLL_SECONDS)` is awaited and the next read is made. The counts and the told texts belong to
+        the call: a second call starts from zero and tells again.
 
-        Any other exception, of the pick, the preflight, `record_notice` (`LeaseLostError`, `ValueError`),
-        `watch.replanned` or the pause, propagates unchanged and ends the call, with no notice written and
-        `watch.replanned` not called when it came before them; a store refusal `record_notice` swallows lets the replan
-        go on. `asyncio.CancelledError` is never caught. When the awaiting task is cancelled while the notice is
-        written, the write ends first, then the cancellation propagates and `watch.replanned` is not called. The event
-        loop stays free during both reads.
+        Any other exception, of the pick, the preflight, `record_notice` (`LeaseLostError`, `ValueError`), `post`
+        (`LeaseLostError`, any error of the flush that is not a board refusal), `watch.replanned` or the pause,
+        propagates unchanged and ends the call, with no notice written and `watch.replanned` not called when it came
+        before them; a store refusal `record_notice` swallows lets the replan
+        go on. `asyncio.CancelledError` is never caught. When the awaiting task is cancelled while a notice or a
+        comment is written, the `waited` call ends first, then the cancellation propagates and `watch.replanned` is
+        not called. The event loop stays free during both reads and the writes.
         """
         refused, in_a_row, last = 0, 0, ""
+        told: set[str] = set()
         while not stop.stop_requested():
             try:
                 new = await self._reread(
@@ -123,6 +137,9 @@ class ReplanService:
                 text = f"{type(error).__name__}: {error}"
             else:
                 return pre if new is None else await self._adopt(pre, watch, new, waited)
+            if text not in told:
+                await self._tell(pre, poster, text, waited)
+                told.add(text)
             refused += 1
             in_a_row = in_a_row + 1 if text == last else 1
             last = text
@@ -146,6 +163,22 @@ class ReplanService:
             commands=commands,
             allow_no_verification=allow_no_verification,
         )
+
+    async def _tell(self, pre: MilestonePreflight, poster: RunCommentService, text: str, waited: Waited) -> None:
+        comment = compose_board_refused(
+            run_id=pre.run_id,
+            token=poster.token,
+            milestone_id=pre.milestone_card.id,
+            detail=text,
+            polls=BOARD_WAIT_POLLS,
+            seconds=BLOCKER_POLL_SECONDS,
+        )
+
+        def both() -> None:
+            self._records.record_notice("warning", {"code": "board_change_refused", "text": text})
+            poster.post(comment, pre.root)
+
+        await waited(both)
 
     async def _adopt(
         self, pre: MilestonePreflight, watch: PlanWatchService, new: MilestonePreflight, waited: Waited,

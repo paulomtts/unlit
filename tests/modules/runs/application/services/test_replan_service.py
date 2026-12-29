@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,6 +24,7 @@ from tests.modules.runs.application.wired import (
     CardSeed,
     Wired,
     added,
+    deleted,
     events,
     marked,
     moved,
@@ -33,11 +35,14 @@ from tests.modules.runs.application.wired import (
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.claim_keys import card_claim
+from unlit.modules.runs.application.logic.replan_comments import compose_board_refused
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
-from unlit.modules.runs.application.services.board_milestone_service import Pause
+from unlit.modules.runs.application.services.board_milestone_service import BLOCKER_POLL_SECONDS, Pause
+from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
-from unlit.modules.runs.application.services.replan_service import ReplanService, WatchFactory
+from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService, WatchFactory
+from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.claims import ClaimHolder
 from unlit.modules.runs.domain.errors import (
     CardShapeError,
@@ -55,6 +60,8 @@ from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
 KNOWN = "on the board since the run started: "
 Change = Callable[[Wired], Mapping[str, str]]
 """A change made to the board inside the held run, answering the id of each card it added by title."""
+TOKEN = "the-replan-lease-token"
+"""The lease token of the poster `poster_of` builds; it only enters the comment key."""
 
 
 @dataclass(frozen=True)
@@ -94,19 +101,29 @@ def with_a3(w: Wired) -> Mapping[str, str]:
     return added(w, [CardSeed("a3", parent="A", blocked_by=["a2"])])
 
 
+def poster_of(w: Wired, pre: MilestonePreflight) -> RunCommentService:
+    """A poster of the run of `pre` under `TOKEN`, over the program's outbox, board and clock, as `bootstrap/` builds
+    the engine's poster."""
+    ports = w.app.ports.runs
+    return RunCommentService(
+        CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock, pre.run_id, TOKEN,
+    )
+
+
 def replan_of(
     w: Wired, pre: MilestonePreflight, watch: PlanWatchService | None = None, *, accepted: CardNode | None = None,
     pause: Pause | None = None, stop: StopSignal | None = None, service: ReplanService | None = None,
+    poster: RunCommentService | None = None,
 ) -> MilestonePreflight | PlanRefused | None:
     """What one replan of the run of `pre` answers by `service` (`w.replans(pause)` when none is given) over `watch`
-    (the service's `watch(pre)` when none is given), with the suite `true` and `stop` (a fresh `StopSignal` when none
-    is given)."""
+    (the service's `watch(pre)` when none is given), with the suite `true`, `stop` (a fresh `StopSignal` when none
+    is given) and `poster` (`poster_of(w, pre)` when none is given)."""
     replans = w.replans(pause) if service is None else service
     watched = replans.watch(pre) if watch is None else watch
     return asyncio.run(
         replans.replan(
-            pre, watched, StopSignal() if stop is None else stop, accepted=accepted, waited=to_completion,
-            commands=["true"], allow_no_verification=False,
+            pre, watched, StopSignal() if stop is None else stop, poster_of(w, pre) if poster is None else poster,
+            accepted=accepted, waited=to_completion, commands=["true"], allow_no_verification=False,
         ),
     )
 
@@ -328,7 +345,7 @@ def test_a_replan_reads_the_board_off_the_loop(monkeypatch: pytest.MonkeyPatch):
     async def both() -> tuple[bool, str, MilestonePreflight]:
         replan = asyncio.create_task(
             service.replan(
-                pre, watch, StopSignal(), accepted=None, waited=to_completion, commands=["true"],
+                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=to_completion, commands=["true"],
                 allow_no_verification=False,
             ),
         )
@@ -435,7 +452,7 @@ def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPat
     async def both() -> tuple[bool, str, MilestonePreflight]:
         replan = asyncio.create_task(
             service.replan(
-                pre, watch, StopSignal(), accepted=None, waited=to_completion, commands=["true"],
+                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=to_completion, commands=["true"],
                 allow_no_verification=False,
             ),
         )
@@ -517,7 +534,7 @@ def test_a_cancellation_during_the_notice_is_held_until_the_notice_is_written(mo
     async def cancelled() -> tuple[bool, bool, bool]:
         replan = asyncio.create_task(
             service.replan(
-                pre, watch, StopSignal(), accepted=None, waited=to_completion, commands=["true"],
+                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=to_completion, commands=["true"],
                 allow_no_verification=False,
             ),
         )
@@ -619,7 +636,8 @@ def test_a_wait_the_test_did_not_script_fails_it():
 
     with w.engine().recorded(pre):
         with_unchained_a3(w)
-        with pytest.raises(AssertionError, match="there is no board_change_refused notice yet"):
+        expected = re.escape("the last board_change_refused notice says 'CardShapeError: ")
+        with pytest.raises(AssertionError, match=expected):
             replan_of(w, pre)
 
 
@@ -700,3 +718,54 @@ def test_a_stop_requested_during_the_wait_ends_it_with_no_plan(monkeypatch: pyte
         answer = replan_of(w, pre, service=service, stop=stop)
 
     assert (answer, pauses.seconds, reads) == (None, [60.0], [1])
+
+
+def refusal_notices(w: Wired) -> list[dict[str, Any]]:
+    """The payload of each `board_change_refused` warning the store holds, of every run, oldest first."""
+    return [payload for payload in written(w, "warning") if payload.get("code") == "board_change_refused"]
+
+
+def refused_comments(w: Wired) -> list[str]:
+    """The body of each comment on `M` that holds `unlit · board refused`, oldest first."""
+    return [body for body in w.posts()["M"] if "unlit · board refused" in body]
+
+
+def refused_body(w: Wired, pre: MilestonePreflight, detail: str) -> str:
+    """The body of the milestone card's comment of the refusal `detail` in the run of `pre` under `TOKEN`."""
+    return compose_board_refused(
+        run_id=pre.run_id, token=TOKEN, milestone_id=w.ids["M"], detail=detail, polls=BOARD_WAIT_POLLS,
+        seconds=BLOCKER_POLL_SECONDS,
+    ).body
+
+
+def test_the_reason_is_recorded_and_commented_once_per_distinct_refusal():
+    w = two_stories()
+    pre = fresh(w)
+    seen: dict[str, str] = {}
+
+    with w.engine().recorded(pre):
+        ids = dict(with_unchained_a3(w))
+        first = refusal(w, pre)
+
+        def grown() -> Wired:
+            return replace(w, ids={**w.ids, **ids})
+
+        def add_a4() -> None:
+            ids.update(added(grown(), [CardSeed("a4", parent="A")]))
+
+        def delete_a4() -> None:
+            seen["second"] = refusal(w, pre)
+            deleted(grown(), "a4")
+            assert refusal(w, pre) == first
+
+        pauses = Pauses({3: add_a4, 4: delete_a4, 6: lambda: rechained(grown(), "a3", "a2")})
+        answer = replan_of(w, pre, pause=pauses)
+
+    second = seen["second"]
+    notices = refusal_notices(w)
+    assert isinstance(answer, MilestonePreflight)
+    assert (first != second, [notice["text"] for notice in notices], [sorted(notice) for notice in notices]) == (
+        True, [first, second], [["code", "text"], ["code", "text"]],
+    )
+    assert refused_comments(w) == [refused_body(w, pre, first), refused_body(w, pre, second)]
+    assert pauses.seconds == [60.0] * 6
