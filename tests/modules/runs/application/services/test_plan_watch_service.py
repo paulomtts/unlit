@@ -290,3 +290,59 @@ def test_a_misplaced_card_already_held_stops_nothing() -> None:
 
     assert watch.pick(w.ids["a2"]) is True
     assert watch.asked is False
+
+
+def test_settled_it_asks_no_more_though_the_board_changed() -> None:
+    w = two_stories()
+    watch = watching(w)
+    watch.settle()
+    w = with_a3(w)
+    retitled(w, "a2", "renamed a2")
+    added(w, [CardSeed("x", parent="a1")])
+    blocked_into_a_cycle(w, "a1", "a2")
+
+    picks = [watch.pick(w.ids[title]) for title in ("a1", "a2", "b1")] + [watch.pick(None)]
+
+    assert picks == [True, True, True, True]
+    assert watch.asked is False
+    assert watch.taken == ids(w, "a1", "a2", "b1")
+
+
+def test_settled_while_it_asked_it_stops_asking() -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    w = with_a3(w)
+    assert watch.pick(w.ids["a2"]) is False
+    assert watch.asked is True
+
+    watch.settle()
+
+    assert watch.asked is False
+    assert watch.pick(w.ids["b1"]) is True
+    assert watch.taken == ids(w, "a1", "b1")
+    watch.settle()
+    assert watch.asked is False
+    assert watch.taken == ids(w, "a1", "b1")
+    assert watch.pick(w.ids["a2"]) is True
+    watch.replanned(held(w), remaining=[w.ids["a1"]])
+    added(w, [CardSeed("y", parent="B")])
+    assert watch.pick(w.ids["a1"]) is True
+    assert watch.pick(None) is True
+    assert watch.asked is False
+    assert watch.taken == ids(w, "a1", "a2", "b1")
+
+
+def test_settled_a_pick_of_none_reads_nothing_and_a_board_error_propagates() -> None:
+    w = two_stories()
+    board = CountedBoard(w.app.ports.runs.board)
+    watch = PlanWatchService(board, REPO, held(w))
+    watch.settle()
+
+    assert watch.pick(None) is True
+    assert board.trees == 0
+    deleted(w, "M")
+    with pytest.raises(BoardError):
+        watch.pick(w.ids["b1"])
+    assert watch.asked is False
+    assert watch.taken == frozenset()
