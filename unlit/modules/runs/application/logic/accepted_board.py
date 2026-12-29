@@ -1,8 +1,9 @@
-from collections.abc import Set
+from collections.abc import Collection, Set
 from dataclasses import dataclass
 
 from unlit.modules.runs.application.logic.card_status import is_finished
 from unlit.modules.runs.domain.census import Census, RecordedWork, StoryPlan
+from unlit.modules.runs.domain.published import CardNode
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,22 @@ def judged_stories(accepted: Census, now: Census, recorded: RecordedWork) -> Jud
     )
 
 
+def closed_again(planned: CardNode, tree: CardNode, accepted: CardNode, gained: Collection[str]) -> CardNode:
+    """A new copy of `planned` in which each story `tree` and `accepted` both show `done` and not in `gained` reads `done`.
+
+    The three are milestone trees: the root's `children` are the stories, theirs the subtasks. `done` is compared in any
+    case and set as exactly `done`; `merged` does not count. Every other story keeps its status in `planned`, as do the
+    root, every subtask and every other field; nodes keep their order. No argument is changed, and the answer shares no
+    node or list with `planned`.
+    """
+    closed = _done_story_ids(tree) & _done_story_ids(accepted)
+    stories = [
+        story.model_copy(deep=True, update={"status": "done"} if story.id in closed and story.id not in gained else None)
+        for story in planned.children
+    ]
+    return planned.model_copy(update={"children": stories, "blocked_by": list(planned.blocked_by)})
+
+
 def _touched(story: StoryPlan, start: StoryPlan | None, marked: Set[str]) -> bool:
     if start is None or [each.id for each in story.subtasks] != [each.id for each in start.subtasks]:
         return True
@@ -51,3 +68,8 @@ def _gained(story: StoryPlan, start: StoryPlan | None, marked: Set[str]) -> bool
     return any(
         not is_finished(each.status) and (each.id not in open_before or each.id in marked) for each in story.subtasks
     )
+
+
+
+def _done_story_ids(root: CardNode) -> set[str]:
+    return {story.id for story in root.children if story.status.lower() == "done"}

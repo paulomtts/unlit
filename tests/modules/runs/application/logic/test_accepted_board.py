@@ -3,7 +3,7 @@ from copy import deepcopy
 import pytest
 
 from tests.modules.runs.builders import a_card
-from unlit.modules.runs.application.logic.accepted_board import JudgedStories, judged_stories
+from unlit.modules.runs.application.logic.accepted_board import JudgedStories, closed_again, judged_stories
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.domain.census import RecordedWork
 from unlit.modules.runs.domain.published import CardNode
@@ -130,3 +130,86 @@ def test_inputs_are_not_changed():
     assert accepted == accepted_before
     assert now == now_before
     assert recorded == recorded_before
+
+
+
+def a_closing_tree(s1: str, t1: str = "done") -> CardNode:
+    return a_board(a_card("s1", s1, [a_card("t1", t1)]), a_card("s2", "todo", [a_card("t3")]))
+
+
+@pytest.mark.parametrize("planned, tree, accepted, gained, expected", [
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("done"), a_closing_tree("done"), frozenset(), "done",
+        id="a_done_story_that_gained_nothing_is_closed_again",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("done"), a_closing_tree("done"), frozenset({"s1"}), "in_progress",
+        id="one_that_gained_stays_as_planned",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("in_progress"), a_closing_tree("in_progress"), frozenset(), "in_progress",
+        id="a_story_that_was_not_done_is_left",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress", "todo"), a_closing_tree("done", "todo"), a_closing_tree("in_progress", "todo"), frozenset(),
+        "in_progress",
+        id="a_story_the_re_roll_closed_whose_canceled_card_is_open_again_stays_open",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress", "todo"), a_closing_tree("done", "todo"), a_closing_tree("todo", "todo"), frozenset(),
+        "in_progress",
+        id="a_story_set_done_by_hand_during_the_run_with_an_open_card_stays_open",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("done"), a_board(a_card("s2", "todo", [a_card("t3")])), frozenset(),
+        "in_progress",
+        id="a_story_the_start_did_not_hold_is_left",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("Done"), a_closing_tree("DONE"), frozenset(), "done",
+        id="statuses_in_another_case_close_it_again",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("merged"), a_closing_tree("done"), frozenset(), "in_progress",
+        id="a_story_merged_on_the_board_is_left",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("done"), a_closing_tree("merged"), frozenset(), "in_progress",
+        id="a_story_merged_at_the_start_is_left",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("done"), a_closing_tree("done"), ["s1"], "in_progress",
+        id="gained_as_a_list_keeps_it_open",
+    ),
+    pytest.param(
+        a_closing_tree("in_progress"), a_closing_tree("done"), a_closing_tree("done"), ["s2"], "done",
+        id="a_list_naming_another_story_closes_it",
+    ),
+])
+def test_closed_again_gives_done_back_to_a_story_that_gained_nothing(planned, tree, accepted, gained, expected):
+    result = closed_again(planned, tree, accepted, gained)
+
+    first, *rest = planned.children
+    assert result == planned.model_copy(update={"children": [first.model_copy(update={"status": expected}), *rest]})
+
+
+def nodes(root: CardNode) -> list[CardNode]:
+    return [root, *(node for child in root.children for node in nodes(child))]
+
+
+def test_the_given_tree_is_not_changed():
+    planned = a_closing_tree("in_progress").model_copy(update={"blocked_by": ["m0"]})
+    tree, accepted, gained = a_closing_tree("done"), a_closing_tree("done"), frozenset({"s9"})
+    planned_before, tree_before, accepted_before = deepcopy(planned), deepcopy(tree), deepcopy(accepted)
+
+    result = closed_again(planned, tree, accepted, gained)
+
+    assert result.children[0].status == "done"
+    assert planned == planned_before
+    assert tree == tree_before
+    assert accepted == accepted_before
+    assert gained == frozenset({"s9"})
+    assert all(
+        mine is not theirs and mine.children is not theirs.children and mine.blocked_by is not theirs.blocked_by
+        for mine, theirs in zip(nodes(result), nodes(planned), strict=True)
+    )
