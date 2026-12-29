@@ -144,6 +144,8 @@ from unlit.modules.runs.application.services.milestone_preflight_service import 
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.reset_service import ResetService
 from unlit.modules.runs.application.services.resume_service import ResumeService
@@ -804,13 +806,14 @@ def _runs(
     upkeep = RepositoryUpkeepService(ports.steps)
     census = StoryCensusService(ports.steps)
     milestone_resume = MilestoneResumeService(ports.records)
+    milestone_preflights = MilestonePreflightService(ports.records, ports.board, clock, milestone_resume, upkeep, census)
     engine = MilestoneEngineService(
         ports.records, PlanRecordService(ports.records), upkeep,
         MarkRepairService(ports.records, ports.board, ports.steps), milestone_resume, comments, posters, supervisors,
         integrations, clock, ports.steps.workflow_digests,
+        ReplanService(milestone_preflights, ports.board, ports.records, asyncio.sleep, PlanWatchService, clock),
     )
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
-    milestone_preflights = MilestonePreflightService(ports.records, ports.board, clock, milestone_resume, upkeep, census)
     board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock, ports.statuses)
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
