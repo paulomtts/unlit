@@ -5,7 +5,7 @@ import shlex
 import threading
 from collections.abc import Callable
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from typer.testing import CliRunner
@@ -39,6 +39,7 @@ from tests.modules.runs.application.services.milestone_program import (
     ended,
     finished,
     integrated,
+    joined,
     launched,
     lease_rows,
     merged_into_the_integration,
@@ -57,12 +58,13 @@ from tests.modules.runs.application.services.milestone_program import (
     verifying,
     written,
 )
-from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, Wired, git, wired
+from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, git, retitled, wired
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
@@ -89,9 +91,14 @@ def run_of_m(w: Wired) -> dict[str, Any]:
     return {"milestone": w.ids.get("M", "M"), "root": REPO, "base_branch": "main", "branch_prefix": PREFIX, "commands": ["true"]}
 
 
-def run_milestone(w: Wired, supervisors: SuperviseFactory | None = None, **overrides: Any) -> dict[str, Any]:
-    """The report of a fresh run of `M`, its arguments updated with `overrides`."""
-    return w.milestone_runs(supervisors).run(**{**run_of_m(w), **overrides})
+def run_milestone(
+    w: Wired, supervisors: SuperviseFactory | None = None, *, replans: ReplanService | None | Literal["wired"] = "wired",
+    **overrides: Any,
+) -> dict[str, Any]:
+    """The report of a fresh run of `M`, its arguments updated with `overrides`, planned again by `replans`: the replan
+    `bootstrap/` builds for `"wired"`, the default; the given replan; or, for `None`, no replan, so the run plans
+    once."""
+    return w.milestone_runs(supervisors, replans).run(**{**run_of_m(w), **overrides})
 
 
 def ask(w: Wired, *commands: Command) -> None:
@@ -161,12 +168,14 @@ def the_base_of_c(w: Wired) -> dict[str, Any]:
 
 
 def resume_milestone(
-    w: Wired, supervisors: SuperviseFactory | None = None, *, run: str | None = None, **overrides: Any,
+    w: Wired, supervisors: SuperviseFactory | None = None, *, run: str | None = None,
+    replans: ReplanService | None | Literal["wired"] = "wired", **overrides: Any,
 ) -> dict[str, Any]:
     """The report of the resume of the run `run`, the run of `M` at `NOW` when none is given, with the suite `true` and
-    `overrides`."""
+    `overrides`, planned again by `replans`: the replan `bootstrap/` builds for `"wired"`, the default; the given
+    replan; or, for `None`, no replan, so the run plans once."""
     given = {"root": REPO, "commands": ["true"], "resume_run_id": run_id(w) if run is None else run, **overrides}
-    return w.milestone_runs(supervisors).run(None, **given)
+    return w.milestone_runs(supervisors, replans).run(None, **given)
 
 
 def run_story(w: Wired, title: str, supervisors: SuperviseFactory) -> dict[str, Any]:
@@ -743,6 +752,48 @@ def test_a_resume_reuses_the_interrupted_runs_merged_base():
     assert git(REPO, "rev-parse", base(w, "C")) == tip
 
 
+def test_a_card_renamed_while_it_is_built_keeps_its_branch_for_the_next_card_after_a_replan():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def renamed_then_joined() -> None:
+        retitled(w, "a1", "a1 renamed")
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+
+    playing(w, calls={("a1", "implement"): renamed_then_joined})
+
+    report = run_milestone(w)
+
+    assert (report["done"], report["completed"], launched(w), phases(w).count(("a1", "implement"))) == (
+        True, [w.ids[title] for title in ("a1", "a2", "a3")], ["a1", "a2", "a3"], 1,
+    )
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert git(REPO, "branch", "--list", f"{PREFIX}/task-a1-renamed-*") == ""
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a1"), branch(w, "a3")) == ""
+
+
+def test_a_story_on_a_merged_base_is_planned_again_without_building_its_base_twice():
+    w = two_stories_and_their_dependent()
+    tips: list[str] = []
+    built = str(worktree_for(REPO, base(w, "C")))
+    suites_at_c1: list[int] = []
+
+    def tip_kept_then_joined() -> None:
+        tips.append(git(REPO, "rev-parse", base(w, "C")))
+        suites_at_c1.append(suites(w).count(built))
+        joined(w, CardSeed("c2", parent="C", blocked_by=["c1"]))
+
+    playing(w, calls={("c1", "implement"): tip_kept_then_joined})
+
+    report = run_milestone(w)
+
+    assert (report["done"], report["bases"]) == (True, [the_base_of_c(w)])
+    assert (phases(w).count(("c1", "implement")), phases(w).count(("c2", "implement"))) == (1, 1)
+    assert driven(w)[-2:] == [("c1", base(w, "C")), ("c2", branch(w, "c1"))]
+    assert git(REPO, "rev-list", "--merges", "--count", f"main..{base(w, 'C')}") == "1\n"
+    assert [git(REPO, "rev-parse", base(w, "C"))] == tips
+    assert suites(w).count(built) == suites_at_c1[0] > 0
+
+
 def test_a_card_finished_by_hand_since_the_interrupt_is_neither_checked_nor_driven():
     w = a_board(a_story("A", "a1", "a2"))
     paused_during(w, "a1", "implement")
@@ -856,14 +907,52 @@ def test_resuming_a_story_run_finishes_only_that_story(arrange, status, by_hand,
     assert ("integrated" in report, merged_into_the_integration(w), stored(w, story).status) == (False, [], "done")
 
 
+REPLAN_WRITES = ("the claim swap", "the preparation", "the refusal comment")
+
+
+def held_in_a_replan(w: Wired, where: str, monkeypatch: pytest.MonkeyPatch) -> Held:
+    """A `Held` on the write `where` names of the replan that `a3`, joining `A` while `a1` is implemented, causes:
+    `the claim swap`, the program's `records.reclaim` once `a3` joined; `the preparation`, the program's
+    `board.write_lock` call once a `records.reclaim` returned after `a3` joined; `the refusal comment`, the program's
+    `board.comment_add` on `M` once `a3`, joined with no blocker, has the replan's read refused."""
+    chained = [] if where == "the refusal comment" else ["a1"]
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=chained))})
+    records, board = w.app.ports.runs.records, w.app.ports.runs.board
+    if where == "the claim swap":
+        held = Held(lambda *_: "a3" in w.ids)
+        monkeypatch.setattr(records, "reclaim", held.before(records.reclaim))
+        return held
+    if where == "the preparation":
+        swapped = threading.Event()
+        real = records.reclaim
+
+        def reclaim(*args: Any, **kwargs: Any) -> Any:
+            answer = real(*args, **kwargs)
+            if "a3" in w.ids:
+                swapped.set()
+            return answer
+
+        monkeypatch.setattr(records, "reclaim", reclaim)
+        held = Held(lambda *_: swapped.is_set())
+        monkeypatch.setattr(board, "write_lock", held.before(board.write_lock))
+        return held
+    held = Held(lambda card, *_: card == w.ids["M"] and "a3" in w.ids)
+    monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
+    return held
+
+
 def a_board_held_in(where: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Wired, Held]:
-    """A board of `M` whose run is held in `where`: at `git fetch origin`, or at the reading of the clock made while the
-    board call `where` names is under way."""
+    """A board of `M` whose run is held in `where`: at `git fetch origin`; at the reading of the clock made while the
+    board call `where` names is under way (`the start flush`, `the re-roll`, `the run-end comment`); or, for
+    `the claim swap`, `the preparation` and `the refusal comment`, in that write of the replan the join of `a3` causes
+    (`held_in_a_replan`)."""
     if where == "the re-roll":
         w = a_board(a_story("A", "a1", "a2", done=["a1", "a2"]))
         finished(w, "a2")
     else:
         w = a_board(a_story("A", "a1"))
+    if where in REPLAN_WRITES:
+        return w, held_in_a_replan(w, where, monkeypatch)
     if where == "the fetch":
         git(REPO, "remote", "add", "origin", str(TEMPLATE))
         held = Held(lambda argv, *_: "fetch" in argv)
@@ -919,3 +1008,24 @@ def test_a_cancel_during_a_call_under_the_hold_waits_for_it_before_the_hold_is_r
     waiting = asyncio.run(cancelled())
 
     assert (waiting, held.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], rows)
+
+
+@pytest.mark.parametrize("where", [pytest.param(where, id=where) for where in REPLAN_WRITES])
+def test_a_cancel_during_a_write_of_a_replan_waits_for_it_before_the_hold_is_released(where, monkeypatch):
+    w, held = a_board_held_in(where, monkeypatch)
+
+    async def cancelled() -> tuple[bool, int]:
+        task = asyncio.create_task(w.milestone_runs().run_async(**run_of_m(w)))
+        assert await asyncio.to_thread(held.entered.wait, HANG_GUARD)
+        task.cancel()
+        for _ in range(100):
+            await asyncio.sleep(0)
+        waiting = (task.done(), len(lease_rows(w)))
+        held.go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return waiting
+
+    waiting = asyncio.run(cancelled())
+
+    assert (waiting, held.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], ["started"])
