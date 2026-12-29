@@ -15,7 +15,18 @@ from tests.fakes.edges import DATA, fresh_sandbox
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, TASK_PHASES, CardSeed, Wired, git, wired
+from tests.modules.runs.application.wired import (
+    SPREAD_UUIDS,
+    TASK_PHASES,
+    CardSeed,
+    Wired,
+    added,
+    deleted,
+    git,
+    marked,
+    retitled,
+    wired,
+)
 from tests.modules.runs.builders import a_story_run, a_subtask_run
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
@@ -25,6 +36,7 @@ from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.lane_service import LaneService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.errors import (
     BaseFailed,
@@ -100,12 +112,14 @@ class HeldLane:
     run_id: str
     token: str
 
-    def run(self, stop: StopSignal, finished: dict[str, LaneOutcome], story: str = S) -> str:
-        """Run the lane of the story titled `story`."""
+    def run(
+        self, stop: StopSignal, finished: dict[str, LaneOutcome], story: str = S, watch: PlanWatchService | None = None,
+    ) -> str:
+        """Run the lane of the story titled `story`, handing it `watch`."""
         [planned] = [each for each in self.plan.stories if each.id == self.w.ids[story]]
         return self.service.run(
             planned, plan=self.plan, repo_dir=self.w.repository, commands=list(VERIFIED), allow_no_verification=False,
-            task_digest=self.digest, stop=stop, finished=finished,
+            task_digest=self.digest, stop=stop, finished=finished, watch=watch,
         )
 
     def written(self) -> list[tuple[str, str]]:
@@ -1479,3 +1493,130 @@ def test_a_checkpoint_that_holds_no_card_is_continued_as_before():
     assert resumed_lines(comment) == ["(resumed at implement)"]
     assert stale_notices(lane) == []
     assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
+
+
+def watching(lane: HeldLane) -> PlanWatchService:
+    """A watch over the real board of `lane`, holding `M` as the board gives it now, as the plan of `lane` was made."""
+    board = lane.w.app.ports.runs.board
+    return PlanWatchService(board, lane.w.repository, board.tree(lane.w.ids["M"], repo_dir=lane.w.repository))
+
+
+def with_s3(w: Wired) -> None:
+    """A subtask `s3` added under `S`: pending work the plan does not hold."""
+    added(w, [CardSeed("s3", parent=S)])
+
+
+def without_s2(w: Wired) -> None:
+    """The card `s2` deleted from the board."""
+    deleted(w, "s2")
+
+
+def renamed_s1_and_canceled_s2(w: Wired) -> None:
+    """The card `s1` retitled and the card `s2` marked `canceled`."""
+    retitled(w, "s1", "s1 renamed")
+    marked(w, "s2", "canceled")
+
+
+def test_a_lane_whose_board_changed_stops_before_its_next_card():
+    w = a_board()
+    agent = playing(w, calls={launch_at("s1", "implement"): partial(with_s3, w)})
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with held_lane(w) as lane:
+        watch = watching(lane)
+        with pytest.raises(LaneStopped) as caught:
+            lane.run(stop, finished, watch=watch)
+
+    assert caught.value.outcome == outcome(w, "stopped", "s2", completed=["s1"])
+    assert caught.value.outcome.before_phase is None
+    assert lane.written() == [*STARTED, *walked("s1", "done")]
+    assert lane.stored() == {S: "started", "s1": "done", "s2": "pending"}
+    assert launched(w, agent) == phases("s1")
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME}
+    assert posted(w) == {"s1": [done_comment(lane, "s1")]}
+    assert (watch.asked, watch.taken) == (True, frozenset({w.ids["s1"]}))
+
+
+@pytest.mark.parametrize("change, stopping, tail, triggered, asked", [
+    pytest.param(with_s3, True, [(S, "stopped")], (True, OTHER_STORY), False, id="after the stop"),
+    pytest.param(without_s2, False, [], (False, None), True, id="before the card read"),
+])
+def test_the_watch_is_asked_after_the_stop_and_before_the_card_is_read(change, stopping, tail, triggered, asked):
+    w = a_board()
+    agent = playing(w, calls={launch_at("s1", "implement"): partial(change, w)})
+    stop = StopSignal()
+    clock = CallingClock(partial(stop.trigger, OTHER_STORY)) if stopping else None
+
+    with held_lane(w, clock=clock) as lane:
+        watch = watching(lane)
+        with pytest.raises(LaneStopped) as caught:
+            lane.run(stop, {}, watch=watch)
+
+    ended = caught.value.outcome
+    assert (ended.kind, ended.subtask, ended.before_phase, ended.completed) == (
+        "stopped", w.ids["s2"], None, (w.ids["s1"],),
+    )
+    assert lane.written() == [*STARTED, *walked("s1", "done"), *tail]
+    assert (stop.triggered, stop.primary) == triggered
+    assert launched(w, agent) == phases("s1")
+    assert (watch.asked, watch.taken) == (asked, frozenset({w.ids["s1"]}))
+
+
+def test_a_card_in_hand_is_driven_to_its_end_whatever_the_board_says():
+    w = a_board()
+    agent = playing(w, calls={
+        launch_at("s1", "implement"): partial(with_s3, w),
+        launch_at("s1", "review"): partial(renamed_s1_and_canceled_s2, w),
+    })
+
+    with held_lane(w) as lane:
+        watch = watching(lane)
+        with pytest.raises(LaneStopped) as caught:
+            lane.run(StopSignal(), {}, watch=watch)
+
+    assert launched(w, agent) == phases("s1")
+    assert lane.written() == [*STARTED, *walked("s1", "done")]
+    assert lane.stored()["s1"] == "done"
+    assert posted(w)["s1"] == [done_comment(lane, "s1")]
+    assert (caught.value.outcome.kind, caught.value.outcome.subtask) == ("stopped", w.ids["s2"])
+
+
+def test_a_lane_with_no_watch_reads_nothing_more_than_before():
+    w = a_board()
+    agent = playing(w, calls={launch_at("s1", "implement"): partial(with_s3, w)})
+    stop = StopSignal()
+    finished = {OTHER_STORY: OTHERS_OUTCOME}
+
+    with held_lane(w) as lane:
+        tip = lane.run(stop, finished)
+
+    assert tip == subtasks_of(w, lane.plan)["s2"].branch
+    assert lane.written() == [
+        *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "done"),
+    ]
+    assert launched(w, agent) == [*phases("s1"), *phases("s2")]
+    assert finished == {OTHER_STORY: OTHERS_OUTCOME, w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_board_error_of_the_pick_ends_the_lane_as_one_of_the_card_read():
+    w = a_board()
+    agent = playing(w, calls={launch_at("s1", "implement"): partial(deleted, w, "M")})
+    stop = StopSignal()
+
+    with held_lane(w) as lane:
+        watch = watching(lane)
+        with pytest.raises(LaneEscalated) as caught:
+            lane.run(stop, {}, watch=watch)
+
+    ended = caught.value.outcome
+    written = lane.written()
+    assert (ended.kind, ended.subtask, ended.failed_phase) == ("escalated", w.ids["s2"], None)
+    assert str(ended.detail).startswith("BoardError: ")
+    assert isinstance(caught.value.__cause__, BoardError)
+    assert written[-2:] == [("s2", "escalated"), (S, "escalated")]
+    assert ("s2", "started") not in written
+    assert (stop.triggered, stop.primary) == (True, w.ids[S])
+    assert launched(w, agent) == phases("s1")

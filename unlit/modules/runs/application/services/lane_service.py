@@ -19,6 +19,7 @@ from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
@@ -83,6 +84,7 @@ class LaneService:
         task_digest: str,
         stop: StopSignal,
         finished: dict[str, LaneOutcome],
+        watch: PlanWatchService | None = None,
     ) -> str:
         """Run the lane of `story` under `plan` and answer the branch its stack ends on.
 
@@ -100,11 +102,16 @@ class LaneService:
         whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it was and no comment posted.
 
         Before the base and before each subtask, a stop already triggered raises `LaneStopped` at that subtask (the
-        first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. For
-        each remaining subtask in order, its card and its story's card are read from `board`, the subtask is recorded
-        `started` (the story too, on the first), and it is driven with `stop` as it is. The checkpoint handed on is
-        `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is the subtask's newest open
-        `task` checkpoint when it was saved under `task_digest` and still holds a turn, else `None`. The drive's
+        first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. Then,
+        before each subtask and before any card is read, a given `watch` is asked `pick` with the subtask's id; the base
+        never asks it, a lane given no `watch` reads nothing more, and a subtask once driven is never shown to it. A
+        `False` raises `LaneStopped` at that subtask with the outcome `yielded` answers, no phase, nothing read,
+        recorded, driven or posted for it and the stop not triggered; a `BoardError` of the pick is handled as any
+        other error in hand at that subtask. For each remaining subtask in order, its card and its story's card are read from
+        `board`, the subtask is recorded `started` (the story too, on the first), and it is driven with `stop` as it
+        is. The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run
+        it is the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a
+        turn, else `None`. The drive's
         warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the phase it names, the
         stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was, records it
         `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its phase the
@@ -163,7 +170,7 @@ class LaneService:
                     current = subtask
                     done = self._run_subtask(
                         recorder, story.id, subtask, position == 0, plan=plan, repo_dir=repo_dir, commands=suite,
-                        allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop,
+                        allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop, watch=watch,
                     )
                     current = None
                     recorder.add_warnings(self._comments.post(done, repo_dir))
@@ -245,9 +252,12 @@ class LaneService:
         allow_no_verification: bool,
         task_digest: str,
         stop: StopSignal,
+        watch: PlanWatchService | None,
     ) -> Comment:
         if stop.triggered:
             raise LaneStopped(recorder.stopped(subtask.id, None))
+        if watch is not None and not watch.pick(subtask.id):
+            raise LaneStopped(recorder.yielded(subtask.id))
         card = self._board.show(subtask.id, repo_dir=repo_dir)
         parent = self._board.show(story_id, repo_dir=repo_dir)
         row = recorder.started(subtask_id=subtask.id, first=first)
