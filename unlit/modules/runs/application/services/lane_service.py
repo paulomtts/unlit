@@ -115,8 +115,8 @@ class LaneService:
         alone by `base_only` asks no watch. A `False` raises `LaneStopped` at that subtask with the outcome `yielded`
         answers, no phase, nothing read, recorded, driven or posted for it and the stop not triggered; a `BoardError`
         of the pick is handled as any other error in hand at that subtask. For each remaining subtask in order, its
-        card and its story's card are read from
-        `board`, the subtask is recorded `started` (the story too, on the first), and it is driven with `stop` as it is.
+        card and its story's card are read from `board`, the subtask is recorded `started` (the story too, on the
+        first), and it is driven with `stop` as it is.
         The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is
         the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a turn, else
         `None`. The drive's warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the
