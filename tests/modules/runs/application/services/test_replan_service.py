@@ -72,7 +72,9 @@ KNOWN = "on the board since the run started: "
 Change = Callable[[Wired], Mapping[str, str]]
 """A change made to the board inside the held run, answering the id of each card it added by title."""
 TOKEN = "the-replan-lease-token"
-"""The lease token of the poster `poster_of` builds; it only enters the comment key."""
+"""The lease token of the poster `poster_of` builds while no lease of the run is open."""
+_POSTED: dict[tuple[Path, str], str] = {}
+"""The token of the last poster `poster_of` built, by the store's folder and the run."""
 
 
 @dataclass(frozen=True)
@@ -112,12 +114,25 @@ def with_a3(w: Wired) -> Mapping[str, str]:
     return added(w, [CardSeed("a3", parent="A", blocked_by=["a2"])])
 
 
+def open_token(w: Wired, run: str) -> str | None:
+    """The token of the open lease of the run `run` in `w`'s store, `None` when none is open. Read over a plain
+    connection, so a store stamped with another schema version, or locked for writing, is read too."""
+    path = w.app.settings.data_dir / "runs.db"
+    if not path.exists():
+        return None
+    with contextlib.closing(sqlite3.connect(path)) as connection:
+        row = connection.execute("SELECT token FROM run_leases WHERE run_id = ?", (run,)).fetchone()
+    return None if row is None else str(row[0])
+
+
 def poster_of(w: Wired, pre: MilestonePreflight) -> RunCommentService:
-    """A poster of the run of `pre` under `TOKEN`, over the program's outbox, board and clock, as `bootstrap/` builds
-    the engine's poster."""
+    """A poster of the run of `pre` under the token of its open lease (`TOKEN` when none is open), over the program's
+    outbox, board and clock, as `bootstrap/` builds the engine's poster. The token is remembered for `refused_body`."""
+    token = open_token(w, pre.run_id) or TOKEN
+    _POSTED[(w.app.settings.data_dir, pre.run_id)] = token
     ports = w.app.ports.runs
     return RunCommentService(
-        CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock, pre.run_id, TOKEN,
+        CommentOutboxService(ports.outbox, ports.board, w.fakes.clock), w.fakes.clock, pre.run_id, token,
     )
 
 
@@ -205,7 +220,7 @@ def reading(
 
     monkeypatch.setattr(preflights, "preflight", counted)
     ports = w.app.ports.runs
-    return ReplanService(preflights, ports.board, ports.records, pause, PlanWatchService), reads
+    return ReplanService(preflights, ports.board, ports.records, pause, PlanWatchService, w.fakes.clock), reads
 
 
 def keeping(handed: list[list[str]]) -> WatchFactory:
@@ -332,6 +347,7 @@ def test_a_resumed_run_whose_mark_was_repaired_has_nothing_to_plan():
     handed: list[list[str]] = []
     watch = ReplanService(
         w.milestone_preflights(), w.app.ports.runs.board, w.app.ports.runs.records, unscripted(w), keeping(handed),
+        w.fakes.clock,
     ).watch(pre)
 
     result = replanned(w, pre, watch=watch)
@@ -453,7 +469,7 @@ def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPat
     preflights = w.milestone_preflights()
     hold = Held(lambda *_: True)
     service = ReplanService(
-        preflights, w.app.ports.runs.board, w.app.ports.runs.records, unscripted(w), PlanWatchService,
+        preflights, w.app.ports.runs.board, w.app.ports.runs.records, unscripted(w), PlanWatchService, w.fakes.clock,
     )
     watch = service.watch(pre)
 
@@ -742,10 +758,11 @@ def refused_comments(w: Wired) -> list[str]:
 
 
 def refused_body(w: Wired, pre: MilestonePreflight, detail: str) -> str:
-    """The body of the milestone card's comment of the refusal `detail` in the run of `pre` under `TOKEN`."""
+    """The body of the milestone card's comment of the refusal `detail` in the run of `pre`, under the token of the last
+    poster `poster_of` built for that run (`TOKEN` when it built none)."""
     return compose_board_refused(
-        run_id=pre.run_id, token=TOKEN, milestone_id=w.ids["M"], detail=detail, polls=BOARD_WAIT_POLLS,
-        seconds=BLOCKER_POLL_SECONDS,
+        run_id=pre.run_id, token=_POSTED.get((w.app.settings.data_dir, pre.run_id), TOKEN), milestone_id=w.ids["M"],
+        detail=detail, polls=BOARD_WAIT_POLLS, seconds=BLOCKER_POLL_SECONDS,
     ).body
 
 

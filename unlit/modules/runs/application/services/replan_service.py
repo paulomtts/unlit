@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from unlit.kernel.stop import StopSignal
+from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.built_tree import missed_marks
 from unlit.modules.runs.application.logic.pending_work import plan_changes
 from unlit.modules.runs.application.logic.refusal_text import refusal_text
@@ -59,18 +60,20 @@ class ReplanService:
     event loop or on several threads, never see each other. Construction reads and writes nothing. Its only writes are
     the one `board_replan` notice of each replan that plans again, and the `board_change_refused` notice and the
     milestone card's comment of each told refusal, all made by the `waited` given, the notices through `records` and
-    the comment through the poster's outbox; nothing else is written to the board, and nothing to git.
+    the comment through the poster's outbox; nothing else is written to the board, and nothing to git. Time is read
+    from `clock`.
     """
 
     def __init__(
         self, preflight: MilestonePreflightService, board: RunsBoard, records: RunRecords, pause: Pause,
-        watches: WatchFactory,
+        watches: WatchFactory, clock: Clock,
     ) -> None:
         self._preflight = preflight
         self._board = board
         self._records = records
         self._pause = pause
         self._watches = watches
+        self._clock = clock
 
     def watch(self, pre: MilestonePreflight) -> PlanWatchService:
         """A new watch of the run of `pre`, built by `watches` over the board at `pre.root`, holding

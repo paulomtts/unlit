@@ -270,13 +270,13 @@ class Wired:
         )
 
     def replans(self, pause: Pause | None = None) -> ReplanService:
-        """A replan over `milestone_preflights()`, the program's board, the program's records, `pause` and the real
-        watch, as `bootstrap/` builds it. With no `pause` it pauses with `unscripted(self)`, so a replan that waits for
-        its board in a test that scripted no wait fails that test instead of hanging the suite."""
+        """A replan over `milestone_preflights()`, the program's board, the program's records, `pause`, the real watch
+        and the fake clock, as `bootstrap/` builds it. With no `pause` it pauses with `unscripted(self)`, so a replan
+        that waits for its board in a test that scripted no wait fails that test instead of hanging the suite."""
         ports = self.app.ports.runs
         return ReplanService(
             self.milestone_preflights(), ports.board, ports.records, unscripted(self) if pause is None else pause,
-            PlanWatchService,
+            PlanWatchService, self.fakes.clock,
         )
 
     def board_preflights(self) -> BoardPreflightService:
