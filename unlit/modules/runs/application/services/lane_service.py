@@ -4,6 +4,7 @@ from pathlib import Path
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.builds_a_base_alone import builds_a_base_alone
+from unlit.modules.runs.application.logic.card_status import is_out_of_play
 from unlit.modules.runs.application.logic.comments import (
     agent_reason,
     compose_base_failed,
@@ -11,7 +12,11 @@ from unlit.modules.runs.application.logic.comments import (
     compose_escalated,
 )
 from unlit.modules.runs.application.logic.continuable_checkpoint import is_continuable, stale_fields
-from unlit.modules.runs.application.logic.in_hand_comments import changed_fields, compose_edited_while_running
+from unlit.modules.runs.application.logic.in_hand_comments import (
+    changed_fields,
+    compose_canceled_while_running,
+    compose_edited_while_running,
+)
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -129,12 +134,17 @@ class LaneService:
         it; `escalated` and `stopped` drives read nothing again. When the card's title or description differs from the
         read before the drive, one `warning` notice `card_edited_while_running` is recorded at the card, its `text`
         `card <card id> was edited while it was built: its <fields joined with ' and '> changed; it needs review` and
-        its `fields` those that differ, title before description, a missing description reading as `""`. Then its done
-        comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the walk
-        continued from a checkpoint) and, after it, when the card's text changed, the review comment naming the
-        changed fields, each comment's warnings kept for every later outcome. A `BoardError` of either read is one
-        warning `could not read <card id> again after its walk: <message>`, nothing compared, recorded or posted for it
-        beyond the done comment. The card stays `done` and the lane goes on. A board refusal of any comment is one more
+        its `fields` those that differ, title before description, a missing description reading as `""`. When the card
+        read again is `canceled` or `archived`, in any case, one `warning` notice `card_canceled_while_running` is
+        recorded at the card after it, its `text` `card <card id> went <status> while it was built: it was finished and
+        its work is kept on branch <branch>`, its `status` the board's as printed and its `branch` the started row's.
+        Then its done comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only
+        when the walk continued from a checkpoint) and, after it and in this order, the review comment naming the
+        changed fields when the card's text changed, and the canceled comment naming its status, its branch and how to
+        drop its work when the card is out of play, each comment's warnings kept for every later outcome. A
+        `BoardError` of either read is one warning `could not read <card id> again after its walk: <message>`, nothing
+        compared, recorded or posted for it beyond the done comment. The card stays `done` in every case, the run never
+        writes over a `canceled` or `archived` status, and the lane goes on. A board refusal of any comment is one more
         warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
@@ -299,7 +309,7 @@ class LaneService:
             )
             raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
         recorder.subtask_done(subtask.id, row.branch)
-        review = self._read_again(recorder, story_id, card, repo_dir)
+        review = self._read_again(recorder, story_id, card, row.branch, repo_dir)
         done = compose_done(
             run_id=self._comments.run_id, card_id=subtask.id, results=result.results, branch=row.branch,
             resumed_at=result.resumed_at,
@@ -307,7 +317,7 @@ class LaneService:
         return (done, *review)
 
     def _read_again(
-        self, recorder: StoryRecorderService, story_id: str, before: Card, repo_dir: Path,
+        self, recorder: StoryRecorderService, story_id: str, before: Card, branch: str, repo_dir: Path,
     ) -> tuple[Comment, ...]:
         try:
             now = self._board.show(before.id, repo_dir=repo_dir)
@@ -315,24 +325,36 @@ class LaneService:
         except BoardError as error:
             recorder.add_warnings([f"could not read {before.id} again after its walk: {error}"])
             return ()
+        run_id = self._comments.run_id
+        comments: list[Comment] = []
         fields = changed_fields(before, now)
-        if not fields:
-            return ()
-        named = " and ".join(fields)
+        if fields:
+            named = " and ".join(fields)
+            self._warn(
+                story_id, before.id, "card_edited_while_running",
+                f"card {before.id} was edited while it was built: its {named} changed; it needs review",
+                fields=list(fields),
+            )
+            comments.append(
+                compose_edited_while_running(
+                    run_id=run_id, card_id=before.id, fields=fields, title=now.title, description=now.description,
+                ),
+            )
+        if is_out_of_play(now.status):
+            self._warn(
+                story_id, before.id, "card_canceled_while_running",
+                f"card {before.id} went {now.status} while it was built: it was finished and its work is kept on branch"
+                f" {branch}",
+                status=now.status, branch=branch,
+            )
+            comments.append(
+                compose_canceled_while_running(run_id=run_id, card_id=before.id, status=now.status, branch=branch),
+            )
+        return tuple(comments)
+
+    def _warn(self, story_id: str, card_id: str, code: str, text: str, **extra: object) -> None:
         self._records.record_notice(
-            "warning",
-            {
-                "code": "card_edited_while_running",
-                "text": f"card {before.id} was edited while it was built: its {named} changed; it needs review",
-                "fields": list(fields),
-            },
-            story_id=story_id, card_id=before.id,
-        )
-        return (
-            compose_edited_while_running(
-                run_id=self._comments.run_id, card_id=before.id, fields=fields, title=now.title,
-                description=now.description,
-            ),
+            "warning", {"code": code, "text": text, **extra}, story_id=story_id, card_id=card_id,
         )
 
     def _open_checkpoint(self, card_id: str, task_digest: str) -> RunCheckpoint | None:

@@ -31,7 +31,10 @@ from tests.modules.runs.builders import a_story_run, a_subtask_run
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.comments import compose_base_failed, compose_escalated
-from unlit.modules.runs.application.logic.in_hand_comments import compose_edited_while_running
+from unlit.modules.runs.application.logic.in_hand_comments import (
+    compose_canceled_while_running,
+    compose_edited_while_running,
+)
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
@@ -1884,3 +1887,102 @@ def test_a_card_deleted_before_its_escalation_is_not_read_again():
     assert not any(each.startswith("could not read") for each in escalated.warnings)
     assert [key for key, _ in outbox(w)] == [f"{lane.run_id}/{w.ids['s1']}/escalated:{lane.token}"]
     assert notices(lane, EDITED) == []
+
+
+CANCELED = "card_canceled_while_running"
+
+
+def s1_branch(lane: HeldLane) -> str:
+    """The branch the run of `lane` builds `s1` on, as its plan stores it."""
+    return subtasks_of(lane.w, lane.plan)["s1"].branch
+
+
+def canceled_notice(lane: HeldLane, status: str) -> dict[str, object]:
+    """The payload of the notice that says `s1` went `status` while it was built."""
+    branch = s1_branch(lane)
+    return {
+        "code": CANCELED,
+        "text": (
+            f"card {lane.w.ids['s1']} went {status} while it was built: it was finished and its work is kept on branch"
+            f" {branch}"
+        ),
+        "status": status,
+        "branch": branch,
+    }
+
+
+def canceled_comment(lane: HeldLane, status: str) -> str:
+    """The comment of `s1`, gone `status` while the run of `lane` built it."""
+    return compose_canceled_while_running(
+        run_id=lane.run_id, card_id=lane.w.ids["s1"], status=status, branch=s1_branch(lane),
+    ).body
+
+
+def s1_canceled(w: Wired) -> None:
+    """The card `s1` marked `canceled`, as a person beside the run does."""
+    marked(w, "s1", "canceled")
+
+
+def s1_archived(w: Wired) -> None:
+    """The card `s1` marked `archived`, as a person beside the run does."""
+    marked(w, "s1", "archived")
+
+
+def reworded_then_canceled(w: Wired) -> None:
+    """The description of `s1` set to `REWORDED`, then `s1` marked `canceled`."""
+    reworded(w)
+    marked(w, "s1", "canceled")
+
+
+@pytest.mark.parametrize("change, status, reviewed", [
+    pytest.param(s1_canceled, "canceled", False, id="canceled"),
+    pytest.param(s1_archived, "archived", False, id="archived"),
+    pytest.param(reworded_then_canceled, "canceled", True, id="reworded then canceled"),
+])
+def test_a_card_canceled_while_it_runs_stays_canceled_and_its_comment_names_the_branch(change, status, reviewed):
+    w = a_board()
+    playing(w, calls={launch_at("s1", "implement"): partial(change, w)})
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        lane.run(StopSignal(), finished)
+
+    review = [review_comment(lane, ["description"], "s1", REWORDED)] if reviewed else []
+    assert w.app.ports.runs.board.show(w.ids["s1"], repo_dir=w.repository).status == status
+    assert lane.stored()["s1"] == "done"
+    assert finished == {w.ids[S]: outcome(w, "done", completed=["s1", "s2"])}
+    assert notices(lane, CANCELED) == [canceled_notice(lane, status)]
+    assert warning_events(lane).count((CANCELED, w.ids[S], w.ids["s1"])) == 1
+    assert posted(w)["s1"] == [done_comment(lane, "s1"), *review, canceled_comment(lane, status)]
+    assert posted(w)["s2"] == [done_comment(lane, "s2")]
+
+
+def test_the_card_after_a_canceled_one_is_still_stacked_on_it():
+    w = a_board()
+    playing(w, calls={launch_at("s1", "implement"): partial(s1_canceled, w)})
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w) as lane:
+        tip = lane.run(StopSignal(), finished)
+
+    rows = subtasks_of(w, lane.plan)
+    assert lane.stored()["s2"] == "done"
+    assert tip == rows["s2"].branch
+    assert holds(w, rows["s2"].branch, rows["s1"].branch)
+    assert w.app.ports.runs.board.show(w.ids["s1"], repo_dir=w.repository).status == "canceled"
+
+
+def test_a_canceled_comment_the_board_refuses_is_queued_after_the_done_comment():
+    w = a_board()
+    playing(w, calls={launch_at("s1", "implement"): partial(s1_canceled, w)})
+    finished: dict[str, LaneOutcome] = {}
+
+    with held_lane(w, clock=CallingClock(partial(board_lock_refused, w))) as lane:
+        ended(lane, finished)
+
+    canceled = compose_canceled_while_running(
+        run_id=lane.run_id, card_id=w.ids["s1"], status="canceled", branch=s1_branch(lane),
+    )
+    assert outbox(w)[:2] == [(f"{lane.run_id}/{w.ids['s1']}/done", "pending"), (canceled.key, "pending")]
+    assert not_posted(lane, "s1", "canceled-while-running") in finished[w.ids[S]].warnings
+    assert notices(lane, CANCELED) == [canceled_notice(lane, "canceled")]
