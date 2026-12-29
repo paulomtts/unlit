@@ -2,11 +2,14 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from tests.fakes.edges import REPO
 from tests.modules.runs.application.services.milestone_program import two_stories
 from tests.modules.runs.application.wired import CardSeed, Wired, added, marked
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.domain.errors import BoardError
 from unlit.modules.runs.domain.published import CardNode
 
 
@@ -125,3 +128,67 @@ def test_taken_is_a_copy_the_caller_cannot_change_the_watch_through() -> None:
     assert before == frozenset()
     assert watch.taken == ids(w, "a1")
     assert watch.taken is not watch.taken
+
+
+def test_after_replanned_the_new_board_is_the_measure() -> None:
+    w = two_stories()
+    watch = watching(w)
+    w = with_a3(w)
+    assert watch.pick(w.ids["a1"]) is False
+
+    watch.replanned(held(w))
+
+    assert watch.asked is False
+    assert watch.pick(w.ids["a1"]) is True
+    marked(w, "b1", "canceled")
+    assert watch.pick(w.ids["a2"]) is False
+
+
+def test_replanned_drops_the_built_cards_it_is_not_given() -> None:
+    w = two_stories()
+    watch = watching(w, built=["a1"])
+
+    watch.replanned(held(w), built=[w.ids["b1"]])
+    marked(w, "a1", "done")
+
+    assert watch.pick(w.ids["a2"]) is False
+
+
+def test_a_taken_card_planned_again_and_canceled_stops_its_pick() -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    marked(w, "a1", "done")
+    marked(w, "a1", "todo")
+    watch.replanned(held(w), remaining=[w.ids["a1"]])
+    marked(w, "a1", "canceled")
+
+    assert watch.pick(w.ids["a1"]) is False
+    assert watch.asked is True
+    assert w.ids["a1"] in watch.taken
+
+
+def test_a_card_planned_again_is_settled_once_it_is_picked() -> None:
+    w = two_stories()
+    watch = watching(w)
+    assert watch.pick(w.ids["a1"]) is True
+    marked(w, "a1", "done")
+    marked(w, "a1", "todo")
+    watch.replanned(held(w), remaining=[w.ids["a1"]])
+
+    assert watch.pick(w.ids["a1"]) is True
+    marked(w, "a1", "done")
+    assert watch.pick(w.ids["a2"]) is True
+
+
+def test_a_board_that_cannot_be_read_raises_and_leaves_the_watch_as_it_was() -> None:
+    w = two_stories()
+    watch = PlanWatchService(w.app.ports.runs.board, REPO, CardNode(id="nope", title="M", status="todo"))
+
+    with pytest.raises(BoardError):
+        watch.pick(w.ids["a1"])
+
+    assert watch.asked is False
+    assert watch.taken == frozenset()
+    watch.replanned(held(w))
+    assert watch.pick(w.ids["a1"]) is True
