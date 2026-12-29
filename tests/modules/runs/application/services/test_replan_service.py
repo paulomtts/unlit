@@ -281,3 +281,31 @@ def test_a_refused_replan_propagates_and_the_watch_still_asks():
     with pytest.raises(CardShapeError) as direct:
         resume_of(w, pre, accepted=pre.milestone_card)
     assert (str(caught.value), str(caught.value).startswith("stack: "), watch.asked) == (str(direct.value), True, True)
+
+
+def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPatch):
+    w = two_stories()
+    pre = fresh(w)
+    preflights = w.milestone_preflights()
+    hold = Held(lambda *_: True)
+    service = ReplanService(preflights, w.app.ports.runs.board, PlanWatchService)
+    watch = service.watch(pre)
+
+    async def other() -> str:
+        return "ran"
+
+    async def both() -> tuple[bool, str, MilestonePreflight]:
+        replan = asyncio.create_task(
+            service.replan(pre, watch, accepted=None, commands=["true"], allow_no_verification=False),
+        )
+        entered = await asyncio.to_thread(hold.entered.wait, HANG_GUARD)
+        ran = await asyncio.create_task(other())
+        hold.go.set()
+        return entered, ran, await replan
+
+    with w.engine().recorded(pre):
+        ids = with_a3(w)
+        monkeypatch.setattr(preflights, "preflight", hold.before(preflights.preflight))
+        entered, ran, answer = asyncio.run(both())
+
+    assert (entered, ran, ids["a3"] in remaining_ids(answer), hold.released) == (True, "ran", True, [True])
