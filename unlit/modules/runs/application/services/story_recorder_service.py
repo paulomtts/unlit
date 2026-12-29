@@ -17,7 +17,8 @@ class StoryRecorderService:
     It holds the lane's running state: the subtasks completed so far, in the order `subtask_done` was called, the
     warnings in arrival order, and the merged base once `base_built` gives it. Every outcome has `story=story_id`,
     `level=level` and `primary=False`, and holds that state as tuples taken when the outcome is built; a later call
-    never changes an outcome already returned. The recorder never triggers a stop and raises no lane exception.
+    never changes an outcome already returned. `yielded`, `base_built` and `add_warnings` write nothing. The recorder
+    never triggers a stop and raises no lane exception.
 
     `stopped` and `escalated` take a keyword-only `subtask_row` naming the subtask row to write before the story row,
     if any: `"started"` is the row `started` answered, `"planned"` the row given at construction. A subtask it cannot
@@ -100,6 +101,11 @@ class StoryRecorderService:
             self._record_subtask(source[subtask_id], "escalated")
         self._record_story("escalated")
         return self._outcome("escalated", subtask_id, failed_phase=phase, detail=detail)
+
+    def yielded(self, subtask_id: str) -> LaneOutcome:
+        """Answer the `stopped` outcome before `subtask_id`, with no phase. Writes nothing, raises nothing for any
+        `subtask_id` and changes none of the recorder's state."""
+        return self._outcome("stopped", subtask_id)
 
     def base_built(self, base: RootPlan) -> None:
         """Every outcome built from now on carries `base`. Writes nothing."""
