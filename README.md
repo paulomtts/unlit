@@ -1332,7 +1332,10 @@ Every run of every project of yours shares two limits on this machine:
 
 **Only new starts are withheld.** A running step is never killed, paused or slowed. A step that waits for a slot shows
 in `unlit status` as its phase `started`, with the detail
-`waiting for a <class> slot: <n> running, limit <limit> (<reason>)`. It asks again every 5 seconds. `unlit pause` or
+`waiting for a <class> slot: <n> running, limit <limit> (<reason>)`. It asks again every 5 seconds. A step that was
+refused keeps its place. A step refused later does not start before it, whatever its project or run, unless the
+earlier step does not take its turn (see "**The line.**"). The reason `line` means: this step could start, and an
+earlier step is ahead. `unlit pause` or
 `unlit cancel` ends the wait, and the step runs on resume. The verification of a merged base or of the integrated
 branch also asks again every 5 seconds, but shows no detail in `unlit status` while it waits for its `gate` slot.
 
@@ -1341,6 +1344,37 @@ a row in which the class was full (about a minute: a sample is taken at most eve
 a rise needs 12 such samples (about three minutes) and never comes within 20 samples of the cut. Memory pressure, low
 memory and swapping halve (of what ran) the limit of both classes; IO pressure, CPU pressure and a high load halve the
 `gate` limit only. The limit never passes the class's ceiling. In `fixed` mode the limit is the ceiling.
+
+**The line.** Each class has one line for the whole machine. A step takes a place in it at its first refusal and
+names the same place at every later ask. The place is per step, not per run. Each attempt of an agent step is a new
+wait with a new place; so is a step that was paused and resumed. A wait gives its place up when it ends, however it
+ends.
+
+The line never lets a step start that the limit, the memory check or the project ceiling would refuse. The reasons
+are checked in the order `limit`, `memory`, `project ceiling`, `line`, and the first that holds is the answer.
+
+A killed run loses its places at once: they are not counted from the next ask on. A frozen run is not killed, and its
+places still count. So a step that does not take its turn (a frozen run, a run at its own project ceiling, a run with
+a lower limit) is passed. A step behind it is refused for the line at most two asks in a row for each place ahead,
+and twelve at most. With asks 5 seconds apart, that is about 10 seconds per place ahead, a minute at most; the bound
+is in asks, not in time. The count starts again whenever a place ahead leaves the line, and after any refusal for a
+reason other than `line`.
+
+A profile ceiling (`agents_max`, `gates_max`) works the same way. A step held at its run's ceiling keeps its place, so
+steps of other runs and projects yield to it: up to two asks per capped place before each start, twelve at most, even
+when slots are free.
+
+When the line cannot be used, the order is lost and nothing else. The claim is decided as if there were no line, and
+the waiting text ends in `; line fault: <error>`:
+
+```text
+waiting for a gate slot: 1 running, limit 1 (limit; line fault: [Errno 28] No space left on device: '...')
+```
+
+**After an upgrade.** A run started on an older build keeps the old rule until its process ends. Let it end, or
+`unlit pause` and `unlit resume` it. No data is migrated. The limits hold across builds. But while old runs wait
+beside a frozen or capped first in line, new waiters can stay behind until the old runs end. The way out is to end
+the stuck run, or to pause and resume the old ones.
 
 **The machine file.** `config.toml` in `$XDG_CONFIG_HOME/unlit/`, else in `~/.config/unlit/`. With no file, the
 defaults apply.
