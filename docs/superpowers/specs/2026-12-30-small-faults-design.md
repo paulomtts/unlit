@@ -1,108 +1,139 @@
 # Five small faults: design
 
-Date: 2026-12-30. Status: design, not reviewed, not built. Written on `dev` `ee5f83ba`.
+Date: 2026-12-30. Status: design, second draft after one independent review, not built. Written on `dev` `ee5f83ba`.
 Plan: `docs/superpowers/plans/2026-12-30-small-faults.md`.
 Source: the brief `~/.claude/afk/small-faults/brief.md` and its probes, and
 `~/.claude/afk/live-board-3/landing/sql-client-later.md` for fault 4.
 
-Five faults found while the live board landed. Each is its own story: any of them can be left out, and no story
-needs another. Every fix is a refusal with a clear text, or one more pass of code that exists. There is no new
-command, option, event kind or exit code, and nothing stored changes shape.
+Five faults found while the live board landed. Each story stands alone: any of them can be left out, and none needs
+another. Every fix is a refusal with a clear text, or one more pass of code that exists. There is no new command,
+option, event kind or exit code, and nothing stored changes shape.
 
-Built after the slot line (milestone `ca745332`) has landed on `dev`: that milestone changes
-`resources/application/services/governor_service.py`, `bootstrap/app.py` and the README section "Resources", and
-fault 5 touches the same README section. No card here edits a file the slot line's plan changes, the README aside.
+Built after the slot line (milestone `ca745332`) has landed on `dev`. No card here edits a file the slot line's
+plan changes, the README aside (fault 5 adds one sentence to "Resources").
 
-## 1. What was checked for this design
+## A. What this design stands on
 
-- Probes `test_p1` and `test_p1b` of the brief were run again on `ee5f83ba`: both end `escalated` with
-  `only 3 of 5 commits on ... carry their Plan-Hash trailer`, as the brief says.
-- Two more probes were written and run once, then deleted (section 3.1): a card that is **not** the first of its
-  story fails the same way, and a rebuilt first card whose story's blocker gained a card is built without a fault.
-- `runs.db` was read with `mode=ro`: no phase of the 105 runs in it carries the text `carry their Plan-Hash`; the
-  cost of reading 300 step costs was measured (section 7).
-- Everything else is from reading the code. Fault 4 was not reproduced here; "proven" there means proven by the
-  review that wrote `sql-client-later.md`.
+- **Run here:** the brief's probes `test_p1` and `test_p1b` (both end `escalated` with `only 3 of 5 commits on ...
+  carry their Plan-Hash trailer`), and two more written for the first draft and deleted after one run: a card that
+  is not first fails the same way; a rebuilt card whose blocker story gained a card is built without a fault.
+- **Read from `runs.db` with `mode=ro`:** no phase of 105 runs carries the text `carry their Plan-Hash`; all queued
+  comments are `posted`; the replays and the read times of section 7.
+- **Proven by the review of the first draft** (the reviewer ran it; not run again here): everything section 6.2
+  says SQLite does; the two boards of 3.1 marked "review"; the end pass that wrote over another run's card (5.1);
+  the three rows of `test_built_work.py` and the two engine tests named in 3.7 and 5.5.
+- Everything else is from reading the code.
 
-## 2. Where the code says otherwise than the brief
+## B. Scope decisions
+
+Made by the session that shepherds this work, after the review; they are not the owner's.
+
+- Comments lost before they are queued (the brief's 2b) get no card. It stays a known limit, as the README has it.
+- Side files replaced while a connection opens (item 2 of the SQL client's list) gets no card.
+- The fork guard of the SQL client stays and stands alone.
+- The reopening of the SQL client is designed again (6.2) as its own last story, which can be left out.
+- Each story's README change is part of its code card.
+
+## C. Where the code says otherwise than the brief
 
 | Brief | Code | Consequence |
 |---|---|---|
-| Fault 1, cause: `_begun` judges no card that is the first of its story. | True, and not the whole cause. A built card that is open again is judged by `_judged` (its row is still `done` at the replan), which also passes a first card; and a card that is **not** first passes `_holds` when its branch holds *more* than the card the board now puts before it (probe: `a1, a2, a3` built, `a2` deleted, `a3` set `todo` and blocked by `a1`: `a3` is driven from `a1`'s branch and fails the review). | The rule is about every card to be built again, not about first cards (3.2). |
-| Fault 1, idea: refuse when the recorded base is not the base the plan gives. | That refuses boards that work today: a blocker story that gained a card (the story's root moves from `a2` to `a3`; probe: the run ends `done`), and a new `blocked_by` edge onto a started story (README: "its stack does not move"). | Refuse only when the plan's base does not **hold** the recorded one (3.2). |
-| Fault 1, idea: the advice `cancel card X and add it again`. | For a card whose row is `done`, a cancel keeps its work in the stack (README, "Cancel a built card"). The advice fits a started card only. | Two texts (3.4). |
-| Fault 2b: the walk writes the row `done` in `step_runner`. | The write is `step_runner.record_status`, called by `workflow/adapters/pygents_engine.py:112` when the walk ends. The lane's `recorder.subtask_done` writes `done` a second time. | None for the design: the walk's write comes first, as the brief says. |
-| Fault 2b: a resume looks for an outbox row under the done key. | `enqueue_comment` is `ON CONFLICT(project_id, key) DO NOTHING`. | No look-up and no new port method: the resume queues, and a key that exists is left as it is (4.2). |
-| Fault 3: repair once more. | `MarkRepairService.repair` writes `done` over a `todo` too. That is right while a lane runs and wrong at the end of a run. | A second method that writes over `in_progress` only (5.2). |
-| Fault 4: `runs.db` has its own code, with its own fork hook. | Half true. `bootstrap/app.py:496` builds a `SqliteClient` for `runs.db`, and **every write** to `runs.db` goes through it: the writer thread of `DbRunStore` runs its jobs on the client's connection (`_drain` ends with `self._client.close()`), and `DbLeases`, `DbEvents`, `DbOutbox`, `DbProjects` and `RunQueries` take the same client. Only the schema (`RunsDatabase.open_db`) and the read connection of `DbRunStore` are opened outside the client. | `runs.db` has every weak spot of the client, and the cards of fault 4 fix both databases at once (6.5). |
-| Fault 4: `close_every_connection()` must refuse with another live thread. | `test_closing_every_connection_closes_the_connection_of_each_thread_and_the_next_use_opens_a_fresh_one` pins that it closes a live thread's connection. | `close_every_connection` and `close_all` stay as they are; the fork gets a function of its own (6.3). |
-| Fault 4, item 1: each thread closes its own connection "by a generation number". | Each thread already compares the side files of its own connection at every outermost `connect()`. | No generation number: the comparison each thread makes is enough, and is right where the number is wrong (6.2). |
-| Fault 4, reviewer's fix of item 2: stamp right after the WAL switch. | Three tests hook `SqliteClient._side_file_ids` and need its first call in `_open` to come after the connection is registered. | The early stamp is read by a module function, not by that method (6.4). |
-| Fault 5: `ShowStepCosts` allows 1 to 500; read 300. | `test_runstore_step_costs.py` pins `ShowStepCosts("gate", 50)` for `recent`. | `recent` stays; the port gains a second method for the long window (7.2). |
+| Fault 1, cause: `_begun` judges no card that is the first of its story. | Not the whole cause. A built card that is open again is judged by `_judged`, which passes a first card too; a card that is not first passes `_holds` when its branch holds more than the card now before it; and a card passes when the card now before it was built elsewhere than the plan says (3.1, ways c and g). | The rule is about every card to be built again, and reads the recorded base of every card on the way (3.2). |
+| Fault 1, idea: refuse when the recorded base is not the base the plan gives. | That refuses boards that work today (3.1, d to h). | Refuse only when the plan's base does not hold the recorded one, by names and then by git (3.2). |
+| Fault 1, idea: the advice `cancel card X and add it again`. | A canceled card whose row is `done` keeps its work in the stack (README, "Cancel a built card"). | Two texts (3.4). |
+| Fault 2b: the walk writes the row `done` in `step_runner`. | It is `step_runner.record_status`, called by `workflow/adapters/pygents_engine.py:112`. | None; 2b has no card. |
+| Fault 3: repair once more. | `MarkRepairService.repair` writes `done` over `todo` too, and over the card of any `done` row, whoever builds it now. | A method that writes over `in_progress` only, for the cards this process completed (5.2). |
+| Fault 3, "`show` cannot tell a person's `todo`" (first draft). | Wrong: the board's tree carries `written_at`, and `recorded_work._unmarked` uses it at a resume. | 5.4 gives the real reason. |
+| Fault 4: `runs.db` has its own code and its own fork hook. | Every **write** to `runs.db` goes through a `SqliteClient` (`bootstrap/app.py:496`; the writer thread of `DbRunStore` runs its jobs on it). `DbRunStore` also keeps one read-only connection of its own (`_open_reader`, `db_run_store.py` about line 910). | `runs.db` has every weak spot of the client, and one more that the client cannot reach (6.4). |
+| Fault 4, item 1: each thread closes its own connection, by a generation number. | Proven wrong by the review: a new connection opened while another thread's stale one is open loses committed rows. | All connections close together, when no thread is inside a block (6.2). |
+| Fault 4: `close_every_connection()` must refuse with another live thread. | An existing test pins that it closes a live thread's connection. | It stays; the fork gets `close_for_fork()` (6.3). |
+| Fault 5: the newest 300 at the 90th percentile. | It falls after 32 more slow suites: hours. `test_runstore_step_costs.py` pins the read of 50. | The 95th percentile of the newest 500, through a second port method (7.2). |
+
+Sections 3 to 7 are the faults: 3 is fault 1, 4 is fault 2, 5 is fault 3, 6 is fault 4, 7 is fault 5.
 
 ## 3. Fault 1: a card built again on a branch that holds foreign work
 
 ### 3.1 What happens today
 
 A card the run built or started has a branch. When the board changes so that the card is built again from another
-base, the branch is checked out as it is (`WorktreeService.ensure`: "an existing one is checked out as it is"), and
-the review counts the commits between the new base and the branch. Commits of other cards that the old base held
-are counted and do not carry the card's Plan-Hash: the review blocks, the run ends `escalated`, and a resume does
-the same.
+base, the branch is checked out as it is (`WorktreeService.ensure`), and the review counts the commits between the
+new base and the branch. Commits of other cards that the old base held are counted and do not carry the card's
+Plan-Hash: the review blocks, the run ends `escalated`, and a resume does the same.
 
-Three ways in, each reproduced:
+Ways in:
 
-| # | Board change while another story runs | Card built again | New base | Branch was cut from |
-|---|---|---|---|---|
-| a | `a1` deleted, `a2` set `todo` | `a2`, first of its story | `main` | `a1`'s branch |
-| b | `b1` set `todo`, story B unblocked from story A | `b1`, first of its story | `main` | A's tip |
-| c | `a2` deleted, `a3` set `todo` and blocked by `a1` | `a3`, not first | `a1`'s branch | `a2`'s branch |
+| # | Board change while another story runs | Built again | New base | Branch was cut from | Shown by |
+|---|---|---|---|---|---|
+| a | `a1` deleted, `a2` set `todo` | `a2`, first | `main` | `a1`'s branch | brief |
+| b | `b1` set `todo`, story B unblocked from A | `b1`, first | `main` | A's tip | brief |
+| c | `a2` deleted, `a3` set `todo` and blocked by `a1` | `a3`, not first | `a1`'s branch | `a2`'s branch | probe here |
+| g | `b1` was built on `main`, `c1` on A's tip; then B is blocked by A, C by B only, `c1` set `todo` | `c1`, first | `b1`'s branch, which was cut from `main` | A's tip | review |
 
-A board that works today, and must go on working:
+Boards that work today and must go on working:
 
-| # | Board change | Card built again | New base | Branch was cut from |
-|---|---|---|---|---|
-| d | `b1` set `todo`, `a3` added at the end of blocker story A | `b1` | `a3`'s branch | `a2`'s branch, which `a3`'s holds |
-| e | started story B gets a `blocked_by` edge onto A | B's first card | A's tip | `main`, which every branch holds |
-| f | story B gets a second blocker | B's first card | `base-<B>` | A's tip, which the merged base holds |
+| # | Board change | Built again | New base | Branch was cut from | Shown by |
+|---|---|---|---|---|---|
+| d | `b1` set `todo`, `a3` added at the end of blocker story A | `b1` | `a3`'s branch | `a2`'s branch, which `a3` will be cut from | probe here |
+| e | started story B gets a `blocked_by` edge onto A | B's first card | A's tip | `main` | README |
+| f | story B gets a second blocker | B's first card | `base-<B>` | A's tip | reading |
+| h | paused while `b1` is in hand; A's branch merged into `main` with a merge commit; A archived; resumed | `b1` | `main`, which now holds A's tip | A's tip | review |
 
-The rows of a card that is planned again are written with the new base (`PlanRecordService.record_plan`, an upsert
-of `base_branch`). After the fault the row of `a2` says `main`: the record no longer shows the fault.
+The row of a card that is planned again is written with the new base (`PlanRecordService.record_plan`). After the
+fault the row of `a2` says `main`: the record no longer shows it.
 
 ### 3.2 Behaviour wanted
 
 - **F1.1** A plan is refused when it would build a card on a base that does not hold the base the card's branch was
   cut from. "A card" is a subtask of the plan that is open (neither finished nor out of play), is not in play
   outside the milestone, and whose row in the run `has_begun` (a `done` row included), under any story row but
-  `integrate`.
-- **F1.2** "Holds" is decided by names, with no git: the base the plan gives the card is the recorded base, or the
-  recorded base is among the branches the plan's base stands on. A branch of the plan stands on: its own base, and
-  what that stands on; a merged base `base-<story>` stands on the run's base branch and on the tip of each of the
-  story's blockers, and what those stand on; the run's base branch stands on nothing.
-- **F1.3** The refusal is one text of `built_work_problems`, so it reaches a live run as `board_change_refused` and
-  the comment on the milestone card, and `unlit resume` as `CardShapeError: built work: ...`, with the same words.
-- **F1.4** The rule is judged last: a card that an existing rule (1 to 7 of `built_work_problems`) names gets that
-  text and no second one.
-- **F1.5** A refused plan records nothing, so the row keeps the base the branch was cut from, and every later look
-  (each minute of a waiting run, each resume) answers the same text.
-- **F1.6** Boards d, e and f are planned and built as today.
+  `integrate`. Its **recorded base** is its row's `base_branch`; its **plan's base** is what `stack_bases` gives it.
+- **F1.2 By names first, with no git.** The plan's base holds the recorded base when the recorded base is the run's
+  base branch, or is the plan's base, or is among the branches the plan's base stands on. What a branch stands on is
+  read downwards, one step at a time:
+  - the branch of a card whose row `has_begun`: that row's **recorded** base, never the plan's;
+  - the branch of a card of the plan with no such row: the base the plan gives it (it will be cut from there);
+  - the merged base of a story of the plan whose root is `merged`: the run's base branch and the tip of each of its
+    blockers;
+  - any other branch: nothing.
+  Branches are matched as the existing rules match them, by their last 8 characters: a card's short id, or a
+  story's for a merged base.
+- **F1.3 Then by git, for the cards names did not clear.** Outside the pure logic, with read-only git:
+  - a card whose own branch does not exist, locally or on `origin`, is cleared: there is nothing to count;
+  - a card is cleared when its recorded base is an ancestor of its plan's base (`merge-base --is-ancestor`), the
+    plan's base read as the card's worktree measures it (`origin/<base>` when that resolves, else `<base>`), the
+    recorded base by its local branch, else its `origin` ref;
+  - a check git cannot answer (a ref that does not exist, such as a plan's base that is not built yet) does not
+    clear the card.
+- **F1.4** Each card left is one text of 3.4. The refusal is `CardShapeError` whose text is `built work: ` and the
+  texts joined by `; `, so it reaches a live run as `board_change_refused` and the comment on the milestone card,
+  and `unlit resume` as its refusal, with the same words.
+- **F1.5** The rule is judged only when `built_work_problems` names nothing: its texts come first and alone, and
+  `built_work_problems` itself does not change.
+- **F1.6** A refused plan records nothing, so the row keeps its base, and every later look answers the same text.
+- **F1.7** Boards d, e, f and h are planned and built as today.
+
+How each row of 3.1 is decided: a, b, c: names fail, git fails, refused. g: the walk from `b1`'s branch reads
+`b1`'s recorded base `main`, so A's tip is not found; git says A's tip is no ancestor of `b1`'s branch; refused.
+d: `a3` has no row, so its base is the plan's, `a2`'s branch: cleared by names. e: the recorded base is the run's
+base branch: cleared. f: the merged base stands on A's tip: cleared. h: names fail (`main` stands on nothing), git
+says A's tip is an ancestor of `main`: cleared.
 
 ### 3.3 Decision
 
 **The plan is refused; nothing is repaired.** Rejected:
 
-- *Build the card from the recorded base.* The stack would then differ from the board without a word.
-- *Reset the branch to the new base.* It throws away work that a card of another story may stand on (in way a, `b1`
-  was cut from `a2`'s branch).
-- *Compare the two bases for equality* (the brief's idea): it refuses boards d, e and f.
-- *Ask git whether the branch holds another card's commits.* It would also see a run that is already in the state
-  (3.5), but it puts git into a rule that is pure logic today, for a state no run in the store is in.
+- *Build the card from the recorded base*: the stack would differ from the board without a word.
+- *Reset the branch to the new base*: it throws away work a card of another story may stand on.
+- *Compare the two bases for equality* (the brief): refuses boards d to h.
+- *Names alone* (the first draft): refuses board h, an ordinary thing to do.
+- *Git alone*: it cannot answer for a base that is not built yet (board d).
+- *The rule inside `built_work_problems`* (the first draft): three existing rows of `test_built_work.py` would
+  change their expected answer (3.7). As a step of its own after it, none does.
 
-Why names are enough. A plan that is accepted writes the plan's base into the row. By F1.1 that base holds the
-base the row had. So, from the first plan on, the row's base always holds the commit the branch was really cut
-from, and "the plan's base holds the row's base" implies "the plan's base holds the branch's cut". The rule can
-refuse a board that would work (an edge case of 3.6); it cannot accept one that fails, for a run whose every plan
-was judged by it.
+What the rule can and cannot promise. It reads names and refs as they are when the plan is made. It is known to be
+wrong in one direction only, towards refusing (3.6). It was not proven that no failing board passes: a card
+finished outside the run has no row, so the walk takes the plan's word for where it stands, and a branch moved by
+hand after it was cut is read as it is now. A board that passes and still fails ends as today: the review blocks.
 
 ### 3.4 The texts
 
@@ -122,105 +153,97 @@ it on <plan's base>, which does not hold <recorded base>; put the cards and bloc
 cancel card <id> and add it again
 ```
 
-Each is one line in the code. `<id>` is the full card id, the branches are as recorded and as planned. The second
-text ends with the advice rules 6 and 7 already give. The first does not offer a cancel: a canceled built card keeps
-its work in the stack, so "cancel and add again" would not do what it says.
+Each is one line in the code. `<id>` is the full card id; the branches are printed as recorded and as planned. The
+second ends with the advice rules 6 and 7 give. The first offers no cancel: a canceled built card keeps its work in
+the stack.
 
 ### 3.5 A run that is already in this state
 
-A run that escalated at the review before this fix has the wrong base in its row (`main` for `a2`). The rule sees
-nothing: `unlit resume` plans, drives the card and ends `escalated` again with the Plan-Hash text. This is not
-fixed in code. The README gets a row for that text: cancel the card and add it again (its row is not `done`, so its
-work is left out and the new card gets a new branch), then resume. No run in the store is in this state (section 1).
-
-After the fix no run gets into the state: the plan is refused before anything is recorded.
+A run that escalated at the review before this fix has the wrong base in its row. The rule sees nothing by names;
+`unlit resume` plans, drives the card and ends `escalated` again with the Plan-Hash text. Not fixed in code. The
+README gets a row for that text (3.7). No run in the store is in this state (section A). After the fix no run gets
+into it: the plan is refused before anything is recorded.
 
 ### 3.6 Edge cases
 
-- **The card's branch was deleted by hand.** The plan is refused although a new branch would be cut cleanly. The
-  text's way out works. Not worth a git read.
+- **The recorded base's branch was deleted** (for example A's branches removed after the merge of board h): git
+  cannot answer, the plan is refused although it would work. The text's ways out work. `unlit` keeps a worktree on
+  each branch it built, so such a branch is not deleted by accident.
+- **The recorded base moved on after the card was cut** (a card under it was built again and gained commits): its
+  tip is then no ancestor of the plan's base even where the cut was. Refused although it would work.
 - **A legitimate move, then a move back.** Board d is accepted and the row of `b1` then says `a3`. If `a3` is
-  deleted afterwards and `b1` set `todo` again, the plan is refused although the branch was cut from `a2`. Safe,
-  rare, and the text's way out works.
-- **A card with an edited text.** Its branch belongs to an older plan and `docs_commit` raises
-  `SharedStaleBranchError` today. With the rule the plan is refused first; that error stays for a story run.
-- **A resumed story run** (`unlit run --story`) makes no `built_work_problems` check, today and after. Not changed.
-- **A card finished on the board** (not open) is never judged: nothing is built, so nothing is counted.
-- **A merged base whose blocker was removed** still holds that blocker's work, because a merged base only grows
-  (`BasesService.build` reuses the branch). The rule compares names, the name is the same, the plan is accepted,
-  and the card is built without a fault. That the removed blocker's work stays is so today and is not changed.
+  deleted afterwards and `b1` set `todo` again, names fail; git clears it only when `a3`'s branch still exists and
+  the plan's base holds it. Else refused although the branch was cut from `a2`.
+- **A card with an edited text.** `docs_commit` raises `SharedStaleBranchError` today; the plan is now refused
+  first. That error stays for a story run.
+- **A resumed story run** makes no built-work check, today and after.
+- **A card finished on the board** is never judged: nothing is built, so nothing is counted.
+- **A merged base whose blocker was removed** still holds that blocker's work (a merged base only grows). The names
+  match, the card is built without a fault, the removed blocker's work stays: as today.
+- **Cost.** No git for a board with no such card. Per card names do not clear: two or three ref look-ups and one
+  ancestry check.
 
-### 3.7 README rows that change
+### 3.7 Existing tests, and README rows
 
-- "A running milestone follows its board", row *Delete a built card*: add "A built card after it that you also set
-  back to `todo` is **refused**: its branch holds the deleted card's work."
+No existing test changes its expected answer, because `built_work_problems` is not changed. With the rule inside
+it, the review found three rows of `test_built_work_problems_names_built_cards_the_plan_would_lose` that would:
+
+| Row | Pins today | Board | After this design |
+|---|---|---|---|
+| `a_started_card_that_is_now_the_first` | `[]` | card 12, started on card 11's branch, is the only card left of its story | The row still passes. **The board is refused one step later**, by F1.3, unless git finds card 11's branch in the run's base: it is way a with a started card. |
+| `the_card_another_one_stands_on_stays` | the side-by-side text | card 21 of story 2 was started on card 14's branch and story 2 has no blocker | The row still passes, and by F1.5 the preflight answers that text alone. When the side-by-side fault is mended, card 21 is judged. |
+| `a_moved_built_card_another_one_stands_on` | the "is now under story" text | card 13, started on card 12's branch, is now first of its story | As the row above. |
+
+That the board of the first row is refused where it was accepted is the point of the fix, and a question for the
+owner all the same (section 10).
+
+README:
+
+- "A running milestone follows its board", row *Delete a built card*: add "A built or started card after it that
+  is built again is **refused**: its branch holds the deleted card's work."
 - Same table, row *Set a built card back to `todo`*: "... the card is built again when no built or started card
-  stands after it **and the cards and blockers before it are as they were when it was built**, else the plan is
-  **refused**."
+  stands after it **and what it now stands on holds what its branch was cut from**, else the plan is **refused**."
 - "Changing the board of a paused run", row *Set a built card back to `todo`*: the same condition.
-- The table of refusals in that section: two new rows, one per text of 3.4, and one row for
-  `only N of M commits on B carry their Plan-Hash trailer` on a card that was built before: "an older `unlit` built
-  the card again on a branch that holds another card's work. Cancel the card and add it again, then resume."
+- The table of refusals there: one row per text of 3.4. For the second: "Cancel X and add it again as a new card.
+  X's work is left out, except what another story was already built on: that story keeps X's commits."
+- One more row, for `only N of M commits on B carry their Plan-Hash trailer` on a card that was built or started
+  before: "an older `unlit` built the card again on a branch that holds another card's work. Cancel the card and
+  add it again, then resume; a story already built on the canceled card keeps the older commits."
 
-## 4. Fault 2: comments lost after a kill
+## 4. Fault 2: comments queued for a card that left the plan
 
 ### 4.1 What happens today
 
-- **2a.** A resume flushes the pending comments of the cards of its plan (`milestone_card_ids`). A story canceled
-  while its card was in hand is not in the plan, so a comment queued for that card before a kill stays `pending`
-  for ever, and the run ends `done`.
-- **2b.** The walk records the subtask `done`; then the lane composes the card's comments and queues them. A kill
-  between the two leaves a `done` card with no comment and no queue row. The resume does not drive the card again.
+A resume flushes the pending comments of the cards of its plan (`milestone_card_ids`). A story canceled while its
+card was in hand is not in the plan, so a comment queued for that card before a kill stays `pending` for ever, and
+the run ends `done` (the brief's probe `p2`).
 
 ### 4.2 Behaviour wanted
 
 - **F2.1** The start flush of a resumed milestone run or story run also covers the cards of the run's own rows:
-  each story row's card and each subtask row's card, whatever the plan holds. It stays **one** flush, so one failed
-  post is counted once.
+  each story row's card and each subtask row's card, but those of `integrate` and `bases`, whatever the plan holds.
+  It stays **one** flush, so one failed post is counted once.
 - **F2.2** A fresh run flushes as today.
-- **F2.3** Before that flush, a resumed run queues a short done comment for each subtask row that is `done`, under
-  a story row other than `integrate` and `bases`, whose card is on the milestone's tree and is not one the plan
-  will build. The key is the done comment's own (`<run>/<card>/done`), so a card that has its done comment, posted,
-  pending or abandoned, gets nothing.
-- **F2.4** A card that is no longer on the board gets no short comment. A comment that was queued for it before it
-  was deleted fails at most three flushes, one per resume, each a warning, and is then `abandoned` (the outbox's
-  existing limit). It makes no noise for ever, and it is no longer silently `pending`.
+- **F2.3** A comment queued for a card that was deleted since fails at most three flushes, one per resume, each a
+  warning, and is then `abandoned`: the outbox's existing limit. It is no longer silently `pending`, and it makes
+  no noise for ever.
 
-### 4.3 Decisions
+Decision: one flush over a wider list. Rejected: a second flush by run id (one board failure would count twice, and
+three counts abandon a comment); flushing by run id alone (the start flush would stop posting an earlier run's
+comments on the plan's cards).
 
-- **One flush over a wider list**, not a second flush by run id: two flushes would count one board failure twice,
-  and three counts abandon a comment. Rejected too: flushing by run id alone, which would stop posting an earlier
-  run's comments on the plan's cards, as the start flush does today.
-- **Queue and let the key decide**, not a look-up of the outbox: no new port method, and no window between the
-  look and the write.
-- **The short comment says only what the rows know.** The results of the walk died with the process.
+### 4.3 The known limit that stays
 
-### 4.4 The text
+The walk records a card `done` before the lane composes and queues its comments. A run killed between the two
+leaves a `done` card with no comment, and the resume does not build the card again. Not fixed: all 1,448 comments
+queued in the store are `posted`, and the README says it ("A run killed in the instant after a card ended can lose
+the card's comments"). A fix would queue a short done comment at the resume for a `done` row whose key is not in
+the outbox; the review comments of that instant could not be written again in any case.
 
-The short done comment, rendered as the done comment is (`render`, with the same first and last line):
+### 4.4 README
 
-```
-unlit · done · run <run id>
-branch: <branch>
-the run ended before it wrote this card's comment; unlit status <run id> has the details of the build
-unlit-key: <run id>/<card id>/done
-```
-
-### 4.5 What is still lost
-
-A kill in the same instant also loses, for that one card: the comment `unlit: review needed, this card was edited
-while it was built` and its notice `card_edited_while_running`; the comment of a card canceled while it was built
-and its notice; the comment of a card whose story was canceled while it was built. They cannot be written later:
-the text the card started with is gone, and "canceled while built" cannot be told from "canceled after it was
-built". The escalation comment of a card is lost the same way, and that card is built again by the resume, which
-comments again. A card run (`unlit run --card`) is not changed: its resume already flushes by run id.
-
-### 4.6 README rows that change
-
-- Row *Edit the title or description of the card being built*: the sentence in brackets becomes "(A run killed in
-  the instant after a card ended loses this comment. The resume writes a short done comment for the card.)"
-- One sentence under "What shows": a resume posts the comments its run queued for cards that are no longer in its
-  plan; a comment for a deleted card is abandoned after three resumes.
+One sentence under "What shows": a resume posts the comments its run queued for cards that are no longer in its
+plan; a comment for a card deleted since is abandoned after three resumes.
 
 ## 5. Fault 3: a mark that stays unwritten after a database lock
 
@@ -229,51 +252,74 @@ comments again. A card run (`unlit run --card`) is not changed: its resume alrea
 Another process holds the board's database while a card ends. `mark_done`, the done comment and the lane's repair
 fail, each with a warning. The lock goes away. The run ends `done`; the board keeps the card and its story
 `in_progress`, and the comment stays `pending` with the words "will retry". A `done` run cannot be resumed, so
-nothing retries. A later run of the milestone would read the card as open.
+nothing retries, and a later run of the milestone reads the card as open.
+
+What the first draft got wrong, proven by the review: a milestone run claims only its remaining cards. An end pass
+over every `done` row of the run wrote `done` over a card that an earlier process of the run had built and that
+another run was building now.
 
 ### 5.2 Behaviour wanted
 
 - **F3.1** At the clean end of a milestone run, before Integrate, and at the clean end of a story run, the run
-  writes `done` on each card whose row it recorded `done` and that the board shows `in_progress`. Each write is the
-  warning and the notice `mark_repaired` of today: `re-applied the mark 'done' on <card>: the board said
-  'in_progress'`.
-- **F3.2** A card the board shows in any other status is left as it is: `todo`, `blocked`, `canceled`, `archived`,
-  `merged`, `done`. In particular a card a person set back to `todo` after its lane ended stays `todo` (README, row
-  *Set a built card back to `todo`*).
-- **F3.3** Then the run flushes once, over the same cards its start flush covers, with the final plan.
-- **F3.4** Neither step can fail the run. A repair that raises is the warning the lane gives today: `could not
-  repair the marks of story <story id>: <type>: <message>`, and the next story is still tried. A flush counts a
-  board refusal as today; any other error of the flush propagates, as at the start.
-- **F3.5** The clean end only. A run that ends escalated, paused, canceled or refused can be resumed, and the resume
-  repairs and flushes.
+  writes `done` on each card **this process completed** (the `completed` of its lanes' outcomes) that the board
+  shows `in_progress`. Each write is the warning and the notice `mark_repaired` of today: `re-applied the mark
+  'done' on <card>: the board said 'in_progress'`.
+- **F3.2** A card the board shows in any other status is left as it is. In particular a card a person set back to
+  `todo` after its lane ended stays `todo`. A card completed by an earlier process of the run is not looked at.
+- **F3.3** Then the run flushes once, over the cards this process completed and no other: not the milestone card,
+  not a story card.
+- **F3.4** Neither step can fail the run. An `Exception` of one story's marks is the warning the lane gives today:
+  `could not repair the marks of story <story id>: <type name>: <message>`, and the next story is still tried. An
+  `Exception` of the flush is the warning `could not post the queued comments of the finished cards: <type name>:
+  <message>`. A `BaseException` that is not an `Exception` propagates.
+- **F3.5** The clean end only, and only when this process completed a card. A run that ends escalated, paused,
+  canceled or refused can be resumed, and the resume repairs and flushes.
 
 ### 5.3 Decisions
 
-- **`in_progress` only.** The run itself writes `in_progress` when a card starts, and nothing else of the run leaves
-  a built card there. It is the rule `built_tree` uses for a resume ("a built card the board shows `in_progress` is
-  finished"). Rejected: the lane's `repair`, which also writes over `todo`.
-- **A story run too.** The fault and the missing way back are the same, and the rule reads only the board's status.
+- **`in_progress` only.** The run writes `in_progress` when a card starts, and nothing else of the run leaves a
+  built card there. Rejected: the lane's `repair`, which also writes over `todo`.
+- **This process's cards only.** They are the cards the run held a claim on until now. Rejected: every `done` row
+  (proven wrong, 5.1).
+- **Not the milestone card in the flush.** With the start flush and the run-end post, a third try in one run would
+  use up the limit of three for a comment on the milestone card.
+- **Every `Exception` of the flush is a warning.** The start flush lets one propagate, and at the end that left the
+  run row `started` with every card done (proven by the review).
+- **A story run too.** Same fault, same missing way back.
 - **Before Integrate.** Integrate can take long and can escalate; the marks should be right before it starts.
 
 ### 5.4 Edge cases
 
-- **Both marks failed** (`in_progress` at the start and `done` at the end): the card reads `todo`, and the end pass
-  leaves it, because `show` does not tell when a card was last written, so it cannot be told from a `todo` a person
-  set. The warnings of the failed marks are in the report. Not fixed.
-- **The lock is still held at the end.** The repair warns, the flush counts one more failure. With the lane's own
-  attempt that is two of three; a comment reaches `abandoned` only when a third attempt fails too, and the report
-  says so.
+- **Both marks failed** (`in_progress` at the start and `done` at the end): the card reads `todo` and the end pass
+  leaves it. It could be told from a `todo` a person set: the tree carries `written_at`, and `recorded_work` uses
+  it at a resume (`unmarked`). The end pass does not, to stay at one `show` per card: it would need a read of the
+  tree and the rule of `unmarked` in the mark service. Not fixed; the warnings of both failed marks are in the
+  report.
+- **The lock is still held at the end.** The marks warn, the flush counts one more failure for each comment: two of
+  three in this run. A comment is `abandoned` only when the start flush of a later run fails too.
 - **A person sets `todo` between the read and the write of one card.** A few milliseconds; the mark overwrites it.
   The lane's repair has the same window today.
 - **A pending comment after a `done` run** is posted by the start flush of the next run of the milestone, as today.
-  The words "will retry" in the warning stay; they are true in that sense only.
-- **Cost.** One `show` per `done` row of the run, at the end, and one query of the outbox.
+- **Cost.** One `show` per card this process completed, and one query of the outbox.
 
-### 5.5 README rows that change
+### 5.5 Existing tests, and README
 
-- The paragraph that starts "When the board missed the `done` mark of a built card": add "A run that ends `done`
-  writes the mark itself before Integrate, for each card the board still shows `in_progress`, and posts the
-  comments still queued."
+Two existing tests keep the board's write lock refused to the end of a run that ends `done`, and assert the exact
+warnings. The end flush tries their cards' comments a second time, so each gains warnings and nothing else:
+
+| Test | Gains |
+|---|---|
+| `test_the_warnings_are_one_list_start_flush_lanes_then_comments` (`test_milestone_engine_service.py`) | one: the done comment of `a1`, attempt 2, after the lane's warning for it and before the run-end post's. The milestone card's lines are as they are, because the end flush leaves it out. |
+| `test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows` (`test_milestone_run_service.py`) | three: the done comments of `a1`, `a2` and `b1`, attempt 2 each. The relaunch still posts every row. |
+
+This is not a loosening: each list grows by texts the test's own helper builds, and every other assertion stays.
+It is a changed expected answer, so it is a question for the owner (section 10), with the alternative that changes
+no test: flush only the cards whose mark the end pass just wrote. That covers the brief's case and leaves a comment
+that failed alone `pending`, as today.
+
+README, the paragraph that starts "When the board missed the `done` mark of a built card": add "A run that ends
+`done` writes the mark itself before Integrate, for each card it built that the board still shows `in_progress`,
+and tries once more to post those cards' comments."
 
 ## 6. Fault 4: the SQL client
 
@@ -295,112 +341,138 @@ The worker threads of `asyncio.to_thread` exist only inside an `asyncio.run` of 
 child after its fork. No path forks from inside a loop, and `asyncio.run` joins its executor's threads when it ends.
 A detached child starts agents and suites with `exec`, never with this fork.
 
-So item 3 and item 5 describe states no path reaches. Item 3 gets a refusal that keeps it so (6.3); item 5 gets no
-card (6.6).
+### 6.2 Item 1, designed again: side files replaced under live connections
 
-### 6.2 Item 1: closing another thread's connection (HIGH, proven)
+**What is proven** (by the review of the first draft, on the first draft's own design):
 
-Today a thread that finds its `-wal` or `-shm` file replaced calls `close_all(checkpoint=False)`: it closes the
-connections of **other** threads. A thread that runs a statement at that moment fails with
-`sqlite3.ProgrammingError` or the process dies with a segmentation fault.
+- When one thread opens a new connection while another thread's stale connection is still open in the process,
+  SQLite gives the new connection the process's mapping of the deleted `-shm` together with the new `-wal`. A
+  committed row is invisible to other processes and then gone. No lost-write check at the block's end fires. A
+  fresh connection beside a stale one also gave `disk I/O error`.
+- `SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE` does not stop the automatic checkpoint: a stale connection that wrote past
+  1,000 pages left the database malformed.
+- `setconfig` on a connection that waits for a lock froze every Python thread for the length of the wait.
+- Today's code closes other threads' connections under them: `sqlite3.ProgrammingError`, or a segmentation fault.
+
+So "each thread closes its own" is wrong, and so is "tell the others not to checkpoint". The rule that follows:
+**no connection of a client is opened while a stale one of that client is open, and no connection is closed while
+its thread is inside a block.**
 
 Behaviour wanted:
 
-- **F4.1** A connection is closed only by the thread it belongs to, or after that thread has ended. `connect()`
-  never closes another live thread's connection.
-- **F4.2** A thread that finds, at an outermost `connect()`, that the side files its connection was opened with
-  were replaced closes its own connection without the checkpoint and opens a new one, with the warning of today
-  (`<path>: its -wal or -shm file was removed or replaced; reopening the connection`). Every other thread finds the
-  same about its own connection at its own next outermost `connect()`, by the same comparison.
-- **F4.2a** The thread that notices also tells every other connection of the client, once each, not to checkpoint
-  when it closes (`setconfig(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)`; it closes none of them). A stale connection
-  that is closed late, by its own thread, after its thread ended, or when the process ends, then never writes its
-  old WAL into the database and never removes the side files the new connections use. Today this is done by
-  closing them all at once; closing by thread alone would leave an idle thread's stale connection to be closed
-  with a checkpoint when the process ends.
-- **F4.3** The ids of the side files a connection was opened with are kept beside the connection, not only in the
-  thread's own values, so they outlive the thread. A connection of an ended thread whose side files were replaced
-  is closed without the checkpoint and without the removal of the side files (item 4, third part).
-- **F4.4 The lost write stays loud.** A thread in the middle of a block keeps its connection until the block ends:
-  what it commits there goes to a file no other connection reads. When an outermost block ends without an error
-  and the connection's `total_changes` rose inside it, the client compares the side files once more; when they were
-  replaced it raises `LostWriteError`. A block that ends with an error raises that error, not this one. A block
-  that only read raises nothing.
-- **F4.5** `close_all` and `close_every_connection` keep their contract and their tests. No code of `unlit` calls
-  them any more; they stay for the tests that pin them.
+- **F4.1 Who is inside.** The client counts the threads that are inside an outermost `connect()` block. A nested
+  block does not count again and never waits.
+- **F4.2 Who notices.** At every outermost entry, before the thread is counted, the client compares the side files
+  as they are now with the ids kept beside **every** connection it holds: the thread's own, other threads', and
+  those of threads that have ended. One that differs is stale. (Today only the thread's own is compared, so a
+  thread with no connection opens a fresh one beside another thread's stale one.)
+- **F4.3 The reopening.** The thread that finds a stale connection logs the warning of today, closes the door to
+  new outermost blocks, and waits until no thread is inside one, at most the busy timeout (10 s). Then it closes
+  every connection of the client without the checkpoint, forgets them, opens the door, and goes on as any entering
+  thread: it opens a fresh connection. The connections are closed with the door shut and the client's lock free.
+- **F4.4 Entering while the door is shut.** An outermost block waits until the door opens. It then finds no
+  connection of its own and opens a fresh one. A second thread that notices while the door is shut is such a
+  waiter: only one thread reopens.
+- **F4.5 When the wait runs out.** The reopening thread opens the door, closes nothing, opens nothing, and raises
+  `StaleConnectionsError`. Its own stale connection stays, so its next outermost block tries again. Never a fresh
+  connection beside a stale one.
+- **F4.6 The lost write stays loud.** A thread that was inside a block when the files were replaced goes on with
+  its stale connection until the block ends. When an outermost block ends without an error, the connection's
+  `total_changes` rose inside it and its side files were replaced or removed, the client raises `LostWriteError`.
+  A block that ends with an error raises that error. A block that only read raises nothing. A connection that was
+  closed under the block (`close()`, `close_all()`) is not judged: `total_changes` is not read on it.
+- **F4.7** `close()`, `close_all()`, `close_every_connection()` and `peek()` keep their contract and their tests.
+  A forked child gets a new lock and door, a count of nobody inside, and holds no connection, as today.
 
-`LostWriteError(sqlite3.ProgrammingError)`, in the same file, with the text:
+Each question the review asked, settled:
+
+| Question | Answer |
+|---|---|
+| Nested blocks | Not counted, never compared, never made to wait: a thread inside a block that waited for the door would be waited for by the thread that shut it. |
+| The noticing thread inside a block | Cannot be: the comparison is made only at an outermost entry, before the thread is counted. |
+| Two threads notice at once | The door is shut under the client's lock by the first; the second sees it shut and waits (F4.4). |
+| A thread inside a block of one client enters the other client while both reopen | Each wait ends after the busy timeout at the latest (F4.5), so the circle breaks with an error, not a hang. |
+| The wait runs out | F4.5: an error, no reopening. |
+| Threads that ended | They are inside no block (a block's exit always runs). Their connections are compared (F4.2) and closed with all the others (F4.3). |
+| `total_changes` on a closed connection | Read at entry; at exit only when the connection is still the thread's and open (F4.6). |
+| The reopening thread dies while the door is shut | Its `finally` opens the door. Only the death of the process skips it. |
+
+The texts. `LostWriteError(sqlite3.ProgrammingError)` (what such a thread gets today is a `ProgrammingError`):
 
 ```
 <path>: its -wal or -shm file was removed or replaced while this thread wrote; what this block committed is not in
 the database
 ```
 
-It is a `ProgrammingError` because that is what such a thread gets today (`Cannot operate on a closed database`),
-so every caller that handles the fault today handles it after. It is not an `OperationalError`: the retry of
-`DbRunStore` must not read it as "busy".
+`StaleConnectionsError(sqlite3.OperationalError)`; it carries no SQLite code, so `is_busy` is false and no retry
+takes it for "busy":
 
-Decision. Each thread closes its own connection (the review's fix), **together with** F4.4 in one card, and
-**without the generation number** the review and the brief name. Each thread already compares its own side files
-at every outermost `connect()`; a number shared by the client adds nothing to that, and at the end of a block it is
-wrong: a thread that opened its connection after the files were replaced, but before another thread noticed, would
-be told its write was lost when it was not. Rejected too: closing by thread without F4.4, which turns today's loud
-failure into a silent lost commit; and a lock around every statement, which would serialise the board and the run
-store.
+```
+<path>: its -wal or -shm file was removed or replaced, and a thread was still inside a block after <seconds>s;
+nothing was reopened
+```
 
-F4.2a is this design's, not the review's, and is from reading only: that a connection closed when the process ends
-checkpoints an old WAL into the database was not reproduced here. Card 4.1 has a test for it and a stop condition.
+What this does not fix:
 
-What F4.4 does not catch: files replaced after the check at the end of a block lose nothing; a block that wrote,
-hit an error and was told the error has lost its write and is not told twice.
+- **A block that is running when the files are replaced** still writes to the stale files until it ends. F4.6 says
+  so afterwards. A block that writes more than 1,000 pages in that state can still leave the database malformed
+  (the automatic checkpoint). Only blocks stop at their end.
+- **The reader of `DbRunStore`** (6.4).
+- **A thread that keeps a connection outside a block** is not seen as inside. No code of `unlit` does; the
+  contract of `connect()` already forbids nothing here, so the docstring gains the sentence.
 
-### 6.3 Item 3: a fork while other threads hold a connection (HIGH if reached, proven)
+**Is it worth building? Recommendation: not now.**
 
-- **F4.6** `fork_session` calls a new `close_for_fork()` in place of `close_every_connection()`. For every client it
-  closes the calling thread's connection and the connections of ended threads, so the child inherits no open
-  database of the client. When another **live** thread holds a connection of any client, it closes nothing and
-  raises `ForkWithLiveConnectionsError(RuntimeError)`, before the pipe is made and before the fork:
+- The one known way side files get replaced under a live process, a forked child with inherited connections, was
+  fixed in 0.4.0, and 6.3 keeps it fixed. What is left is a person or a tool removing the files by hand, or a
+  restore of the folder under a live run.
+- The fix puts a lock, a count and a door on every block of both databases, with a timeout and a new error, and
+  its correctness rests on counting exactly. The review needed a sketch and three stress runs to get it right, and
+  the first draft got it wrong twice. That is touchier than the fault.
+- It cannot protect `runs.db` in a live run (6.4), which is the database a run writes most.
+- Today's behaviour in the rare case is a crash or a `ProgrammingError`: loud. A resume recovers.
+- **Build it when** the warning `its -wal or -shm file was removed or replaced` shows in a log of a 0.4.0 or later
+  process. Until then the story stays designed and unbuilt.
+- If one part is wanted alone: F4.6 (card 6.1) is small, changes no path that works, and makes today's worst case
+  (a write lost without a word in a thread that was not closed in time) loud.
+
+### 6.3 Item 3: a fork while other threads hold a connection
+
+- **F4.8** `fork_session` calls a new `close_for_fork()` in place of `close_every_connection()`. Every client is
+  looked at first. When another **live** thread holds a connection of any client, it closes nothing and raises
+  `ForkWithLiveConnectionsError(RuntimeError)`, before the pipe is made and before the fork:
 
 ```
 cannot fork: thread <thread name> holds an open connection to <path>; a child forked now could lose a committed
 write or hang inside SQLite
 ```
 
-- **F4.7** The error is a defect of the caller, not a state a person can reach (6.1). It propagates as it is.
+- Else, for every client, it closes the calling thread's connection and the connections of ended threads, so the
+  child inherits no open database of the client.
+- **F4.9** The error is a defect of the caller, not a state a person can reach (6.1). It propagates as it is.
 
 Rejected: a warning (the harm is a lost write); refusing whenever any other thread is alive (the test workers of
-`pytest-xdist` always have other threads, and they hold no connection).
+`pytest-xdist` always have other threads, and they hold no connection). This card stands alone and does not need
+6.2.
 
-### 6.4 Items 2 and 4: side files replaced while a connection opens; three small ones
+### 6.4 `runs.db`
 
-- **F4.8** (item 2, MEDIUM, proven) `_open` reads the side files' ids once right after the migrations ran on the new
-  connection and once after the connection is registered. When the first reading named a file and the two differ,
-  the files were replaced while the connection opened: the connection is closed without the checkpoint and opened
-  again, with the warning `<path>: its -wal or -shm file was replaced while the connection opened; opening again`.
-  After three such openings in a row `_open` raises `sqlite3.OperationalError` with
-  `<path>: its -wal or -shm file was replaced at each of 3 openings`.
-- The first reading uses a module function, not `SqliteClient._side_file_ids`: three existing tests replace that
-  method to act "right after the next connection was registered", and its first call in `_open` must stay there.
-- This narrows the window; it does not close it. A replacement between SQLite's own `open` of the file and the
-  first reading is still not seen. SQLite does not give the descriptor's inode.
-- **F4.9** (item 4) `_CLIENTS` is read and changed under one module lock, and a forked child gets a new one.
-  Ended connections whose side files were replaced close without the checkpoint (F4.3). The third part of
-  item 4 stays: `setconfig` on a connection another thread is using waits for that thread's statement while it
-  holds Python's lock, for at most the busy timeout (F4.2a needs the call; it is the price of not closing).
+`runs.db` **is** affected, in two ways.
 
-### 6.5 Does `runs.db` have the same weak spots?
+- Through its client: every write. 6.2 and 6.3 cover it as they cover the board's database.
+- Through `DbRunStore`'s own read-only connection, kept while the store is open, which is for the whole of a live
+  run. It is a second connection of the process on the same files that the client does not know. The review showed
+  the loss of 6.2 beside it: the client reopens, the reader stays stale, and the new connection gets the old
+  mapping. 6.2 does **not** close it. To close it, the reader would have to enter and leave the client's count at
+  every read, and `read_connection` hands the connection out for use from any thread, outside any block. That is
+  a change of `DbRunStore`'s contract, not of the client. **Stated as a limit:** with 6.2 built, a live run's
+  `runs.db` can still lose a committed write after its side files are replaced. It is the strongest reason for the
+  recommendation of 6.2.
+- At a fork: `close_for_fork` does not know the reader either. At every fork of 6.1 the store is closed. Not
+  changed.
+- `RunsDatabase.open_db` and `open_db_for_reading` open, use and close a connection in one call.
 
-Yes, through its client: section 2. Every card of this story fixes both databases. Outside the client:
-
-- `RunsDatabase.open_db` and `open_db_for_reading` open, use and close a connection in one call. No thread keeps
-  one, so items 1 and 2 do not apply.
-- The read connection of `DbRunStore` is kept while the store is open, read-only, used under the store's own lock.
-  It is never closed by another thread (item 1 does not apply) and never writes (no write can be lost). It is not
-  known to `close_for_fork`. At every fork of 6.1 the store is closed. A fork with an open store would hand the
-  child an open database: the child's hook makes the store inert but cannot close the descriptor. Not changed: no
-  path reaches it, and the guard would have to live in `infra` and know a class of `runstore`.
-
-### 6.6 Item 5: locks and shared state a forked child inherits
+### 6.5 Item 5: locks and shared state a forked child inherits
 
 A lock is a problem in a child only when it is **held** at the fork: by another thread, or by the forking thread
 around the call of `detach`. By 6.1 no other thread is alive at a fork, and by reading no fork is made under a lock.
@@ -408,17 +480,23 @@ around the call of `detach`. By 6.1 no other thread is alive at a fork, and by r
 | Place | What it is | Can it happen today? |
 |---|---|---|
 | `runstore/adapters/db_run_holds.py` (`_lock`, `_open`) | guards the open holds | No: every hold is left before the fork. |
-| `resources/.../governor_service.py` (`_lock`) | guards the in-process holds | No: no claim is in flight at a fork; the parent has not started a step. |
+| `resources/.../governor_service.py` (`_lock`) | guards the in-process holds | No: no claim is in flight at a fork. |
 | `harness/adapters/process_lock.py` (`RLock` per lock, `_LOCKS_GUARD`, `_HELD`) | repository and board locks | No: no fork is made inside a `held(...)` block. The `flock` descriptor is not inherited. |
-| `workflow/adapters/workflow_compiler.py` (`_lock`) | guards the compilation cache | No: held only while a workflow compiles, on the thread that compiles. |
-| `kernel/stop.py` (`RLock`) | guards a run's stop | No: a stop is made for a run's engine, which the child builds after the fork. |
+| `workflow/adapters/workflow_compiler.py` (`_lock`) | guards the compilation cache | No: held only while a workflow compiles. |
+| `kernel/stop.py` (`RLock`) | guards a run's stop | No: a stop is made for an engine, which the child builds after the fork. |
 | `harness/domain/published.py` (`LaunchHandle._lock`) | guards a launch | No: launches happen in the engine. |
 | `infra/process_fork.py` (`_open_write_ends`) | the pipe ends of children not yet let go | No: read and changed by the forking thread only. |
-| `harness/.../isolation_service.py` (`_answers`), `workflow/adapters/profile_project_caps.py` (`_answers`) | a cache without a lock | Two threads can probe the same key twice at once and store the same answer. Harmless; no fork involved. |
-| `resources/.../sampler_service.py` (`_ring`) | the ring handle, made on first use | Two threads can make two handles at once; one is dropped with its descriptor open until it is collected. Harmless; the ring file has its own at-fork hook. |
+| `harness/.../isolation_service.py`, `workflow/adapters/profile_project_caps.py` (`_answers`) | a cache without a lock | Two threads can probe one key twice and store the same answer. Harmless; no fork involved. |
+| `resources/.../sampler_service.py` (`_ring`) | the ring handle, made on first use | Two threads can make two handles; one is dropped. Harmless. |
 
-**No card.** Nothing in the table can happen today, and F4.6 refuses the one fork that would make the first rows
-reachable through the client. A guard that refuses every fork with a second thread alive is rejected in 6.3.
+**No card.**
+
+### 6.6 Items 2 and 4
+
+No card (section B). Item 2: side files replaced between the opening of a connection and the reading of their ids
+go unnoticed. Item 4: `_CLIENTS` changed while it is read; `setconfig` waits while it holds Python's lock; ended
+connections close with a checkpoint. With 6.2 built, the third part of item 4 goes away for stale connections
+(F4.3 closes them without the checkpoint) and the second stays only for connections no thread is using.
 
 ## 7. Fault 5: a suite's memory counted about 1 GB too low when suites are slow
 
@@ -427,75 +505,88 @@ reachable through the client. A guard that refuses every fork with a second thre
 `need_mb` is a step's largest process times `ceil(cpu seconds / wall seconds)`, and a class's cost is the 90th
 percentile of the newest 50 steps. On a full machine four test workers get less CPU per second and count as three.
 Measured in the brief: the largest suite needs 4,660 MB (median of 99; 5,015 at most), and the cost was 3,963 to
-4,014 MB on 12-29 from 08Z to 20Z. Replayed again for this design over the 549 suites recorded: since 12-28, 31% of
-the costs a claim was judged with were below 4,700 MB.
+4,014 MB on 12-29 from 08Z to 20Z. Replayed for this design: since 12-28, 31% of the costs a claim was judged with
+were below 4,700 MB.
 
 ### 7.2 Behaviour wanted
 
-- **F5.1** The cost of a class is the larger of two costs: `class_cost` of its newest 50 steps and `class_cost` of
-  its newest 300 (`COST_LONG_WINDOW`). With fewer than 300 steps recorded the long window is all of them.
-- **F5.2** The cost is never below today's cost. It rises as fast as today and falls only when fewer than a tenth of
-  the newest 300 steps are that high.
+- **F5.1** The cost of a class is the larger of two: the 90th percentile of its newest 50 steps (`class_cost`, as
+  today) and the 95th percentile of its newest 500 (`COST_LONG_WINDOW`, `COST_LONG_PERCENT`). With fewer than 500
+  steps recorded the long window is all of them.
+- **F5.2** The cost is never below today's. It rises as fast as today.
 - **F5.3** With fewer than `COST_MINIMUM` steps the cost is the default, as today. A store that refuses gives the
   defaults, as today.
-- **F5.4** `class_cost` and `need_mb` do not change. `StepCosts.recent` does not change; the port gains
-  `StepCosts.settled(kind)`, the newest `COST_LONG_WINDOW` steps, and `MachineService.costs` takes the larger.
+- **F5.4** `class_cost` and `need_mb` do not change. `StepCosts.recent` does not change. New: `settled_cost(uses,
+  default)` beside `class_cost`, the port method `StepCosts.settled(kind)` for the newest `COST_LONG_WINDOW` steps,
+  and `MachineService.costs` takes the larger.
 
-Replay of the rule over the same data: the gate cost since 12-28 is 5,120 to 5,280 MB and never below 4,700 (today:
-3,963 to 5,280). The agent cost is 149 to 214 MB (today: 98 to 214).
+### 7.3 The numbers
 
-### 7.3 Decisions
+Replay over the 553 suites recorded (`~/.claude/afk/small-faults/cost3.py`, and the same again for this draft),
+the long window taken together with the newest 50 at the 90th percentile:
 
-- **The larger of two percentiles**, not a longer window alone: a window of 300 alone would also rise slowly, and
-  the first heavy suites of a new project would be counted late.
-- **Two reads, not one of 300 cut in two**: an existing test pins the read of 50. The second read costs what it
-  costs; the first is 1 ms.
+| Long window | Gate cost since 12-28 (MB) | Falls below 4,700 after | Dear suites needed to raise it alone |
+|---|---|---|---|
+| none (today) | 3,963 to 5,280 | it did | 5 of 50 |
+| 300 at 90% (first draft) | 5,120 to 5,280 | 32 slow suites | 31 |
+| 500 at 90% | 5,140 to 5,280 | 160 | 51 |
+| **500 at 95%** | **5,160 to 5,280** | **273** | **26** |
+| the largest of 300 | not replayed here | 279 | 1: a single odd suite moves it |
+
+- 171 suites ran in the last 24 hours of the data, so 273 slow suites in a row are about **a day and a half** of a
+  full machine. The first draft's "three days" for 300 at 90% was wrong: that one falls after 32, a few hours.
+- The fix buys a day and a half of a full machine, not certainty. After a real fall of the need, the governor
+  stays careful for as long.
+- **The agent class.** Its cost becomes 174 to 304 MB (today 98 to 214, with 500 at 90%: 159 to 304). At most 90
+  MB more per agent step, against a default of 1,024 MB and a real need of a few hundred. It does not matter, and
+  one rule for both classes is simpler than two.
+- The numbers fit one machine and one week.
+
+### 7.4 Decisions
+
+- **The larger of two percentiles**, not a long window alone: alone it would rise slowly, and the first heavy
+  suites of a new project would be counted late.
+- **Two reads, not one of 500 cut in two**: an existing test pins the read of 50. `ShowStepCosts` allows 500, its
+  largest.
 - **Not the estimate itself.** The cause is that CPU per wall second is a poor count of processes on a full
-  machine. Measuring the tree's memory directly is a change of the harness and of the event, and is not small.
+  machine. Measuring the tree's memory directly changes the harness and the event, and is not small.
 
-### 7.4 Cost of the read
+### 7.5 Cost of the read
 
-Measured on the real `runs.db` (60,816 events, 3,209 of them `step_cost`), read-only, with the query of
-`DbStepCostsReader`, the machine at load 17:
+Measured on the real `runs.db` (about 61,000 events, 3,200 of them `step_cost`), read-only, with the reader's own
+query, the machine at load 17 to 18:
 
-| Class | newest 50 | newest 300 |
-|---|---|---|
-| gate | 1.3 ms | 27.6 ms |
-| agent | 0.4 ms | 4.0 ms |
+| Class | newest 50 | newest 300 | newest 500 |
+|---|---|---|---|
+| gate | 1.3 ms | 28 ms | 14 ms |
+| agent | 0.4 ms | 4.0 ms | 4.7 ms |
 
-The gate read is slow because five of six `step_cost` events are agents': the index is walked back over about
-1,800 rows to find 300 suites. Both classes are read at every claim and at every `unlit status` of a live run, so
-a claim costs about 32 ms more. A waiter asks every 5 seconds: under 1% of one core per waiter. The read is made
-before the gate lock is taken (`_adaptive` reads the costs before `_take`), so it does not lengthen the lock. It
-grows with the share of agent events, not with the size of the store.
+The two gate figures were taken an hour apart and show the noise of a full machine more than the window: say 15
+to 30 ms. The gate read is the slow one because five of six `step_cost` events are agents', and with 553 suites
+recorded a window of 500 walks nearly all of them. Both classes are read at every claim and at every `unlit
+status` of a live run: about 20 to 35 ms more per claim, under 1% of one core for a waiter that asks every 5
+seconds. The read is made before the gate lock is taken (`_adaptive` reads the costs before `_take`).
 
-### 7.5 Limits of the number 300
-
-- It fits one machine and one week. In the replay 200 is not enough (lowest cost 3,987 MB) and 300 is (5,120).
-- It does not hold through a long full spell: after about 270 slow suites in a row, some three days at the rate of
-  this week, the long window falls too. The fix buys days, not certainty.
-- After a real fall of the need (a suite made lighter) the governor stays careful for about 270 suites.
-- The cost is one number per class for the machine: a heavy project sets it for all, as today.
-
-### 7.6 README rows that change
+### 7.6 README
 
 "Resources", paragraph **Costs**: add "The cost of a class is the larger of the 90th percentile of its newest 50
-steps and that of its newest 300, so it rises at once and falls slowly."
+steps and the 95th of its newest 500, so it rises at once and falls slowly."
 
 ## 8. Deliberately not fixed
 
 | What | Why |
 |---|---|
 | A run already escalated by fault 1 (3.5) | No run in the store is in the state; the README names the way out. |
-| A rebuilt card of a resumed story run (3.6) | Story runs make no built-work check at all; a rule for them is a design of its own. |
-| The review comments lost with a kill (4.5) | They cannot be written again from what is stored. |
-| A card whose two marks both failed (5.4) | It cannot be told from a `todo` a person set. |
-| The words "will retry" on a `done` run (5.4) | Changing the text touches every exact-text test of the outbox for one case. |
-| The read connection of `DbRunStore` at a fork (6.5), the places of item 5 (6.6) | No path reaches them. |
-| The window that item 2 leaves (6.4) | SQLite does not expose what would close it. |
-| `setconfig` that waits for another thread's statement (6.4) | F4.2a needs the call; the wait is bounded by the busy timeout. |
-| The cost estimate itself (7.3) | Not small. |
-| A second done comment of a card built twice in one run | Found on the way: the key `<run>/<card>/done` is used once, so the second is dropped. Not one of the five. |
+| A board that would work and is refused by fault 1's rule (3.6) | Each needs a branch deleted or moved by hand; the text's way out works. |
+| A rebuilt card of a resumed story run | Story runs make no built-work check at all. |
+| Comments lost before they are queued (4.3) | Scope decision; no comment in the store is lost. |
+| A card whose two marks both failed (5.4) | It needs a tree read at the end; not small enough here. |
+| The words "will retry" on a `done` run | Changing the text touches every exact-text test of the outbox. |
+| The reader of `DbRunStore` beside a reopened client (6.4) | It needs a change of `DbRunStore`'s contract. |
+| A block already running when side files are replaced (6.2) | Blocks stop only at their end. |
+| Items 2, 4 and 5 of the SQL client's list (6.5, 6.6) | Scope decision; item 5 cannot happen today. |
+| The cost estimate itself (7.4) | Not small. |
+| A second done comment of a card built twice in one run | Found on the way: the key `<run>/<card>/done` is used once. |
 
 ## 9. Tests
 
@@ -504,29 +595,33 @@ names each test and what it proves.
 
 | Fault | Tier | Proves |
 |---|---|---|
-| 1 | unit | the branches a plan's branch stands on; each row of 3.1 as a row of the built-work table, with the exact text |
-| 1 | whole run | ways a, b, c refused in a live run and by the resume with the same text, nothing recorded; board d built |
-| 2 | unit | the flush list; which rows get a short comment; its text |
-| 2 | whole run | the brief's `p2` ends with no pending row; a kill between the row and the queue leaves one short comment |
+| 1 | unit | the walk by recorded bases and short ids; each row of 3.1 as a candidate or not; the two texts |
+| 1 | integration | what git clears and what it does not; the preflight's order (F1.5) |
+| 1 | whole run | a, b, c, g refused live and by the resume, nothing recorded; d and h built |
+| 2 | unit, whole run | the flush list; the brief's `p2` ends with no pending row |
 | 3 | unit, integration | which marks the end pass writes; `todo` left alone |
-| 3 | whole run | the brief's `p3` ends with the board `done` and the comment posted; a person's `todo` kept; a story run |
-| 4 | unit with threads and real forks | F4.1 to F4.9, each by a thread or a child held at the moment that matters |
+| 3 | whole run | the brief's `p3`; a person's `todo`; another process's card; a flush that raises; a story run |
+| 4 | threads and real forks | F4.1 to F4.9, each by a thread or a child held at the moment that matters |
 | 5 | unit, integration | the larger of the two; the default; the view of `unlit status` |
 
-No existing test is edited except where the plan says "add".
+Existing tests that change their expected answer: the two of 5.5, and no other.
 
 ## 10. Open questions for the owner
 
-None blocks the plan. Two choices were made here that the owner may want to make differently:
-
-1. **Fault 1, a built card that is open again and cannot be built on the plan's base (3.4).** The text tells the
-   person to set it `done` again and add a new card for the change. The README promised "the card is built again".
-   The alternative is to build it again from scratch on a new branch name, which is a repair, not a refusal.
-2. **Fault 5, the number 300 (7.5).** It is fitted to one week of one machine. Is a fix that holds for about three
-   full days enough, or should the measurement itself be changed first?
+1. **Fault 3, two existing tests gain warnings (5.5).** Accept the two changed lists, or take the alternative that
+   changes no test and leaves a comment that failed alone `pending`?
+2. **Fault 1, a board an existing test row describes is now refused (3.7, first row).** The row itself still
+   passes. Is refusing that board, one step after the function the row tests, acceptable without changing the row?
+3. **Fault 1, refuse or rebuild (3.4).** A built card that is open again and cannot be built on the plan's base is
+   refused, with the advice to set it `done` and add a new card. The README promised "built again". The
+   alternative, building it from scratch under a new branch name, is a repair.
+4. **Fault 4, build the reopening at all (6.2)?** The recommendation is no, until the warning is seen in a log.
+5. **Fault 5.** Is a day and a half of a full machine enough, or should the measurement itself be changed first?
 
 ## 11. Who decided what
 
-The brief sets the limits (small, refuse rather than repair, no new command or option). Every decision in this
-document was made by the session that wrote it, from the code and the measurements named. Nothing here was decided
-by the owner; section 10 lists what the owner may want to decide.
+- **The brief** sets the limits: small, refuse rather than repair, no new command or option.
+- **The shepherding session**, after the review: the scope decisions of section B, and the direction of 6.2 and
+  the numbers of 7.2, which the review tried.
+- **The session that wrote this document:** everything else. Nothing here was decided by the owner; section 10
+  lists what the owner may want to decide.
