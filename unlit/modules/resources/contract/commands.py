@@ -4,6 +4,9 @@ from typing import Literal
 SlotKind = Literal["agent", "gate"]
 """The two classes of slot: an agent step and a gate (verification) step."""
 
+NEW_PLACE = 0
+"""The place an ask names when it has none yet and wants one when it is refused."""
+
 
 @dataclass(frozen=True)
 class ShowResources:

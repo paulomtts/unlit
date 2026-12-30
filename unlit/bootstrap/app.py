@@ -100,6 +100,7 @@ from unlit.modules.projects.application.controller import ProjectsController
 from unlit.modules.projects.application.services.project_service import ProjectService
 from unlit.modules.resources.adapters.flock_sample_ring import FlockSampleRing
 from unlit.modules.resources.adapters.flock_slot_files import FlockSlotFiles
+from unlit.modules.resources.adapters.flock_slot_line import FlockSlotLine
 from unlit.modules.resources.adapters.folder_host_reader import FolderHostReader
 from unlit.modules.resources.adapters.runstore_step_costs import RunstoreStepCosts
 from unlit.modules.resources.adapters.toml_machine_file import TomlMachineFile
@@ -360,6 +361,7 @@ def _resources(
         machine_file=TomlMachineFile(files, settings.config_dir),
         step_costs=RunstoreStepCosts(runstore),
         slots=FlockSlotFiles(settings.data_dir / "governor" / "slots", FlockFiles()),
+        line=FlockSlotLine(settings.data_dir / "governor" / "line", FlockFiles()),
     )
 
     machine_service = MachineService(

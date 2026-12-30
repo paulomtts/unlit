@@ -1,4 +1,4 @@
-from unlit.modules.resources.contract.commands import ClaimSlot, ReleaseSlot, ShowResources, SlotKind
+from unlit.modules.resources.contract.commands import NEW_PLACE, ClaimSlot, ReleaseSlot, ShowResources, SlotKind
 from unlit.modules.resources.contract.results import (
     ClaimSlotResult,
     LimitChanged,
@@ -20,6 +20,7 @@ __all__ = [
     "ShowResourcesResult",
     "SlotKind",
     "ClaimSlot",
+    "NEW_PLACE",
     "ReleaseSlot",
     "LimitChanged",
     "SlotGranted",
