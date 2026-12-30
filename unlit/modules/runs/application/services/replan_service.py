@@ -12,6 +12,7 @@ from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.pending_work import plan_changes
 from unlit.modules.runs.application.logic.refusal_text import refusal_text
 from unlit.modules.runs.application.logic.replan_comments import compose_board_refused
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
@@ -201,6 +202,7 @@ class ReplanService:
             root=pre.root,
             resume_run_id=pre.run_id,
             accepted=accepted,
+            branches={each.id: subtask_branch(pre.branch_prefix, each) for story in pre.plan.stories for each in story.subtasks},
             commands=commands,
             allow_no_verification=allow_no_verification,
         )

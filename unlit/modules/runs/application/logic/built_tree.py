@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
 from unlit.modules.runs.domain.census import Census, RecordedWork
 from unlit.modules.runs.domain.published import CardNode
@@ -46,14 +48,16 @@ def missed_marks(root: CardNode, plan: Census) -> list[tuple[str, list[str]]]:
     return [(story_id, cards) for story_id, cards in found if cards]
 
 
-def planned_branches(root: CardNode, recorded: RecordedWork) -> dict[str, str]:
+def planned_branches(root: CardNode, recorded: RecordedWork, known: Mapping[str, str]) -> dict[str, str]:
     """The recorded branch of every subtask of `recorded.branches`, and of every subtask of `recorded.begun` that `root`
     does not show finished or that is in `recorded.completed`; any other finished one was finished outside the run, on the
-    branch its title gives."""
+    branch `known` gives it, the one an earlier plan of the run found it on, else on the branch its title gives. `known`
+    is read for no other subtask."""
     finished = {each.id for story in root.children for each in story.children if is_finished(each.status)}
     outside = finished - recorded.completed
     begun = {card: branch for card, branch in recorded.begun.items() if card not in outside}
-    return {**begun, **recorded.branches}
+    found = {card: branch for card, branch in known.items() if card in outside}
+    return {**found, **begun, **recorded.branches}
 
 
 def _built_story(story: CardNode, recorded: RecordedWork) -> CardNode:

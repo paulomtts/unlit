@@ -178,7 +178,9 @@ class MilestoneEngineService:
             self._records.record_run(pre.run_record)
             warnings: tuple[str, ...] = ()
             if resumed is not None and pre.run_record.config.story_id is None:
-                warnings = tuple(self._board_caught_up(pre))
+                caught_up: list[str] = []
+                self._board_caught_up(pre, caught_up)
+                warnings = tuple(caught_up)
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)
             if resumed is not None:
                 self._resume.reopen_rows(resumed, reopened)
@@ -187,12 +189,12 @@ class MilestoneEngineService:
                 repair_from=repair_from, warnings=warnings,
             )
 
-    def _board_caught_up(self, pre: MilestonePreflight) -> list[str]:
-        warnings: list[str] = []
+    def _board_caught_up(self, pre: MilestonePreflight, warnings: list[str]) -> None:
+        """Write the marks and the open stories the board missed, adding to `warnings` those of each story as its writes
+        return, so an error at a later story loses none."""
         for story_id, cards in missed_marks(pre.milestone_card, pre.plan):
             warnings.extend(self._marks.repair(story_id, cards, pre.root, run_id=pre.run_id))
         warnings.extend(self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root))
-        return warnings
 
     async def run(
         self,
@@ -347,7 +349,7 @@ class MilestoneEngineService:
 
     def _ended(self, pre: MilestonePreflight, rows: _Rows, outcomes: Sequence[LaneOutcome], status: str) -> None:
         """Write the run row of `pre` with only its status changed to `status`. For a milestone run of an engine with
-        `replans`, the run is loaded first and each story row of the board it still shows `started` is written with
+        `replans`, the run is loaded first and each story row of the board it left `started`, or `pending` though complete, is written with
         the status `left_started` gives over `outcomes` and the stories of `pre`'s plan, in its order: the row of
         `rows` when it holds the story, else the stored row's card id, title, level and tip branch. A run the store
         does not hold has no story row written. An exception of the load or of a write propagates unchanged, and the
@@ -385,7 +387,7 @@ class MilestoneEngineService:
         prepared: list[_Rows] = []
 
         def prepare(new: MilestonePreflight) -> None:
-            warnings.extend(self._board_caught_up(new))
+            self._board_caught_up(new, warnings)
             prepared[:] = [self._plans.record_plan(new.levels, root=new.root, branch_prefix=new.branch_prefix)]
             warnings.extend(self._upkeep.reroll_stale_stories(new.plan.stories, new.root))
             faults = [text for text in dict.fromkeys(new.warnings) if text not in known]

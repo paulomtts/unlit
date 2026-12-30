@@ -1,3 +1,4 @@
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -435,3 +436,20 @@ def test_set_status_locks_and_writes_the_directory_resolved_once():
     wiring.port.set_status("t1", "done", repo_dir=Path("rel/x"))
     assert (wiring.paths.asked, wiring.harness.asked[0].repo_dir, wiring.board.commands[0].cwd) == (
         [Path("rel/x")], Path("/real/x"), Path("/real/x"))
+
+
+@pytest.mark.parametrize("answer, when, command", OPERATIONS)
+def test_a_board_whose_database_is_locked_is_a_board_error_and_leaves_no_lock(monkeypatch, answer, when, command):
+    wiring = wired(answer)
+
+    def locked(_cmd: object) -> object:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(wiring.board, "take", locked)
+
+    with pytest.raises(BoardError) as raised:
+        when(wiring.port, Path("rel/x"))
+
+    assert (str(raised.value), raised.value.error_type, wiring.harness.held) == (
+        "the board's database cannot be used: database is locked", "OperationalError", False,
+    )

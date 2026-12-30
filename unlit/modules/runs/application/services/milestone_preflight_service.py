@@ -79,6 +79,7 @@ class MilestonePreflightService:
         resumed_max_concurrent: int | None = None,
         resumed_max_limit_wait_hours: float | None = None,
         accepted: CardNode | None = None,
+        branches: Mapping[str, str] | None = None,
     ) -> MilestonePreflight:
         """What stage 1 of the milestone run read and decided, in the repository at `root`, an absolute path.
 
@@ -117,6 +118,10 @@ class MilestonePreflightService:
         a story the board shows `done` with a subtask neither finished nor out of play is planned, its open subtasks
         included. A fresh run and a resumed story run read the board as it is.
         `milestone_card` is the milestone as the tree read gave it, for every run.
+
+        `branches` maps subtask ids to the branches the plan in force of a live run has them on; only a resumed run without
+        a story reads it, for the cards finished outside the run: a card named in it stays on that branch, whatever its
+        title is now.
 
         `accepted` is the milestone's tree as the run's first, fresh preflight read it; only a resumed run without a story
         reads it, a fresh run and a resumed story run behaving as without it, whatever it holds. With it, a cycle in it
@@ -164,7 +169,7 @@ class MilestonePreflightService:
         milestone_card = self._board.tree(found.id, repo_dir=root)
         plan, levels, tips, keys, warnings = self._plan(
             milestone_card, resumed, roots, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
-            accepted=accepted,
+            accepted=accepted, branches=branches or {},
         )
         holder = self._records.live_claim(keys, excluding=None if resumed is None else resumed.id)
         if holder is not None:
@@ -224,7 +229,7 @@ class MilestonePreflightService:
 
     def _plan(
         self, tree: CardNode, resumed: Run | None, roots: Sequence[CardNode], *, root: Path, base_branch: str,
-        branch_prefix: str, accepted: CardNode | None,
+        branch_prefix: str, accepted: CardNode | None, branches: Mapping[str, str],
     ) -> tuple[Census, list[list[PlannedStory]], list[dict[str, str]], list[str], tuple[str, ...]]:
         story_id = None if resumed is None else resumed.config.story_id
         if resumed is None or story_id is None:
@@ -233,7 +238,7 @@ class MilestonePreflightService:
             if recorded is not None and accepted is not None:
                 judged = judged_stories(flatten_milestone(accepted), flatten_milestone(tree), recorded)
                 planned, touched = closed_again(planned, tree, accepted, judged.gained), judged.touched
-            plan = flatten_milestone(planned, None if recorded is None else planned_branches(planned, recorded))
+            plan = flatten_milestone(planned, None if recorded is None else planned_branches(planned, recorded, branches))
             levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             assert_card_shape(planned)
             assert_no_open_outside_blockers(roots, planned, plan.stories)

@@ -767,7 +767,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Cancel an unstarted card in the middle of a chain | The plan is refused until the next card is blocked by the one before the canceled card. The run waits, then builds the next card on the card before. |
 | Reorder unstarted cards | They are built in the new order, each stacked on the one before. |
 | Edit the title or description of an unstarted card | Nothing happens now. The card is built from the new text. |
-| Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. |
+| Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. (A run killed in the instant after the card ended can lose it.) |
 | Cancel the card being built | It goes on and ends. The card stays `canceled`; its work stays in its story's stack and is integrated. A comment names the branch. Leave its `blocked_by` edges as they are; to drop the work, revert its commits in a later card. |
 | Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays. The report warns `the work of card X is left out: ...`. |
 | Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. |

@@ -254,14 +254,14 @@ def test_missed_marks_names_the_built_cards_the_board_does_not_show_finished(roo
 def test_planned_branches(status, planned):
     root = a_tree(a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2", status)]))
 
-    assert planned_branches(root, replace(a_recorded(branches=("t1",)), begun={"t2": "m1/old-t2"})) == planned
+    assert planned_branches(root, replace(a_recorded(branches=("t1",)), begun={"t2": "m1/old-t2"}), {}) == planned
 
 
 def test_a_begun_card_the_run_had_finished_keeps_its_branch():
     root = a_tree(a_card("s1", "in_progress", [a_card("t2", "done")]))
     recorded = replace(a_recorded(), begun={"t2": "m1/old-t2"}, completed=frozenset({"t2"}))
 
-    assert planned_branches(root, recorded) == {"t2": "m1/old-t2"}
+    assert planned_branches(root, recorded, {}) == {"t2": "m1/old-t2"}
 
 
 @pytest.mark.parametrize("status", ["todo", "blocked"])
@@ -273,3 +273,12 @@ def test_an_unmarked_card_reads_done_and_is_a_missed_mark(status):
 
     assert statuses(tree) == {"s1": "todo", "t1": "done", "t2": status}
     assert missed_marks(root, flatten_milestone(tree)) == [("s1", ["t1"])]
+
+
+def test_a_card_finished_outside_the_run_stays_on_the_branch_an_earlier_plan_found_it_on():
+    root = a_card("m", "in_progress", [a_card("s", "in_progress", [a_card("t1", "done"), a_card("t2", "done"), a_card("t3")])])
+    known = {"t1": "m1/known-t1", "t2": "m1/known-t2", "t3": "m1/known-t3"}
+
+    assert planned_branches(root, replace(a_recorded(branches=()), branches={"t1": "m1/built-t1"}), known) == {
+        "t1": "m1/built-t1", "t2": "m1/known-t2",
+    }

@@ -89,7 +89,7 @@ from unlit.modules.runs.application.services.story_run_service import StoryRunSe
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import CardShapeError, CheckpointMismatchError, WorkflowStepError
+from unlit.modules.runs.domain.errors import BoardError, CardShapeError, CheckpointMismatchError, WorkflowStepError
 from unlit.modules.runs.domain.models import Run
 
 EDITS = {"name": "task", "remove": ["validate_plan"]}
@@ -1616,6 +1616,94 @@ def test_a_run_killed_as_it_posts_the_comments_of_an_edited_card_posts_the_rest_
 
     assert report["done"] is True
     assert len(comments_on(w, "a1", "unlit: review needed, this card was edited while it was built")) == 1
+
+
+def test_a_story_whose_last_open_card_is_canceled_after_a_replan_is_recorded_done():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={
+        ("a1", "implement"): lambda: rechained(w, "A", "B"), ("b1", "implement"): lambda: marked(w, "a2", "canceled"),
+    })
+
+    report = run_milestone(w)
+
+    assert (report["done"], launched(w), len(noticed(w, "board_replan"))) == (True, ["a1", "b1"], 2)
+    assert {story.title: story.status for story in stored(w).stories if story.title in ("A", "B")} == {"A": "done", "B": "done"}
+
+
+def test_a_card_an_earlier_run_finished_keeps_its_branch_when_it_is_renamed_during_the_run():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    held = branch(w, "b1")
+
+    def renamed_and_added() -> None:
+        retitled(w, "b1", "b1 with another title")
+        joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+
+    playing(w, calls={("a1", "implement"): renamed_and_added})
+
+    report = run_milestone(w)
+
+    assert (report["done"], len(noticed(w, "board_replan")), noticed(w, "board_fault_known")) == (True, 1, [])
+    assert ("b2", held) in driven(w)
+    assert held_by_the_integration([held, branch(w, "b2")]) == [True, True]
+
+
+def test_a_board_whose_database_stays_locked_while_a_round_is_prepared_does_not_end_the_run(monkeypatch):
+    monkeypatch.setattr("unlit.infra.sql.client._BUSY_TIMEOUT", 0.05)
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2"))
+    locked: list[sqlite3.Connection] = []
+    real = w.app.ports.runs.records.reclaim
+
+    def locking(*args: Any, **given: Any) -> Any:
+        answer = real(*args, **given)
+        locked.append(sqlite3.connect(BOARD_DB, isolation_level=None, check_same_thread=False))
+        locked[0].execute("BEGIN IMMEDIATE")
+        return answer
+
+    monkeypatch.setattr(w.app.ports.runs.records, "reclaim", locking)
+
+    def set_back_and_added() -> None:
+        marked(w, "a1", "in_progress")
+        joined(w, CardSeed("b3", parent="B", blocked_by=["b2"]))
+
+    playing(w, calls={("b1", "implement"): set_back_and_added, ("b2", "explore"): lambda: locked[0].close()})
+
+    report = run_milestone(w)
+
+    failed = f"could not re-apply the mark 'done' on {w.ids['a1']}: the board's database cannot be used: database is locked"
+    assert (report["done"], len(locked), failed in report["warnings"]) == (True, 1, True)
+    assert launched(w) == ["a1", "b1", "b2", "b3"]
+
+
+def test_a_mark_repaired_before_the_board_refused_the_next_story_is_warned_of(monkeypatch):
+    w = a_board(a_story("A", "a1"), a_story("C", "c1"), a_story("B", "b1"))
+    board = w.app.ports.runs.board
+    real = board.show
+    refused_once: list[str] = []
+
+    def set_back_and_added() -> None:
+        marked(w, "a1", "in_progress")
+        marked(w, "c1", "in_progress")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+        def refusing_c1(card_id: str, **given: Any) -> Any:
+            if card_id == w.ids["c1"] and not refused_once:
+                refused_once.append(card_id)
+                raise BoardError("the board is away")
+            return real(card_id, **given)
+
+        monkeypatch.setattr(board, "show", refusing_c1)
+
+    async def pause(_seconds: float) -> None:
+        return None
+
+    playing(w, calls={("b1", "implement"): set_back_and_added})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    repaired = [f"re-applied the mark 'done' on {w.ids[title]}: the board said 'in_progress'" for title in ("a1", "c1")]
+    assert (report["done"], refused_once) == (True, [w.ids["c1"]])
+    assert [text for text in report["warnings"] if text.startswith("re-applied")] == repaired
 
 
 def test_after_an_escalation_no_card_of_a_story_canceled_since_is_built(monkeypatch):
