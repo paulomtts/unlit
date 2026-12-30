@@ -79,7 +79,7 @@ class IntegrationService:
         With every tip merged, `left_out` judges the integration branch when the service was given one. Finished work of a
         card in play that the branch does not hold escalates with the texts of `missing` joined by `; `, naming no story
         and no files, nothing checked or verified; the next resume merges and judges again. Its `warnings` are
-        added to the list `warnings`, when one is given.
+        added to the list `warnings`, when one is given, and then, when none is missing, the texts of `still_joined`.
 
         With `checks` given, every tip merged and no `repair_from`, the worktree is checked once with `checks`, before
         the final verification; with `checks` `None` no check is made and `repair_from` is not read. A worktree holding
@@ -148,6 +148,8 @@ class IntegrationService:
                 warnings.extend(judged.warnings)
             if judged.missing:
                 return self._escalate(IntegrateEscalation(None, (), "; ".join(judged.missing)), branch, recorded)
+            if warnings is not None:
+                warnings.extend(self._left_out.still_joined(repo_dir, branch))
         if checks is not None and repair_from is not None:
             subtask = check_subtask(branch, base_branch, worktree)
             recorded = self._record_walked(branch, recorded, subtask)

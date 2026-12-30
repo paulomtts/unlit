@@ -82,6 +82,28 @@ def left_out_elsewhere(
     return LeftOut(tuple(missing), tuple(warnings))
 
 
+def finished_out_of_play(root: CardNode, run: Run) -> list[tuple[CardNode, str]]:
+    """Each finished card of the milestone `root` that is out of play, or whose story is, with why, in the order of `root`.
+
+    A card `run` has a row for is finished when it `has_finished`, or when the board says so; a canceled or archived one
+    `run` has no row for counts as finished, because the board no longer tells."""
+    rows = {row.card_id: row for story in run.stories for row in story.subtasks}
+    return [
+        (card, reason) for story in root.children for card in story.children
+        if (reason := out_of_play((story, card))) is not None and (
+            is_finished(card.status) or (has_finished(rows[card.id]) if card.id in rows else is_out_of_play(card.status))
+        )
+    ]
+
+
+def still_joined_text(card: str, reason: str, above: str, branch: str) -> str:
+    """The warning that `branch` still holds the work of `card`, out of play for `reason`, under the card `above`."""
+    return (
+        f"card {card} is out of the milestone ({reason}), but {branch} still holds its work, because card {above} stands on"
+        " it; only a later card that reverts its commits drops that work"
+    )
+
+
 def _missing(card: str, held: str, tip: str, branch: str, run_id: str) -> str:
     return (
         f"card {card} is finished and {branch} does not hold its branch {held}, because {tip}, the tip of its "

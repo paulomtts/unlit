@@ -2,7 +2,14 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 from unlit.kernel.logic.short_id import short_id
-from unlit.modules.runs.application.logic.left_out import finished_rows, left_out, left_out_elsewhere
+from unlit.modules.runs.application.logic.left_out import (
+    finished_out_of_play,
+    finished_rows,
+    left_out,
+    left_out_elsewhere,
+    out_of_play,
+    still_joined_text,
+)
 from unlit.modules.runs.application.logic.taken_out import (
     current_builds,
     joined_builds,
@@ -58,6 +65,37 @@ class LeftOutService:
         told = {row.branch for _, row in rows}
         others = left_out_elsewhere(root, listed, told, tips, branch, run)
         return LeftOut((*found.missing, *others.missing), (*found.warnings, *others.warnings))
+
+    def still_joined(self, repo_dir: Path, branch: str) -> list[str]:
+        """One `still_joined_text` for each card `finished_out_of_play` gives whose branch the local branch `branch` of the
+        repository at `repo_dir` holds, and so does the branch of a card in play, the first in the order of the board; none
+        for a card whose branch is gone, is the very commit of that other branch, or is held by the run's base.
+
+        The board is read only when a card's branch exists under the run's prefix. A git that cannot answer tells nothing.
+        A `BoardError` and a `WorkflowStepError` propagate.
+        """
+        run = self._records.load_run(self._run_id)
+        if run is None:
+            return []
+        pattern = f"refs/heads/{run.branch_prefix}/"
+        listing = self._steps.run_git(repo_dir, ("for-each-ref", "--format=%(objectname) %(refname)", pattern)) or ""
+        heads = {name: sha for sha, name in (line.split(" ", 1) for line in listing.splitlines()) if "/task-" in name}
+        if not heads:
+            return []
+        root = self._board.tree(self._milestone_id, repo_dir=repo_dir)
+        in_play = [card for story in root.children for card in story.children if out_of_play((story, card)) is None]
+        bases = {f"refs/heads/{run.base_branch}", f"refs/remotes/origin/{run.base_branch}"}
+        texts: list[str] = []
+        for card, reason in finished_out_of_play(root, run):
+            for head in [name for name in heads if name.endswith(short_id(card.id))][:1]:
+                held = self._steps.run_git(repo_dir, (
+                    "for-each-ref", "--contains", head, "--format=%(refname)", pattern, f"refs/heads/{branch}", *sorted(bases),
+                ))
+                holders = {name for name in (held or "").splitlines() if heads.get(name) != heads[head]}
+                above = next((each.id for each in in_play if any(name.endswith(short_id(each.id)) for name in holders)), None)
+                if above is not None and f"refs/heads/{branch}" in holders and not holders & bases:
+                    texts.append(still_joined_text(card.id, reason, above, branch))
+        return texts
 
     def taken_out(self, repo_dir: Path, branch: str, base_branch: str, tips: Sequence[str]) -> str | None:
         """Why no story may be joined into the local branch `branch` of the repository at `repo_dir`, with what to do:

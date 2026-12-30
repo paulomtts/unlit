@@ -964,6 +964,35 @@ def test_the_first_build_of_a_card_built_again_stops_the_resume_until_the_old_re
     assert (report["done"], commit_of(branch(w, "a1")) in held, first in held) == (True, True, False)
 
 
+def stays_joined(w: Wired, title: str, reason: str, above: str) -> str:
+    """The warning that the joined result still holds the work of `title`, because the card `above` stands on it."""
+    return (
+        f"card {w.ids[title]} is out of the milestone ({reason}), but {INTEGRATED_BRANCH} still holds its work, because card"
+        f" {w.ids[above]} stands on it; only a later card that reverts its commits drops that work"
+    )
+
+
+@pytest.mark.parametrize("take_out, reason", [
+    pytest.param("A", "its story {A} is canceled", id="its story canceled"),
+    pytest.param("a2", "it is canceled", id="the card canceled"),
+])
+@pytest.mark.parametrize("live", [pytest.param(False, id="on a resume"), pytest.param(True, id="while the run is live")])
+def test_work_taken_out_that_a_card_in_play_stands_on_stays_joined_with_a_warning(take_out, reason, live):
+    stories = (a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    if live:
+        w = a_board(*stories)
+        playing(w, calls={("b1", "implement"): lambda: marked(w, take_out, "canceled")})
+        report = run_milestone(w)
+    else:
+        w = a_red_join(*stories)
+        marked(w, take_out, "canceled")
+        report = resume_milestone(w)
+
+    said = reason.format(A=w.ids["A"])
+    assert (report["done"], held_by_the_integration([branch(w, title) for title in ("a1", "a2", "b1")])) == (True, [True] * 3)
+    assert report["warnings"] == [stays_joined(w, title, said, "b1") for title in (("a1", "a2") if take_out == "A" else ("a2",))]
+
+
 def test_a_card_built_again_on_top_of_its_first_build_joins_without_a_word():
     w = a_red_join(a_story("A", "a1"))
     first = commit_of(branch(w, "a1"))
@@ -1245,6 +1274,26 @@ def test_a_resume_reports_the_card_built_again_with_no_second_notice_and_the_way
     assert (first[0] in held, commit_of(branch(w, "a1")) in held) == (False, True)
 
 
+@pytest.mark.parametrize("stopped_at, above", [
+    pytest.param(("a1", "review"), ["b1", "c1"], id="while it is built again"),
+    pytest.param(("c2", "implement"), ["b1", "c1", "c2"], id="once it is built again"),
+])
+def test_a_resumed_run_that_plans_again_does_not_tell_of_a_card_built_again_a_second_time(stopped_at, above):
+    steers: list[Steering] = []
+    w, _first = a1_opened_under_b1_and_c1(lambda w: {stopped_at: lambda: steers[-1].stop.request("pause")})
+    steers.append(Steering(w))
+    assert run_milestone(w, steers[-1].supervisors)["paused"] is True
+    planned = len(noticed(w, "board_replan"))
+    playing(w, calls={("c2", "review"): lambda: joined(w, CardSeed("c3", parent="C", blocked_by=["c2"]))})
+
+    report = resume_milestone(w)
+
+    [told, said] = [built_again_under(w, "a1", cards, ["B", "C"], "A") for cards in (["b1", "c1"], above)]
+    assert (report["done"], len(noticed(w, "board_replan")) - planned, "c3" in launched(w)) == (True, 1, True)
+    assert [notice["text"] for notice in noticed(w, "card_built_again")] == [told]
+    assert said_built_again(report) == [said]
+
+
 def branch_deleted(w: Wired, title: str) -> None:
     """The branch of the subtask `title` and its worktree deleted by hand."""
     git(REPO, "worktree", "remove", "--force", str(worktree_for(REPO, branch(w, title))))
@@ -1292,6 +1341,28 @@ def test_a_built_card_canceled_and_its_branch_deleted_while_the_milestone_runs_i
 
     text = f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {branch(w, 'a2')} does not exist"
     assert (report["done"], left_out_warnings(report), held_by_the_integration([branch(w, "a1")])) == (True, [text], [True])
+    assert [notice["text"] for notice in noticed(w, "board_fault_known")] == [text]
+
+
+def test_a_resumed_run_that_plans_again_does_not_tell_of_a_lost_branch_a_second_time():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2"))
+    steer = Steering(w)
+
+    def dropped() -> None:
+        branch_deleted(w, "a2")
+        marked(w, "a2", "canceled")
+        joined(w, CardSeed("b3", parent="B", blocked_by=["b2"]))
+
+    playing(w, calls={("b1", "implement"): dropped, ("b2", "implement"): lambda: steer.stop.request("pause")})
+    paused = run_milestone(w, steer.supervisors)
+    planned = len(noticed(w, "board_replan"))
+    playing(w, calls={("b2", "review"): lambda: joined(w, CardSeed("b4", parent="B", blocked_by=["b3"]))})
+
+    report = resume_milestone(w)
+
+    text = f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {branch(w, 'a2')} does not exist"
+    assert (paused["paused"], planned, len(noticed(w, "board_replan"))) == (True, 1, 2)
+    assert (report["done"], "b4" in launched(w), left_out_warnings(report)) == (True, True, [text])
     assert [notice["text"] for notice in noticed(w, "board_fault_known")] == [text]
 
 

@@ -814,8 +814,8 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Edit the title or description of an unstarted card | Nothing happens now. The card is built from the new text. |
 | Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. (A run killed in the instant after a card ended can lose the card's comments.) |
 | Cancel the card being built | It goes on and ends. The card stays `canceled`; its work stays in its story's stack and is integrated. A comment names the branch. Leave its `blocked_by` edges as they are; to drop the work, revert its commits in a later card. |
-| Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays. The report warns `the work of card X is left out: ...`. |
-| Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. |
+| Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays, and the report warns that `<prefix>-integrate still holds its work`. For the rest it warns `the work of card X is left out: ...`. |
+| Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. Work a card in play stands on stays, and the warning is `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`. |
 | Set an unstarted card `done` by hand | **Refused** unless its branch exists and holds the card before it. To skip a card, cancel it. |
 | Set a story `done` by hand while it has open cards | Its cards are built all the same, and the story is opened again. To skip the story, cancel it. |
 | Delete a built card | The run plans again without it. Its work is left out and the report warns `the work of card X is left out: ...`; when a built card stands on it, its work stays. When an unstarted card stands after it, block that card by the one before, or the plan is refused. |
@@ -911,8 +911,8 @@ board.
 | Rename a built card | Nothing changes: it keeps its branch, and the cards after it stack on that branch. |
 | Cancel an unstarted card | Never built. Block the next card by the one before it, or the resume is refused. |
 | Cancel a started card | Not continued; its branch is kept and not integrated. Block the next card by the one before it. |
-| Cancel a story with built cards | Its work is left out, with a warning. When it was already joined, the run stops and says how to join afresh. |
-| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. When its branch is deleted and no card in play is blocked by it, it drops out of the stack, with the warning `the work of card X is left out: ...`; when it was already joined, the run stops as for a canceled story. |
+| Cancel a story with built cards | Its work is left out, with a warning. When it was already joined, the run stops and says how to join afresh. When a card in play stands on that work, for example in a story blocked by it, **the work stays**, and the report warns `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`. Only a revert in a later card drops it. |
+| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. The report warns of it when a card in play stands on it. When its branch is deleted and no card in play is blocked by it, it drops out of the stack, with the warning `the work of card X is left out: ...`; when it was already joined, the run stops as for a canceled story. |
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
@@ -948,6 +948,9 @@ that is among them is never passed over in silence:
   leave its work out, then `unlit resume`.
 - When the card or its story is `canceled` or `archived`, or the card is gone, the run goes on, and its report has the
   warning `the work of card X is left out: ...`.
+- When the branch does hold the work of a `canceled` or `archived` card, or of one under such a story, because a card in
+  play stands on it, the run goes on too, and its report has the warning
+  `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`.
 - A finished card this run did not build is judged too, by the branch its title now gives: someone may have built it
   again while the run stacked on its earlier build. In a story the run built nothing of, it is a warning and not an end.
 - This holds for a run that was never resumed too. A relaunch after the board lost its marks builds each card again; the
