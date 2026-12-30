@@ -998,6 +998,22 @@ def test_work_taken_out_that_a_card_in_play_stands_on_stays_joined_with_a_warnin
     assert report["warnings"] == [stays_joined(w, title, said, "b1") for title in (("a1", "a2") if take_out == "A" else ("a2",))]
 
 
+def test_a_card_built_again_on_top_of_its_first_build_under_another_story_is_noticed_and_not_reported():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+
+    def again() -> None:
+        marked(w, "a1", "todo")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    playing(w, calls={("b1", "implement"): again})
+
+    report = run_milestone(w)
+
+    assert (report["done"], phases(w).count(("a1", "implement")), len(noticed(w, "card_built_again")), report["warnings"]) == (
+        True, 2, 1, [],
+    )
+
+
 def test_a_card_built_again_on_top_of_its_first_build_joins_without_a_word():
     w = a_red_join(a_story("A", "a1"))
     first = commit_of(branch(w, "a1"))
@@ -1288,6 +1304,120 @@ def test_the_name_the_way_out_gives_is_free_as_a_folder_too():
     assert f"branch -m {INTEGRATED_BRANCH} {OLD}-2`" in refused["detail"]
     assert (list(OLD_WORKTREE.iterdir()), worktree_for(REPO, f"{OLD}-2").is_dir()) == ([], True)
     assert resume_milestone(w)["done"] is True
+
+
+def test_a_flow_without_a_planning_step_is_judged_by_branches_and_merges_with_no_alarm():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]), a_story("C", "c1"))
+    unplanned = {"name": "task", "remove": ["explore", "spec", "validate_spec", "plan", "validate_plan"]}
+    first = run_milestone(w, task_edits=unplanned)
+    w.fakes.clock.advance(60)
+    second = run_milestone(w, task_edits=unplanned)
+    marked(w, "C", "canceled")
+    w.fakes.clock.advance(60)
+
+    refused = run_milestone(w, task_edits=unplanned)
+
+    assert git(REPO, "log", "--format=%H", INTEGRATED_BRANCH, "--", "docs/superpowers/plans") == ""
+    assert (first["done"], second["done"], left_out_warnings(second), "still holds" in str(second["warnings"])) == (True, True, [], False)
+    assert out(w, "c1", f"its story {w.ids['C']} is canceled") in refused["detail"]
+
+
+def moved_to_a_milestone_of_its_own(w: Wired, title: str) -> None:
+    """The story `title` moved under the new milestone `N`."""
+    joined(w, CardSeed("N"))
+    moved(w, title, "N")
+
+
+def test_a_story_moved_to_another_milestone_after_a_red_join_stops_the_relaunch_and_the_way_out_drops_it():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1", "b2"))
+    moved_to_a_milestone_of_its_own(w, "B")
+    w.fakes.clock.advance(60)
+
+    refused = run_milestone(w)
+    followed(refused["detail"])
+    report = resume_milestone(w, run=refused["run_id"])
+
+    assert out(w, "b2", "it is on another milestone now") in refused["detail"]
+    assert (report["done"], held_by_the_joined(branch(w, "a1")), held_by_the_joined(branch(w, "b2"))) == (True, True, False)
+
+
+def test_a_moved_card_a_card_in_play_stands_on_stays_joined_with_a_warning():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    moved_to_a_milestone_of_its_own(w, "A")
+    rechained(w, "B")
+    marked(w, "A", "done")
+    w.fakes.clock.advance(60)
+
+    report = run_milestone(w)
+
+    assert (report.get("done"), report["warnings"]) == (True, [stays_joined(w, "a1", "it is on another milestone now", "b1")]), report
+
+
+def test_two_milestones_under_one_prefix_are_joined_one_after_the_other_with_a_warning_for_the_first():
+    w = a_board(a_story("A", "a1"))
+    assert run_milestone(w)["done"] is True
+    joined(w, CardSeed("N"), CardSeed("NS", parent="N"), CardSeed("n1", parent="NS"))
+    w.fakes.clock.advance(60)
+
+    report = run_milestone(w, milestone=w.ids["N"])
+
+    assert (report.get("done"), report["warnings"]) == (True, [
+        f"card {w.ids['a1']} is out of the milestone (it is on another milestone now), but {INTEGRATED_BRANCH} still holds its"
+        " work; set that branch aside and run the milestone again to drop it",
+    ]), report
+
+
+def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_again_until_it_is_set_aside():
+    w = two_stories_and_their_dependent()
+    verifying(w, *[GREEN_SUITE] * 4, RED_SUITE, GREEN_SUITE)
+    red = run_milestone(w)
+    first = commit_of(branch(w, "b1"))
+    leftover = commit_of(base(w, "C"))
+    retitled(w, "b1", "b1 told otherwise")
+    marked(w, "b1", "todo")
+
+    refused = resume_milestone(w)
+    left = commit_of(base(w, "C"))
+    for command in [shlex.split(each) for each in refused["detail"].split("`") if each.startswith("git ")]:
+        git(REPO, *command[3:])
+    report = resume_milestone(w)
+
+    assert (red["failed_phase"], refused["failed_phase"], refused["story"], left) == ("base", "base", w.ids["C"], leftover)
+    assert f"still holds a build of card {w.ids['b1'][:8]} (commit {first[:8]})" in refused["detail"]
+    assert (report.get("done"), [text for text in report["warnings"] if "still holds" in text]) == (True, []), report
+    assert (first in held_commits(), held_by_the_joined(branch(w, "b1"))) == (False, True)
+
+
+def test_a_card_canceled_while_the_card_put_before_it_was_built_is_told_with_its_first_build():
+    w = a_red_join(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    joined(w, CardSeed("n", parent="A", blocked_by=["a1"]))
+    rechained(w, "a2", "n")
+    marked(w, "a2", "todo")
+    marked(w, "A", "todo")
+    w.fakes.clock.advance(60)
+
+    def canceled() -> None:
+        marked(w, "a2", "canceled")
+
+    playing(w, calls={("n", "implement"): canceled})
+
+    report = run_milestone(w)
+
+    assert stays_joined(w, "a2", "it is canceled", "b1") in report["warnings"], report
+    assert report["done"] is True
+
+
+@pytest.mark.parametrize("built_by_the_run", [pytest.param(False, id="by an earlier run"), pytest.param(True, id="by the run")])
+def test_a_finished_renamed_card_that_was_never_joined_is_told(built_by_the_run):
+    w = a_board(a_story("A", "a1", "a2", *(["a3"] if built_by_the_run else []), done=["a1", "a2"]), a_story("B", "b1"))
+    finished(w, "a1", "a2")
+    retitled(w, "a1", "a new title")
+
+    report = run_milestone(w)
+
+    told = report["detail"] if built_by_the_run else " ".join(report["warnings"])
+    assert (f"card {w.ids['a1']} is finished" in told, branch(w, "a1") in told) == (True, True), report
+    assert report.get("done", False) is not built_by_the_run
 
 
 def detached() -> None:

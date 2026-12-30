@@ -239,7 +239,7 @@ class Wired:
 
     def lanes(self, run: Run, poster: RunCommentService) -> LaneService:
         ports = self.app.ports.runs
-        bases = BasesService(ports.steps, ports.walker(run), ports.records)
+        bases = BasesService(ports.steps, ports.walker(run), ports.records, self.left_outs(run))
         return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
             StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
@@ -249,11 +249,14 @@ class Wired:
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         return SuperviseService(self.app.ports.runs.graph, self.lanes(run, poster))
 
+    def left_outs(self, run: Run) -> LeftOutService:
+        ports = self.app.ports.runs
+        return LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id, ports.statuses)
+
     def integrations(self, run: Run) -> IntegrationService:
         ports = self.app.ports.runs
         return IntegrationService(
-            ports.steps, ports.walker(run), ports.records,
-            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+            ports.steps, ports.walker(run), ports.records, self.left_outs(run),
             LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 

@@ -50,13 +50,3 @@ class LeftOut:
 
     missing: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class JoinedBuild:
-    """A build of a card that an integration branch holds: the `name` of the card's branch, the commit `sha`, and whether a
-    `stale` ref, the one a retired build is kept under, tells of it."""
-
-    name: str
-    sha: str
-    stale: bool = False

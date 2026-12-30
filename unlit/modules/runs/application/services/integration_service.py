@@ -4,6 +4,7 @@ from pathlib import Path
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.gate_context import gate_context
 from unlit.modules.runs.application.logic.integration_order import integration_branch, merge_order
+from unlit.modules.runs.application.logic.inventory import with_judged
 from unlit.modules.runs.application.logic.merged_base import resolver_context
 from unlit.modules.runs.application.logic.milestone_integration import (
     check_broken_detail,
@@ -80,7 +81,7 @@ class IntegrationService:
         With every tip merged, `left_out` judges the integration branch when the service was given one. Finished work of a
         card in play that the branch does not hold escalates with the texts of `missing` joined by `; `, naming no story
         and no files, nothing checked or verified; the next resume merges and judges again. Its `warnings` are
-        added to the list `warnings`, when one is given, and then, when none is missing, the texts of `still_joined`.
+        put into the list `warnings` as `with_judged` does, when one is given.
 
         With `checks` given, every tip merged and no `repair_from`, the worktree is checked once with `checks`, before
         the final verification; with `checks` `None` no check is made and `repair_from` is not read. A worktree holding
@@ -118,10 +119,8 @@ class IntegrationService:
             detail = missing_story_tips_detail(branch, [tip for _, tip in missing], repo_dir)
             ways = [] if self._lost is None else self._lost.ways_out(repo_dir, [tip for _, tip in missing])
             return IntegrateEscalation(missing[0][0].id, (), "; ".join([detail, *ways]))
-        held = None if self._left_out is None else self._left_out.taken_out(
-            repo_dir, branch, base_branch, [tip for _, tip in order],
-            {subtask_branch(branch_prefix, subtask) for story, _ in order for subtask in story.subtasks},
-        )
+        planned = {subtask_branch(branch_prefix, subtask) for story, _ in order for subtask in story.subtasks}
+        held = None if self._left_out is None else self._left_out.taken_out(repo_dir, branch, [tip for _, tip in order], planned)
         if held is not None:
             return IntegrateEscalation(None, (), held)
         if repair_from is not None and not self._steps.ref_exists(repo_dir, f"refs/heads/{branch}"):
@@ -147,13 +146,11 @@ class IntegrationService:
                 resolved.append(story.id)
             merged.append(story.id)
         if self._left_out is not None:
-            judged = self._left_out.judge(repo_dir, branch, {story.id: tip for story, tip in order})
+            judged = self._left_out.judge(repo_dir, branch, {story.id: tip for story, tip in order}, planned)
             if warnings is not None:
-                warnings.extend(judged.warnings)
+                warnings[:] = with_judged(warnings, judged.warnings)
             if judged.missing:
                 return self._escalate(IntegrateEscalation(None, (), "; ".join(judged.missing)), branch, recorded)
-            if warnings is not None:
-                warnings.extend(self._left_out.still_joined(repo_dir, branch))
         if checks is not None and repair_from is not None:
             subtask = check_subtask(branch, base_branch, worktree)
             recorded = self._record_walked(branch, recorded, subtask)

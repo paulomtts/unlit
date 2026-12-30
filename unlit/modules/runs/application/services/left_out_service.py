@@ -3,162 +3,163 @@ from itertools import count
 from pathlib import Path
 
 from unlit.kernel.logic.short_id import short_id
-from unlit.modules.runs.application.logic.left_out import (
-    finished_out_of_play,
-    finished_rows,
-    left_out,
-    left_out_elsewhere,
-    out_of_play,
-    still_joined_text,
-)
-from unlit.modules.runs.application.logic.taken_out import (
-    HEADS,
-    current_builds,
-    is_card_branch,
-    joined_builds,
+from unlit.modules.runs.application.logic.build_history import HEADS, build_history, current_branch, set_aside_detail
+from unlit.modules.runs.application.logic.inventory import (
+    OPEN,
+    held_text,
     kept_again,
-    taken_out,
-    taken_out_detail,
+    missing_work,
+    stands_on,
+    stopped_text,
+    wrong_builds,
 )
+from unlit.modules.runs.application.logic.left_out import out_of_play
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.domain.build_history import BuildHistory
 from unlit.modules.runs.domain.integration import LeftOut
+from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.published import CardNode
+from unlit.modules.runs.domain.settings import DEFAULT_PLANS_DIR
 
 
 class LeftOutService:
-    """Judges, from git and not from the plan, whether the integration branch of the run `run_id` of the milestone
-    `milestone_id` holds every card that run finished, and every other finished card of the stories it integrates. It
-    writes nothing."""
+    """Compares, for the run `run_id` of the milestone `milestone_id`, the builds of the cards that git shows with the board:
+    what the integration branch lacks, and what it should not hold. It writes nothing. `statuses`, when given, tells which
+    cards other runs of the milestone built."""
 
     def __init__(
-        self, steps: WorkflowSteps, records: RunRecords, board: RunsBoard, run_id: str, milestone_id: str,
+        self, steps: WorkflowSteps, records: RunRecords, board: RunsBoard, run_id: str, milestone_id: str | None,
+        statuses: MilestoneStatuses | None = None,
     ) -> None:
         self._steps = steps
         self._records = records
         self._board = board
         self._run_id = run_id
         self._milestone_id = milestone_id
+        self._statuses = statuses
 
-    def judge(self, repo_dir: Path, branch: str, tips: Mapping[str, str]) -> LeftOut:
-        """The finished work the local branch `branch` of the repository at `repo_dir` does not hold, as `left_out` tells
-        it for the cards the run finished, then as `left_out_elsewhere` tells it for the other finished cards of the board,
-        `tips` mapping each integrated story to its tip.
+    def judge(self, repo_dir: Path, branch: str, tips: Mapping[str, str], planned: Collection[str] = ()) -> LeftOut:
+        """What the joined local branch `branch` of the repository at `repo_dir` lacks and holds against the board: the
+        `missing_work`, then one `held_text` for each of the `wrong_builds` it holds; `tips` maps each integrated story to its
+        tip and `planned` holds the branches of the run's plan.
 
-        One `git for-each-ref` lists the local branches `branch` does not hold, so a deleted branch is no evidence;
-        when `tips` is empty one lookup first asks whether `branch` exists, and without it no branch is held. The
-        board is read only when the branch of a card the run finished, or a card's branch under the run's prefix, is
-        listed. A git that cannot answer is itself one of `missing`. A `BoardError` and a `WorkflowStepError`
-        propagate.
+        A canceled card that is the tip of its story stays by the plan and is not told. A git that cannot answer is itself
+        one of `missing`. With no build of a card nothing is judged and the board is not read. A `BoardError` propagates.
         """
-        held = bool(tips) or self._steps.ref_exists(repo_dir, f"refs/heads/{branch}")
-        unmerged = ("--no-merged", f"refs/heads/{branch}") if held else ()
-        listing = self._steps.run_git(repo_dir, ("for-each-ref", "--format=%(refname)", *unmerged, "refs/heads/"))
-        if listing is None:
+        run = self._records.load_run(self._run_id)
+        if run is None:
+            return LeftOut()
+        read = self._read(repo_dir, branch, run.branch_prefix, base=run.base_branch)
+        if read is None or (tips and HEADS + branch not in read[1]):
             return LeftOut((f"git could not list the branches {branch} does not hold; resume the run to ask again",))
-        run = self._records.load_run(self._run_id)
-        listed = {line.removeprefix("refs/heads/") for line in listing.splitlines()}
-        if run is None:
+        history, refs = read
+        if self._milestone_id is None or not (history.heads or history.found):
             return LeftOut()
-        rows = finished_rows(run, listed)
-        if not rows and not any(name.startswith(f"{run.branch_prefix}/task-") for name in listed):
-            return LeftOut()
-        root = self._board.tree(self._milestone_id, repo_dir=repo_dir)
-        found = left_out(rows, root, tips, branch, self._run_id)
-        told = {row.branch for _, row in rows}
-        others = left_out_elsewhere(root, listed, told, tips, branch, run)
-        return LeftOut((*found.missing, *others.missing), (*found.warnings, *others.warnings))
+        root, foreign = self._milestone(repo_dir)
+        held = history.reach([refs.get(HEADS + branch, "")])
+        found = missing_work(root, run, tips, branch, held, history, planned)
+        warnings = [*found.warnings]
+        ends = {history.heads.get(tip) for tip in tips.values()}
+        built = {row.card_id for story in run.stories for row in story.subtasks if row.status == "done"}
+        for build, card, reason in wrong_builds(root, held, history, planned, run.branch_prefix, foreign, built):
+            above = stands_on(root, build, held, history)
+            if above is not None or build.sha not in ends or reason == OPEN:
+                warnings.append(held_text(build, card, reason, above, branch))
+        return LeftOut(found.missing, tuple(warnings))
 
-    def still_joined(self, repo_dir: Path, branch: str) -> list[str]:
-        """One `still_joined_text` for each card `finished_out_of_play` gives of which the local branch `branch` of the
-        repository at `repo_dir` holds a branch that a branch of a card in play, held by it too, holds as well; the card in
-        play is the first in the order of the board. None for a branch that is the very commit of that other one, or that
-        the run's base holds.
-
-        The board is read only when `branch` holds a card's branch under the run's prefix. A git that cannot answer tells
-        nothing. A `BoardError` and a `WorkflowStepError` propagate.
-        """
-        run = self._records.load_run(self._run_id)
-        if run is None:
-            return []
-        pattern = f"refs/heads/{run.branch_prefix}/"
-        listing = self._steps.run_git(repo_dir, (
-            "for-each-ref", "--merged", f"refs/heads/{branch}", "--format=%(objectname) %(refname)", pattern,
-        ))
-        heads = {
-            name: sha for sha, name in (line.split(" ", 1) for line in (listing or "").splitlines())
-            if is_card_branch(name.removeprefix(HEADS), run.branch_prefix)
-        }
-        if not heads:
-            return []
-        root = self._board.tree(self._milestone_id, repo_dir=repo_dir)
-        in_play = [card for story in root.children for card in story.children if out_of_play((story, card)) is None]
-        bases = {f"refs/heads/{run.base_branch}", f"refs/remotes/origin/{run.base_branch}"}
-        texts: dict[str, str] = {}
-        for card, reason in finished_out_of_play(root, run):
-            for head in [name for name in heads if name.endswith(short_id(card.id))]:
-                held = self._steps.run_git(
-                    repo_dir, ("for-each-ref", "--contains", head, "--format=%(refname)", pattern, *sorted(bases)),
-                )
-                holders = set((held or "").splitlines())
-                over = [name for name in holders if name in heads and heads[name] != heads[head]]
-                above = next((each.id for each in in_play if any(name.endswith(short_id(each.id)) for name in over)), None)
-                if above is not None and not holders & bases:
-                    texts.setdefault(card.id, still_joined_text(card.id, reason, above, branch))
-        return list(texts.values())
-
-    def taken_out(
-        self, repo_dir: Path, branch: str, base_branch: str, tips: Sequence[str], planned: Collection[str],
-    ) -> str | None:
+    def taken_out(self, repo_dir: Path, branch: str, tips: Sequence[str], planned: Collection[str]) -> str | None:
         """Why no story may be joined into the local branch `branch` of the repository at `repo_dir`, with what to do:
-        `taken_out_detail` of the work `taken_out` tells that `branch` holds and that neither `base_branch`, local or on
-        `origin`, nor one of `tips` nor one of `current_builds`, given the branches `planned` of the plan, does; `None` when it
-        holds none or does not exist.
+        `set_aside_detail` of the `wrong_builds` that `branch` holds and that joining `tips` afresh would drop; `None` when
+        there is none or `branch` does not exist.
 
-        A card on another milestone is not told, unless the run has a row for it. Refs and commits alone are read, never
-        what a worktree holds, and the board only when `branch` holds a card's work no base and no tip does. A git that cannot answer is a
-        reason too. A `BoardError` and a `WorkflowStepError` propagate.
+        What the base, one of `tips` or the `current_branch` of a card in play holds is no such build, and neither is one of
+        a card of another milestone that no run of this one built. Refs and commits alone are read, never what a worktree
+        holds. A git that cannot answer is a reason too. A `BoardError` propagates.
         """
-        ref = f"refs/heads/{branch}"
         run = self._records.load_run(self._run_id)
-        if run is None or not self._steps.ref_exists(repo_dir, ref):
+        read = None if run is None else self._read(repo_dir, branch, run.branch_prefix, base=run.base_branch, tips=tips)
+        if run is None or read is None:
+            return None if run is None else f"git could not read what {branch} holds; resume the run to ask again"
+        history, refs = read
+        held = history.reach([refs.get(HEADS + branch, "")]) - history.reach(history.heads.get(tip, "") for tip in tips)
+        if self._milestone_id is None or not history.builds_in(held):
             return None
-        prefix = run.branch_prefix
+        root, foreign = self._milestone(repo_dir)
+        now = [
+            current_branch(card, history, planned, run.branch_prefix)
+            for story in root.children for card in story.children if out_of_play((story, card)) is None
+        ]
+        held -= history.reach(history.heads[name] for name in now if name is not None)
+        found = wrong_builds(root, held, history, planned, run.branch_prefix, foreign)
+        if any(card in foreign.values() for _, card, _ in found):
+            own = self._built_by_the_milestone(run)
+            found = [each for each in found if each[1] not in foreign.values() or each[1] in own]
+        if not found:
+            return None
+        keep = kept_again(root, [build for build, _, _ in found], history.heads, run.branch_prefix)
+        return set_aside_detail(
+            repo_dir, branch, "the stories are joined on", [stopped_text(*each) for each in found],
+            self._free_name(repo_dir, branch, refs), "To join the stories again without it", f"`unlit resume {self._run_id}`",
+        ) + (f" To keep that work instead, skip steps 1 and 2, set {keep} to `done` again and do step 3." if keep else "")
+
+    def leftover(self, repo_dir: Path, branch: str, tips: Sequence[str]) -> str | None:
+        """Why the merged base `branch` of an earlier try is not to be used again for `tips`: `set_aside_detail` of the
+        builds it holds and no tip does; `None` when there is none or `branch` does not exist. It asks nothing of the board."""
+        if not self._steps.ref_exists(repo_dir, HEADS + branch):
+            return None
+        read = self._read(repo_dir, branch, branch.rpartition("/")[0], tips=tips)
+        if read is None:
+            return f"git could not read what {branch} holds; resume the run to ask again"
+        history, refs = read
+        held = history.reach([refs[HEADS + branch]]) - history.reach(history.heads.get(tip, "") for tip in tips)
+        builds = [f"a build of card {build.name[-8:]} (commit {build.sha[:8]})" for build in history.builds_in(held)]
+        return None if not builds else set_aside_detail(
+            repo_dir, branch, "this story starts from, merged in an earlier try", builds, self._free_name(repo_dir, branch, refs),
+            "To merge it again without it", f"`unlit resume {self._run_id}`",
+        )
+
+    def _read(
+        self, repo_dir: Path, branch: str, prefix: str, *, base: str | None = None, tips: Sequence[str] = (),
+    ) -> tuple[BuildHistory, dict[str, str]] | None:
+        """In three git commands, the builds under `prefix` and the commits of `branch`, `tips` and every build that `base`,
+        local or on `origin`, does not hold, with the commit of each ref read; `None` when git could not answer."""
+        ref, bases = HEADS + branch, [] if base is None else [HEADS + base, f"refs/remotes/origin/{base}"]
         listing = self._steps.run_git(repo_dir, (
-            "for-each-ref", "--format=%(objectname) %(refname)", f"refs/heads/{prefix}/", f"{ref}*", f"refs/unlit/stale/{prefix}/",
+            "for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(refname)",
+            f"{HEADS}{prefix}/", f"refs/unlit/stale/{prefix}/", ref, f"{ref}-*", *bases,
         ))
         refs = {name: sha for sha, name in (line.split(" ", 1) for line in (listing or "").splitlines())}
-        cards = {
-            name: sha for name, sha in refs.items()
-            if is_card_branch(name.removeprefix(HEADS), prefix)
-            or is_card_branch(name.removeprefix("refs/unlit/stale/").rpartition("/")[0], prefix)
-        }
-        bases = [name for name in (base_branch, f"origin/{base_branch}") if self._steps.ref_exists(repo_dir, name)]
-        log = self._log(repo_dir, ref, [*bases, *tips])
-        if listing is not None and log is not None and not joined_builds(cards, log, prefix):
-            return None
-        root = self._board.tree(self._milestone_id, repo_dir=repo_dir)
-        current = current_builds(root, cards, planned)
-        log = self._log(repo_dir, ref, [*bases, *tips, *current])
-        if listing is None or log is None:
-            return f"git could not read what {branch} holds; resume the run to ask again"
-        own = {row.card_id for story in run.stories for row in story.subtasks}
-        elsewhere = [each for each in self._board.roots(repo_dir=repo_dir) if each.id != root.id]
-        foreign = {short_id(card) for card in _ids(elsewhere) if card not in own}
-        builds = joined_builds(cards, log, prefix)
-        held = taken_out(root, builds, current, foreign)
-        if not held:
-            return None
-        free = next(
-            name for name in (f"{branch}-old" if n == 1 else f"{branch}-old-{n}" for n in count(1))
+        cards = {name: sha for name, sha in refs.items() if f"/{prefix}/task-" in name}
+        wanted = [*([ref] if ref in refs else []), *tips, *dict.fromkeys(cards.values())]
+        if listing is None or not wanted:
+            return None if listing is None else (build_history(refs, "", "", prefix), refs)
+        commits = [*wanted, "--not", *[name for name in bases if name in refs], "--"]
+        log = self._steps.run_git(repo_dir, ("log", "--format=%H %P%x09%s", *commits))
+        plans = self._steps.run_git(repo_dir, (
+            "log", "--full-history", "--diff-filter=A", "--name-only", "--format=%x09%H", *commits, DEFAULT_PLANS_DIR,
+        ))
+        return None if log is None or plans is None else (build_history(refs, log, plans, prefix), refs)
+
+    def _free_name(self, repo_dir: Path, branch: str, refs: Collection[str]) -> str:
+        names = (f"{branch}-old" if n == 1 else f"{branch}-old-{n}" for n in count(1))
+        return next(
+            name for name in names
             if HEADS + name not in refs and self._steps.run_git(worktree_for(repo_dir, name), ("rev-parse", "--git-dir")) is None
         )
-        return taken_out_detail(repo_dir, branch, held, free, self._run_id, kept_again(root, builds, cards, prefix))
 
-    def _log(self, repo_dir: Path, ref: str, holders: Sequence[str]) -> str | None:
-        return self._steps.run_git(repo_dir, ("log", "--format=%H %P%x09%s", ref, "--not", *holders, "--"))
+    def _milestone(self, repo_dir: Path) -> tuple[CardNode, dict[str, str]]:
+        roots = {root.id: root for root in self._board.roots(repo_dir=repo_dir)}
+        root = roots.pop(self._milestone_id or "")
+        return root, {short_id(card): card for card in _ids([*roots.values()])}
+
+    def _built_by_the_milestone(self, run: Run) -> set[str]:
+        listed = () if self._statuses is None else self._statuses.own_milestone_runs(run.repo_dir).runs
+        runs = [self._records.load_run(each.id) for each in listed if each.milestone_id == self._milestone_id]
+        return {row.card_id for each in (run, *runs) if each is not None for story in each.stories for row in story.subtasks}
 
 
 def _ids(cards: Sequence[CardNode]) -> Iterator[str]:

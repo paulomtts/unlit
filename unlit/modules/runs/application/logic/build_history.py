@@ -1,0 +1,74 @@
+import re
+import shlex
+from collections.abc import Collection, Iterable, Mapping
+from pathlib import Path
+
+from unlit.kernel.logic.short_id import short_id
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
+from unlit.modules.runs.application.logic.worktree_path import worktree_for
+from unlit.modules.runs.domain.build_history import Build, BuildHistory
+from unlit.modules.runs.domain.census import SubtaskPlan
+from unlit.modules.runs.domain.published import CardNode
+from unlit.modules.runs.domain.settings import DEFAULT_PLANS_DIR
+
+HEADS, STALE = "refs/heads/", "refs/unlit/stale/"
+_PLAN = re.compile(rf"{re.escape(DEFAULT_PLANS_DIR)}/(?:[^/]+-)?([0-9a-f]{{8}})\.md")
+
+
+def is_card_branch(name: str, branch_prefix: str) -> bool:
+    """Whether `name` is one a run under `branch_prefix` gives a card's branch: it ends in a short id."""
+    return re.fullmatch(rf"{re.escape(branch_prefix)}/task-(.+-)?[0-9a-f]{{8}}", name) is not None
+
+
+def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: str) -> BuildHistory:
+    """What `refs`, full ref names mapped to their commits, `log` and `plans` tell of the cards' builds under `branch_prefix`.
+
+    `log` has one line a commit: its sha and its parents', a tab, its subject. `plans` has the commits that added a file to
+    the plans' folder: a line with a tab and the sha, then the files. A build is the commit of a card's branch, of a stale
+    ref that keeps one, what a merge took in from a card's branch, as its subject says, or the commit that added the plan
+    of the card and of no other, for a card any of the others tells of. A branch still at the merge its story's
+    base ends on holds no build yet."""
+    commits: dict[str, tuple[str, ...]] = {}
+    found: list[tuple[str, Build]] = []
+    for line in log.splitlines():
+        shas, _, subject = line.partition("\t")
+        sha, *parents = shas.split()
+        commits[sha] = tuple(parents)
+        start, _, rest = subject.partition("'")
+        name = rest.partition("'")[0]
+        if start == "Merge branch " and is_card_branch(name, branch_prefix):
+            found.extend((sha, Build(name, parent)) for parent in parents[1:])
+    bases = {sha for ref, sha in refs.items() if ref.startswith(f"{HEADS}{branch_prefix}/base-") and len(commits.get(sha, ())) > 1}
+    heads = {ref.removeprefix(HEADS): sha for ref, sha in refs.items() if ref.startswith(HEADS) and sha not in bases}
+    heads = {name: sha for name, sha in heads.items() if is_card_branch(name, branch_prefix)}
+    stale = [Build(ref.removeprefix(STALE).rpartition("/")[0], sha) for ref, sha in refs.items() if ref.startswith(STALE)]
+    stale = [build for build in stale if is_card_branch(build.name, branch_prefix)]
+    names = {name[-8:]: name for name in (*(build.name for build in (*(each for _, each in found), *stale)), *heads)}
+    for added in plans.split("\t")[1:]:
+        sha, *files = added.split("\n")
+        cards = {plan[1] for file in files if (plan := _PLAN.fullmatch(file)) is not None}
+        found.extend((sha, Build(names[card], sha)) for card in cards if len(cards) == 1 and card in names)
+    return BuildHistory(heads=heads, stale=tuple(stale), found=tuple(found), commits=commits)
+
+
+def current_branch(card: CardNode, history: BuildHistory, planned: Collection[str], branch_prefix: str) -> str | None:
+    """The branch that holds the build of `card` a run goes by: the one in `planned`, the branches of the run's plan, else
+    the one its title gives, else the newest; `None` when the card has no branch."""
+    own = [name for name in history.heads if name.endswith(short_id(card.id))]
+    titled = subtask_branch(branch_prefix, SubtaskPlan(card.id, card.title, card.status))
+    return next((name for name in own if name in planned), titled if titled in own else next(iter(own), None))
+
+
+def set_aside_detail(
+    repo_dir: Path, branch: str, role: str, held: Iterable[str], free: str, goal: str, resume: str,
+) -> str:
+    """Why a run stopped at `branch`, whose part is `role` and which holds the work `held` tells, and the three steps to
+    `goal`: `branch` and its worktree set aside under the name `free`, then `resume`."""
+    git = f"git -C {shlex.quote(str(repo_dir))}"
+    folder, aside = (shlex.quote(str(worktree_for(repo_dir, name))) for name in (branch, free))
+    return (
+        f"Nothing is lost, and nothing was changed on {branch}. The run stopped because {branch}, the branch {role}, still"
+        f" holds {' and '.join(held)}, so the result would hold it too. {goal}, do these steps in order. 1. If the folder"
+        f" {folder} exists: `{git} worktree move {folder} {aside}`. 2. `{git} branch -m {branch} {free}`. 3. {resume}, or run"
+        f" the milestone again. What was done by hand on the old branch stays on {free}."
+    )

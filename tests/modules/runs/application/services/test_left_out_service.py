@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
@@ -49,6 +50,7 @@ def with_a1_built() -> Wired:
 
 def test_a_branch_that_holds_the_finished_card_leaves_nothing_out():
     w = with_a1_built()
+    marked(w, "a1", "done")
     git(REPO, "branch", INTEGRATED_BRANCH, branch(w, "a1"))
 
     assert judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a1")}) == LeftOut()
@@ -129,7 +131,7 @@ def test_a_relaunch_never_resumed_escalates_for_a_card_built_again_under_its_sta
 
 
 def asked(w: Wired, tips: tuple[str, ...] = ()) -> str | None:
-    return judging(w).taken_out(REPO, INTEGRATED_BRANCH, "main", tips, set())
+    return judging(w).taken_out(REPO, INTEGRATED_BRANCH, tips, set())
 
 
 def joined_and_canceled() -> Wired:
@@ -178,8 +180,61 @@ def test_work_under_a_card_in_play_that_the_base_holds_too_is_not_told_as_still_
     git(REPO, "checkout", "-q", "main")
     git(REPO, "branch", INTEGRATED_BRANCH, branch(w, "a2"))
     marked(w, "a1", "canceled")
+    marked(w, "a2", "done")
 
-    told = judging(w).still_joined(REPO, INTEGRATED_BRANCH)
+    told = judging(w).judge(REPO, INTEGRATED_BRANCH, {}).warnings
     git(REPO, "merge", "-q", "--ff-only", branch(w, "a1"))
 
-    assert ([w.ids["a2"] in text for text in told], judging(w).still_joined(REPO, INTEGRATED_BRANCH)) == ([True], [])
+    assert ([w.ids["a2"] in text for text in told], judging(w).judge(REPO, INTEGRATED_BRANCH, {}).warnings) == ([True], ())
+
+
+def committed(on: str, *plans: str, removed: Sequence[str] = (), start: str | None = None) -> str:
+    """The commit, on the branch `on` (cut from `start` when one is given), that adds the plan file of each card id of `plans`
+    and removes those of `removed`; `REPO` is left on `main`."""
+    git(REPO, "checkout", "-q", *(["-b", on, start] if start is not None else [on]))
+    folder = REPO / "docs" / "superpowers" / "plans"
+    folder.mkdir(parents=True, exist_ok=True)
+    for card in plans:
+        (folder / f"a-plan-{card[:8]}.md").write_text(f"{on}\n", encoding="utf-8")
+    for card in removed:
+        (folder / f"a-plan-{card[:8]}.md").unlink()
+    git(REPO, "add", "--all")
+    git(REPO, "commit", "-q", "--allow-empty", "-m", f"on {on}")
+    sha = git(REPO, "rev-parse", "HEAD").strip()
+    git(REPO, "checkout", "-q", "main")
+    return sha
+
+
+@pytest.mark.parametrize("removed_later", [pytest.param(False, id="kept"), pytest.param(True, id="removed later")])
+def test_a_first_build_only_its_plan_commit_tells_of_is_told_whether_or_not_the_plan_is_still_there(removed_later):
+    w = with_a1_built()
+    marked(w, "a1", "done")
+    a1 = w.ids["a1"]
+    first = committed("first", a1, start="main")
+    if removed_later:
+        committed("first", removed=[a1])
+    git(REPO, "checkout", "-q", "-b", INTEGRATED_BRANCH, "first")
+    git(REPO, "merge", "-q", "--no-edit", "--no-ff", branch(w, "a1"))
+    git(REPO, "checkout", "-q", "main")
+
+    judged = judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a1")})
+
+    assert judged == LeftOut(warnings=(
+        f"card {a1} was built again after commit {first[:8]}, but {INTEGRATED_BRANCH} still holds its work of then; set that branch"
+        " aside and run the milestone again to drop it",
+    ))
+
+
+def test_a_squashed_commit_with_the_plans_of_several_cards_tells_of_none_of_them():
+    w = with_a1_built()
+    joined(w, CardSeed("a2", parent="A"))
+    for title in ("a1", "a2"):
+        marked(w, title, "done")
+    finished(w, "a2")
+    committed("squashed", w.ids["a1"], w.ids["a2"], start="main")
+    git(REPO, "checkout", "-q", "-b", INTEGRATED_BRANCH, "squashed")
+    git(REPO, "merge", "-q", "--no-edit", "--no-ff", branch(w, "a1"))
+    git(REPO, "merge", "-q", "--no-edit", "--no-ff", branch(w, "a2"))
+    git(REPO, "checkout", "-q", "main")
+
+    assert (judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a2")}), asked(w, (branch(w, "a2"),))) == (LeftOut(), None)

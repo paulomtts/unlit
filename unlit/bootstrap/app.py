@@ -790,8 +790,11 @@ def _runs(
     comments = CommentOutboxService(ports.outbox, ports.board, clock)
     posters = partial(RunCommentService, comments, clock)
 
+    def left_out(run: Run) -> LeftOutService:
+        return LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id, ports.statuses)
+
     def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
-        bases = BasesService(ports.steps, ports.walker(run), ports.records)
+        bases = BasesService(ports.steps, ports.walker(run), ports.records, left_out(run))
         lane = LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), drivers(run),
             StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
@@ -801,8 +804,7 @@ def _runs(
 
     def integrations(run: Run) -> IntegrationService:
         return IntegrationService(
-            ports.steps, ports.walker(run), ports.records,
-            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+            ports.steps, ports.walker(run), ports.records, left_out(run),
             LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 

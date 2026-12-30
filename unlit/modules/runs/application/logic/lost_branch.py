@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
 from unlit.kernel.logic.short_id import short_id
+from unlit.modules.runs.application.logic.build_history import is_card_branch
 from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
-from unlit.modules.runs.application.logic.taken_out import is_card_branch
 from unlit.modules.runs.domain.published import CardNode
 
 

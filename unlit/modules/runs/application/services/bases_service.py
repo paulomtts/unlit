@@ -24,6 +24,7 @@ from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.domain.bases import BASES_STORY_ID, BaseResult
 from unlit.modules.runs.domain.errors import BaseFailed, UnfinishedMergeError, WorkflowStepError
 from unlit.modules.runs.domain.stack import RootPlan
@@ -35,10 +36,14 @@ class BasesService:
     """Builds a multi-blocker story's merged base branch through the workflow, handing a conflicting tip to the
     `integrate` resolver when a walker, the run's records and a story id are all given."""
 
-    def __init__(self, steps: WorkflowSteps, walker: SubtaskWalker | None = None, records: RunRecords | None = None) -> None:
+    def __init__(
+        self, steps: WorkflowSteps, walker: SubtaskWalker | None = None, records: RunRecords | None = None,
+        left_out: LeftOutService | None = None,
+    ) -> None:
         self._steps = steps
         self._walker = walker
         self._records = records
+        self._left_out = left_out
 
     def build(
         self,
@@ -56,7 +61,8 @@ class BasesService:
         verify it once, and report what was merged.
 
         `tips` empty, or `repo_dir` relative, raises `ValueError` before any step. A tip that does not exist fails the
-        base (`BaseFailed`, every missing tip named) before anything is cut. An existing branch or worktree is reused,
+        base (`BaseFailed`, every missing tip named) before anything is cut. An existing branch or worktree is reused, unless
+        the branch holds a build of a card that no tip holds: that fails the base with the text of `left_out`, when given,
         and a tip already inside the base is reported `already_merged`, so a relaunch re-merges nothing. A conflicting
         tip is walked through the `integrate` resolver under the story `bases` (recorded once per build, before the
         first walk) and the subtask `base-<story_id>` (recorded before every walk); without a resolver it fails the base
@@ -77,6 +83,9 @@ class BasesService:
         missing = [tip for tip in tips if not self._steps.ref_exists(repo_dir, tip)]
         if missing:
             raise BaseFailed(missing_tips_detail(branch, missing, repo_dir))
+        leftover = None if self._left_out is None or resume_from is not None else self._left_out.leftover(repo_dir, branch, tips)
+        if leftover is not None:
+            raise BaseFailed(leftover)
         self._steps.ensure_worktree(branch, tips[0], worktree, repo_dir)
         resolver = self._resolver(story_id)
         resolve = partial(
