@@ -11,17 +11,17 @@ def a_run(id: str, status: str, live: bool = False) -> OwnRun:
 
 NO_END = "whose run r2 recorded no end and is not live: `unlit resume r2`, or mark a merged if its work has landed"
 OPEN_CARDS = (
-    "which is done over open cards (a1) while its last run r2 ended stopped: finish or cancel those cards, or mark a"
-    " merged if its work has landed"
+    "which is done over open cards (a1) while its last run r2 ended {}: build them with `unlit run --milestone a"
+    " --branch-prefix p`, or cancel them, or mark a merged if its work has landed"
 )
 
 
 @pytest.mark.parametrize("status, child, runs, expected", [
     pytest.param("done", "done", [a_run("r2", "started"), a_run("r1", "done")], {"a": NO_END}, id="its newest run recorded no end"),
     pytest.param("done", "todo", [a_run("r2", "started")], {"a": NO_END}, id="no end over an open card"),
-    pytest.param("done", "todo", [a_run("r2", "stopped")], {"a": OPEN_CARDS}, id="failed over an open card"),
+    pytest.param("done", "todo", [a_run("r2", "stopped")], {"a": OPEN_CARDS.format("stopped")}, id="failed over an open card"),
     pytest.param("done", "done", [a_run("r2", "stopped")], {}, id="failed with every card done"),
-    pytest.param("done", "todo", [a_run("r2", "done")], {}, id="done over an open card"),
+    pytest.param("done", "todo", [a_run("r2", "done")], {"a": OPEN_CARDS.format("done")}, id="done over an open card"),
     pytest.param("done", "done", [a_run("r2", "started"), a_run("r1", "started", live=True)], {}, id="an older run is live"),
     pytest.param("done", "done", [], {}, id="no own run"),
     pytest.param("merged", "done", [a_run("r2", "started")], {}, id="merged"),

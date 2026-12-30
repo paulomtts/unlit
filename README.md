@@ -725,8 +725,10 @@ unlit reset RUN_ID                                   # close a run nobody is dri
     more than 30 seconds old. `unlit resume` that run. When it was killed inside a merge, the resume ends `escalated` and
     names the worktree: finish the merge there and resume again. Earlier versions went on and built on the blocker's
     integrate branch, which may hold only a part of its work; such a board now stops here.
-  - a blocker you set `done` over open cards while its last run did not end `done`. The board does not build those
-    cards: finish or cancel them.
+  - a blocker that is `done` over open cards and has a run of its own that recorded its end, `done` included: you set it
+    `done` by hand, or you added a story after it was built. The board does not build those cards, and the blocker's
+    branch does not hold them: build them with `unlit run --milestone M --branch-prefix <its prefix>`, or cancel them.
+    With no run of its own, a `done` blocker counts as finished whatever its cards say.
 
   For both, mark the blocker `merged` instead when its work has landed. At launch and in the preview the board is refused;
   at a re-read only the dependent is set aside. A blocker no open milestone waits for refuses nothing, and neither does
@@ -735,12 +737,15 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   dependents stack on `<that prefix>-integrate`, and a board run that runs it again does so under that prefix, whatever
   `--branch-prefix` the board has now. An open milestone gets the prefix of the board, even when a run of its own
   already built some of its cards under another one: that run ends `escalated`, because the built branches are not
-  there. Resume the earlier run instead, or go on with `unlit run --milestone M --branch-prefix <its prefix>`.
+  there. Go on with `unlit run --milestone M --branch-prefix <its prefix>`, the prefix of the run that built the cards.
+  The same command repairs a milestone that has already failed under a second prefix. Resuming the earlier run does not:
+  the failed run stays the newest one, and every board run goes by the newest.
 - **A built blocker whose branch is gone is a refusal.** When a blocker is finished, not marked `merged`, was built by a
   run of its own that did not fail, and its integrate branch does not exist, the board does not guess that it landed. At
   launch and in the preview the board is refused (`MilestoneBlockersError`), with the milestone and the branch named; at
-  a re-read only the dependent is set aside. Mark the blocker `merged` if its work has landed, or run it again. A blocker
-  finished with no run of its own and no integrate branch counts as landed.
+  a re-read only the dependent is set aside. Mark the blocker `merged` if its work has landed. When the branches of its
+  cards still exist, `unlit run --milestone M --branch-prefix <its prefix>` joins them again; when they are gone too, that
+  run ends `escalated` every time, and only `merged` helps. A blocker finished with no run of its own and no integrate branch counts as landed.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
   and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the

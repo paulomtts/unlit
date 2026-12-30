@@ -13,8 +13,8 @@ def unusable_blockers(roots: Sequence[CardNode], own: OwnRuns, waited: Mapping[s
     that is the run `waited` maps it to, a board run waited for it and holds its dependents by how it ended, and it is
     left out:
     `whose run <run id> recorded no end and is not live: ...` when that run is `abandoned`, and `which is done over open
-    cards (<ids>) while its last run <run id> ended <status>: ...` when it is `failed` and a card in play under the
-    milestone is not finished. No input is changed.
+    cards (<ids>) while its last run <run id> ended <status>: ...` when it recorded its end, `done` included, and a card
+    in play under the milestone is not finished. No input is changed.
     """
     live = own.live()
     unusable: dict[str, str] = {}
@@ -28,9 +28,10 @@ def unusable_blockers(roots: Sequence[CardNode], own: OwnRuns, waited: Mapping[s
             unusable[card.id] = (
                 f"whose run {newest.id} recorded no end and is not live: `unlit resume {newest.id}`, or {landed}"
             )
-        elif newest.failed and left:
+        elif left:
             unusable[card.id] = (
                 f"which is done over open cards ({', '.join(left)}) while its last run {newest.id} ended"
-                f" {newest.status}: finish or cancel those cards, or {landed}"
+                f" {newest.status}: build them with `unlit run --milestone {card.id} --branch-prefix {newest.branch_prefix}`,"
+                f" or cancel them, or {landed}"
             )
     return unusable

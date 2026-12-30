@@ -371,7 +371,8 @@ def test_a_built_blocker_without_its_branch_refuses_its_dependent():
 
     assert str(caught.value) == (
         f"milestone {blocked.id} is blocked by milestone {blocker.id}, which was built and is not marked merged, and its"
-        f" branch p1-integrate does not exist: mark {blocker.id} merged if its work has landed, or run it again"
+        f" branch p1-integrate does not exist: mark {blocker.id} merged if its work has landed, or, when the branches of its"
+        f" cards still exist, join them again with `unlit run --milestone {blocker.id} --branch-prefix p1`"
     )
 
 

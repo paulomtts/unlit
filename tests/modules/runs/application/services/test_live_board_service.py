@@ -1574,3 +1574,62 @@ def test_a_run_killed_inside_a_merge_is_resumed_to_done_once_a_person_finished_t
         [True, False], abandoned(w, 2, 1, run_id), True, True,
     )
     assert (resumed["done"], statuses_of(answer), held_tips(w, 2)) == (True, {m2: "done"}, [True, True])
+
+
+def test_a_story_added_to_a_built_blocker_holds_its_dependent_until_a_milestone_run_built_it():
+    w = a_board((1, ()), (2, (1,)))
+    m2 = milestone(w, 2)
+    first = own_run(w, 1, OWN_PREFIX)
+    added_ids = added(w, [CardSeed("Story 1b", parent="Milestone 1"), CardSeed("Story 1b subtask 1", parent="Story 1b")])
+    set_status(w, milestone(w, 1), "done")
+
+    with pytest.raises(MilestoneBlockersError, match="done over open cards"):
+        preflight(w)
+    second = own_run(w, 1, OWN_PREFIX)
+    real = Real(w)
+    answer = ran(live(w, real, endless), preflight(w))
+
+    tip = f"{OWN_PREFIX}/task-story-1b-subtask-1-{added_ids['Story 1b subtask 1'][:8]}"
+    assert (first, second, real.log, statuses_of(answer), built_on(w, 2, tip)) == (
+        "done", "done", [("run", m2), ("end", m2)], {m2: "done"}, True,
+    )
+
+
+def test_a_milestone_run_under_its_first_prefix_repairs_a_blocker_that_failed_under_a_second_one():
+    story = [CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"])]
+    plays = {"explore": [Passes(), Garbles("not json"), Garbles("not json"), Garbles("not json"), Passes()]}
+    w = wired(cards=[*a_milestone(1), *story, *a_milestone(2, (1,))], plays=plays, uuids=SPREAD_UUIDS, initialized=True)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    first = own_run(w, 1, OWN_PREFIX)
+    second = own_run(w, 1)
+    w.agent.plays.clear()
+    resumed = w.resumes().resume(mint_run_id(m1, NOW), REPO)
+    stuck = ran(live(w, Real(w), endless), preflight(w))
+    w.fakes.clock.advance(60)
+    repaired = own_run(w, 1, OWN_PREFIX)
+    real = Real(w)
+    answer = ran(live(w, real, endless), preflight(w))
+
+    assert (first, second, resumed["done"], statuses_of(stuck)) == (
+        "escalated", "escalated", True, {m1: "escalated", m2: "blocked"},
+    )
+    assert (repaired, real.log, real.calls[m2]["base_branch"], statuses_of(answer)) == (
+        "done", [("run", m2), ("end", m2)], f"{OWN_PREFIX}-integrate", {m2: "done"},
+    )
+
+
+@pytest.mark.parametrize("cards_too, ended", [(False, "done"), (True, "escalated")], ids=["it_alone", "with_its_card_branches"])
+def test_a_blocker_whose_integrate_branch_is_gone_joins_again_only_from_its_card_branches(cards_too, ended):
+    w = a_board((1, ()), (2, (1,)))
+    own_run(w, 1, OWN_PREFIX)
+    listed = git(REPO, "worktree", "list", "--porcelain").splitlines()
+    for folder in [line.removeprefix("worktree ") for line in listed if line.startswith("worktree ")][1:]:
+        git(REPO, "worktree", "remove", "--force", folder)
+    git(REPO, "branch", "-D", f"{OWN_PREFIX}-integrate")
+    if cards_too:
+        git(REPO, "branch", "-D", f"{OWN_PREFIX}/task-story-1-subtask-1-{w.ids['Story 1 subtask 1'][:8]}")
+
+    with pytest.raises(MilestoneBlockersError, match="when the branches of its cards still exist"):
+        preflight(w)
+
+    assert own_run(w, 1, OWN_PREFIX) == ended

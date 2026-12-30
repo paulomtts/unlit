@@ -49,7 +49,8 @@ def milestone_bases(
     An unlanded blocker whose id is in `built` (its own run left an integrate branch) and whose branch is not in
     `local_branches` is `MilestoneBlockersError` for the first such milestone in input order, before its candidates are
     counted: `milestone <id> is blocked by milestone <blocker id>, which was built and is not marked merged, and its
-    branch <branch> does not exist: mark <blocker id> merged if its work has landed, or run it again`. One that is a key
+    branch <branch> does not exist: mark <blocker id> merged if its work has landed, or, when the branches of its cards
+    still exist, join them again with `unlit run --milestone <blocker id> --branch-prefix <its prefix>``. One that is a key
     of `unusable` is that error too, whether or not its branch exists: `milestone <id> is blocked by milestone <blocker
     id>, <its text>`. A milestone in `running` already has its base, so neither refuses it.
 
@@ -78,8 +79,9 @@ def milestone_bases(
             elif card.id not in running and blocker.id in built:
                 raise MilestoneBlockersError(
                     f"milestone {card.id} is blocked by milestone {blocker.id}, which was built and is not marked merged,"
-                    f" and its branch {branch} does not exist: mark {blocker.id} merged if its work has landed, or run it"
-                    " again"
+                    f" and its branch {branch} does not exist: mark {blocker.id} merged if its work has landed, or,"
+                    f" when the branches of its cards still exist, join them again with `unlit run --milestone {blocker.id}"
+                    f" --branch-prefix {prefixes[blocker.id]}`"
                 )
         if len(candidates) > 1:
             listed = ", ".join(blocker_id for blocker_id, _ in candidates)
