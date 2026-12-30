@@ -82,10 +82,10 @@ def _not_on(board: Board, card: str, before: str) -> bool:
 
 
 def _built_elsewhere(board: Board, card: str, base: str, before: str) -> bool:
-    """Whether the build of `card` lacks the one of `before`, or the card whose branch `base` is stands before `card` no more: a
-    run knows of a card another run built only that `base` was its branch, not what stood under it."""
+    """Whether the build of `card` lacks the one of `before`, or the card whose branch `base` is stands before `card` no more, in
+    play: a run knows of a card another run built only that `base` was its branch, not what stood under it."""
     return _not_on(board, card, before) or not any(
-        base.endswith(each[:8]) and _after(board, card, each) for each in board.cards()
+        base.endswith(each[:8]) and node[0].status not in OUT and _after(board, card, each) for each, node in board.cards().items()
     )
 
 

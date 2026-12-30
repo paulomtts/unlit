@@ -73,7 +73,8 @@ EDITS = (
 
 
 def drawn(seed: int) -> Sequence_:
-    """The sequence of `seed`, always the same."""
+    """The sequence of `seed`, always the same. One in some four starts with a merged base that is red and one of its
+    blockers told otherwise."""
     r, bases = random.Random(seed), random.Random(-seed - 1)
     stories = r.randint(2, 4)
 
@@ -89,10 +90,13 @@ def drawn(seed: int) -> Sequence_:
     ]
     steps.append(Step((), (), red=False, resumes=True, follows=True))
     steps.append(Step((), (), red=False, resumes=False, follows=True))
-    return Sequence_(
-        tuple(r.randint(1, 3) for _ in range(stories)),
-        tuple(tuple(j for j in range(k) if r.random() < 0.4) for k in range(stories)), tuple(steps),
-    )
+    cards = tuple(r.randint(1, 3) for _ in range(stories))
+    blockers = tuple(tuple(j for j in range(k) if r.random() < 0.4) for k in range(stories))
+    if stories > 2 and bases.random() < 0.35:
+        blockers = (*blockers[:-1], (0, 1))
+        again = ("tell_last", bases.randrange(10**6))
+        steps[:2] = [Step((), (), red=False, resumes=False, follows=True, red_base=True), replace(steps[1], edits=(again,), resumes=True)]
+    return Sequence_(cards, blockers, tuple(steps))
 
 
 class NothingToTouch(Exception):
@@ -250,6 +254,11 @@ class World:
         self.reopen(story)
         return card
 
+    def _tell_last(self, r: random.Random, live: dict[str, list[str]]) -> str:
+        """`_tell` of the last card of the first or the second story."""
+        story = one_of(r, [each for each in ("A", "B") if live.get(each)])
+        return self._tell(r, {story: live[story][-1:]})
+
     def _cancel(self, r: random.Random, live: dict[str, list[str]], status: str = "canceled") -> str:
         story, card = self._card(r, live)
         marked(self.w, card, status)
@@ -384,6 +393,17 @@ class World:
         _, _, silent = self.judged()
         return {each for name in self.newest if name in silent or right(self, name) for each in self.whole[name]}
 
+    def beside(self, base: str) -> set[str]:
+        """The markers that the cards of `covered` hold which do not stand on the merged base `base`, the ones of its own story
+        and of the stories after it left out: what merging it afresh, or the cards beside it, would hold."""
+        tree = self.tree()
+        own = {name for name, node in tree.items() if base.endswith(node[1].id[:8])}
+        _, _, silent = self.judged()
+        return {
+            each for name in self.newest if name in silent or right(self, name)
+            if name not in own and not {card_of(marker) for marker in self.whole[name]} & own for each in self.whole[name]
+        }
+
     def judged(self) -> tuple[dict[str, str], dict[str, str], set[str]]:
         """By name: the cards whose work is held against the board, with why; those in play and finished whose newest build
         is not held; and those a report may name or not: a card taken out on whose work no card in play stands, which is
@@ -478,7 +498,7 @@ def _driven(sequence: Sequence_, ended: Counter[str]) -> list[str]:
             break
         for edit, n in step.edits:
             world.edit(edit, n)
-        before = (world.held(), world.bases())
+        before = (world.held(), world.bases(), {name: {*markers} for name, markers in world.whole.items()})
         try:
             report = ran(world, step, run)
             detail = str(report.get("detail", ""))
@@ -510,7 +530,7 @@ def judged_end(world: World, report: dict[str, Any], detail: str, ended: Counter
         ended["done"] += 1
         return "done", []
     if "do these steps in order" in detail:
-        ended["stopped with steps"] += 1
+        ended["stopped at a merged base" if "this story starts from" in detail else "stopped before the join"] += 1
         return "again", []
     if MISSING.search(detail):
         ended["missing work"] += 1
@@ -542,7 +562,7 @@ def disagreements(world: World, report: dict[str, Any], detail: str) -> list[str
         base = re.search(r"nothing was changed on (\S+)\.", detail)
         held = world.held(base[1]) if base is not None else set()
         told = {names.get(each, each) for each in BASED.findall(detail)}
-        covered = world.covered()
+        covered = world.beside(base[1]) if base is not None else set()
         return [f"stopped at a base for {name}, whose work is right" for name in told if {
             each for each in held if card_of(each) == name
         } <= covered]
@@ -551,11 +571,12 @@ def disagreements(world: World, report: dict[str, Any], detail: str) -> list[str
 
 
 def unmade_stops(
-    world: World, report: dict[str, Any], detail: str, held: set[str], bases: dict[str, set[str]],
+    world: World, report: dict[str, Any], detail: str, held: set[str], bases: dict[str, set[str]], whole: dict[str, set[str]],
 ) -> list[str]:
     """The stops the model expects and `report` does not make, `held` being the markers in the integration branch before the
-    run and `bases` those in each merged base: work held against the board that joining afresh would drop, when the run ends
-    `done`; and a base used again for a card built in this run though it holds what no finished card in play does."""
+    run, `bases` those in each merged base and `whole` those in each card's build: work held
+    against the board that joining afresh would drop, when the run ends
+    `done`; and a base used again for a card built in this run, which got from it what no finished card in play holds."""
     wrong, _, silent = world.judged()
     tree, covered = world.tree(), world.covered()
     found: list[str] = []
@@ -566,10 +587,11 @@ def unmade_stops(
         if name not in silent and not opened and not only_warned and {each for each in held if card_of(each) == name} - covered:
             found.append(f"done, and the stop before the join did not happen for {name}")
     for base, before in bases.items():
+        current = world.beside(base)
         own = {name for name in world.now if name in tree and base.endswith(tree[name][1].id[:8])}
-        used = {name for name in own if (before - covered) & world.whole[name]}
+        used = {name for name in own if (before - current) & (world.whole[name] - whole.get(name, set()))}
         if used and "this story starts from" not in detail:
-            found.append(f"{base} was used again for {sorted(used)} with {sorted(before - covered)}")
+            found.append(f"{base} was used again for {sorted(used)} with {sorted(before - current)}")
     return found
 
 

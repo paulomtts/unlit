@@ -60,6 +60,28 @@ FOUND = [
         Step((('cancel', 326060),), (), red=False, resumes=True, follows=False),
         Step((('again', 299231),), (), red=False, resumes=False, follows=True),
     )), id="the same with the card of a new story"),
+    pytest.param(Sequence_((2, 3, 2, 2), ((), (), (0, 1), (0,)), (
+        Step((), (), red=False, resumes=True, follows=False, red_base=True),
+        Step((('insert', 171787),), ((3, 'move', 985207),), red=True, resumes=False, follows=True),
+        Step((('tell', 403723),), (), red=False, resumes=True, follows=True, red_base=True),
+        Step((), (), red=False, resumes=False, follows=True),
+    )), id="a merged base that holds finished cards no tip holds any more"),
+    pytest.param(Sequence_((2, 3, 2), ((), (0,), ()), (
+        Step((), ((3, 'move_out', 962838),), red=False, resumes=True, follows=False, red_base=True),
+        Step((('cancel_story', 103560),), (), red=False, resumes=False, follows=True),
+        Step((('rename', 844132),), (), red=True, resumes=False, follows=True),
+        Step((('again', 200348),), (), red=False, resumes=True, follows=True),
+        Step((), (), red=False, resumes=False, follows=True),
+    )), id="a card set back whose base was renamed"),
+    pytest.param(Sequence_((3, 2), ((), (0,)), (
+        Step((('add', 845066),), (), red=True, resumes=True, follows=False),
+        Step((('again', 98169), ('rename', 514770), ('move', 296418)), (), red=True, resumes=True, follows=False, red_base=True),
+        Step((), (), red=False, resumes=False, follows=True),
+    )), id="the same with a card moved"),
+    pytest.param(Sequence_((1, 1, 1), ((), (), (0, 1)), (
+        Step((), (), red=False, resumes=False, follows=True, red_base=True),
+        Step((('tell_last', 9556),), (), red=False, resumes=True, follows=True),
+    )), id="a merged base whose resolver is to go on over a blocker told otherwise"),
 ]
 """The shortest form of each sequence the random test found a fault with."""
 
