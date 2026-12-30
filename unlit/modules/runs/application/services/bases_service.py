@@ -61,7 +61,8 @@ class BasesService:
         verify it once, and report what was merged.
 
         `tips` empty, or `repo_dir` relative, raises `ValueError` before any step. A tip that does not exist fails the
-        base (`BaseFailed`, every missing tip named) before anything is cut. An existing branch or worktree is reused, unless
+        base (`BaseFailed`, every missing tip named) before anything is cut. An existing branch or worktree is reused, `tips[0]`
+        merged into it too when it has grown, unless
         the branch holds a build of a card that no tip holds: that fails the base with the text of `left_out`, when given,
         before the resolver goes on and again once it has,
         and a tip already inside the base is reported `already_merged`, so a relaunch re-merges nothing. A conflicting
@@ -85,8 +86,8 @@ class BasesService:
         missing = [tip for tip in tips if not self._steps.ref_exists(repo_dir, tip)]
         if missing:
             raise BaseFailed(missing_tips_detail(branch, missing, repo_dir))
-        if resume_from is not None and not self._steps.ref_exists(repo_dir, f"refs/heads/{branch}"):
-            resume_from = None
+        existed = self._steps.ref_exists(repo_dir, f"refs/heads/{branch}")
+        resume_from = resume_from if existed else None
         self._refuse_leftover(repo_dir, branch, tips)
         self._steps.ensure_worktree(branch, tips[0], worktree, repo_dir)
         resolver = self._resolver(story_id)
@@ -109,7 +110,8 @@ class BasesService:
             if resumed is not None:
                 resolved.append(resumed)
             self._refuse_leftover(repo_dir, branch, tips)
-        for tip in tips[1:]:
+        grown = existed and self._steps.run_git(worktree, ("merge-base", "--is-ancestor", tips[0], "HEAD")) is None
+        for tip in tips if grown else tips[1:]:
             try:
                 merge = self._steps.merge_tip(repo_dir, worktree, branch, tips[0], tip)
             except UnfinishedMergeError as error:

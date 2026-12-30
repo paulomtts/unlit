@@ -1409,6 +1409,19 @@ def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_ag
     assert (first in held_commits(), held_by_the_joined(branch(w, "b1"))) == (False, True)
 
 
+def test_a_merged_base_of_an_earlier_try_takes_in_the_card_its_first_blocker_gained():
+    w = two_stories_and_their_dependent()
+    red_on_the_base(w)
+    red = run_milestone(w)
+    joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+
+    report = resume_milestone(w)
+
+    held = git(REPO, "branch", "--merged", branch(w, "c1"), "--format=%(refname:short)").split()
+    assert (red["failed_phase"], report.get("done")) == ("base", True), report
+    assert {branch(w, title) for title in ("a2", "a3", "b1")} <= set(held)
+
+
 def test_a_merged_base_that_holds_a_finished_card_in_play_its_story_waits_for_no_more_is_used_again():
     w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"), a_story("C", "c1", blocked_by=["A", "B"]))
     verifying(w, *[GREEN_SUITE] * 4, RED_SUITE, GREEN_SUITE)
