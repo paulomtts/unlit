@@ -865,6 +865,7 @@ board.
 | Rename a built card | Nothing changes: it keeps its branch, and the cards after it stack on that branch. |
 | Cancel an unstarted card | Never built. Block the next card by the one before it, or the resume is refused. |
 | Cancel a started card | Not continued; its branch is kept and not integrated. Block the next card by the one before it. |
+| Cancel a story with built cards | Its work is left out, with a warning, also when it was already joined. |
 | Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. |
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
@@ -904,6 +905,17 @@ that is among them is never passed over in silence:
   again while the run stacked on its earlier build. In a story the run built nothing of, it is a warning and not an end.
 - This holds for a run that was never resumed too. A relaunch after the board lost its marks builds each card again; the
   cards after it still stand on the earlier build, so the run ends `escalated` and names the branch to merge.
+
+**What the run takes out before it joins.** After an escalation at `integrate`, `<prefix>-integrate` holds the stories
+joined so far. The next resume, or a relaunch with the same prefix, first asks git whether it holds the work of a card
+that no story's tip holds any more: a canceled story, or the first build of a card built again. If so, the branch is
+kept under `refs/unlit/stale/<prefix>-integrate/`, put back to the commit before that work, and the stories are joined
+again. The report has one warning, `<prefix>-integrate held <branches>, which no story's tip holds any more: ...`. What
+was joined before that work stays as it was, conflicts settled by hand included.
+
+When that would drop other work, the run changes nothing and ends `escalated` at `integrate`, with the commits and what
+to do in its text. Other work is a commit made on the branch by a person or the fixer, a merge of a branch that is no
+card's, a conflict settled for a story that stays, or an edit in the worktree that nobody committed.
 
 A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
 them this way.

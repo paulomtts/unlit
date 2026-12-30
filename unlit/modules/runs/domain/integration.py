@@ -50,3 +50,27 @@ class LeftOut:
 
     missing: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class JoinedCommit:
+    """One commit of an integration branch's own line: its sha, its parents' and its subject."""
+
+    sha: str
+    parents: tuple[str, ...]
+    subject: str
+
+
+@dataclass(frozen=True)
+class TakenOut:
+    """The cards' work an integration branch held and no story's tip holds any more.
+
+    `branches` names each piece by the branch it was merged from, `cut` is the commit the branch stood on before the first
+    of them. `ref` keeps the branch as it was when it was cut again there; it is `None` when it was not, and then `commits`
+    names the work of a person or an agent that would have been dropped.
+    """
+
+    branches: tuple[str, ...]
+    cut: str
+    ref: str | None = None
+    commits: tuple[str, ...] = ()

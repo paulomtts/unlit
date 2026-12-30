@@ -860,6 +860,87 @@ def test_a_resume_after_an_integrate_escalation_retries_integrate():
     )
 
 
+def a_red_join(*stories: Sequence[CardSeed]) -> Wired:
+    """The run of `M` with `stories`, escalated because the suite was red in the integration worktree; it is green from
+    then on."""
+    w = a_board(*stories)
+    walks = sum(len(seeds) - 1 for seeds in stories)
+    verifying(w, *[GREEN_SUITE] * (walks + len(stories) - 1), RED_SUITE, GREEN_SUITE)
+    report = run_milestone(w)
+    assert (report["phase"], report["story"]) == ("integrate", None), report
+    return w
+
+
+def set_aside(names: Sequence[str], tip: str) -> str:
+    """The warning that the integration branch, at `tip`, was cut again without the branches `names`."""
+    return (
+        f"{INTEGRATED_BRANCH} held {', '.join(names)}, which no story's tip holds any more: the branch is set aside under"
+        f" refs/unlit/stale/{INTEGRATED_BRANCH}/{tip[:8]}-20260101T000000Z, and the stories are joined again without that work"
+    )
+
+
+def commit_of(ref: str) -> str:
+    return git(REPO, "rev-parse", ref).strip()
+
+
+def test_a_story_canceled_after_the_join_went_red_is_taken_out_of_the_joined_branch():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1"))
+    joined_tip = commit_of(INTEGRATED_BRANCH)
+    marked(w, "B", "canceled")
+
+    report = resume_milestone(w)
+
+    assert (report["done"], report["integrated"]["merged"], held_by_the_integration([branch(w, "a1"), branch(w, "b1")])) == (
+        True, [w.ids["A"]], [True, False],
+    )
+    assert report["warnings"] == [
+        set_aside([branch(w, "b1")], joined_tip), left_out_text(w, "b1", f"its story {w.ids['B']} is canceled"),
+    ]
+    assert git(REPO, "for-each-ref", "--format=%(objectname)", f"refs/unlit/stale/{INTEGRATED_BRANCH}").split() == [joined_tip]
+
+
+def test_a_card_built_again_after_the_join_went_red_replaces_its_first_build_in_the_joined_branch():
+    w = a_red_join(a_story("A", "a1"))
+    first, joined_tip = commit_of(branch(w, "a1")), commit_of(INTEGRATED_BRANCH)
+    name = branch(w, "a1")
+    retitled(w, "a1", "a1 told otherwise")
+    marked(w, "a1", "todo")
+
+    report = resume_milestone(w)
+
+    held = git(REPO, "rev-list", INTEGRATED_BRANCH).split()
+    assert (report["done"], commit_of(name) in held, first in held) == (True, True, False)
+    assert report["warnings"][-1] == set_aside([name], joined_tip)
+
+
+def test_a_commit_made_by_hand_on_the_joined_branch_is_not_dropped_with_the_work_taken_out():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1"))
+    before_b = commit_of(f"{INTEGRATED_BRANCH}^1")
+    (INTEGRATED_WORKTREE / "fix.txt").write_text("fixed\n", encoding="utf-8")
+    git(INTEGRATED_WORKTREE, "add", "fix.txt")
+    git(INTEGRATED_WORKTREE, "commit", "-q", "-m", "fix by hand")
+    fix = commit_of(INTEGRATED_BRANCH)
+    marked(w, "B", "canceled")
+
+    refused = resume_milestone(w)
+    left = commit_of(INTEGRATED_BRANCH)
+    git(INTEGRATED_WORKTREE, "branch", f"{INTEGRATED_BRANCH}-kept")
+    git(INTEGRATED_WORKTREE, "reset", "-q", "--hard", before_b[:8])
+    git(INTEGRATED_WORKTREE, "cherry-pick", f"{INTEGRATED_BRANCH}-kept")
+    report = resume_milestone(w)
+
+    assert (refused["phase"], refused["story"], left, refused["detail"]) == (
+        "integrate", None, fix,
+        f"{INTEGRATED_BRANCH} holds {branch(w, 'b1')}, which no story's tip holds any more, and joining the stories again"
+        f" without it would drop {fix[:8]} (fix by hand). To leave that work out, in {INTEGRATED_WORKTREE} commit or discard"
+        f" what no commit holds, run `git branch {INTEGRATED_BRANCH}-kept`, then `git reset --hard {before_b[:8]}`, and merge"
+        f" {branch(w, 'a1')} there and take over what you need of {INTEGRATED_BRANCH}-kept. To keep it, set its card back as"
+        " it was. Then resume the run.",
+    )
+    assert (report["done"], held_by_the_integration([branch(w, "a1"), branch(w, "b1")])) == (True, [True, False])
+    assert (INTEGRATED_WORKTREE / "fix.txt").exists()
+
+
 def escalated_again(w: Wired) -> Steering:
     playing(w, {"review": [BLOCKED]})
     return Steering(w)

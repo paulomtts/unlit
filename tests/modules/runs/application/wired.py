@@ -70,6 +70,7 @@ from unlit.modules.runs.application.services.story_recorder_service import Story
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.application.services.taken_out_service import TakenOutService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.models import Run
@@ -252,6 +253,7 @@ class Wired:
         return IntegrationService(
             ports.steps, ports.walker(run), ports.records,
             LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+            TakenOutService(ports.steps, self.fakes.clock),
         )
 
     def preflights(self) -> StoryPreflightService:
