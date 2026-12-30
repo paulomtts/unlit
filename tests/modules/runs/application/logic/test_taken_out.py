@@ -33,7 +33,7 @@ def test_joined_builds_reads_refs_and_the_merges_of_cards_that_the_log_holds():
     refs = {f"refs/heads/{on(11)}": "a", f"refs/heads/{on(12)}": "gone", f"refs/unlit/stale/{on(13)}/c-20260101T000000Z": "c"}
     log = (
         f"m3 m2 h\tMerge branch 'm1/task-hotfix' into m1-integrate\nm2 m1 b\tMerge branch '{on(14)}' into m1-integrate\n"
-        "m1 base side\tMerge branch 'side'\na base\tone\ttwo\nb base\tb\nh base\th\nc\troot\n"
+        "m1 base side\tMerge branch 'side'\nside base\tby hand\na base\tone\ttwo\nb base\tb\nh base\th\nc\troot\n"
     )
 
     assert joined_builds(refs, log, "m1") == [

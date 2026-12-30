@@ -513,7 +513,7 @@ def done_at(minute: int, row: SubtaskRun) -> SubtaskRun:
     ),
     pytest.param(
         a_census(story(1, (11, "in_progress")), waiting(2, (1,), (21, "todo"))),
-        [rows(1, a_row(11, status="started")), rows(2, a_row(21, on(11), "pending"))],
+        [rows(1, a_row(11, status="started")), rows(2, a_row(21, on(11), "started"))],
         None, (), (), id="a_first_build",
     ),
 ])
