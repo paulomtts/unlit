@@ -752,7 +752,9 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   blocker afresh would drop that work, the dependent is refused, or set aside at a re-read, with the card and three steps:
   set the old branch and its folder aside, then run the blocker again. To keep the work instead, set the card or story
   `done` again. When a card in play stands on the work, it stays, and the dependent goes on with one `warning` in the
-  report's `changes`; the preview does not show it. When no card of the blocker is left in play, cancel the blocker.
+  report's `changes`; the preview does not show it. The same holds for a card you canceled or archived before the
+  blocker's newest run ended `done`, when that run built it and kept it. When you canceled it after that end, the
+  dependent is refused. When no card of the blocker is left in play, cancel the blocker.
 - **A blocker built without its own blocker is a refusal.** With M1 <- M2 <- M3, M3 is not built on M2 while M2's
   integrate branch does not hold M1's, however far down the chain that is: M2 was built from the base branch, or M1 was
   joined again after M2 was cut. The text names both and the steps: run M1 again when it did not end `done`, set M2's

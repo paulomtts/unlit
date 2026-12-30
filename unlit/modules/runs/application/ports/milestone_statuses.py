@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -33,6 +34,10 @@ class MilestoneStatuses(Protocol):
     def runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
         """Whether the records of the repository at `root` hold the run `run_id` and it is a run of the milestone
         `milestone_id` itself: its milestone is that id and it has no story. `False` when they hold no such run."""
+        ...
+
+    def run_ended_at(self, run_id: str) -> datetime | None:
+        """When the last thing the run `run_id` recorded was written, or `None` when no records hold it."""
         ...
 
     def live_milestone_runs(self, root: Path) -> dict[str, str]:

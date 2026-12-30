@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from tests.fakes.edges import HERE, NOW, REPO
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Acts, Garbles, Passes, Play
+from tests.modules.runs.application.services.milestone_program import CallingAgent
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
     CardSeed,
@@ -2002,6 +2003,69 @@ def test_canceled_work_a_card_in_play_stands_on_stays_and_the_dependent_goes_on_
         ),
     }])
     assert built_on(w, 2, integrate(w, 1))
+
+
+def calling_at(w: Wired, title: str, call: Callable[[], object]) -> None:
+    """The next agents of `w` make `call` when they implement the card `title`."""
+    w.fakes.launcher.agent = CallingAgent({}, {(w.ids[title], "implement"): call})
+
+
+def canceled_in_hand(w: Wired) -> None:
+    """`Milestone 1` is run, the last card of `Story 1` canceled while it is built."""
+    calling_at(w, "Story 1 subtask 2", lambda: marked(w, "Story 1 subtask 2", "canceled"))
+    assert own_run(w, 1) == "done"
+
+
+def canceled_while_the_run_goes_on(w: Wired) -> None:
+    """The same with the card canceled once it was built, while the run builds the next story."""
+    calling_at(w, "Story 1b subtask 1", lambda: marked(w, "Story 1 subtask 2", "canceled"))
+    assert own_run(w, 1) == "done"
+
+
+def canceled_after_a_red_join(w: Wired) -> None:
+    """The same with the card canceled after the joined suite was red, and the run resumed."""
+    suites_answer(w, 0, 0, 0, 0, 1, 0)
+    assert own_run(w, 1) == "escalated"
+    marked(w, "Story 1 subtask 2", "canceled")
+    [run] = [each for each in w.app.ports.runs.statuses.own_milestone_runs(REPO).runs]
+    assert w.milestone_runs().run(None, root=REPO, resume_run_id=run.id, **GIVEN)["done"] is True
+    w.fakes.clock.advance(60)
+
+
+def two_cards_then_a_story() -> Wired:
+    """The board of `Milestone 1`, with two cards under `Story 1` and one under `Story 1b`, and `Milestone 2` blocked by it."""
+    seeds = [
+        *a_milestone(1), CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"]),
+        CardSeed("Story 1b", parent="Milestone 1"), CardSeed("Story 1b subtask 1", parent="Story 1b"), *a_milestone(2, (1,)),
+    ]
+    w = wired(cards=seeds, uuids=SPREAD_UUIDS, initialized=True)
+    w.app.ports.runs.records.locate(REPO)
+    return w
+
+
+@pytest.mark.parametrize("taken_out", [canceled_in_hand, canceled_while_the_run_goes_on, canceled_after_a_red_join])
+def test_a_canceled_last_card_the_blockers_done_run_kept_does_not_hold_its_dependent(taken_out):
+    w = two_cards_then_a_story()
+    m2 = milestone(w, 2)
+    taken_out(w)
+
+    answer = ran(live(w, Real(w), endless), preflight(w))
+
+    card = w.ids["Story 1 subtask 2"]
+    assert (statuses_of(answer), [each["change"] for each in answer["changes"]]) == ({m2: "done"}, ["warning"]), answer
+    assert f"card {card} is out of the milestone (it is canceled), but {integrate(w, 1)} still holds its work" in (
+        answer["changes"][0]["detail"]
+    )
+    assert built_on(w, 2, built_branch(w, "Story 1 subtask 2"))
+
+
+def test_a_last_card_canceled_after_the_blockers_run_ended_holds_its_dependent():
+    w = two_cards_then_a_story()
+    assert own_run(w, 1) == "done"
+    marked(w, "Story 1 subtask 2", "canceled")
+
+    with pytest.raises(MilestoneBlockersError, match="still holds the work of card"):
+        preflight(w)
 
 
 def test_a_card_renamed_after_a_story_run_built_it_is_seen_as_missing_from_the_blockers_branch():

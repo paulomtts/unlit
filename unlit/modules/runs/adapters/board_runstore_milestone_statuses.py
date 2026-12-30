@@ -1,9 +1,19 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol, cast
 
 from unlit.modules.runs.domain.errors import BoardError, RecordsRefusedError
 from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
-from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsResult, RunsShown
+from unlit.modules.runstore.contract import (
+    EventsRefused,
+    EventsResult,
+    EventsShown,
+    ListRuns,
+    RunsRefused,
+    RunsResult,
+    RunsShown,
+    ShowEvents,
+)
 from unlit.modules.workflow.contract import BoardRefused, CardRead, ReadCard, ReadCardResult, StepRefused
 
 
@@ -13,6 +23,8 @@ class _Workflow(Protocol):
 
 class _Runs(Protocol):
     def runs(self, cmd: ListRuns) -> RunsResult: ...
+
+    def events(self, cmd: ShowEvents) -> EventsResult: ...
 
 
 class BoardRunstoreMilestoneStatuses:
@@ -52,6 +64,16 @@ class BoardRunstoreMilestoneStatuses:
     def runs_milestone(self, run_id: str, milestone_id: str, root: Path) -> bool:
         entry = self._run(run_id, root)
         return entry is not None and entry["milestone_id"] == milestone_id and entry["story_id"] is None
+
+    def run_ended_at(self, run_id: str) -> datetime | None:
+        match self._runstore.events(ShowEvents(run_id, False, None, None, None, tail=1, before_seq=None)):
+            case EventsShown(data):
+                last = cast(list[dict[str, object]], data["events"])[-1:]
+                return datetime.fromisoformat(str(last[0]["ts"])) if last else None
+            case EventsRefused(kind, message):
+                if kind == "UnknownRunError":
+                    return None
+                raise RecordsRefusedError(kind, message)
 
     def live_milestone_runs(self, root: Path) -> dict[str, str]:
         live: dict[str, str] = {}

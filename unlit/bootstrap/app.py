@@ -822,7 +822,7 @@ def _runs(
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
     board_preflights = BoardPreflightService(
         ports.records, ports.board, ports.steps, clock, ports.statuses,
-        BlockerBaseService(ports.steps, ports.records),
+        BlockerBaseService(ports.steps, ports.records, ports.statuses),
     )
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)

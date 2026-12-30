@@ -1512,6 +1512,19 @@ def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_ag
     assert (first in held_commits(), held_by_the_joined(branch(w, "b1"))) == (False, True)
 
 
+@pytest.mark.parametrize("card", ["a2", "b1"])
+def test_a_canceled_last_card_its_run_keeps_does_not_stop_a_merged_base_and_is_told(card):
+    w = two_stories_and_their_dependent()
+    red_for_the_resolver(w)
+    red = run_milestone(w)
+    marked(w, card, "canceled")
+
+    report = resume_milestone(w)
+
+    assert (red["failed_phase"], report.get("done")) == ("base", True), report
+    assert (stays_joined(w, card, "it is canceled", "c1") in report["warnings"], held_by_the_joined(branch(w, card))) == (True, True)
+
+
 def test_a_merged_base_of_an_earlier_try_takes_in_the_card_its_first_blocker_gained():
     w = two_stories_and_their_dependent()
     red_on_the_base(w)

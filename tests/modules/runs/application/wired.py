@@ -287,7 +287,7 @@ class Wired:
 
     def blocker_bases(self) -> BlockerBaseService:
         ports = self.app.ports.runs
-        return BlockerBaseService(ports.steps, ports.records)
+        return BlockerBaseService(ports.steps, ports.records, ports.statuses)
 
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs

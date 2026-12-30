@@ -1,4 +1,5 @@
 from collections.abc import Collection, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 
 from unlit.kernel.logic.short_id import short_id
@@ -9,30 +10,32 @@ from unlit.modules.runs.application.logic.blocker_base import (
     taken_out_text,
 )
 from unlit.modules.runs.application.logic.build_history import HEADS, current_branch, set_aside_steps
-from unlit.modules.runs.application.logic.card_status import is_finished
+from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.integration_order import integration_branch, merge_order
 from unlit.modules.runs.application.logic.inventory import going_by, held_text, kept_again, stands_on, stopped_text, wrong_builds
 from unlit.modules.runs.application.logic.left_out import out_of_play
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.unjoined_work import unjoined_work
+from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.application.services.build_reader_service import BuildReaderService
 from unlit.modules.runs.domain.build_history import Build, BuildHistory
 from unlit.modules.runs.domain.census import SubtaskPlan
-from unlit.modules.runs.domain.own_runs import OwnRuns
+from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
 from unlit.modules.runs.domain.published import CardNode
 
 
 class BlockerBaseService(BuildReaderService):
     """Judges, by the rule a milestone run judges its own result by, whether another milestone may be built on the integrate
-    branch of a finished one. It reads git, and the records only for a card that is on another milestone now; it reads no
-    board and writes nothing."""
+    branch of a finished one. It reads git, and the records for its last own run and for a card that is on another milestone
+    now; it reads no board and writes nothing."""
 
-    def __init__(self, steps: WorkflowSteps, records: RunRecords) -> None:
+    def __init__(self, steps: WorkflowSteps, records: RunRecords, statuses: MilestoneStatuses) -> None:
         super().__init__(steps)
         self._records = records
+        self._statuses = statuses
 
     def base(
         self, root: Path, card: CardNode, roots: Sequence[CardNode], own: OwnRuns, prefix: str, *, also_open: Collection[str] = (),
@@ -41,7 +44,8 @@ class BlockerBaseService(BuildReaderService):
         whose branch under `prefix` exists, is no base, and else what to warn of; each is `None` when there is nothing to say.
 
         It is no base when it lacks a finished card (`unjoined_work`), when it holds work that joining the milestone afresh
-        would drop, or when it lacks the result of a milestone `blockers_below` gives, or that result lacks a finished card
+        would drop, but for a canceled card its last own run kept in its story's stack, or when it lacks the result of a
+        milestone `blockers_below` gives, or that result lacks a finished card
         and its last run did not end `done`. The warning has one `held_text` for each other build it should not hold. A git
         that cannot answer is a reason too. One reading of git answers the first two, and one listing the third.
         """
@@ -64,7 +68,8 @@ class BlockerBaseService(BuildReaderService):
         if lacks is not None:
             return lacks, None, None
         tips = {history.heads.get(tip, "") for _, tip in merge_order(flatten_milestone(card).stories, prefix, base)}
-        kept = history.reach([*tips, *going_by(card, history, (), prefix)])
+        ends = {history.heads.get(name, "") for name in self._kept_ends(card, newest)}
+        kept = history.covered([*tips, *ends, *going_by(card, history, (), prefix)])
         foreign = {short_id(each): each for other in by_id.values() if other.id != card.id for each in _ids(other)}
         taken = wrong_builds(card, held - kept, history, (), prefix, foreign)
         if any(each in foreign.values() for _, each, _ in taken):
@@ -78,6 +83,19 @@ class BlockerBaseService(BuildReaderService):
             if (above := stands_on(card, build, held, history)) is not None or build.sha not in tips
         ]
         return None, None, "; ".join(warnings) or None
+
+    def _kept_ends(self, card: CardNode, newest: OwnRun | None) -> set[str]:
+        """The branches of the canceled or archived cards of the milestone `card` that its own run `newest`, when it ended
+        `done`, built and kept in the stack of their story: those taken out before that run ended."""
+        run = None if newest is None or newest.live or newest.status != "done" else self._records.load_run(newest.id)
+        ended = None if run is None else self._statuses.run_ended_at(run.id)
+        if run is None or ended is None:
+            return set()
+        out = {
+            each.id for story in card.children if not is_out_of_play(story.status) for each in story.children
+            if is_out_of_play(each.status) and each.written_at is not None and datetime.fromisoformat(each.written_at) <= ended
+        }
+        return {row.branch for story in run.stories for row in story.subtasks if row.status == "done" and row.card_id in out}
 
     def _taken_out(
         self, root: Path, card: CardNode, by_id: Mapping[str, CardNode], prefix: str,
