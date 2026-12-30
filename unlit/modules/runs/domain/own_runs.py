@@ -8,13 +8,14 @@ UNENDED_STATUSES = frozenset({"pending", "started"})
 @dataclass(frozen=True)
 class OwnRun:
     """One run of the milestone `milestone_id` itself, not of a story or a card in it, as the records list it: its id,
-    the branch prefix it recorded, its status, and whether it has a live lease. Equal by value."""
+    the branch prefix it recorded, its status, whether it has a live lease, and the base branch it recorded. Equal by value."""
 
     id: str
     milestone_id: str
     branch_prefix: str
     status: str
     live: bool
+    base_branch: str = ""
 
     @property
     def failed(self) -> bool:

@@ -36,3 +36,15 @@ def of_card(branch: str, n: int, merge: str = "") -> str:
 ])
 def test_finished_work_the_integrate_branch_does_not_hold_is_told_with_its_way_out(root, unheld, expected):
     assert unjoined_work(root, unheld, "p") == expected
+
+
+@pytest.mark.parametrize("unheld, expected", [
+    pytest.param({"p/task-old-40000000"}, of_card(
+        "p/task-old-40000000", 4, "give the card the title it had when that branch was built, then ",
+    ), id="its earlier branch is missing"),
+    pytest.param(set(), None, id="its earlier branch is held"),
+    pytest.param({"p/task-old-40000000", ONE}, of_card(ONE, 3, f"merge {ONE} into {TWO}, the tip of its story, then "),
+                 id="another card is told first"),
+])
+def test_a_card_renamed_after_it_was_built_is_told_by_the_branch_it_was_built_on(unheld, expected):
+    assert unjoined_work(a_milestone(), unheld, "p", {an_id(4): "p/task-old-40000000"}) == expected

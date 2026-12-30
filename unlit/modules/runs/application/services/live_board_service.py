@@ -47,7 +47,8 @@ class LiveBoardService:
         `branch_prefix_of` and the ids started so far. When the re-read answers, the pick appends to `changes`
         `board_plan_diff` of the current and the new plan, then, in `set_aside` order, `{"change": "set_aside",
         "milestone_id", "detail": <its set_aside text>}` for each milestone the re-read set aside whose id and text were
-        not appended before in this call, and takes the new plan and `set_aside`. For each change the pick appended whose
+        not appended before in this call, then `{"change": "warning", "milestone_id", "detail"}` for each of its `warnings` in
+        the same way, and takes the new plan and `set_aside`. For each change the pick appended whose
         `board_change_comment` is not `None`, in order, it writes that comment on the change's milestone card with
         `board.comment_add`, author `unlit`, on a worker thread, before it starts anything; a `BoardError` it raises is
         dropped and not retried. Then it starts, in plan order, each milestone of the plan that is not started: one that is
@@ -113,7 +114,8 @@ class LiveBoardService:
                 else:
                     frozen = None
                     aside = [_change("set_aside", card_id, reason) for card_id, reason in reread.set_aside.items()]
-                    picked = [*board_plan_diff(plan, reread.plan, started), *_fresh(aside, seen)]
+                    warned = [_change("warning", card_id, text) for card_id, text in reread.warnings.items()]
+                    picked = [*board_plan_diff(plan, reread.plan, started), *_fresh([*aside, *warned], seen)]
                     changes.extend(picked)
                     plan, set_aside = reread.plan, reread.set_aside
                     await self._comment(picked, plan.root)

@@ -31,6 +31,7 @@ from unlit.modules.runs.application.ports.milestone_statuses import MilestoneSta
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.blocker_base_service import BlockerBaseService
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService, Pause
@@ -284,9 +285,15 @@ class Wired:
             PlanWatchService, self.fakes.clock,
         )
 
+    def blocker_bases(self) -> BlockerBaseService:
+        ports = self.app.ports.runs
+        return BlockerBaseService(ports.steps, ports.records, ports.board)
+
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
-        return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock, ports.statuses)
+        return BoardPreflightService(
+            ports.records, ports.board, ports.steps, self.fakes.clock, ports.statuses, self.blocker_bases(),
+        )
 
     def dry_runs(self) -> DryRunService:
         ports = self.app.ports.runs

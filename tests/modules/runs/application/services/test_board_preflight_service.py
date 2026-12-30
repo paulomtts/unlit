@@ -1482,10 +1482,11 @@ def test_a_blocker_no_open_milestone_needs_refuses_nothing(ended, over):
 
 
 def listing(prefix: str) -> list[str]:
-    """The arguments of the `git` that lists the branches under `prefix` its integrate branch does not hold."""
+    """The arguments of the `git` that lists the branches a reading of the builds under `prefix` starts from."""
     return [
-        "-C", str(REPO), "for-each-ref", "--format=%(refname)", "--no-merged", f"refs/heads/{prefix}-integrate",
-        f"refs/heads/{prefix}/",
+        "-C", str(REPO), "for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(refname)", f"refs/heads/{prefix}/",
+        f"refs/unlit/stale/{prefix}/", f"refs/heads/{prefix}-integrate", f"refs/heads/{prefix}-integrate-*", "refs/heads/main",
+        "refs/remotes/origin/main",
     ]
 
 
