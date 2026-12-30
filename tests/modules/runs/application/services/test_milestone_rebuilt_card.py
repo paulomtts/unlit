@@ -197,7 +197,6 @@ def test_a_built_card_set_back_while_its_blocker_was_merged_into_the_base_and_ar
     assert run_of_m(w, steer.supervisors).get("paused") is True
     git(REPO, "checkout", "-q", "main")
     git(REPO, "merge", "-q", "--no-edit", branch(w, "a1"))
-    git(REPO, "checkout", "-q", "main")
     marked(w, "A", "archived")
     marked(w, "b1", "todo")
 
