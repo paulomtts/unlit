@@ -60,7 +60,7 @@ from tests.modules.runs.application.services.milestone_program import (
     verifying,
     written,
 )
-from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, git, marked, rechained, retitled, wired
+from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, deleted, git, marked, rechained, retitled, wired
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
@@ -1755,3 +1755,110 @@ def test_a_resume_that_repaired_a_mark_does_not_plan_again_for_it():
     assert (w.statuses()["a1"], w.statuses()["a2"], w.statuses()["A"]) == ("done", "done", "done")
     assert lease_rows(w) == []
     assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def left_out_warnings(report: dict[str, Any]) -> list[str]:
+    """The warnings of `report` that start with `the work of card `, in the order of the report."""
+    return [text for text in report["warnings"] if text.startswith("the work of card ")]
+
+
+def held_by_the_integration(branches: Sequence[str]) -> list[bool]:
+    """For each of `branches`, in order, whether `INTEGRATED_BRANCH` holds it, as `git branch --merged` lists it."""
+    held = git(REPO, "branch", "--merged", INTEGRATED_BRANCH, "--format=%(refname:short)").split()
+    return [name in held for name in branches]
+
+
+def left_out_text(w: Wired, title: str, reason: str) -> str:
+    """The warning that the work of the card `title` is left out for `reason` and that `INTEGRATED_BRANCH` does not hold
+    the card's branch."""
+    return (
+        f"the work of card {w.ids[title]} is left out: {reason}, and {INTEGRATED_BRANCH} does not hold its branch "
+        f"{branch(w, title)}"
+    )
+
+
+def test_a_story_canceled_while_its_card_is_built_is_not_merged_and_its_work_is_named_as_left_out():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "A", "canceled")})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert phases(w).count(("a1", "implement")) == 1
+    assert (w.statuses()["a1"], w.statuses()["A"]) == ("done", "canceled")
+    assert "a2" not in launched(w)
+    assert sorted(launched(w)) == ["a1", "b1"]
+    assert len(noticed(w, "board_replan")) == 1
+    assert report["integrated"]["merged"] == [w.ids["B"]]
+    assert held_by_the_integration([branch(w, "b1"), branch(w, "a1")]) == [True, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a1", f"its story {w.ids['A']} is canceled")]
+
+
+def test_a_story_canceled_after_its_cards_were_built_is_left_out_with_a_warning():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    built = threading.Event()
+
+    def canceled_once_built() -> None:
+        assert built.wait(HANG_GUARD)
+        marked(w, "A", "canceled")
+
+    playing(w, calls={("b1", "implement"): canceled_once_built})
+    w.fakes.clock = DoneClock(w, "A", built.set)
+
+    report = run_milestone(w, max_concurrent=2)
+
+    reason = f"its story {w.ids['A']} is canceled"
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [phases(w).count((title, "implement")) for title in ("a1", "a2", "b1")] == [1, 1, 1]
+    assert ("a2", branch(w, "a1")) in driven(w)
+    assert len(noticed(w, "board_replan")) == 1
+    assert w.statuses()["A"] == "canceled"
+    assert report["integrated"]["merged"] == [w.ids["B"]]
+    assert held_by_the_integration([branch(w, "b1"), branch(w, "a1"), branch(w, "a2")]) == [True, False, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a1", reason), left_out_text(w, "a2", reason)]
+
+
+def test_a_card_canceled_in_hand_as_the_last_of_its_story_is_integrated_and_not_named():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={("a2", "implement"): lambda: marked(w, "a2", "canceled")})
+
+    report = run_milestone(w)
+
+    expected = compose_canceled_while_running(
+        run_id=report["run_id"], card_id=w.ids["a2"], status="canceled", branch=branch(w, "a2"),
+    )
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert phases(w).count(("a2", "implement")) == 1
+    assert w.statuses()["a2"] == "canceled"
+    assert comments_on(
+        w, "a2", "unlit: this card is canceled, but it was already being built, so it was finished",
+    ) == [expected.body]
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, "a2"), branch(w, "b1")]) == [True, True]
+    assert left_out_warnings(report) == []
+
+
+def test_a_built_card_deleted_while_the_milestone_runs_is_named_as_left_out(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2", "a3"), a_story("B", "b1"))
+    board = w.app.ports.runs.board
+    held = Held(lambda card, *_: card == w.ids["a2"])
+    monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
+
+    def deleted_once_built() -> None:
+        assert held.entered.wait(HANG_GUARD)
+        marked(w, "a3", "canceled")
+        deleted(w, "a2")
+        held.go.set()
+
+    playing(w, calls={("b1", "implement"): deleted_once_built})
+
+    report = run_milestone(w, max_concurrent=2)
+
+    assert held.released == [True]
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [phases(w).count((title, "implement")) for title in ("a1", "a2", "b1")] == [1, 1, 1]
+    assert sorted(launched(w)) == ["a1", "a2", "b1"]
+    assert len(noticed(w, "board_replan")) == 1
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "b1", "a2")]) == [True, True, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a2", "it is no longer on the milestone")]
