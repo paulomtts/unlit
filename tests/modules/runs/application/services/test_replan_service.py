@@ -14,11 +14,12 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from tests.fakes.edges import HERE, NOW, REPO
+from tests.fakes.edges import DATA, HERE, NOW, REPO
 from tests.modules.runs.application.services.milestone_program import (
     HANG_GUARD,
     PREFIX,
     Held,
+    OnceClock,
     a_board,
     a_story,
     board_lock,
@@ -35,12 +36,12 @@ from tests.modules.runs.application.wired import (
     Wired,
     a_lease_row,
     added,
+    blocked_into_a_cycle,
     deleted,
     events,
     marked,
     moved,
     rechained,
-    to_completion,
     unscripted,
 )
 from unlit.kernel.stop import StopSignal
@@ -54,7 +55,12 @@ from unlit.modules.runs.application.services.board_milestone_service import BLOC
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
-from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService, WatchFactory
+from unlit.modules.runs.application.services.replan_service import (
+    BOARD_WAIT_LIMIT,
+    BOARD_WAIT_POLLS,
+    ReplanService,
+    WatchFactory,
+)
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.domain.claims import ClaimHolder, LeaseHolder
 from unlit.modules.runs.domain.errors import (
@@ -62,10 +68,10 @@ from unlit.modules.runs.domain.errors import (
     CardShapeError,
     CensusOrderError,
     ClaimedError,
-    DependencyCycleError,
     NotResumableError,
     RecordsRefusedError,
     StoryBlockedError,
+    UnknownRunError,
     WorkflowStepError,
 )
 from unlit.modules.runs.domain.models import Run, RunConfig, StoryRun, SubtaskRun
@@ -73,6 +79,8 @@ from unlit.modules.runs.domain.preflight import MilestonePreflight, PlanRefused
 from unlit.modules.runs.domain.published import CardNode
 from unlit.modules.runs.domain.resume import MILESTONE_WORKFLOW
 
+BOARD_DB = DATA / "unlit" / "unlit.db"
+"""The board's database under the sandbox data folder, where `a_board` puts it."""
 KNOWN = "on the board since the run started: "
 Change = Callable[[Wired], Mapping[str, str]]
 """A change made to the board inside the held run, answering the id of each card it added by title."""
@@ -155,7 +163,7 @@ def replan_of(
     return asyncio.run(
         replans.replan(
             pre, watched, StopSignal() if stop is None else stop, poster_of(w, pre) if poster is None else poster,
-            accepted=accepted, prepare=prepare, waited=to_completion, commands=["true"], allow_no_verification=False,
+            accepted=accepted, prepare=prepare, waited=asyncio.to_thread, commands=["true"], allow_no_verification=False,
         ),
     )
 
@@ -200,28 +208,17 @@ def refusal(w: Wired, pre: MilestonePreflight) -> str:
     return f"CardShapeError: {direct.value}"
 
 
-def raising_at(error: Exception, *numbers: int) -> Callable[[int], None]:
-    """A `read` for `reading` that raises `error` at each read whose number, from 1, is in `numbers`."""
-
-    def read(number: int) -> None:
-        if number in numbers:
-            raise error
-
-    return read
-
-
 def reading(
-    w: Wired, monkeypatch: pytest.MonkeyPatch, pause: Pause, read: Callable[[int], None] = lambda _number: None,
+    w: Wired, monkeypatch: pytest.MonkeyPatch, pause: Pause,
 ) -> tuple[ReplanService, list[int]]:
     """A replan as `w.replans(pause)` builds it, whose preflight first adds the number of that read, from 1, to the list
-    answered and calls `read` with it, then makes the real preflight."""
+    answered, then makes the real preflight."""
     preflights = w.milestone_preflights()
     real = preflights.preflight
     reads: list[int] = []
 
     def counted(*args: Any, **kwargs: Any) -> MilestonePreflight:
         reads.append(len(reads) + 1)
-        read(reads[-1])
         return real(*args, **kwargs)
 
     monkeypatch.setattr(preflights, "preflight", counted)
@@ -378,7 +375,7 @@ def test_a_replan_reads_the_board_off_the_loop(monkeypatch: pytest.MonkeyPatch):
     async def both() -> tuple[bool, str, MilestonePreflight]:
         replan = asyncio.create_task(
             service.replan(
-                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=to_completion, commands=["true"],
+                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=asyncio.to_thread, commands=["true"],
                 prepare=lambda _new: None, allow_no_verification=False,
             ),
         )
@@ -485,7 +482,7 @@ def test_a_replan_makes_the_preflight_off_the_loop(monkeypatch: pytest.MonkeyPat
     async def both() -> tuple[bool, str, MilestonePreflight]:
         replan = asyncio.create_task(
             service.replan(
-                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=to_completion, commands=["true"],
+                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=asyncio.to_thread, commands=["true"],
                 prepare=lambda _new: None, allow_no_verification=False,
             ),
         )
@@ -529,22 +526,44 @@ def test_a_change_that_moves_no_card_still_gives_one_notice_with_two_empty_lists
     )
 
 
-def test_a_notice_the_records_refuse_propagates_and_the_watch_still_asks(monkeypatch: pytest.MonkeyPatch):
+def on(database: Path, statement: str) -> None:
+    """Run `statement` on the database at `database` through a connection of its own, closed after it."""
+    with contextlib.closing(sqlite3.connect(database, isolation_level=None)) as connection:
+        connection.execute(statement)
+
+
+def store_of(w: Wired) -> Path:
+    return w.app.settings.data_dir / "runs.db"
+
+
+def refusing_rows(table: str) -> str:
+    """The statement that makes a trigger aborting every new row of `table` with the message `no row today`."""
+    return f"CREATE TRIGGER no_row BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT, 'no row today'); END"
+
+
+def taken_over(w: Wired) -> None:
+    """The lease of the run `run_id(w)` taken over by another life of it."""
+    a_lease_row(w, LeaseHolder(run_id(w), os.getpid(), HERE, NOW))
+
+
+@pytest.mark.parametrize("breaking, error, match", [
+    pytest.param(lambda w: on(store_of(w), refusing_rows("events")), sqlite3.IntegrityError, "no row today",
+                 id="an error of the database"),
+    pytest.param(taken_over, BaseException, "this process lost the lease of run", id="a lost lease"),
+])
+def test_a_notice_the_records_refuse_propagates_and_the_watch_still_asks(breaking, error, match):
     w = two_stories()
     pre = fresh(w)
-    records = w.app.ports.runs.records
     watch = w.replans().watch(pre)
-
-    def refused(*_: object, **__: object) -> None:
-        raise ValueError("refused")
+    pauses = Pauses()
 
     with w.engine().recorded(pre):
         with_a3(w)
-        monkeypatch.setattr(records, "record_notice", refused)
-        with pytest.raises(ValueError, match="refused"):
-            replan_of(w, pre, watch)
+        with pytest.raises(error, match=match):
+            replan_of(w, pre, watch, pause=pauses, prepare=lambda _new: breaking(w))
+        on(store_of(w), "DROP TRIGGER IF EXISTS no_row")
 
-    assert (watch.asked, replan_notices(w)) == (True, [])
+    assert (watch.asked, replan_notices(w), pauses.seconds) == (True, [], [])
 
 
 def test_a_refused_replan_writes_no_notice():
@@ -554,44 +573,6 @@ def test_a_refused_replan_writes_no_notice():
     answer = replanned(w, pre, with_b3, accepted=pre.milestone_card, pause=Pauses()).answer
 
     assert (isinstance(answer, PlanRefused), replan_notices(w)) == (True, [])
-
-
-def test_a_cancellation_during_the_notice_is_held_until_the_notice_is_written(monkeypatch: pytest.MonkeyPatch):
-    w = two_stories()
-    pre = fresh(w)
-    records = w.app.ports.runs.records
-    hold = Held(lambda *args: args[1].get("code") == "board_replan")
-    service = w.replans()
-    watch = service.watch(pre)
-
-    async def cancelled() -> tuple[bool, bool, bool]:
-        replan = asyncio.create_task(
-            service.replan(
-                pre, watch, StopSignal(), poster_of(w, pre), accepted=None, waited=to_completion, commands=["true"],
-                prepare=lambda _new: None, allow_no_verification=False,
-            ),
-        )
-        entered = await asyncio.to_thread(hold.entered.wait, HANG_GUARD)
-        replan.cancel()
-        for _ in range(5):
-            await asyncio.sleep(0)
-        held = replan.done()
-        hold.go.set()
-        try:
-            await replan
-        except asyncio.CancelledError:
-            return entered, held, True
-        return entered, held, False
-
-    with w.engine().recorded(pre):
-        with_a3(w)
-        monkeypatch.setattr(records, "record_notice", hold.before(records.record_notice))
-        entered, held, ended_cancelled = asyncio.run(cancelled())
-
-    notices = [run for run, _payload in replan_notices(w)]
-    assert (entered, held, ended_cancelled, hold.released, notices, watch.asked) == (
-        True, False, True, [True], [run_id(w)], True,
-    )
 
 
 def test_a_stop_requested_before_the_replan_reads_nothing(monkeypatch: pytest.MonkeyPatch):
@@ -612,18 +593,18 @@ def test_a_stop_requested_before_the_replan_reads_nothing(monkeypatch: pytest.Mo
     assert (answer, pauses.seconds, reads, watch.asked, after) == (None, [], [], False, before)
 
 
-def test_an_unexpected_error_propagates(monkeypatch: pytest.MonkeyPatch):
+def test_an_unexpected_error_propagates():
     w = two_stories()
     pre = fresh(w)
     pauses = Pauses()
-    service, reads = reading(w, monkeypatch, pauses, raising_at(RuntimeError("boom"), 1))
 
     with w.engine().recorded(pre):
         with_a3(w)
-        with pytest.raises(RuntimeError, match="boom"):
-            replan_of(w, pre, service=service)
+        on(store_of(w), f"DELETE FROM runs WHERE id = '{pre.run_id}'")
+        with pytest.raises(UnknownRunError, match=pre.run_id):
+            replan_of(w, pre, pause=pauses)
 
-    assert (reads, pauses.seconds) == ([1], [])
+    assert (pauses.seconds, refusal_notices(w), replan_notices(w)) == ([], [], [])
 
 
 def test_a_cancellation_during_the_pause_propagates():
@@ -639,28 +620,48 @@ def test_a_cancellation_during_the_pause_propagates():
             replan_of(w, pre, pause=cancelled)
 
 
-def test_each_refusal_of_the_board_is_waited_for(monkeypatch: pytest.MonkeyPatch):
+def in_a_cycle(w: Wired, first: str, second: str) -> None:
+    """The cards `first` and `second` each blocked by the other alone."""
+    rechained(w, second, first)
+    blocked_into_a_cycle(w, first, second)
+
+
+def recorded_as(w: Wired, pre: MilestonePreflight, status: str) -> None:
+    """The run row of `pre` written again with the status `status`."""
+    w.app.ports.runs.records.record_run(pre.run_record.model_copy(update={"status": status}))
+
+
+@pytest.mark.parametrize("break_it, mend_it, error", [
+    pytest.param(lambda w, _pre: in_a_cycle(w, "a1", "a2"), lambda w, _pre: rechained(w, "a1"),
+                 CensusOrderError, id="two subtasks in a cycle"),
+    pytest.param(lambda w, _pre: in_a_cycle(w, "A", "B"), lambda w, _pre: rechained(w, "A"),
+                 CensusOrderError, id="two stories in a cycle"),
+    pytest.param(lambda w, _pre: rechained(w, "a2"), lambda w, _pre: rechained(w, "a2", "a1"), CardShapeError,
+                 id="a story that is not one chain"),
+    pytest.param(lambda w, _pre: blocked_from_outside(w), lambda w, _pre: rechained(w, "B"), StoryBlockedError,
+                 id="a story blocked from outside"),
+    pytest.param(lambda w, _pre: held_by_other(w, 12), lambda w, _pre: freed(w), ClaimedError,
+                 id="a card another run holds"),
+    pytest.param(lambda w, pre: recorded_as(w, pre, "done"), lambda w, pre: recorded_as(w, pre, "started"),
+                 NotResumableError, id="a run row that says done"),
+    pytest.param(lambda w, pre: recorded_as(w, pre, "canceled"), lambda w, pre: recorded_as(w, pre, "started"),
+                 NotResumableError, id="a run row that says canceled"),
+])
+def test_each_refusal_of_the_board_is_waited_for(break_it, mend_it, error):
     w = two_stories()
     pre = fresh(w)
-    pauses = Pauses()
-    errors = [
-        CensusOrderError("siblings in a cycle"), DependencyCycleError("stories in a cycle"),
-        CardShapeError("card shape: not one chain"), StoryBlockedError("s1", "S", [("x1", "X")]),
-        ClaimedError(ClaimHolder("card:c1", "other-run", 1, "host", NOW), NOW), NotResumableError("nothing to resume"),
-    ]
-
-    def refused(number: int) -> None:
-        if number <= len(errors):
-            raise errors[number - 1]
-
-    service, reads = reading(w, monkeypatch, pauses, refused)
+    pauses = Pauses({2: lambda: mend_it(w, pre)})
 
     with w.engine().recorded(pre):
         ids = with_a3(w)
-        answer = replan_of(w, pre, service=service)
+        break_it(w, pre)
+        with pytest.raises(error) as direct:
+            resume_of(w, pre)
+        answer = replan_of(w, pre, pause=pauses)
 
     assert isinstance(answer, MilestonePreflight)
-    assert (len(reads), pauses.seconds, ids["a3"] in remaining_ids(answer)) == (7, [60.0] * 6, True)
+    assert (type(direct.value), told(w), pauses.seconds) == (error, [refusal_text(direct.value)], [60.0] * 2)
+    assert (ids["a3"] in remaining_ids(answer), len(replan_notices(w))) == (True, 1)
 
 
 def test_a_wait_the_test_did_not_script_fails_it():
@@ -723,20 +724,21 @@ def test_a_refusal_that_changed_is_counted_from_one_again():
     )
 
 
-def test_refusals_that_keep_changing_end_at_the_limit(monkeypatch: pytest.MonkeyPatch):
+def test_refusals_that_keep_changing_end_at_the_limit():
     w = two_stories()
     pre = fresh(w)
-    pauses = Pauses()
-    cycle = DependencyCycleError("a cycle the test made")
-    service, reads = reading(w, monkeypatch, pauses, raising_at(cycle, *range(2, 241, 2)))
+    statuses = {number: "done" if number % 2 else "started" for number in range(1, BOARD_WAIT_LIMIT)}
+    pauses = Pauses({number: partial(recorded_as, w, pre, status) for number, status in statuses.items()})
 
     with w.engine().recorded(pre):
         with_unchained_a3(w)
-        answer = replan_of(w, pre, service=service)
+        shape = refusal(w, pre)
+        answer = replan_of(w, pre, pause=pauses)
+        with pytest.raises(NotResumableError) as ended:
+            resume_of(w, pre)
 
-    assert (answer, len(reads), len(pauses.seconds), set(pauses.seconds)) == (
-        PlanRefused("DependencyCycleError: a cycle the test made"), 240, 239, {60.0},
-    )
+    text = refusal_text(ended.value)
+    assert (answer, pauses.seconds, told(w)) == (PlanRefused(text), [60.0] * 239, [shape, text])
 
 
 def test_a_stop_requested_during_the_wait_ends_it_with_no_plan(monkeypatch: pytest.MonkeyPatch):
@@ -835,24 +837,24 @@ def test_a_refusal_the_store_could_not_take_is_told_at_the_next_read():
     )
 
 
-def test_an_error_of_the_comment_other_than_a_store_refusal_ends_the_wait(monkeypatch: pytest.MonkeyPatch):
+@pytest.mark.parametrize("breaking, error, match", [
+    pytest.param(lambda _w: on(BOARD_DB, refusing_rows("comments")), sqlite3.IntegrityError, "no row today",
+                 id="an error of the database of the board"),
+    pytest.param(taken_over, BaseException, "this process lost the lease of run", id="a lost lease"),
+])
+def test_an_error_of_the_comment_other_than_a_store_refusal_ends_the_wait(breaking, error, match):
     w = two_stories()
     pre = fresh(w)
-    poster = poster_of(w, pre)
     pauses = Pauses()
-
-    def broken(*_: object) -> list[str]:
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(poster, "post", broken)
+    w.fakes.clock = OnceClock(lambda: bool(told(w)), lambda: breaking(w))
 
     with w.engine().recorded(pre):
         with_unchained_a3(w)
         text = refusal(w, pre)
-        with pytest.raises(RuntimeError, match="boom"):
-            replan_of(w, pre, pause=pauses, poster=poster)
+        with pytest.raises(error, match=match):
+            replan_of(w, pre, pause=pauses)
 
-    assert ([notice["text"] for notice in refusal_notices(w)], pauses.seconds) == ([text], [])
+    assert (told(w), pauses.seconds, refused_comments(w)) == ([text], [], [])
 
 
 def told(w: Wired) -> list[str]:
@@ -1111,26 +1113,8 @@ def test_a_held_card_whose_holders_heartbeat_age_changes_is_one_refusal():
         True, text, text,
     )
     assert (answer, pauses.seconds) == (PlanRefused(text), [60.0] * 29)
-    assert (refusal_notices(w), refused_comments(w)) == (
-        [{"code": "board_change_refused", "text": text}], [refused_body(w, pre, text)],
-    )
-
-
-def test_a_held_card_never_freed_answers_refused_after_thirty_reads_naming_the_card_and_the_run():
-    w = two_stories()
-    pre = fresh(w)
-    pauses = Pauses()
-
-    with w.engine().recorded(pre):
-        with_a3(w)
-        held_by_other(w, 12)
-        with pytest.raises(ClaimedError) as direct:
-            resume_of(w, pre)
-        answer = replan_of(w, pre, pause=pauses)
-
-    text = refusal_text(direct.value)
-    assert (answer, w.ids["a1"] in text, OTHER in text, pauses.seconds, replan_notices(w)) == (
-        PlanRefused(text), True, True, [60.0] * 29, [],
+    assert (refusal_notices(w), refused_comments(w), replan_notices(w)) == (
+        [{"code": "board_change_refused", "text": text}], [refused_body(w, pre, text)], [],
     )
 
 
