@@ -3,14 +3,13 @@
 **Goal:** five faults found while the live board landed are closed, each by a refusal with a clear text or by one
 more pass of code that exists.
 
-**Spec:** `docs/superpowers/specs/2026-12-30-small-faults-design.md`, second draft (requirements F1.1 to F5.4). Read
+**Spec:** `docs/superpowers/specs/2026-12-30-small-faults-design.md`, third draft (requirements F1.1 to F5.4). Read
 the section of the fault before any of its cards. Where this plan and the spec differ, the spec is right: stop and
 say so.
 
-**Shape:** six stories. Five are recommended, 8 cards and about 1,205 lines of code and tests. The sixth, the
-reopening of the SQL client, is designed and **not recommended to build now** (spec 6.2): 2 cards, about 310 lines.
-No story needs another: any of them can be left out, in any combination. Each story's README change is in its code
-card.
+**Shape:** five stories, 7 cards, about 1,120 lines of code and tests. No story needs another: any of them can be
+left out, in any combination. Each story's README change is in its code card. The reopening of the SQL client is
+designed (spec 6.2) and **not to be built now**: its two cards are the appendix, not part of this plan's list.
 
 **When:** after the slot line (milestone `ca745332`) has landed on `dev`. Cut every card from that `dev`.
 
@@ -29,8 +28,10 @@ card.
   `tests/fakes/edges.py`; never the real data folder. No test sleeps or asserts on the wall clock; a thread or a
   child process is held and let go through events and pipes.
 - A use case's test is one Given / When / Then table, every row a `pytest.param` with an `id`.
-- **No existing test is edited**, except where a card names the file and says "add", and the two tests card 3.2
-  names. An existing test that fails is a finding: stop and report it, do not adapt the test.
+- Each card says which of its tests pass already today. Those are guards against a fix that does too much; write
+  them first and see them pass before the code changes. Every other named test must fail before the card's code.
+- **No existing test is edited**, except where a card names the file and says "add". No card needs an existing
+  test to change its expected answer. An existing test that fails is a finding: stop and report it, do not adapt the test.
 - **Not changed by any card:** the shape of anything in `runs.db` or the board's database; every command, option,
   event kind and exit code; `tests/recordings/`; the files the slot line's plan changes, the README aside.
 
@@ -42,10 +43,9 @@ By how likely the fault is, times the harm when it happens.
 |---|---|---|---|---|
 | 1st | 5: a suite's memory counted too low | Measured: 31% of the claims since 12-28, on every full day. | A suite starts with about 1 GB less room than it needs, exactly when memory is short. | The only fault that happens daily; a small fix. |
 | 2nd | 3: a mark unwritten after a lock | Needs another process to hold the board's database for 10 s as a card ends: rare, on the busiest file of the machine. | Silent and lasting: a `done` run leaves a card `in_progress`, nothing repairs it, the next run reads it as open. | Wrong state with no way back and no word. |
-| 3rd | 1: a card built again on foreign work | Needs a person to set a built card back and change what stands before it. Rare, but the README invites it. | The run ends `escalated`, every resume repeats it, the text says "do NOT re-run". No work is lost. | Loud and blocking, with a way out by hand. |
+| 3rd | 1: a built card built again on foreign work | Needs a person to set a built card back and change what stands before it. Rare, but the README invites it. | The run ends `escalated`, every resume repeats it, the text says "do NOT re-run". No work is lost. | Loud and blocking, with a way out by hand. |
 | 4th | 2: comments of a card that left the plan | Needs a kill during a post under a canceled story. | A comment is missing. Work and statuses are right. | Rare; information only. |
 | 5th | 4: no fork beside a live connection | No path reaches it today (spec 6.1). | A lost write or a hung child, if a later change makes a path. | A tripwire that keeps the one known cause of replaced side files closed. |
-| last | 4, the reopening | Needs side files removed by hand or by a restore under a live process. | A crash or a lost write. | Designed, not recommended now: the fix is touchier than the fault and does not cover `runs.db` in a live run (spec 6.2, 6.4). |
 
 ## Cards
 
@@ -53,20 +53,17 @@ By how likely the fault is, times the harm when it happens.
 |---|---|---|---|
 | 5.1 | resources: a class's cost rises at once and falls slowly | 125 | none |
 | 3.1 | runs: the marks a finished run may write | 110 | none |
-| 3.2 | runs: a run that ends clean catches up the cards it built | 235 | 3.1 |
-| 1.1 | runs: the cards a plan would build on a base that does not hold their branch's | 175 | none |
-| 1.2 | runs: such a plan is refused unless git finds the base | 140 | 1.1 |
-| 1.3 | tests: whole runs with a card built again | 200 | 1.2 |
+| 3.2 | runs: a run that ends clean catches up the cards it built | 230 | 3.1 |
+| 1.1 | runs: a plan that would build a built card again on a base that does not hold its branch's is refused | 205 | none |
+| 1.2 | tests: whole runs with a built card set back | 230 | 1.1 |
 | 2.1 | runs: a resume posts the comments of its run's own cards | 105 | none |
 | 4.2 | infra: no fork while another thread holds a connection | 115 | none |
-| 4.1a | infra: a block that wrote to replaced side files says so (not recommended now) | 90 | none |
-| 4.1b | infra: replaced side files are reopened with no thread inside a block (not recommended now) | 220 | 4.1a |
 
 A card is blocked only by cards of its own story.
 
 Files that two stories edit, in different places: `milestone_engine_service.py` (3.2 at the end of `run`, 2.1 at
-its start), `unlit/infra/sql/client.py` (4.2, 4.1a, 4.1b) and `README.md`. Built in one milestone, chain the
-stories in the order above so no lane merges these files; nothing in one needs the other.
+its start) and `README.md`. Built in one milestone, chain the stories in the order above so no lane merges these
+files; nothing in one needs the other.
 
 ---
 
@@ -113,6 +110,9 @@ Tests, in `test_show_resources.py`, rows written with `write_step_costs`, the vi
 - `test_twenty_six_heavy_steps_of_five_hundred_hold_the_cost_and_twenty_five_do_not`: one table of two rows.
 - `test_fewer_steps_than_the_long_window_are_judged_on_all_of_them`: 60 suites.
 - `test_the_agent_cost_takes_the_larger_too`
+
+Guard that passes today: `test_ten_heavy_steps_among_the_newest_fifty_count_at_once` (the cost must go on rising
+at once). `test_the_agent_cost_takes_the_larger_too` must be written so that it fails today.
 
 Must not change: `class_cost`, `need_mb` and the existing tests of `test_step_cost.py`; `StepCosts.recent` and the
 two existing tests of the adapter; `ShowStepCosts` and the reader's query.
@@ -168,167 +168,164 @@ Estimate: 30 lines of code, 80 of tests.
 Goal: F3.1 to F3.5 (spec 5.2), and the README sentence of spec 5.5.
 
 Files:
+- `unlit/modules/runs/application/services/comment_outbox_service.py`
 - `unlit/modules/runs/application/services/milestone_engine_service.py`
+- `tests/modules/runs/application/services/test_comment_outbox_service.py` (add)
 - `tests/modules/runs/application/services/test_milestone_engine_end.py` (new)
-- `tests/modules/runs/application/services/test_milestone_engine_service.py` (one test, below)
-- `tests/modules/runs/application/services/test_milestone_run_service.py` (one test, below)
 - `README.md`
 
-Contract, in `MilestoneEngineService.run`, after the answers for a cancel, an escalation, a pause and a refused
-board, and before the answer of a story run and before Integrate; one call on a worker thread, as the start flush;
-nothing at all when no lane completed a card:
-- For each lane outcome that completed a card, in order: `marks.finish(outcome.story, outcome.completed, pre.root,
-  run_id=pre.run_id)`. An `Exception` is the warning `could not repair the marks of story <story id>: <type name>:
-  <message>`, and the next story is still tried.
-- Then one `comments.flush(pre.root, card_ids=<every card the lanes completed>)`. An `Exception` is the warning
-  `could not post the queued comments of the finished cards: <type name>: <message>`.
-- The warnings are added to the run's warnings, a text already there not twice. A `BaseException` that is not an
-  `Exception` propagates.
+Contract:
+- `CommentOutboxService.flush_when_writable(self, repo_dir: Path, *, card_ids: Sequence[str]) -> list[str]`: takes
+  the board's write lock once and gives it back at once. A `BoardLockError` of that answers `[]`: no comment is
+  read, posted or counted. Else it answers `flush(repo_dir, card_ids=card_ids)`. The lock is free again before
+  `flush` takes it for the first comment.
+- `MilestoneEngineService.run`, after the answers for a cancel, an escalation, a pause and a refused board, and
+  before the answer of a story run and before Integrate; one call on a worker thread, as the start flush; nothing
+  at all when no lane completed a card:
+  - for each lane outcome that completed a card, in order: `marks.finish(outcome.story, outcome.completed,
+    pre.root, run_id=pre.run_id)`. An `Exception` is the warning `could not repair the marks of story <story id>:
+    <type name>: <message>`, and the next story is still tried;
+  - then one `comments.flush_when_writable(pre.root, card_ids=<every card the lanes completed>)`. An `Exception` is
+    the warning `could not post the queued comments of the finished cards: <type name>: <message>`;
+  - the warnings are added to the run's warnings, a text already there not twice. A `BaseException` that is not an
+    `Exception` propagates.
+
+Tests, outbox service:
+- `test_a_refused_write_lock_skips_the_flush_and_counts_nothing`
+- `test_a_free_write_lock_flushes_as_flush_does`
+- `test_the_write_lock_is_free_again_when_the_first_comment_is_posted`: the board's `write_lock` is entered twice
+  for one pending comment, never one inside the other.
 
 Tests, whole runs (the board's database locked as the brief's probe `p3` locks it, `_BUSY_TIMEOUT` set short by
 `monkeypatch`):
 - `test_a_mark_missed_under_a_locked_board_is_written_before_integrate`: the run ends `done`; `a1` and story A read
   `done`; the done comment of `a1` is `posted`; the report holds `re-applied the mark 'done' on <a1>: the board
   said 'in_progress'`; when Integrate's first git call runs, `a1` already reads `done`.
+- `test_a_comment_that_failed_on_a_card_that_is_not_the_last_of_its_story_is_posted_at_the_end`: the lane's own
+  repair wrote its mark, so only the flush is left to do.
+- `test_an_error_of_the_end_flush_is_a_warning_and_the_run_is_recorded_done`: `monkeypatch` makes the outbox's read
+  raise once at the end; the run row is `done` and the report holds the warning of F3.4.
+- `test_a_story_run_that_ends_clean_writes_its_missed_mark`
 - `test_a_built_card_set_back_to_todo_after_its_lane_ended_stays_todo`
 - `test_a_card_an_earlier_process_of_the_run_built_is_not_touched`: a resumed run; a card with a `done` row from
   before the resume reads `in_progress` at the end, as another run building it would leave it: it stays
   `in_progress` and no `show` is made of it at the end.
-- `test_an_error_of_the_end_flush_is_a_warning_and_the_run_is_recorded_done`: `monkeypatch` makes the outbox's read
-  raise once at the end; the run row is `done` and the report holds the warning of F3.4.
 - `test_the_end_flush_leaves_the_milestone_card_s_comment_alone`: a comment pending on the milestone card has the
   failures of the start flush and of the run-end post, and no third.
-- `test_a_story_run_that_ends_clean_writes_its_missed_mark`
-- `test_a_board_still_locked_at_the_end_leaves_warnings_and_the_run_done`
 - `test_a_run_that_ends_escalated_makes_no_end_pass`
 
-Two existing tests gain warnings, and nothing else in them changes (spec 5.5). **This needs the owner's yes before
-the card is built** (spec 10, question 1):
-- `test_the_warnings_are_one_list_start_flush_lanes_then_comments`: after the lane's
-  `refused(f"{pre.run_id}/{w.ids['a1']}/done", w.ids["a1"])` comes the same with `attempt=2`.
-- `test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows`: the list of board-comment
-  warnings of the first run gains, after the lanes' three, the done comments of `a1`, `a2` and `b1` with
-  `attempt=2`.
-Any other change of an existing test's answer is a finding. If the owner says no: flush only the cards whose mark
-`finish` just wrote, and neither test changes.
+Guards that pass today: the last four (a person's `todo`, the earlier process's card, the milestone card's comment,
+no end pass after an escalation). A fix that marks or flushes too much breaks them. The first four fail today.
 
-Must not change: the lane's repair; the start flush; `_board_caught_up`; what a run that ends any other way does.
+No existing test changes. Two existing tests keep the board's write lock refused to the end of a `done` run and
+assert the exact warnings: `test_the_warnings_are_one_list_start_flush_lanes_then_comments`
+(`test_milestone_engine_service.py`) and
+`test_a_board_that_is_down_changes_only_warnings_and_a_relaunch_posts_the_rows` (`test_milestone_run_service.py`).
+They pass unedited because the refused lock skips the flush (spec 5.5).
 
-Estimate: 30 lines of code, 128 of tests times 1.6: 235.
-Split: the code and the first four tests; then the other four and the two existing tests.
+Must not change: `CommentOutboxService.flush`; the lane's repair; the start flush; `_board_caught_up`; what a run
+that ends any other way does.
+
+Stop if: one of the two tests above, or any other existing test, changes its answer.
+
+Estimate: 40 lines of code, 30 of unit tests, 100 of whole-run tests times 1.6: 230.
+Split: the outbox method, the engine and the first four whole-run tests; then the four guards.
 
 ---
 
-## Story 1: a card built again on a branch that holds foreign work
+## Story 1: a built card built again on a branch that holds foreign work
 
-### Card 1.1: runs: the cards a plan would build on a base that does not hold their branch's
+### Card 1.1: runs: a plan that would build a built card again on a base that does not hold its branch's is refused
 
-Goal: F1.1, F1.2 and the texts of spec 3.4 as pure logic. Nothing calls it yet.
+Goal: F1.1 to F1.6 (spec 3.2), the text of spec 3.4, and the README rows of spec 3.7.
 
 Files:
+- `unlit/modules/runs/domain/census.py` (`ForeignCut`, beside `StackLink`)
 - `unlit/modules/runs/application/logic/foreign_cuts.py` (new)
-- `tests/modules/runs/application/logic/test_foreign_cuts.py` (new)
-
-Contract:
-- `ForeignCut`: a frozen value with `card_id`, `branch` (the row's), `recorded` (the row's `base_branch`), `planned`
-  (the plan's base) and `built` (the row is `done`).
-- `foreign_cuts(census: Census, run: Run, elsewhere: Collection[str]) -> list[ForeignCut]`: one per card of spec
-  F1.1 that names do not clear by spec F1.2, in the order of `run.stories` and their rows. Bases are those of
-  `stack_bases` with `run.branch_prefix` and `run.base_branch`. Branches are matched by their last 8 characters.
-  The walk down from a plan's base ends at a branch it has seen. No argument is changed.
-- `foreign_cut_text(cut: ForeignCut) -> str`: the first text of spec 3.4 when `cut.built`, else the second, word
-  for word.
-
-Tests: one table, `test_the_cards_a_plan_would_build_on_a_base_that_does_not_hold_their_branch_s`, with the
-builders of `test_built_work.py`, each row with the whole list expected:
-- `first-card-after-a-deleted-built-card` (way a), `first-card-of-a-story-unblocked-since` (b),
-  `later-card-after-a-deleted-built-card` (c), each one cut.
-- `the-card-now-before-it-was-built-elsewhere` (g): the plan puts `b1` on A's tip, `b1`'s row says `main`; `c1`,
-  cut from A's tip, is a cut. With the plan's base in place of the recorded one this row would be empty.
-- `started-card-of-a-story-unblocked-since`: a row `escalated`, `built` false.
-- `merged-base-given-up-for-one-blocker`: a cut.
-- `base-merged-into-main-and-its-story-archived` (h): a cut here; git clears it in card 1.2.
-- `blocker-story-gained-a-card` (d), `new-edge-onto-a-started-story` (e), `second-blocker-gives-a-merged-base`
-  (f), `same-base`: none.
-- `a-branch-under-an-older-title-is-the-same-card`: the row's base ends with the short id of the plan's base: none.
-- `finished-card`, `card-not-begun`, `card-in-play-elsewhere`, `rows-of-integrate`: none.
-- `rows-that-name-each-other`: the walk ends.
-
-And `test_the_text_of_a_built_card_and_of_a_started_card`: the two exact texts.
-
-Must not change: `built_work.py` and `test_built_work.py`, not by one line.
-
-Estimate: 60 lines of code, 115 of tests: 175.
-Split: the walk and the rows that clear; then the cuts and the texts.
-
-### Card 1.2: runs: such a plan is refused unless git finds the base
-
-Goal: F1.3 to F1.6 (spec 3.2), and the README rows of spec 3.7.
-
-Files:
-- `unlit/modules/runs/application/services/story_census_service.py`
 - `unlit/modules/runs/application/services/milestone_preflight_service.py`
-- `tests/modules/runs/application/services/test_story_census_service.py` (add)
+- `tests/modules/runs/application/logic/test_foreign_cuts.py` (new)
 - `tests/modules/runs/application/services/test_milestone_preflight_service.py` (add)
 - `README.md`
 
+Run `uv run xarch where` for both new files and `uv run xarch check --strict` before anything else is written: in
+the review's sketch `ForeignCut` in `logic/` failed the check, which is why it is in `domain/census.py`.
+
 Contract:
-- `StoryCensusService.uncontained(self, root: Path, cuts: Sequence[ForeignCut], *, base_branch: str) ->
-  list[ForeignCut]`: the cuts git does not clear, in order; with no cut no git runs. A cut is cleared when its
-  `branch` exists neither as `refs/heads/<branch>` nor as `refs/remotes/origin/<branch>`; or when `recorded`, read
-  as `refs/heads/<recorded>` when that exists, else `refs/remotes/origin/<recorded>`, is an ancestor
-  (`merge-base --is-ancestor`) of `planned`, read as `origin/<planned>` when that resolves, else `<planned>`. A
-  check git cannot answer, and a `recorded` with no ref, do not clear. A `WorkflowStepError` of a ref look-up
-  propagates. Nothing is written or fetched.
+- `ForeignCut`: a frozen value with `card_id`, `branch` (the row's), `recorded` (the row's `base_branch`) and
+  `planned` (the plan's base).
+- `foreign_cuts(census: Census, run: Run, elsewhere: Collection[str]) -> list[ForeignCut]`: one per built card of
+  spec F1.1 whose plan's base does not hold its recorded base by spec F1.3, in the order of `run.stories` and their
+  rows. A row that is `started`, `stopped` or `escalated`, and a `pending` row with no phase, is never judged.
+  Bases are those of `stack_bases` with `run.branch_prefix` and `run.base_branch`. Branches are matched by their
+  last 8 characters. The walk down from a plan's base ends at a branch it has seen. No argument is changed.
+- `foreign_cut_text(cut: ForeignCut) -> str`: the text of spec 3.4, word for word.
 - `MilestonePreflightService._plan`, for a resumed run without a story, after `built_work_problems` answered
   nothing and before the `stack:` checks: `CardShapeError` whose text is `built work: ` and `foreign_cut_text` of
-  each of `uncontained(root, foreign_cuts(plan, resumed, outside), ...)`, joined by `; `. The docstring of
+  each of `foreign_cuts(plan, resumed, outside)`, joined by `; `. No git is read for it. The docstring of
   `preflight` gains the refusal, in its order.
 
-Tests, service, with the repository the file's tests of `unlinked` use:
-- `test_no_cut_asks_no_git`
-- `test_a_recorded_base_the_plan_s_base_holds_is_cleared` (board h: a merge commit on the base)
-- `test_a_recorded_base_the_plan_s_base_does_not_hold_stays`
-- `test_a_card_whose_own_branch_is_gone_is_cleared`
-- `test_a_recorded_base_with_no_ref_stays`
-- `test_a_plan_s_base_that_is_not_built_yet_stays`
-- `test_the_plan_s_base_is_read_on_origin_when_it_is_there`
-- `test_a_failing_ref_look_up_propagates`
+Tests, logic: one table, `test_the_built_cards_a_plan_would_build_again_on_a_base_that_does_not_hold_their_branch_s`,
+with the builders of `test_built_work.py`, each row with the whole list expected:
+- `first-card-after-a-deleted-built-card` (way a), `first-card-of-a-story-unblocked-since` (b),
+  `later-card-after-a-deleted-built-card` (c): one cut each.
+- `the-card-now-before-it-was-built-elsewhere` (g): the plan puts `b1` on A's tip, `b1`'s row says `main`; `c1`,
+  cut from A's tip, is a cut. With the plan's base in place of the recorded one this row would be empty.
+- `a-built-card-taken-up-again-and-not-started`: a `pending` row with a phase is judged as a `done` one.
+- `merged-base-given-up-for-one-blocker`, `blocker-merged-into-the-base-and-archived`: a cut each.
+- `blocker-story-gained-a-card` (d), `new-edge-onto-a-story` (e), `second-blocker-gives-a-merged-base` (f),
+  `same-base`: none.
+- `a-branch-under-an-older-title-is-the-same-card`: the row's base ends with the short id of the plan's base: none.
+- `a-started-card`, `a-stopped-card`, `an-escalated-card`: each on the board of way a, none (row s of spec 3.1).
+- `finished-card`, `card-not-begun`, `card-in-play-elsewhere`, `rows-of-integrate`: none.
+- `rows-that-name-each-other`: the walk ends.
+
+And `test_the_text_names_the_card_its_branch_and_both_bases`: the exact text.
 
 Tests, preflight, added to its table of refusals:
-- `a-card-built-again-on-a-base-that-does-not-hold-its-branch-s`: the `built work: ` text.
+- `a-built-card-built-again-on-a-base-that-does-not-hold-its-branch-s`: the `built work: ` text.
 - `built-work-texts-come-alone`: a board with a side-by-side fault and such a card answers the side-by-side text
   alone (F1.5).
 - `a-fresh-run-and-a-resumed-story-run-make-no-such-check`
 
+Guards that pass today: the rows that expect no cut pass against an empty function; they are there against a rule
+that refuses too much. The three rows for a started, stopped and escalated card are the ones a wrong fix breaks.
+
+Must not change: `built_work.py` and `test_built_work.py`, not by one line.
+
 Stop if: an existing test of the preflight or of a whole run changes its answer: a board that worked is now
 refused. Report the board; it is a finding about the rule.
 
-Estimate: 40 lines of code, 100 of tests.
+Estimate: 70 lines of code, 135 of tests: 205.
+Split: `ForeignCut`, the walk and the logic table; then the preflight, its tests and the README.
 
-### Card 1.3: tests: whole runs with a card built again
+### Card 1.2: tests: whole runs with a built card set back
 
 Files:
 - `tests/modules/runs/application/services/test_milestone_rebuilt_card.py` (new)
 
 Tests, built as the brief's probes `test_p1` and `test_p1b` are:
 - `test_a_built_first_card_set_back_after_the_card_before_it_was_deleted_is_refused_until_it_is_done_again` (a): one
-  `board_change_refused` with the first text; the pause between two reads sets the card `done` again; the run ends
+  `board_change_refused` with the text; the pause between two reads sets the card `done` again; the run ends
   `done`; the card was implemented once.
 - `test_a_built_first_card_of_a_story_unblocked_since_is_refused` (b)
 - `test_a_built_later_card_set_back_after_the_card_before_it_was_deleted_is_refused` (c)
 - `test_a_built_card_put_after_a_card_that_was_built_elsewhere_is_refused` (g)
+- `test_a_built_card_set_back_while_its_blocker_was_merged_into_the_base_and_archived_is_refused`: paused, A
+  archived, the built `b1` set `todo`, resumed: the resume raises the `built work: ` text (spec 3.6).
 - `test_a_resume_of_the_refused_board_answers_the_same_text_and_records_nothing`: the row still holds its base
   (F1.6).
 - `test_a_built_card_set_back_while_its_blocker_story_gained_a_card_is_built_again` (d): `done`; the commits
   between its new base and its branch are its own.
-- `test_a_card_in_hand_whose_blocker_was_merged_into_the_base_and_archived_goes_on_after_the_resume` (h): `done`.
+- `test_a_card_paused_in_hand_goes_on_after_the_card_before_it_was_deleted`: a started card on the board of way a:
+  the resume ends `done` (row s).
 
-Stop if: the fifth test finds a row changed; or the last cannot make the merge with the test's git: report it, do
-not fake the ancestry.
+Guards that pass today: the last two. Board d and the started card end `done` before the fix and must after; the
+first six fail today (the plan is accepted and the review blocks).
 
-Estimate: 126 lines of tests times 1.6: 200.
-Split: the four refusals; then the resume and the two boards that work.
+Stop if: the sixth test finds a row changed: a refused plan then records something, and F1.6 does not hold.
+
+Estimate: 144 lines of tests times 1.6: 230.
+Split: the five refusals; then the resume and the two guards.
 
 ---
 
@@ -363,7 +360,9 @@ Tests, whole runs:
   resume no row of the outbox is `pending`.
 - `test_a_comment_queued_for_a_card_deleted_since_is_one_warning_and_one_failed_attempt`
 
-Must not change: `CommentOutboxService`; the number of flushes at the start (one).
+Guard that passes today: `test_without_a_recorded_run_the_list_is_the_plan_s`.
+
+Must not change: `CommentOutboxService.flush`; the number of flushes at the start (one).
 
 Estimate: 12 lines of code, 30 of unit tests, 40 of whole-run tests times 1.6: 105.
 
@@ -397,6 +396,10 @@ when a guard refuses the import, move them to a helper module beside the tests a
 - `test_fork_session_refuses_before_a_child_exists`
 - `test_a_fork_beside_threads_that_hold_no_connection_goes_on`: a real child runs its body.
 
+Guards: no test of this card can pass today, because each names the new function.
+`test_a_fork_beside_threads_that_hold_no_connection_goes_on` and
+`test_a_live_thread_that_closed_its_connection_does_not_refuse` are the ones against a guard that refuses too much.
+
 Must not change: `tests/architecture/test_one_fork_site.py`; the existing tests that fork.
 
 Stop if: an existing test that calls `fork_session` now meets the refusal: report it, do not change the test. Or
@@ -406,10 +409,11 @@ Estimate: 28 lines of code, 55 of tests, 20 of them with a real child, times 1.6
 
 ---
 
-## Story 4, the reopening: designed, not recommended to build now
+## Appendix: the reopening of the SQL client, not to be built now
 
-Spec 6.2 says when to build it: when the warning `its -wal or -shm file was removed or replaced` shows in a log of
-a 0.4.0 or later process. Card 4.1a is right by itself and may be built alone.
+These two cards are not part of the plan. They are kept so the design of spec 6.2 can be built without a new
+plan when the warning `its -wal or -shm file was removed or replaced` shows in a log of a 0.4.0 or later process.
+Card 4.1a is right by itself; 4.1b is blocked by 4.1a.
 
 ### Card 4.1a: infra: a block that wrote to replaced side files says so
 
@@ -421,7 +425,8 @@ Files:
 
 Contract:
 - `LostWriteError(sqlite3.ProgrammingError)`, its text the one of spec 6.2.
-- `connect()`: `total_changes` is read when an outermost block starts. When it ends without an error, the
+- `connect()`: `total_changes` is read when an outermost block starts; a connection that is already closed then
+  counts as 0. When it ends without an error, the
   connection is still the thread's and open, `total_changes` rose, and the side files the connection was opened
   with were replaced or removed: `LostWriteError`, after the rollback of an open transaction. Nothing else in
   `connect()` changes.
@@ -435,6 +440,7 @@ Tests:
 - `test_a_nested_block_is_judged_when_the_outermost_one_ends`
 - `test_a_block_whose_connection_was_closed_under_it_is_not_judged`: `close_all` from another thread, as the
   existing tests do it; the block's own `ProgrammingError`, or none, and no read of `total_changes` that raises.
+- `test_a_block_that_starts_on_a_closed_connection_reads_no_total_changes`
 - `test_a_lost_write_is_a_programming_error`
 
 Stop if: an existing test of the client fails.
@@ -493,4 +499,5 @@ reopening.
 ## What no card does
 
 Spec section 8. In short: comments lost before they are queued; a run already escalated by fault 1 (a README row
-in card 1.2); items 2, 4 and 5 of the SQL client's list; the reader of `DbRunStore`.
+in card 1.1); a started card (it goes on from its checkpoint); the reopening of the SQL client (appendix); items
+2, 4 and 5 of the SQL client's list; the reader of `DbRunStore`.
