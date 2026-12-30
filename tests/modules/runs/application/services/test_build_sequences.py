@@ -82,6 +82,20 @@ FOUND = [
         Step((), (), red=False, resumes=False, follows=True, red_base=True),
         Step((('tell_last', 9556),), (), red=False, resumes=True, follows=True),
     )), id="a merged base whose resolver is to go on over a blocker told otherwise"),
+    pytest.param(Sequence_((2, 1, 2, 3), ((), (0,), (), (0, 1)), (
+        Step((), (), red=False, resumes=False, follows=False, red_base=True),
+        Step((('add', 820924),), (), red=True, resumes=True, follows=True),
+        Step((('tell', 171444),), (), red=True, resumes=True, follows=True),
+    )), id="a merged base whose first blocker gained a card"),
+    pytest.param(Sequence_((3, 3, 3), ((), (), (0, 1)), (
+        Step((), (), red=False, resumes=False, follows=True, red_base=True),
+        Step((('move', 71972),), (), red=False, resumes=True, follows=False, red_base=True),
+        Step((), (), red=False, resumes=False, follows=True),
+    )), id="a card of a merged base moved into the story that stands on it"),
+    pytest.param(Sequence_((2, 3, 1), ((), (), (0, 1)), (
+        Step((), (), red=True, resumes=True, follows=True),
+        Step((('add', 102342),), ((1, 'move_out', 203348),), red=False, resumes=False, follows=True),
+    )), id="a card after one that stands on a merged base whose blocker is moved out"),
 ]
 """The shortest form of each sequence the random test found a fault with."""
 
