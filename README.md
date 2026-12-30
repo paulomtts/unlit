@@ -918,7 +918,7 @@ board.
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
-| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story and warns of the others (`card_built_again`): pause it first. When the stories were already joined, for example because the joined tests were red, expect one more step after the card is built: see [the note below](#a-card-built-again-after-the-stories-were-joined). |
+| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story and warns of the others (`card_built_again`): pause it first. When the stories were already joined, for example because the joined tests were red, expect one more step after the card is built: see [the note below](#what-a-joined-result-holds-and-what-a-run-says-about-it). |
 
 When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. In a
 paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again
@@ -941,45 +941,37 @@ cards it did not build, `card shape:` about the chain.
 | `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |
 | `subtasks "X" and "Y" ... can run at the same time` | The chain is broken; X may be a canceled card this run built | Block the later one by the earlier one |
 
-**What the run checks before it ends.** Once every story's tip is merged, and before the check and the final
-verification, a milestone run asks git which branches its integration branch does not hold. A card the run finished
-that is among them is never passed over in silence:
+#### What a joined result holds, and what a run says about it
 
-- When the card is in play, the run ends `escalated` at `integrate`: `card X is finished and <prefix>-integrate does not
-  hold its branch B, because T, the tip of its story, does not; ...`. Merge B into T in T's worktree, or cancel X to
-  leave its work out, then `unlit resume`.
-- When the card or its story is `canceled` or `archived`, or the card is gone, the run goes on, and its report has the
-  warning `the work of card X is left out: ...`.
-- When the branch does hold the work of a `canceled` or `archived` card, or of one under such a story, because a card in
-  play stands on it, the run goes on too, and its report has the warning
-  `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`.
-- A finished card this run did not build is judged too, by the branch its title now gives: someone may have built it
-  again while the run stacked on its earlier build. In a story the run built nothing of, it is a warning and not an end.
-- This holds for a run that was never resumed too. A relaunch after the board lost its marks builds each card again; the
-  cards after it still stand on the earlier build, so the run ends `escalated` and names the branch to merge.
+A run compares the builds of the cards with the board twice: before it joins the stories into `<prefix>-integrate`, and
+after the last merge, before the check and the final verification. It only reads git and the board, and tells. It never
+changes a branch or a card for it.
 
-**A built card whose branch is gone.** A run stacks the next card on that branch, or merges it as the tip of its story, so
-it ends `escalated`: `cannot integrate into <prefix>-integrate: story tip B does not exist ...`, or at `worktree`
-`cannot cut <branch>: B does not exist ...`. Both go on with what to do: bring the branch back, set X to `todo` to
-build it again, or cancel X to go on without it, then `unlit resume`. When a card stands
-after X, also block that one by the card before X instead. A resume leaves a canceled X out by itself. When
-X was already joined, the run stops once more before it joins, with the steps of
-[the section below](#a-card-built-again-after-the-stories-were-joined).
+- A **build** of a card is known by the card's branch, by a stale ref that keeps an earlier branch, by a merge of such a
+  branch, or by the commit that added the card's plan to `docs/superpowers/plans`. A card without such a commit is known by
+  the others. A commit that adds the plans of several cards tells of none of them.
+- The build a card **goes by** is on the branch the run's plan names, else on the branch of the card's title, else on its
+  newest branch.
+- What the base branch holds already is not judged.
 
-A card that is the last of its story and was renamed after it was built looks the same to a relaunch, because a new run
-finds a branch by the title. The text then names the branch that holds the work: give the card the title it had then, or
-set it to `todo` to build it again under its new title.
+**The rule.** The result should hold, for each finished card in play, the build the card goes by, and no other work of a
+card.
 
-A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
-them this way.
+| The result | The run |
+|---|---|
+| lacks the build a finished card in play goes by | ends `escalated`: `card X is finished and <prefix>-integrate does not hold its branch B, because T, the tip of its story, does not; ...`. Merge B into T in T's worktree, or cancel X, then resume. In a story the run built nothing of, it is a warning |
+| lacks a card the run finished that is `canceled`, `archived` or gone now | warns `the work of card X is left out: ...` |
+| would hold work of a card that is out of play, moved to another milestone or gone, or another build of a card, and joining afresh would drop it | stops before it joins, changes nothing, and gives the steps below. For a card on another milestone it stops only when a run of this milestone built it, else it warns |
+| holds such work because a card in play stands on it | warns `... still holds its work, because card Y stands on it; only a later card that reverts its commits drops that work` |
+| holds a build of a card that is open again | warns `card X is open again, ...` |
 
-#### A card built again after the stories were joined
+Two cases need no word: a canceled card that is the last of its story in the run that built it, because it stays in its
+story's stack, and a new build that stands on the first one, as it does when the text of the card did not change.
 
-`<prefix>-integrate`, the branch the stories are joined on, stays from one run to the next. When the joined tests are red
-and you set a card back to `todo`, or cancel a story, that branch still holds the first build of the card, or the work of
-the story. No run removes work from it. So the run builds what is to be built, and then ends `escalated` at `integrate`
-before it joins anything. Nothing is lost and the branch is as it was. The text says what the branch still holds, and
-gives these steps with the names and paths filled in:
+**A card built again, or canceled, after the stories were joined.** `<prefix>-integrate` stays from one run to the next. When
+the joined tests are red and you set a card back to `todo`, or cancel a story, that branch still holds the first build of the
+card, or the work of the story. So the run builds what is to be built, and then ends `escalated` at `integrate` before it
+joins anything. Nothing is lost and the branch is as it was. The text gives these steps with the names and paths filled in:
 
 ```bash
 git -C REPO worktree move REPO/.claude/worktrees/<prefix>-integrate REPO/.claude/worktrees/<prefix>-integrate-old   # 1. when the folder exists
@@ -988,27 +980,33 @@ unlit resume RUN_ID                                                             
 ```
 
 The stories are then joined again from the base, and the new branch is checked afresh. What you did by hand on the old
-branch, a settled conflict, a commit or an edit not committed, stays on `<prefix>-integrate-old` and in its folder; take
-over what you need. When a branch or a folder `-old` exists, the text gives a free name. Git does not move a worktree that
-has a submodule: finish or copy what is in it, then run `git worktree remove --force` on it in place of step 1.
+branch, a settled conflict, a commit or an edit not committed, stays on `<prefix>-integrate-old` and in its folder; take over
+what you need. When a branch or a folder `-old` exists, the text gives a free name. Git does not move a worktree that has a
+submodule: finish or copy what is in it, then run `git worktree remove --force` on it in place of step 1.
 
-The run stops for a card that is `canceled`, `archived` or gone, or under such a story, and for another build of a card
-that was built again, also under a new title. It goes on without a stop when the new build stands on the first one, as it
-does when the text of the card did not change, when the base or the tip of a story holds that work, and when the work was
-never joined. A finished card in play never stops it when it was only renamed. A resume, a relaunch with the same prefix
-and a run started by a board all look first.
+A story blocked by two or more stories starts from a merged base, `<prefix>/base-<id>`. When one of an earlier try is left
+and holds a build its stories have no more, the run stops at `base` with the same steps for that branch.
 
 **A canceled built card: a resume keeps it, a relaunch does not.** `unlit resume` of the run that built the card knows that
 it built it: the card stays in its story's stack and its work stays joined. `unlit run --milestone` starts a new run, which
 reads only the board: the canceled card is out of the stack, and when its work was joined the run stops as above. To keep
 the work, set the card, or its canceled story, `done` again and resume; the text says so when that is all it takes.
 
-**What a result can still hold.** Nothing tells you of these:
+**A built card whose branch is gone.** A run stacks the next card on that branch, or merges it as the tip of its story, so
+it ends `escalated`: `cannot integrate into <prefix>-integrate: story tip B does not exist ...`, or at `worktree`
+`cannot cut <branch>: B does not exist ...`. Both go on with what to do: bring the branch back, set X to `todo` to
+build it again, or cancel X to go on without it, then `unlit resume`. When a card stands
+after X, also block that one by the card before X instead. A resume leaves a canceled X out by itself. When
+X was already joined, the run stops once more before it joins, with the steps above.
 
-- A milestone that is already built on another one, or on its finished work, keeps what you cancel there afterwards.
-- A milestone built on M does not get what M gains, or joins afresh, later. Neither does a milestone built on that one. Run
-  M again before you run what depends on it.
-- After red joined tests, a built story that you move to another milestone stays in the result of a relaunch.
+A card that is the last of its story and was renamed after it was built looks the same to a relaunch, because a new run
+finds a branch by the title. The text then names the branch that holds the work: give the card the title it had then, or
+set it to `todo` to build it again under its new title.
+
+**What nobody tells you.** A milestone that is already built on another one, or on its finished work, keeps what you cancel
+there afterwards. A milestone built on M does not get what M gains, or joins afresh, later, and neither does a milestone built
+on that one: run M again before you run what depends on it. A story run and a card run have no integration branch, so nothing
+is compared there.
 
 ### A board run follows the board
 
