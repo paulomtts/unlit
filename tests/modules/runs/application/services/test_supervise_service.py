@@ -13,13 +13,14 @@ import pytest
 
 from tests.fakes.edges import REPO
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, git, wired
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, git, marked, retitled, wired
 from tests.modules.runs.builders import a_card_uuid
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.lane import LaneOutcome
@@ -157,11 +158,16 @@ class Lanes:
     context: Context
 
     async def supervise(
-        self, stop: StopSignal, *, max_concurrent: int = 3, slots: asyncio.Semaphore | None = None,
+        self,
+        stop: StopSignal,
+        *,
+        max_concurrent: int = 3,
+        slots: asyncio.Semaphore | None = None,
+        watch: PlanWatchService | None = None,
     ) -> list[LaneOutcome]:
         supervising = self.service.supervise(
             self.plan, repo_dir=REPO, commands=VERIFIED, allow_no_verification=False, task_digest=self.digest,
-            max_concurrent=max_concurrent, stop=stop, slots=slots,
+            max_concurrent=max_concurrent, stop=stop, slots=slots, watch=watch,
         )
         return await asyncio.create_task(supervising, context=self.context)
 
@@ -203,6 +209,40 @@ def worktrees(w: Wired, *plans: SupervisorPlan) -> dict[Path, str]:
 def titled(w: Wired) -> dict[str, str]:
     """The title of each seeded card by its id."""
     return {card: title for title, card in w.ids.items()}
+
+
+def watching(w: Wired) -> PlanWatchService:
+    """A watch over the real board of `w`, holding `M` as the board gives it now, as the plan of the run was made."""
+    board = w.app.ports.runs.board
+    return PlanWatchService(board, REPO, board.tree(w.ids["M"], repo_dir=REPO))
+
+
+def signaling_settle(watch: PlanWatchService, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """An event set right after `watch` settles, by the real `settle`."""
+    settled = threading.Event()
+    real = watch.settle
+
+    def settle() -> None:
+        real()
+        settled.set()
+
+    monkeypatch.setattr(watch, "settle", settle)
+    return settled
+
+
+def signaling_a_yield(watch: PlanWatchService, monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """An event set right after a pick of `watch`, the real `pick`, answers `False`."""
+    yielded = threading.Event()
+    real = watch.pick
+
+    def pick(subtask_id: str | None) -> bool:
+        answer = real(subtask_id)
+        if not answer:
+            yielded.set()
+        return answer
+
+    monkeypatch.setattr(watch, "pick", pick)
+    return yielded
 
 
 def agents(
@@ -837,3 +877,200 @@ def test_a_blocker_that_is_no_story_raises_before_any_lane():
             asyncio.run(lanes.supervise(StopSignal()))
 
     assert (playing.driven, set(stored(w, lanes).values())) == ([], {"pending"})
+
+
+def test_every_lane_gets_the_watch():
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"], "C": ["c1"]}, blocked_by={"C": ["A"]}))
+    stop = StopSignal()
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        agents(w, lanes)
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert outcomes == [lane_done(w, "A", "a1", "a2"), lane_done(w, "B", "b1"), lane_done(w, "C", "c1", level=1)]
+    assert watch.taken == {w.ids[subtask] for subtask in ("a1", "a2", "b1", "c1")}
+    assert watch.asked is False
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_no_watch_is_as_before():
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"]}))
+    changed = threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        added(w, [CardSeed("a3", parent="A")])
+        changed.set()
+
+    with recorded(w, "M") as lanes:
+        playing = agents(w, lanes, holds={"a1": a1, "b1": waits(changed)}, plays={"b1": BLOCKED})
+
+        outcomes = asyncio.run(lanes.supervise(stop))
+
+    assert outcomes == [lane_done(w, "A", "a1", "a2"), lane_blocked(w, "B", "b1")]
+    assert sorted(playing.driven) == ["a1", "a2", "b1"]
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_lane_that_yields_keeps_only_its_dependents_from_starting_and_the_stop_is_not_fired():
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"], "C": ["c1"]}, blocked_by={"C": ["A"]}))
+    b_in_hand, changed = threading.Event(), threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        assert b_in_hand.wait(HANG_GUARD)
+        added(w, [CardSeed("a3", parent="A")])
+        changed.set()
+
+    def b1() -> None:
+        b_in_hand.set()
+        assert changed.wait(HANG_GUARD)
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        playing = agents(w, lanes, holds={"a1": a1, "b1": b1})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert outcomes == [
+        LaneOutcome(kind="stopped", story=w.ids["A"], level=0, subtask=w.ids["a2"], completed=(w.ids["a1"],)),
+        lane_done(w, "B", "b1"),
+        LaneOutcome(kind="pending", story=w.ids["C"], level=1),
+    ]
+    assert sorted(playing.driven) == ["a1", "b1"]
+    assert (stop.triggered, stop.primary) == (False, None)
+    assert watch.asked is True
+    assert watch.taken == {w.ids["a1"], w.ids["b1"]}
+
+
+def test_a_card_in_hand_in_another_lane_ends_before_supervise_returns(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1", "a2"], "B": ["b1"]}))
+    b_in_hand = threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        assert b_in_hand.wait(HANG_GUARD)
+        retitled(w, "b1", "b1 renamed")
+        added(w, [CardSeed("a3", parent="A")])
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        yielded = signaling_a_yield(watch, monkeypatch)
+
+        def b1() -> None:
+            b_in_hand.set()
+            assert yielded.wait(HANG_GUARD)
+
+        playing = agents(w, lanes, holds={"a1": a1, "b1": b1})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+        held = stored(w, lanes)
+
+    assert outcomes == [
+        LaneOutcome(kind="stopped", story=w.ids["A"], level=0, subtask=w.ids["a2"], completed=(w.ids["a1"],)),
+        lane_done(w, "B", "b1"),
+    ]
+    assert (held["b1"], held["B"]) == ("done", "done")
+    assert playing.agents["b1"].launches[-1].phase == "review"
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_after_one_lane_escalated_the_others_finish_their_stories_though_the_board_changed(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1", "b2"]}))
+    b_in_hand = threading.Event()
+    stop = StopSignal()
+
+    def a1() -> None:
+        assert b_in_hand.wait(HANG_GUARD)
+        added(w, [CardSeed("b3", parent="B")])
+        retitled(w, "b2", "b2 renamed")
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+
+        def b1() -> None:
+            b_in_hand.set()
+            assert settled.wait(HANG_GUARD)
+
+        playing = agents(w, lanes, holds={"a1": a1, "b1": b1}, plays={"a1": BLOCKED})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert outcomes == [lane_blocked(w, "A", "a1"), lane_done(w, "B", "b1", "b2")]
+    assert sorted(playing.driven) == ["a1", "b1", "b2"]
+    assert watch.asked is False
+    assert w.ids["b2"] in watch.taken
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_after_one_lane_escalated_a_lane_stops_before_a_card_canceled_since(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1"], "B": ["b1", "b2"]}))
+    stop = StopSignal()
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+
+        def b1() -> None:
+            assert settled.wait(HANG_GUARD)
+            marked(w, "b2", "canceled")
+
+        playing = agents(w, lanes, holds={"b1": b1}, plays={"a1": BLOCKED})
+
+        outcomes = asyncio.run(lanes.supervise(stop, watch=watch))
+        written = marks(w, lanes)
+
+    assert outcomes == [
+        lane_blocked(w, "A", "a1"),
+        LaneOutcome(kind="stopped", story=w.ids["B"], level=0, subtask=w.ids["b2"], completed=(w.ids["b1"],)),
+    ]
+    assert "b2" not in playing.driven
+    assert [card for card, _ in written if card == "b2"] == []
+    assert w.ids["b2"] not in watch.taken
+    assert (stop.triggered, stop.primary) == (False, None)
+
+
+def test_a_lane_waiting_for_a_slot_when_a_sibling_escalates_asks_the_settled_watch_and_runs(monkeypatch):
+    w = a_board(a_milestone("M", {"F": ["f1"], "N": ["n1"]}))
+    slots = CountingSlots(1)
+    stop = StopSignal()
+
+    def f1() -> None:
+        assert slots.someone_waits.wait(HANG_GUARD)
+        added(w, [CardSeed("n2", parent="N")])
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+        playing = agents(w, lanes, holds={"f1": f1}, plays={"f1": BLOCKED}, slots=slots)
+
+        outcomes = asyncio.run(lanes.supervise(stop, slots=slots, watch=watch))
+
+    assert outcomes == [lane_blocked(w, "F", "f1"), lane_done(w, "N", "n1")]
+    assert playing.driven == ["f1", "n1"]
+    assert settled.is_set()
+    assert watch.taken == {w.ids["f1"], w.ids["n1"]}
+    assert (slots.acquired, slots.held, slots.waiting) == (2, 0, 0)
+
+
+def test_a_base_exception_from_a_lane_leaves_the_watch_unsettled(monkeypatch):
+    w = a_board(a_milestone("M", {"A": ["a1"]}))
+    raised = Killed()
+    stop = StopSignal()
+
+    def a1() -> None:
+        raise raised
+
+    with recorded(w, "M") as lanes:
+        watch = watching(w)
+        settled = signaling_settle(watch, monkeypatch)
+        agents(w, lanes, holds={"a1": a1})
+
+        with pytest.raises(Killed) as caught:
+            asyncio.run(lanes.supervise(stop, watch=watch))
+
+    assert caught.value is raised
+    assert not settled.is_set()
+    assert stop.aborted is True
