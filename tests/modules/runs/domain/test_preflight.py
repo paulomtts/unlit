@@ -6,7 +6,13 @@ import pytest
 from tests.modules.runs.builders import a_card_node, a_milestone_run
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
-from unlit.modules.runs.domain.preflight import BoardPreflight, CardPreflight, MilestonePreflight, RecordedMilestoneRun
+from unlit.modules.runs.domain.preflight import (
+    BoardPreflight,
+    CardPreflight,
+    MilestonePreflight,
+    PlanRefused,
+    RecordedMilestoneRun,
+)
 from unlit.modules.runs.domain.published import Card
 
 RUN_ID = "20260924T120000Z-10000000"
@@ -110,3 +116,13 @@ def test_a_recorded_milestone_run_is_frozen_and_equal_by_value():
 
 def test_a_recorded_milestone_run_took_over_nothing_by_default():
     assert a_recorded_run().took_over is None
+
+
+def test_a_plan_refused_is_frozen_and_equal_by_value():
+    detail = "CardShapeError: card shape: a story is not one chain"
+    refused = PlanRefused(detail)
+
+    with pytest.raises(FrozenInstanceError):
+        refused.detail = "other"  # type: ignore[misc]
+
+    assert (refused == PlanRefused(detail), refused.detail) == (True, detail)

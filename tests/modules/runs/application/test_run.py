@@ -15,6 +15,7 @@ import pytest
 from tests.fakes.edges import DATA, HERE, REPO, SANDBOX
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import AgentLaunch, Answers, Garbles, Passes
+from tests.modules.runs.application.services import milestone_program as program
 from tests.modules.runs.application.services.board_seeds import MILESTONE_TITLE, PREFIX, shape_refusal
 from tests.modules.runs.application.wired import (
     SPREAD_UUIDS,
@@ -561,6 +562,25 @@ def test_a_board_run_with_a_failed_milestone_is_still_reported():
 
     assert (type(answer), answer.report["ok"], answer.report["milestones"][0]["status"]) == (
         RunReported, False, "escalated",
+    )
+
+
+@pytest.mark.parametrize("target, built, launches", [
+    pytest.param(RunMilestone, ["a1", "a2", "a3"], 1, id="a milestone run builds it"),
+    pytest.param(RunStory, ["a1", "a2"], 0, id="a story run plans once"),
+])
+def test_a_card_added_while_a_run_runs(target: type[RunMilestone] | type[RunStory], built: list[str], launches: int):
+    w = program.a_board(program.a_story("A", "a1", "a2"))
+    program.playing(w, calls={
+        ("a1", "implement"): lambda: program.joined(w, CardSeed("a3", parent="A", blocked_by=["a2"])),
+    })
+    given = w.ids["M"] if target is RunMilestone else w.ids["A"]
+
+    answer = w.runs.run(StartRun(target(given, program.PREFIX), root=REPO, base_branch="main", commands=("true",)))
+
+    assert isinstance(answer, RunReported)
+    assert (answer.report["completed"], program.phases(w).count(("a3", "implement"))) == (
+        [w.ids[title] for title in built], launches,
     )
 
 

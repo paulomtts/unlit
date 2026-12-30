@@ -142,3 +142,11 @@ class BoardReread:
 
     plan: BoardPreflight
     set_aside: dict[str, str]
+
+
+@dataclass(frozen=True)
+class PlanRefused:
+    """The board could not be planned: `detail` is why, the text `<error type name>: <message>` of the last refused
+    read. Equal by value."""
+
+    detail: str
