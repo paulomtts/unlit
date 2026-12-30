@@ -4,7 +4,7 @@ from tests.modules.runs.builders import a_board_milestone, a_plan_id
 from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
-from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
+from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, closed_blockers, milestone_bases
 from unlit.modules.runs.domain.errors import MilestoneBlockersError
 from unlit.modules.runs.domain.published import CardNode
 
@@ -360,3 +360,61 @@ def test_a_merged_blocker_named_also_open_stays_landed():
         bases_lookups(milestones, prefixes, also_open=live),
         milestone_bases(milestones, prefixes, {"p1-integrate"}, "main", also_open=live),
     ) == ([], {blocked.id: "main"})
+
+
+def test_a_built_blocker_without_its_branch_refuses_its_dependent():
+    blocker = a_board_milestone(1, status="done", done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+
+    with pytest.raises(MilestoneBlockersError) as caught:
+        milestone_bases([blocker, blocked], prefixes_of(1, 2), set(), "main", built={blocker.id})
+
+    assert str(caught.value) == (
+        f"milestone {blocked.id} is blocked by milestone {blocker.id}, which was built and is not marked merged, and its"
+        f" branch p1-integrate does not exist: mark {blocker.id} merged if its work has landed, or, when the branches of its"
+        f" cards still exist, join them again with `unlit run --milestone {blocker.id} --branch-prefix p1`"
+    )
+
+
+@pytest.mark.parametrize("status, local, base", [
+    pytest.param("done", {"p1-integrate"}, "p1-integrate", id="its branch exists"),
+    pytest.param("merged", set(), "main", id="it is merged"),
+])
+def test_a_built_blocker_with_its_branch_or_landed_refuses_nothing(status, local, base):
+    blocker = a_board_milestone(1, status=status, done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+
+    assert milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", built={blocker.id}) == {blocked.id: base}
+
+
+@pytest.mark.parametrize("local, running, expected", [
+    pytest.param({"p1-integrate"}, False, None, id="its branch exists"),
+    pytest.param(set(), False, None, id="its branch is gone"),
+    pytest.param({"p1-integrate"}, True, "p1-integrate", id="the dependent already runs"),
+    pytest.param(set(), True, "main", id="the dependent already runs and the branch is gone"),
+])
+def test_an_unusable_blocker_refuses_a_dependent_that_does_not_run_yet(local, running, expected):
+    blocker = a_board_milestone(1, status="done", done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+    given = {
+        "built": {blocker.id}, "unusable": {blocker.id: "which is no base"}, "running": {blocked.id} if running else (),
+    }
+
+    if expected is not None:
+        assert milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", **given) == {blocked.id: expected}
+        return
+    with pytest.raises(MilestoneBlockersError) as caught:
+        milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", **given)
+    assert str(caught.value) == f"milestone {blocked.id} is blocked by milestone {blocker.id}, which is no base"
+
+
+def test_closed_blockers_are_the_finished_unlanded_ones_an_open_milestone_that_does_not_run_needs():
+    done, merged, unneeded, held, still_open = (
+        a_board_milestone(n, status=status, done_children=status != "todo")
+        for n, status in ((1, "done"), (2, "merged"), (3, "done"), (4, "done"), (5, "todo"))
+    )
+    first, second = a_board_milestone(6, blocked_by=(1, 2, 5)), a_board_milestone(7, blocked_by=(1,))
+    running = a_board_milestone(8, blocked_by=(4,))
+    milestones = [done, merged, unneeded, held, still_open, first, second, running]
+
+    assert closed_blockers(milestones, running={running.id}) == [done]

@@ -119,7 +119,9 @@ class BoardPreflight:
     holds each open milestone's branch prefix, then each of its direct blocker roots'; `bases` the branch each open
     milestone stacks on. `levels_payload` is the run's `levels` value, one `{"level": i, "milestones": [ids]}` per level.
     `adopted` maps each open milestone whose own milestone run was live when the claims were checked, in level order, to
-    the id of that run: the engine waits for that run instead of starting one; empty by default. A board run has no run id. Equal by value.
+    the id of that run: the engine waits for that run instead of starting one; empty by default. In the plan of a re-read it
+    also maps each milestone the board run waited for that is no longer open. `finished` holds the milestones whose run ended `done` in this
+    board run, empty at launch. A board run has no run id. Equal by value.
     """
 
     root: Path
@@ -131,6 +133,7 @@ class BoardPreflight:
     bases: dict[str, str]
     levels_payload: list[dict[str, Any]]
     adopted: dict[str, str] = field(default_factory=dict)
+    finished: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -139,12 +142,13 @@ class BoardReread:
 
     `plan` is the new board plan, as `BoardPreflight` holds one; a milestone the board run has started keeps in it the
     prefix and base it started with. `set_aside` maps each open milestone the board run has not started and that is
-    not in `plan.milestones` to `"<error type name>: <message>"`, the refusal that left it out of this round. Equal by
-    value.
+    not in `plan.milestones` to `"<error type name>: <message>"`, the refusal that left it out of this round. `again`
+    maps each milestone of the given plan's `finished` that has a live run of its own to that run's id. Equal by value.
     """
 
     plan: BoardPreflight
     set_aside: dict[str, str]
+    again: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

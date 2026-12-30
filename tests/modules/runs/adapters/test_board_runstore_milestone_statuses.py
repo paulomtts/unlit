@@ -2,7 +2,7 @@
 controller, one command per call. `card_status` sends one `ReadCard(root, milestone_id)` and nothing to `runstore`: a
 `CardRead` answers the card's status unchanged, a `BoardRefused` raises `BoardError` with the board's message and its
 `error_type` (`None` kept `None`), a `StepRefused` raises `BoardError` with the workflow's message and no `error_type`.
-Each of the five listing methods sends one `ListRuns(root, all_projects=False, limit=None, before=None)` and nothing to
+Each of the six listing methods sends one `ListRuns(root, all_projects=False, limit=None, before=None)` and nothing to
 `workflow`, reads the listing newest first, counts a lease live only when its `live` is `True`, and turns a `RunsRefused`
 into `RecordsRefusedError` with its kind and message."""
 from collections.abc import Callable
@@ -12,6 +12,7 @@ import pytest
 
 from unlit.modules.runs.adapters.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.modules.runs.domain.errors import BoardError, RecordsRefusedError
+from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
 from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsResult, RunsShown
 from unlit.modules.workflow.contract import BoardRefused, Card, CardRead, ReadCard, ReadCardResult, StepRefused
 
@@ -180,7 +181,10 @@ def test_a_truthy_live_that_is_not_true_is_not_live():
     lambda s: s.run_status("r-m1", ROOT),
     lambda s: s.runs_milestone("r-m1", "m1", ROOT),
     lambda s: s.live_milestone_runs(ROOT),
-], ids=["latest_run_status", "run_is_live", "run_status", "runs_milestone", "live_milestone_runs"])
+    lambda s: s.own_milestone_runs(ROOT),
+], ids=[
+    "latest_run_status", "run_is_live", "run_status", "runs_milestone", "live_milestone_runs", "own_milestone_runs",
+])
 def test_a_refused_listing_raises_records_refused_error(ask: Callable[[BoardRunstoreMilestoneStatuses], object]):
     workflow = _unused_workflow()
     runstore = _Runstore(RunsRefused("StoreBusyError", "busy"))
@@ -191,3 +195,19 @@ def test_a_refused_listing_raises_records_refused_error(ask: Callable[[BoardRuns
     error = raised.value
     assert (error.kind, error.message, str(error)) == ("StoreBusyError", "busy", "StoreBusyError: busy")
     assert (workflow.asked, runstore.asked) == ([], [LISTED])
+
+
+def test_own_milestone_runs_lists_each_run_of_a_milestone_itself_newest_first():
+    workflow = _unused_workflow()
+    runstore = _listing([{**each, "branch_prefix": f"p-{each['id']}"} for each in RUNS])
+
+    own = BoardRunstoreMilestoneStatuses(workflow, runstore).own_milestone_runs(ROOT)
+
+    assert (own, workflow.asked, runstore.asked) == (
+        OwnRuns((
+            OwnRun("r-m1", "m1", "p-r-m1", "running", live=True),
+            OwnRun("r-m2", "m2", "p-r-m2", "paused", live=False),
+            OwnRun("r-m1-old", "m1", "p-r-m1-old", "done", live=False),
+        )),
+        [], [LISTED],
+    )
