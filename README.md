@@ -821,6 +821,9 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 A card that was built again and edited again gets its own review comment. A card whose story was canceled while the
 card was built gets a comment and no notice.
 
+A resume also posts the comments its run queued for cards that are no longer in its plan. A comment for a card
+deleted since is abandoned after three resumes.
+
 **What was on the board when the run started.** An edit does not stop or widen a fresh run because of something that
 was on the board when the run started and that the edit did not touch. A story is **touched** when the run's first
 plan did not hold it, or when its live subtasks differ from that plan's: their ids, their order, or, for a card this
