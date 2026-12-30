@@ -33,7 +33,7 @@ def left_out(
     missing: list[str] = []
     warnings: list[str] = []
     for story_row, row in rows:
-        reason = _out_of_play(places.get(row.card_id))
+        reason = out_of_play(places.get(row.card_id))
         if reason is not None:
             warnings.append(f"the work of card {row.card_id} is left out: {reason}, and {branch} does not hold its branch {row.branch}")
             continue
@@ -90,7 +90,9 @@ def _missing(card: str, held: str, tip: str, branch: str, run_id: str) -> str:
     )
 
 
-def _out_of_play(place: tuple[CardNode, CardNode] | None) -> str | None:
+def out_of_play(place: tuple[CardNode, CardNode] | None) -> str | None:
+    """Why the card of `place`, a story and one of its cards, is out of play, `None` when it is in play; `place` is `None`
+    for a card the milestone does not hold."""
     if place is None:
         return "it is no longer on the milestone"
     story, card = place

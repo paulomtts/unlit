@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 INTEGRATE_STORY_ID = "integrate"
 """The story every integrate resolver's subtask hangs from."""
@@ -53,24 +54,10 @@ class LeftOut:
 
 
 @dataclass(frozen=True)
-class JoinedCommit:
-    """One commit of an integration branch's own line: its sha, its parents' and its subject."""
+class JoinedBuild:
+    """A build of a card that an integration branch holds: the `name` of the card's branch, the commit `sha`, and what tells
+    of it: the card's `branch`, a `stale` ref, or a `merge` commit."""
 
+    name: str
     sha: str
-    parents: tuple[str, ...]
-    subject: str
-
-
-@dataclass(frozen=True)
-class TakenOut:
-    """The cards' work an integration branch held and no story's tip holds any more.
-
-    `branches` names each piece by the branch it was merged from, `cut` is the commit the branch stood on before the first
-    of them. `ref` keeps the branch as it was when it was cut again there; it is `None` when it was not, and then `commits`
-    names the work of a person or an agent that would have been dropped.
-    """
-
-    branches: tuple[str, ...]
-    cut: str
-    ref: str | None = None
-    commits: tuple[str, ...] = ()
+    source: Literal["branch", "stale", "merge"]

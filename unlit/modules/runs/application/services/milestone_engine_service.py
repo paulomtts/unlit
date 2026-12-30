@@ -127,7 +127,8 @@ class MilestoneEngineService:
         `integrate` for a resolver `base-<story>`, raises `CheckpointMismatchError` (the first in card order); each
         with nothing held, refreshed or written. A milestone run (its row names no story) with a checker then reads, the
         same way, the resume point of the card `check` under `repair`, the repair walk of the integrated branch's
-        check, against the `repair` digest of the same answer; a run with no checker and a story run read none. Then
+        check, against the `repair` digest of the same answer; a run with no checker, one whose row of the card `check` is
+        `canceled` and a story run read none. Then
         the hold is taken: a lease another live process holds is
         `RunIsLiveError` and a key another run took since the preflight is `ClaimedError`, each raised on entry from
         the records' refusal and chained from it, before git and with nothing written.
@@ -157,7 +158,8 @@ class MilestoneEngineService:
             digests = _run_digests(self._workflow_digests, pre.run_record)
             relaunch = relaunch_command(pre.run_record)
             checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, digests, relaunch)
-            if check_cap(pre.run_record.config) is not None and pre.run_record.config.story_id is None:
+            closed = any(row.card_id == CHECK_CARD_ID and row.status == "canceled" for story in resumed.stories for row in story.subtasks)
+            if check_cap(pre.run_record.config) is not None and pre.run_record.config.story_id is None and not closed:
                 repair_from = self._resume.resume_point(
                     pre.run_id, CHECK_CARD_ID, REPAIR_WORKFLOW, digests[REPAIR_WORKFLOW], relaunch,
                 )

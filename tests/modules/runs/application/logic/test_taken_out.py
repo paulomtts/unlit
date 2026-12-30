@@ -1,57 +1,63 @@
-"""Unit: which commits of an integration branch's own line bring in a card's work taken out of the run, and what is said."""
+"""Unit: which builds an integration branch holds, and which of them a person took out of the milestone."""
 
 from pathlib import Path
 
 import pytest
 
-from unlit.modules.runs.application.logic.taken_out import (
-    held_back_detail,
-    joined_commits,
-    merged_name,
-    taken_out,
-)
-from unlit.modules.runs.domain.integration import JoinedCommit, TakenOut
-
-CARD_A = JoinedCommit("m1", ("base", "a1"), "Merge branch 'm7/task-a' into m7-integrate")
-CARD_B = JoinedCommit("m2", ("m1", "b1"), "Merge branch 'm7/task-b' into m7-integrate")
-RETOLD = JoinedCommit("m2", ("m1", "b1"), "take b in")
-REPAIR = JoinedCommit("r1", ("m2",), "repair the check")
-FAST_FORWARDED = JoinedCommit("b1", ("base",), "build b")
+from tests.modules.runs.builders import a_card, a_plan_id
+from unlit.kernel.logic.short_id import short_id
+from unlit.modules.runs.application.logic.taken_out import current_builds, joined_builds, taken_out, taken_out_detail
+from unlit.modules.runs.domain.integration import JoinedBuild
+from unlit.modules.runs.domain.published import CardNode
 
 
-@pytest.mark.parametrize("line, unheld, others, works, later", [
-    pytest.param([CARD_A, CARD_B], {"m1", "m2"}, {"m1", "m2"}, [], [], id="every parent held"),
-    pytest.param([CARD_A, CARD_B, REPAIR], {"m1", "m2", "r1", "b1"}, {"m1", "m2", "r1"}, [CARD_B], [REPAIR],
-                 id="a parent a card's branch holds"),
-    pytest.param([CARD_A, CARD_B], {"m1", "m2", "b1"}, {"m1", "m2", "b1"}, [CARD_B], [], id="a parent only the subject names"),
-    pytest.param([CARD_A, RETOLD], {"m1", "m2", "b1"}, {"m1", "m2", "b1"}, [], [], id="a parent nothing names"),
-    pytest.param([FAST_FORWARDED], {"b1"}, set(), [FAST_FORWARDED], [], id="the work itself, fast-forwarded"),
-    pytest.param([CARD_A, CARD_B], {"m1", "m2", "a1"}, {"m1", "m2"}, [CARD_A], [CARD_B], id="the first of two"),
-])
-def test_taken_out(line, unheld, others, works, later):
-    assert taken_out(line, unheld, others, "m7") == (works, later)
+def on(n: int) -> str:
+    return f"m1/task-{short_id(a_plan_id(n))}"
 
 
-def test_a_log_is_read_a_commit_a_line_a_tab_of_the_subject_kept():
-    assert joined_commits("m1 base a1\tone\ttwo\nroot\tfirst\n") == [
-        JoinedCommit("m1", ("base", "a1"), "one\ttwo"), JoinedCommit("root", (), "first"),
+def a_root(story: str, **cards: str) -> CardNode:
+    children = [a_card(a_plan_id(int(n[1:])), status) for n, status in cards.items()]
+    return a_card("m", "in_progress", [a_card(a_plan_id(1), story, children)])
+
+
+def test_joined_builds_reads_refs_and_the_merges_of_cards_that_the_log_holds():
+    refs = {f"refs/heads/{on(11)}": "a", f"refs/heads/{on(12)}": "gone", f"refs/unlit/stale/{on(13)}/c-20260101T000000Z": "c"}
+    log = f"m2 m1 b\tMerge branch '{on(14)}' into m1-integrate\nm1 base side\tMerge branch 'side'\na base\tone\ttwo\nb base\tb\nc\troot\n"
+
+    assert joined_builds(refs, log, "m1") == [
+        JoinedBuild(on(11), "a", "branch"), JoinedBuild(on(13), "c", "stale"), JoinedBuild(on(14), "b", "merge"),
     ]
 
 
-@pytest.mark.parametrize("subject, name", [
-    pytest.param("Merge branch 'm7/task-a' into m7-integrate", "m7/task-a", id="a merge git named"),
-    pytest.param("take 'a' in", "01234567", id="another subject"),
+@pytest.mark.parametrize("root, source, current, foreign, text", [
+    pytest.param(a_root("done", c11="Canceled"), "branch", (), (), f"card {a_plan_id(11)} (it is canceled), branch {on(11)}",
+                 id="a canceled card"),
+    pytest.param(a_root("archived", c11="done"), "merge", (), (),
+                 f"card {a_plan_id(11)} (its story {a_plan_id(1)} is archived), branch {on(11)}", id="a card of an archived story"),
+    pytest.param(a_root("done", c12="done"), "branch", (), (),
+                 f"card {short_id(a_plan_id(11))} (it is no longer on the milestone), branch {on(11)}", id="a card that is gone"),
+    pytest.param(a_root("done", c12="done"), "branch", (), (11,), None, id="a card of another milestone"),
+    pytest.param(a_root("done", c11="done"), "stale", (), (), f"an earlier build of card {a_plan_id(11)}, commit 01234567",
+                 id="a build kept under a stale ref"),
+    pytest.param(a_root("done", c11="done"), "merge", (f"refs/heads/{on(11)}",), (),
+                 f"an earlier build of card {a_plan_id(11)}, commit 01234567", id="a merged build its branch does not hold"),
+    pytest.param(a_root("done", c11="done"), "merge", (), (), None, id="the build of a card whose branch is gone"),
+    pytest.param(a_root("done", c11="todo"), "branch", (), (), None, id="the branch of an open card"),
 ])
-def test_merged_name(subject, name):
-    assert merged_name(JoinedCommit("0123456789", ("p", "q"), subject)) == name
+def test_taken_out(root, source, current, foreign, text):
+    told = taken_out(root, [JoinedBuild(on(11), "0123456789", source)] * 2, current, {short_id(a_plan_id(n)) for n in foreign})
+
+    assert told == ([] if text is None else [text])
 
 
-def test_with_no_tip_the_detail_names_no_merge():
-    detail = held_back_detail("m7-integrate", Path("/wt"), (), TakenOut(("m7/task-a",), "0123456789", commits=("r1 (repair)",)))
+def test_current_builds_are_the_branches_of_finished_cards_in_play():
+    refs = {f"refs/heads/{on(n)}": "x" for n in (11, 12, 13)} | {f"refs/unlit/stale/{on(11)}/x-1": "x"}
 
-    assert detail == (
-        "m7-integrate holds m7/task-a, which no story's tip holds any more, and joining the stories again without it would"
-        " drop r1 (repair). To leave that work out, in /wt commit or discard what no commit holds, run `git branch"
-        " m7-integrate-kept`, then `git reset --hard 01234567`, and take over what you need of m7-integrate-kept. To keep"
-        " it, set its card back as it was. Then resume the run."
-    )
+    assert current_builds(a_root("done", c11="done", c12="canceled", c13="todo"), refs) == [f"refs/heads/{on(11)}"]
+
+
+def test_the_commands_quote_the_paths_and_take_a_free_name():
+    detail = taken_out_detail(Path("/a b"), "m1-integrate", ["x"], {"refs/heads/m1-integrate-old"}, "r1")
+
+    assert "`git -C '/a b' branch -m m1-integrate m1-integrate-old-2`" in detail
+    assert "`git -C '/a b' worktree move '/a b/.claude/worktrees/m1-integrate' '/a b/.claude/worktrees/m1-integrate-old-2'`" in detail

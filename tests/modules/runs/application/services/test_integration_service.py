@@ -600,16 +600,6 @@ def test_a_resumed_repair_that_does_not_finish_escalates_as_a_fresh_one_does():
     )
 
 
-def test_a_saved_repair_walk_is_not_resumed_once_work_was_taken_out_of_the_branch_it_repairs():
-    outcome, left = integrated(
-        Given(checker=[FOUND, CLEAN_CHECK], before=parked), when(stories=(A,), checks=CHECKS, repair_from=RESUME),
-    )
-
-    assert (outcome, left.merges, left.phases, left.ran) == (
-        IntegrateSuccess(BRANCH, WT, (A_ID,), ()), (TIP_A,), (), ("check", "suite"),
-    )
-
-
 def test_a_saved_repair_walk_is_ignored_without_a_checker():
     assert integrated(Given(checker=FOUND), when(stories=PAIR, repair_from=SAVED_REPAIR)) == (
         IntegrateSuccess(BRANCH, WT, (A_ID, B_ID), ()), BOTH,

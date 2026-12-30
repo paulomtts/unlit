@@ -15,14 +15,12 @@ from unlit.modules.runs.application.logic.milestone_integration import (
     integrate_subtask,
     missing_story_tips_detail,
 )
-from unlit.modules.runs.application.logic.taken_out import held_back_detail, set_aside_warning
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
-from unlit.modules.runs.application.services.taken_out_service import TakenOutService
 from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.errors import UnfinishedMergeError
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, IntegrateEscalation, IntegrateSuccess
@@ -34,18 +32,17 @@ class IntegrationService:
     """Folds every story tip of a milestone into one integration branch through the workflow, handing a conflicting tip
     to the `integrate` resolver under the story `integrate`; when a checker is configured, checks the integrated branch
     and hands its findings to the fixer; then verifies the integrated branch once. With `left_out` given, it first
-    refuses to go on while a card the run finished is in no merged tip. With `taken_out` given, it first takes out of the
-    integration branch the cards' work no tip holds any more. With `lost` given, a missing tip is told with what to do about it."""
+    refuses to join into a branch that holds work a person took out, and to go on while a card the run finished is in no
+    merged tip. With `lost` given, a missing tip is told with what to do about it."""
 
     def __init__(
         self, steps: WorkflowSteps, walker: SubtaskWalker, records: RunRecords, left_out: LeftOutService | None = None,
-        taken_out: TakenOutService | None = None, lost: LostBranchService | None = None,
+        lost: LostBranchService | None = None,
     ) -> None:
         self._steps = steps
         self._walker = walker
         self._records = records
         self._left_out = left_out
-        self._taken_out = taken_out
         self._lost = lost
 
     def integrate(
@@ -74,10 +71,10 @@ class IntegrationService:
         the story `integrate` and a subtask named for the conflicting story (recorded before each walk); a walk that
         does not end `done` escalates naming the story and the unmerged files.
 
-        Before the first merge `taken_out`, when the service was given one, sets the integration branch aside when it
-        holds a card's work no tip holds: one text more in `warnings`, and `repair_from`, saved for that branch, is not
-        read. When that would drop the work of a person or an agent the integration escalates naming no story and no
-        files, with `held_back_detail`'s text, nothing merged.
+        Before the first merge, `left_out`, when the service was given one, is asked whether the integration branch holds
+        work a person took out (`LeftOutService.taken_out`): its text escalates naming no story and no files, nothing
+        merged, recorded or changed. A `repair_from` of an integration branch that no longer exists is not read: the
+        subtask `check` is recorded `canceled` and the branch joined now is checked afresh.
 
         With every tip merged, `left_out` judges the integration branch when the service was given one. Finished work of a
         card in play that the branch does not hold escalates with the texts of `missing` joined by `; `, naming no story
@@ -104,8 +101,7 @@ class IntegrationService:
         re-records it `escalated` first; a success re-records it `done`. Any other error a step raises propagates
         untouched, nothing walked or verified after it and the story not re-recorded: a `ValueError` from the check,
         a `SubtaskWalkError` or `RecordsRefusedError` from a walk among them. The base branch and the story branches
-        are never written and nothing is pushed: every git write is `taken_out`'s, `merge_tip`'s, the resolver's or the
-        fixer's.
+        are never written and nothing is pushed: every git write is `merge_tip`'s, the resolver's or the fixer's.
         Every resolver and repair walk is given `stop`, so aborting it kills the walk's agent and the walk's
         `asyncio.CancelledError` propagates.
         """
@@ -121,15 +117,13 @@ class IntegrationService:
             detail = missing_story_tips_detail(branch, [tip for _, tip in missing], repo_dir)
             ways = [] if self._lost is None else self._lost.ways_out(repo_dir, [tip for _, tip in missing])
             return IntegrateEscalation(missing[0][0].id, (), "; ".join([detail, *ways]))
-        if self._taken_out is not None:
-            tips = [tip for _, tip in order]
-            taken = self._taken_out.set_aside(repo_dir, worktree, branch, base_branch, branch_prefix, tips)
-            if taken is not None and taken.ref is None:
-                return IntegrateEscalation(None, (), held_back_detail(branch, worktree, tips, taken))
-            if taken is not None:
-                repair_from = None
-                if warnings is not None:
-                    warnings.append(set_aside_warning(branch, taken))
+        held = None if self._left_out is None else self._left_out.taken_out(repo_dir, branch, base_branch, [tip for _, tip in order])
+        if held is not None:
+            return IntegrateEscalation(None, (), held)
+        if repair_from is not None and not self._steps.ref_exists(repo_dir, f"refs/heads/{branch}"):
+            closed = check_subtask(branch, base_branch, worktree).model_copy(update={"status": "canceled"})
+            self._records.record_subtask(INTEGRATE_STORY_ID, closed)
+            repair_from = None
         for story, tip in order:
             try:
                 merge = self._steps.merge_tip(repo_dir, worktree, branch, base_branch, tip)

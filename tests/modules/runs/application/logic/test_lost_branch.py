@@ -31,6 +31,7 @@ def text(n: int, leave: str) -> str:
                  id="a card only a canceled one is blocked by"),
     pytest.param([a_card(1, "canceled")],
                  text(1, ", or when `origin` does not hold it either, leave it canceled to go on without it"), id="a canceled card"),
+    pytest.param([a_card(1, "todo")], None, id="an open card, never built"),
     pytest.param([a_card(2, "done")], None, id="no card of the milestone"),
 ])
 def test_lost_branch_text(cards, expected):
