@@ -1862,3 +1862,96 @@ def test_a_built_card_deleted_while_the_milestone_runs_is_named_as_left_out(monk
     assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
     assert held_by_the_integration([branch(w, title) for title in ("a1", "b1", "a2")]) == [True, True, False]
     assert left_out_warnings(report) == [left_out_text(w, "a2", "it is no longer on the milestone")]
+
+
+KNOWN = "on the board since the run started: "
+
+
+def test_an_edit_elsewhere_does_not_refuse_a_finished_story_whose_link_is_broken_from_the_start():
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1", "a2"]), a_story("B", "b1"))
+    finished(w, "a1", "a2")
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = run_milestone(w)
+
+    unlinked = (
+        f"branch {branch(w, 'a2')} of done card {w.ids['a2']}, which this run did not build, does not hold "
+        f"{branch(w, 'a1')}, the branch of the card before it; merge {branch(w, 'a1')} into {branch(w, 'a2')}, "
+        f"or cancel card {w.ids['a2']}"
+    )
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (launched(w), phases(w).count(("b2", "implement"))) == (["b1", "b2"], 1)
+    assert driven(w) == [("b1", "main"), ("b2", branch(w, "b1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    [told] = noticed(w, "board_fault_known")
+    assert told["text"] == KNOWN + unlinked
+    assert report["warnings"].count(told["text"]) == 1
+    assert (w.statuses()["A"], w.statuses()["a2"]) == ("done", "done")
+    assert w.ids["B"] in report["integrated"]["merged"]
+    assert held_by_the_integration([branch(w, "b2")]) == [True]
+
+
+def test_an_edit_elsewhere_does_not_open_a_done_story_that_held_an_open_card_from_the_start():
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1"]), a_story("B", "b1"))
+    finished(w, "a1", "a2")
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (launched(w), [title for title, _ in phases(w) if title == "a2"]) == (["b1", "b2"], [])
+    assert (w.statuses()["A"], w.statuses()["a2"]) == ("done", "todo")
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert phases(w).count(("b2", "implement")) == 1
+    assert held_by_the_integration([branch(w, "b2")]) == [True]
+
+
+def test_a_card_added_to_that_story_opens_it_again_and_both_cards_are_built():
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1"]), a_story("B", "b1"))
+    finished(w, "a1")
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert launched(w) == ["b1", "a2", "a3"]
+    assert [phases(w).count((title, "implement")) for title in ("a2", "a3")] == [1, 1]
+    assert driven(w) == [("b1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["a3"]], [])]
+    assert (noticed(w, "board_change_refused"), noticed(w, "board_fault_known")) == ([], [])
+    assert (w.statuses()["a2"], w.statuses()["a3"], w.statuses()["A"]) == ("done", "done", "done")
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, "a3"), branch(w, "b1")]) == [True, True]
+
+
+def test_a_story_the_run_closed_whose_canceled_card_is_set_back_is_opened_and_the_card_built(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2"))
+    board = w.app.ports.runs.board
+    held = Held(lambda card, *_: card == w.ids["a1"])
+    monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
+    seen: list[str] = []
+
+    def canceled_once_a1_is_built() -> None:
+        assert held.entered.wait(HANG_GUARD)
+        marked(w, "a2", "canceled")
+        held.go.set()
+
+    def set_back() -> None:
+        seen.append(w.statuses()["A"])
+        marked(w, "a2", "todo")
+
+    playing(w, calls={("b1", "implement"): canceled_once_a1_is_built, ("b2", "implement"): set_back})
+
+    report = run_milestone(w, max_concurrent=2)
+
+    assert (held.released, seen) == ([True], ["done"])
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (phases(w).count(("a2", "implement")), launched(w)[-1]) == (1, "a2")
+    assert (w.statuses()["a2"], w.statuses()["A"]) == ("done", "done")
+    assert ("a2", branch(w, "a1")) in driven(w)
+    assert [phases(w).count((title, "implement")) for title in ("a1", "b1", "b2")] == [1, 1, 1]
+    assert (noticed(w, "board_change_refused"), noticed(w, "board_fault_known")) == ([], [])
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, "a2"), branch(w, "b2")]) == [True, True]
