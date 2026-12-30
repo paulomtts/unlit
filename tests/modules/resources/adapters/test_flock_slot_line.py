@@ -310,3 +310,27 @@ def test_a_probe_that_fails_raises_and_leaves_no_descriptor_open(tmp_path):
     assert (raised.value.text, _open_descriptors()) == ("probe", before)
     path = tmp_path / "line" / "agent" / "1.lock"
     assert (path.exists(), _is_held(path)) == (True, True)
+
+
+def test_a_ticket_whose_file_is_gone_at_the_open_is_not_counted(tmp_path):
+    first = _line(tmp_path)
+    first.take("agent")
+    agent = tmp_path / "line" / "agent"
+    (agent / "2.lock").symlink_to(agent / "gone")
+
+    assert _line(tmp_path).ahead("agent", None) == 1
+    assert ((agent / "2.lock").is_symlink(), _is_held(agent / "1.lock")) == (True, True)
+
+
+def test_a_ticket_that_cannot_be_opened_raises_slot_line_unavailable(tmp_path):
+    agent = tmp_path / "line" / "agent"
+    agent.mkdir(parents=True)
+    (agent / "1.lock").symlink_to(agent / "1.lock")
+    before = _open_descriptors()
+
+    with pytest.raises(SlotLineUnavailable) as raised:
+        _line(tmp_path).ahead("agent", None)
+
+    assert isinstance(raised.value.__cause__, OSError)
+    assert raised.value.text == str(raised.value.__cause__)
+    assert ((agent / "1.lock").is_symlink(), _open_descriptors()) == (True, before)
