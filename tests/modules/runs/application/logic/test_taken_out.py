@@ -30,17 +30,19 @@ def test_joined_builds_reads_refs_and_the_merges_of_cards_that_the_log_holds():
 
 
 @pytest.mark.parametrize("root, source, current, foreign, text", [
-    pytest.param(a_root("done", c11="Canceled"), "branch", (), (), f"card {a_plan_id(11)} (it is canceled), branch {on(11)}",
+    pytest.param(a_root("done", c11="Canceled"), "branch", (), (), f"the work of card {a_plan_id(11)} (it is canceled, branch {on(11)})",
                  id="a canceled card"),
     pytest.param(a_root("archived", c11="done"), "merge", (), (),
-                 f"card {a_plan_id(11)} (its story {a_plan_id(1)} is archived), branch {on(11)}", id="a card of an archived story"),
+                 f"the work of card {a_plan_id(11)} (its story {a_plan_id(1)} is archived, branch {on(11)})",
+                 id="a card of an archived story"),
     pytest.param(a_root("done", c12="done"), "branch", (), (),
-                 f"card {short_id(a_plan_id(11))} (it is no longer on the milestone), branch {on(11)}", id="a card that is gone"),
+                 f"the work of card {short_id(a_plan_id(11))} (it is no longer on the milestone, branch {on(11)})",
+                 id="a card that is gone"),
     pytest.param(a_root("done", c12="done"), "branch", (), (11,), None, id="a card of another milestone"),
-    pytest.param(a_root("done", c11="done"), "stale", (), (), f"an earlier build of card {a_plan_id(11)}, commit 01234567",
+    pytest.param(a_root("done", c11="done"), "stale", (), (), f"an earlier build of card {a_plan_id(11)} (commit 01234567)",
                  id="a build kept under a stale ref"),
     pytest.param(a_root("done", c11="done"), "merge", (f"refs/heads/{on(11)}",), (),
-                 f"an earlier build of card {a_plan_id(11)}, commit 01234567", id="a merged build its branch does not hold"),
+                 f"an earlier build of card {a_plan_id(11)} (commit 01234567)", id="a merged build its branch does not hold"),
     pytest.param(a_root("done", c11="done"), "merge", (), (), None, id="the build of a card whose branch is gone"),
     pytest.param(a_root("done", c11="todo"), "branch", (), (), None, id="the branch of an open card"),
 ])

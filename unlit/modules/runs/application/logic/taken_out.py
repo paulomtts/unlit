@@ -64,9 +64,9 @@ def taken_out(root: CardNode, builds: Sequence[JoinedBuild], current: Collection
         reason = out_of_play(place)
         card = short if place is None else place[1].id
         if reason is not None:
-            texts.setdefault(short, f"card {card} ({reason}), branch {build.name}")
+            texts.setdefault(short, f"the work of card {card} ({reason}, branch {build.name})")
         elif build.source == "stale" or (build.source == "merge" and short in built):
-            texts.setdefault(build.sha, f"an earlier build of card {card}, commit {build.sha[:8]}")
+            texts.setdefault(build.sha, f"an earlier build of card {card} (commit {build.sha[:8]})")
     return list(texts.values())
 
 
@@ -79,8 +79,9 @@ def taken_out_detail(repo_dir: Path, branch: str, held: Collection[str], refs: C
     git = f"git -C {shlex.quote(str(repo_dir))}"
     folder, aside = (shlex.quote(str(worktree_for(repo_dir, name))) for name in (branch, free))
     return (
-        f"{branch} holds work that was taken out of the milestone: {'; '.join(held)}. Nothing was changed. Set the old"
-        f" result aside: if the folder {folder} exists, `{git} worktree move {folder} {aside}`, and then"
-        f" `{git} branch -m {branch} {free}`. Then `unlit resume {run_id}`, or run the milestone again: it joins the stories"
-        f" afresh, and what was done by hand is still on {free}"
+        f"Nothing is lost, and nothing was changed on {branch}. The run stopped because {branch}, the branch the stories are"
+        f" joined on, still holds {' and '.join(held)}, so the result would hold it too. To join the stories again without it,"
+        f" do these steps in order. 1. If the folder {folder} exists: `{git} worktree move {folder} {aside}`."
+        f" 2. `{git} branch -m {branch} {free}`. 3. `unlit resume {run_id}`, or run the milestone again. What was done by hand"
+        f" on the old branch stays on {free}."
     )

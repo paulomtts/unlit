@@ -44,6 +44,7 @@ from tests.modules.runs.application.services.milestone_program import (
     data_files,
     ended,
     finished,
+    followed,
     integrated,
     joined,
     launched,
@@ -888,16 +889,17 @@ def holds_taken_out(w: Wired, *held: str, run: str | None = None, old: str = OLD
     """The detail of a run that stopped because the integration branch holds the work `held` tells."""
     git_in = f"git -C {REPO}"
     return (
-        f"{INTEGRATED_BRANCH} holds work that was taken out of the milestone: {'; '.join(held)}. Nothing was changed. Set the"
-        f" old result aside: if the folder {INTEGRATED_WORKTREE} exists, `{git_in} worktree move {INTEGRATED_WORKTREE}"
-        f" {worktree_for(REPO, old)}`, and then `{git_in} branch -m {INTEGRATED_BRANCH} {old}`. Then `unlit resume"
-        f" {run_id(w) if run is None else run}`, or run the milestone again: it joins the stories afresh, and what was done by"
-        f" hand is still on {old}"
+        f"Nothing is lost, and nothing was changed on {INTEGRATED_BRANCH}. The run stopped because {INTEGRATED_BRANCH}, the"
+        f" branch the stories are joined on, still holds {' and '.join(held)}, so the result would hold it too. To join the"
+        f" stories again without it, do these steps in order. 1. If the folder {INTEGRATED_WORKTREE} exists: `{git_in} worktree"
+        f" move {INTEGRATED_WORKTREE} {worktree_for(REPO, old)}`. 2. `{git_in} branch -m {INTEGRATED_BRANCH} {old}`."
+        f" 3. `unlit resume {run_id(w) if run is None else run}`, or run the milestone again. What was done by hand on the old"
+        f" branch stays on {old}."
     )
 
 
 def out(w: Wired, title: str, reason: str) -> str:
-    return f"card {w.ids[title]} ({reason}), branch {branch(w, title)}"
+    return f"the work of card {w.ids[title]} ({reason}, branch {branch(w, title)})"
 
 
 def left_as_it_was() -> tuple[str, str, str]:
@@ -905,13 +907,6 @@ def left_as_it_was() -> tuple[str, str, str]:
     return (
         git(REPO, "for-each-ref"), git(INTEGRATED_WORKTREE, "rev-parse", "HEAD"), git(INTEGRATED_WORKTREE, "status", "--porcelain"),
     )
-
-
-def followed(detail: str) -> None:
-    """The `git` commands `detail` gives, run as they are written, the first one only when the folder it moves exists."""
-    move, rename = (shlex.split(each) for each in detail.split("`") if each.startswith("git "))
-    for command in ([move] if INTEGRATED_WORKTREE.exists() else []) + [rename]:
-        git(REPO, *command[3:])
 
 
 def held_commits(ref: str = INTEGRATED_BRANCH) -> list[str]:
@@ -964,9 +959,42 @@ def test_the_first_build_of_a_card_built_again_stops_the_resume_until_the_old_re
 
     held = held_commits()
     assert (refused["detail"], after) == (
-        holds_taken_out(w, f"an earlier build of card {w.ids['a1']}, commit {first[:8]}"), before,
+        holds_taken_out(w, f"an earlier build of card {w.ids['a1']} (commit {first[:8]})"), before,
     )
     assert (report["done"], commit_of(branch(w, "a1")) in held, first in held) == (True, True, False)
+
+
+def test_a_card_built_again_on_top_of_its_first_build_joins_without_a_word():
+    w = a_red_join(a_story("A", "a1"))
+    first = commit_of(branch(w, "a1"))
+    marked(w, "a1", "todo")
+
+    report = resume_milestone(w)
+
+    second = commit_of(branch(w, "a1"))
+    assert (report.get("done"), report["warnings"], phases(w).count(("a1", "implement"))) == (True, [], 2), report
+    assert (first != second, first in held_commits(second), second in held_commits()) == (True, True, True)
+
+
+def test_a_card_built_again_that_the_joined_branch_never_held_joins_without_a_stop():
+    w = a_board(a_story("A", "a1"))
+    assert run_milestone(w)["done"] is True
+    joined(w, *a_story("C", "c1"), *a_story("D", "d1", blocked_by=["C"]))
+    w.fakes.clock.advance(60)
+    playing(w, {"review": [Passes(), BLOCKED]})
+    stopped = run_milestone(w)
+    playing(w)
+    first = commit_of(branch(w, "c1"))
+    marked(w, "D", "canceled")
+    retitled(w, "c1", "c1 told otherwise")
+    marked(w, "c1", "todo")
+
+    report = resume_milestone(w, run=stopped["run_id"])
+
+    held = held_commits()
+    assert (stopped["subtask"], report.get("done")) == (w.ids["d1"], True), report
+    assert git(REPO, "for-each-ref", "--format=%(objectname)", f"refs/unlit/stale/{branch(w, 'c1')}").split() == [first]
+    assert (commit_of(branch(w, "a1")) in held, commit_of(branch(w, "c1")) in held, first in held) == (True, True, False)
 
 
 def test_a_conflict_settled_by_hand_stays_on_the_branch_set_aside():
@@ -1294,7 +1322,7 @@ def test_a_built_card_whose_branch_is_gone_ends_the_run_with_the_ways_out(follow
 
     refused = resume_milestone(w)
     marked(w, "a2", follow)
-    earlier = f"an earlier build of card {w.ids['a2']}, commit {built[:8]}"
+    earlier = f"an earlier build of card {w.ids['a2']} (commit {built[:8]})"
     report = resumed_afresh(w, earlier if follow == "todo" else out(w, "a2", "it is canceled"))
 
     assert (refused["phase"], refused["story"], refused["detail"]) == (
@@ -1330,7 +1358,7 @@ def test_a_new_card_after_a_built_card_whose_branch_is_gone_ends_the_run_with_th
 
     refused = resume_milestone(w)
     follow(w)
-    earlier = f"an earlier build of card {w.ids['a1']}, commit {built[:8]}"
+    earlier = f"an earlier build of card {w.ids['a1']} (commit {built[:8]})"
     report = resumed_afresh(w, earlier if follow is built_once_more else out(w, "a1", "it is canceled"))
 
     assert (refused["escalated"], refused["subtask"], refused["failed_phase"]) == (True, w.ids["a2"], "worktree")
