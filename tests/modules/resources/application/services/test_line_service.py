@@ -152,3 +152,19 @@ def test_a_count_that_works_clears_only_its_own_class_s_fault():
     assert places.standing("gate", NEW_PLACE) == (0, 0)
     assert places.fault("gate") is None
     assert places.fault("agent")
+
+
+def test_a_place_left_while_its_ticket_is_taken_leaves_no_ticket_behind(monkeypatch):
+    wired = line()
+    places = LineService(wired)
+    take = wired.take
+
+    def take_after_the_place_was_left(kind):
+        places.leave(1)
+        return take(kind)
+
+    monkeypatch.setattr(wired, "take", take_after_the_place_was_left)
+
+    assert places.refused("gate", NEW_PLACE, "limit") is None
+    assert places.leave(1) is False
+    assert line().ahead("gate", None) == 0

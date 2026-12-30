@@ -60,7 +60,8 @@ class LineService:
         """The place of an ask of `kind` refused for `reason`: `None`, recording nothing, for `None`; the same number
         for a held place; a new place of `kind` for `NEW_PLACE` or a number not held. A place without a ticket asks
         the line for one once; when the line cannot give it the place stays without one and the fault of `kind` is
-        set. Its count becomes one more for `"line"` and 0 for any other reason. On any other error the place is
+        set. Its count becomes one more for `"line"` and 0 for any other reason. A place left during the call keeps no
+        ticket and the answer is `None`. On any other error the place is
         given up (forgotten, its ticket dropped), the fault of `kind` is set, and the answer is `None`."""
         worked: int | None = None
         taken: int | None = None
@@ -82,9 +83,15 @@ class LineService:
                 except SlotLineUnavailable as error:
                     self._note(kind, error)
             with self._lock:
+                kept = self._places.get(number) is held
+                if kept:
+                    if taken is not None:
+                        held.ticket = taken
+                    held.passes = held.passes + 1 if reason == "line" else 0
+            if not kept:
                 if taken is not None:
-                    held.ticket = taken
-                held.passes = held.passes + 1 if reason == "line" else 0
+                    self._line.drop(kind, taken)
+                return None
             return number
         except Exception as error:
             self._give_up(kind, worked, taken)
