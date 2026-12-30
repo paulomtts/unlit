@@ -60,7 +60,19 @@ from tests.modules.runs.application.services.milestone_program import (
     verifying,
     written,
 )
-from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, deleted, git, marked, rechained, retitled, wired
+from tests.modules.runs.application.wired import (
+    TASK_PHASES,
+    TEMPLATE,
+    CardSeed,
+    Wired,
+    deleted,
+    git,
+    marked,
+    moved,
+    rechained,
+    retitled,
+    wired,
+)
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
@@ -1862,6 +1874,85 @@ def test_a_built_card_deleted_while_the_milestone_runs_is_named_as_left_out(monk
     assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
     assert held_by_the_integration([branch(w, title) for title in ("a1", "b1", "a2")]) == [True, True, False]
     assert left_out_warnings(report) == [left_out_text(w, "a2", "it is no longer on the milestone")]
+
+
+def edited_once_a2_is_built(w: Wired, monkeypatch: pytest.MonkeyPatch, edit: Callable[[], None]) -> Held:
+    """While lane `A` is held between the end of `a2` and its next pick, the building of `b1` makes `edit` of the board."""
+    board = w.app.ports.runs.board
+    held = Held(lambda card, *_: card == w.ids["a2"])
+    monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
+
+    def edited() -> None:
+        assert held.entered.wait(HANG_GUARD)
+        edit()
+        held.go.set()
+
+    playing(w, calls={("b1", "implement"): edited})
+    return held
+
+
+def test_a_built_card_deleted_while_the_next_one_is_blocked_by_the_one_before_is_left_out(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2", "a3"), a_story("B", "b1"))
+
+    def dropped() -> None:
+        rechained(w, "a3", "a1")
+        deleted(w, "a2")
+
+    held = edited_once_a2_is_built(w, monkeypatch, dropped)
+
+    report = run_milestone(w, max_concurrent=2)
+
+    assert (held.released, report["done"], run_rows(w)) == ([True], True, ["started", "done"])
+    assert [phases(w).count((title, "implement")) for title in ("a1", "a2", "a3", "b1")] == [1, 1, 1, 1]
+    assert ("a3", branch(w, "a1")) in driven(w)
+    assert len(noticed(w, "board_replan")) == 1
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "a3", "b1", "a2")]) == [True, True, True, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a2", "it is no longer on the milestone")]
+
+
+def test_the_last_built_card_of_a_story_is_left_out_when_it_is_deleted_after_the_story_ended():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={("b1", "implement"): lambda: deleted(w, "a2")})
+
+    report = run_milestone(w)
+
+    assert (report["done"], len(noticed(w, "board_replan"))) == (True, 1)
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "b1", "a2")]) == [True, True, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a2", "it is no longer on the milestone")]
+
+
+def test_a_built_card_deleted_under_a_built_one_keeps_its_work():
+    w = a_then_b()
+    playing(w, calls={("b1", "implement"): lambda: deleted(w, "a1")})
+
+    report = run_milestone(w)
+
+    assert (report["done"], len(noticed(w, "board_replan"))) == (True, 1)
+    assert [phases(w).count((title, "implement")) for title in ("a1", "a2", "b1")] == [1, 1, 1]
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "a2", "b1")]) == [True, True, True]
+    assert left_out_warnings(report) == []
+
+
+def test_a_built_card_moved_to_another_milestone_is_waited_for_by_name_until_it_is_back():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    joined(w, CardSeed("N"), CardSeed("NS", parent="N"))
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+        moved(w, "a2", "A")
+
+    playing(w, calls={("b1", "implement"): lambda: moved(w, "a2", "NS")})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: built work: card {w.ids['a2']}, which this run built under story {w.ids['A']}, is now under "
+        "another milestone; move it back, or cancel it to leave its work out"
+    )
+    assert (report["done"], waited) == (True, [60.0])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "a2", "b1")]) == [True, True, True]
 
 
 KNOWN = "on the board since the run started: "

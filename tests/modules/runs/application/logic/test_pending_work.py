@@ -4,7 +4,14 @@ import pytest
 
 from tests.modules.runs.builders import a_card, a_story_plan, a_subtask_plan
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
-from unlit.modules.runs.application.logic.pending_work import PendingWork, drifted, misplaced, pending_work, plan_changes
+from unlit.modules.runs.application.logic.pending_work import (
+    PendingWork,
+    drifted,
+    misplaced,
+    pending_work,
+    plan_changes,
+    vanished,
+)
 from unlit.modules.runs.domain.census import Census, StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.published import CardNode
 
@@ -383,3 +390,29 @@ def every_text_changed(node: CardNode) -> CardNode:
 ])
 def test_misplaced(root: CardNode, expected: tuple[str, ...]) -> None:
     assert misplaced(root) == expected
+
+
+def a_tree(*stories: CardNode) -> CardNode:
+    return a_card("m", "in_progress", list(stories))
+
+
+A_TREE = a_tree(a_card("s1", "in_progress", [a_card("t1", "done"), a_card("t2")]), a_card("s2", "todo", [a_card("t3")]))
+
+
+@pytest.mark.parametrize("after, settled, expected", [
+    pytest.param(A_TREE, {"t1", "t2", "t3"}, (), id="nothing changed"),
+    pytest.param(a_tree(a_card("s1", "in_progress", [a_card("t2")]), a_card("s2")), {"t1", "t3"}, ("t1", "t3"), id="two gone, sorted"),
+    pytest.param(a_tree(a_card("s1", "in_progress", [a_card("t2")]), a_card("s2")), {"t1"}, ("t1",), id="one not settled"),
+    pytest.param(a_tree(a_card("s2", "todo", [a_card("t3")])), {"t1"}, ("t1",), id="gone with its story"),
+    pytest.param(
+        a_tree(a_card("s1", "in_progress", [a_card("t1", "canceled"), a_card("t2")]), a_card("s2", "todo", [a_card("t3")])),
+        {"t1"}, (), id="canceled is not gone",
+    ),
+    pytest.param(
+        a_tree(a_card("s1", "in_progress", [a_card("t2")]), a_card("s2", "todo", [a_card("t3"), a_card("t1", "done")])),
+        {"t1"}, (), id="under another story is not gone",
+    ),
+    pytest.param(A_TREE, {"elsewhere"}, (), id="on neither tree"),
+])
+def test_vanished(after: CardNode, settled: Collection[str], expected: tuple[str, ...]) -> None:
+    assert vanished(A_TREE, after, settled) == expected

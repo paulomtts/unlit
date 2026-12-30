@@ -76,6 +76,20 @@ def misplaced(root: CardNode) -> tuple[str, ...]:
     )
 
 
+def vanished(before: CardNode, after: CardNode, settled: Collection[str]) -> tuple[str, ...]:
+    """The ids of `settled` that are cards of the tree `before` and of the tree `after` no more, sorted ascending.
+
+    A card counts wherever it is in a tree, at any depth and in any status, so one that is canceled, archived or moved
+    inside the tree has not vanished; a deleted card and one moved out of the tree have. Ids of `settled` on neither tree
+    are ignored. No argument is changed.
+    """
+    return tuple(sorted((_ids(before) - _ids(after)) & frozenset(settled)))
+
+
+def _ids(node: CardNode) -> frozenset[str]:
+    return frozenset({node.id}).union(*(_ids(child) for child in node.children))
+
+
 def _finished_ids(census: Census) -> frozenset[str]:
     return frozenset(subtask.id for story in census.stories for subtask in story.subtasks if is_finished(subtask.status))
 

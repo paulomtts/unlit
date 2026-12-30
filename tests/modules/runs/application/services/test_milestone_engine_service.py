@@ -152,10 +152,10 @@ def of_m(w: Wired, **overrides: Any) -> MilestonePreflight:
 def drive(
     w: Wired, pre: MilestonePreflight, supervisors: SuperviseFactory | None = None,
     integrations: IntegrationFactory | None = None, workflow_digests: WorkflowDigests | None = None,
-    replans: ReplanService | None = None, **given: Any,
+    replans: ReplanService | None | Literal["wired"] = "wired", **given: Any,
 ) -> dict[str, Any]:
     """The report of the run `pre`, recorded and driven by one engine of `w`, built with `supervisors`, `integrations`,
-    `workflow_digests` and `replans` (no replan when none is given), with the suite `true` and `given`."""
+    `workflow_digests` and `replans` (the replan `bootstrap/` builds when not given, none for `None`), with the suite `true` and `given`."""
     engine = w.engine(supervisors, workflow_digests, integrations, replans)
 
     async def whole() -> dict[str, Any]:
@@ -1608,7 +1608,7 @@ def test_a_milestone_run_without_replans_is_supervised_once_with_no_watch():
     joining_a3(w)
     seen: list[list[str]] = []
 
-    report = drive(w, of_m(w), seeing(w, seen))
+    report = drive(w, of_m(w), seeing(w, seen), replans=None)
 
     assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
         ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
-from unlit.modules.runs.application.logic.pending_work import drifted, misplaced
+from unlit.modules.runs.application.logic.pending_work import drifted, misplaced, vanished
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.domain.census import Census
 from unlit.modules.runs.domain.errors import CensusOrderError
@@ -15,11 +15,12 @@ class PlanWatchService:
     """Answers, right before a card starts, whether the board still gives the plan in force.
 
     The measure is `milestone`, the node of the board's tree the plan was made from, exactly as the board gave it; only
-    `replanned` changes it, and the watch compares the board read now with it, never with a plan's census.
-    Construction reads nothing from the board and raises nothing. A card is settled, and never compared, when a pick
-    took it and it is not still remaining, or when it is in `built`, the cards the plan reads finished and the board
-    does not. Once `settle` is called the watch is settled for good: a pick no longer compares anything and reads only
-    the named card's own presence and status in the held node's tree. Safe to call from several threads: one lock is held
+    `replanned` changes it, and the watch compares the board read now with it, never with a plan's census. Construction
+    reads nothing from the board and raises nothing. A card is settled, and its status and place never compared, when a
+    pick took it and it is not still remaining, or when it is in `built`, the cards the plan reads finished and the
+    board does not; but one that has vanished from the board is drift. Once `settle` is called the watch is settled for
+    good: a pick no longer compares anything and reads only the named card's own presence and status in the held node's
+    tree. Safe to call from several threads: one lock is held
     around every read and write of the watch's state and around the board read of a pick, so two picks never interleave
     and `taken` never loses an id.
     """
@@ -72,8 +73,9 @@ class PlanWatchService:
         When it is not settled: true when the board read now has not drifted from the held node. When `asked` is true
         it answers `False` and reads nothing. Otherwise it reads the held node's tree once from the board at the
         watch's root. It is drift when that tree cannot be ordered (a `CensusOrderError` of its
-        flatten), when the pending work of both differs, settled cards left out (`drifted`), or when the open cards
-        below a subtask (`misplaced`) of the held node and of the tree read differ. With no drift, a `subtask_id` that
+        flatten), when the pending work of both differs, settled cards left out (`drifted`), when the open cards
+        below a subtask (`misplaced`) of the held node and of the tree read differ, or when a settled card of the held node
+        is nowhere in the tree read, deleted or moved to another milestone (`vanished`). With no drift, a `subtask_id` that
         is not `None` is taken as given, unchecked, and stops being still remaining, so it is settled from then on; the
         answer is `True`. `None` takes and settles nothing. With drift the answer is `False`, `asked` becomes true,
         nothing is taken and nothing stops being remaining. Titles, descriptions, story statuses and a move between
@@ -112,7 +114,11 @@ class PlanWatchService:
         except CensusOrderError:
             return True
         settled = (self._taken - self._remaining) | self._built
-        return drifted(held, read, settled) or misplaced(self._milestone) != misplaced(now)
+        return (
+            drifted(held, read, settled)
+            or misplaced(self._milestone) != misplaced(now)
+            or bool(vanished(self._milestone, now, settled))
+        )
 
     def replanned(self, milestone: CardNode, built: Collection[str] = (), remaining: Collection[str] = ()) -> None:
         """From now on `milestone` is the measure, `built` the built cards and `remaining` exactly the still remaining
