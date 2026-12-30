@@ -170,11 +170,14 @@ def test_a_block_nested_in_one_whose_connection_was_closed_leaves_no_transaction
     closing_all_as_it_opens(monkeypatch)
     left_open: list[bool] = []
 
-    with pytest.raises(sqlite3.ProgrammingError):
+    def nested() -> None:
         with client.connect():
             with client.connect() as inner:
                 inner.execute("BEGIN IMMEDIATE")
             left_open.append(inner.in_transaction)
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        nested()
 
     assert left_open == [False]
 
