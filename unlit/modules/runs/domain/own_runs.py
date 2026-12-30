@@ -8,23 +8,23 @@ UNENDED_STATUSES = frozenset({"pending", "started"})
 @dataclass(frozen=True)
 class OwnRun:
     """One run of the milestone `milestone_id` itself, not of a story or a card in it, as the records list it: its id,
-    the branch prefix it recorded, its status, whether it has a lease (`leased`) and whether that lease is live. Equal
-    by value."""
+    the branch prefix it recorded, its status, and whether it has a live lease. Equal by value."""
 
     id: str
     milestone_id: str
     branch_prefix: str
     status: str
-    leased: bool
     live: bool
 
     @property
     def failed(self) -> bool:
-        """Whether the run is over and did not end `done`. A live run is not over, and neither is one that recorded no
-        end and still has a lease, live or not: its process may only have missed a heartbeat."""
-        if self.live or self.status == "done":
-            return False
-        return self.status not in UNENDED_STATUSES or not self.leased
+        """Whether the run is not live and recorded an end other than `done`."""
+        return not self.live and self.status != "done" and self.status not in UNENDED_STATUSES
+
+    @property
+    def abandoned(self) -> bool:
+        """Whether the run recorded no end and has no live lease."""
+        return not self.live and self.status in UNENDED_STATUSES
 
 
 @dataclass(frozen=True)

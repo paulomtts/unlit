@@ -1002,7 +1002,6 @@ def a_run_written(w: Wired, run_id: str, milestone_id: str) -> None:
 @pytest.mark.parametrize("status, given", [
     pytest.param("done", lambda w: None, id="done-with-no-run"),
     pytest.param("done", an_ended_run, id="done-with-a-run-no-longer-live"),
-    pytest.param("done", a_stale_run, id="done-with-a-run-whose-lease-went-stale"),
     pytest.param("done", a_story_run, id="done-with-a-live-story-run"),
     pytest.param("in_progress", lambda w: None, id="every-card-done-with-no-run"),
     pytest.param("merged", lambda w: a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1)), id="merged-live"),
@@ -1018,6 +1017,34 @@ def test_a_finished_milestone_without_its_own_live_run_or_landed_stays_closed(st
     pre = preflight(w)
 
     assert (pre.levels_payload, pre.adopted, pre.bases) == ([{"level": 0, "milestones": [m2]}], {}, {m2: base})
+
+
+@pytest.mark.parametrize("status, given, refuses", [
+    pytest.param("done", a_stale_run, True, id="done-with-a-run-whose-lease-went-stale"),
+    pytest.param("merged", a_stale_run, False, id="merged-with-a-run-whose-lease-went-stale"),
+    pytest.param("done", an_ended_run, False, id="done-with-a-run-that-recorded-its-end"),
+])
+def test_a_finished_milestone_whose_run_recorded_no_end_stays_closed_and_is_no_base(status, given, refuses):
+    w = a_finished_blocker(status)
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    empty = BoardPreflight(REPO, "main", 2, levels=[], milestones=[], prefixes={}, bases={}, levels_payload=[])
+    given(w)
+
+    again = reread(w, empty)
+
+    listed = [each for level in again.plan.levels_payload for each in level["milestones"]]
+    assert (listed, again.plan.adopted) == ([] if refuses else [m2], {})
+    if not refuses:
+        assert (preflight(w), again.set_aside, again.plan.bases) == (
+            again.plan, {}, {m2: "main" if status == "merged" else integrate(w, 1)},
+        )
+        return
+    text = (
+        f"milestone {m2} is blocked by milestone {m1}, whose run {ADOPTED_RUN} recorded no end and is not live:"
+        f" `unlit resume {ADOPTED_RUN}`, or mark {m1} merged if its work has landed"
+    )
+    errors = [str(refused(w, MilestoneBlockersError, call, clock_reads=LIVE_READ)) for call in (preflight, read)]
+    assert (errors, again.set_aside) == ([text] * 2, {m2: f"MilestoneBlockersError: {text}"})
 
 
 def test_a_reread_adopts_a_finished_milestone_whose_own_run_went_live_and_drops_it_once_that_run_ended(monkeypatch):
@@ -1280,7 +1307,7 @@ def gone(w: Wired, n: int, blocker: int, prefix: str) -> str:
 
 
 @pytest.mark.parametrize("status", ["in_progress", "done"])
-@pytest.mark.parametrize("ended", ["escalated", "stopped", "canceled", "started"])
+@pytest.mark.parametrize("ended", ["escalated", "stopped", "canceled"])
 def test_a_finished_milestone_whose_last_run_failed_is_planned_again_under_the_prefix_of_that_run(status, ended):
     w = a_board(a_milestone(1, status=status), a_milestone(2, ["Milestone 1"]))
     m1, m2 = milestone(w, 1), milestone(w, 2)
@@ -1369,3 +1396,81 @@ def test_two_waited_for_blockers_that_ran_under_one_prefix_clash_with_no_other_m
     assert [(each.set_aside, each.plan.bases, each.plan.adopted) for each in (first, second)] == [
         ({}, {m3: "mine-integrate", m4: "mine-integrate"}, runs),
     ] * 2
+
+
+@pytest.mark.parametrize("branch", [True, False], ids=["with-its-branch", "without-its-branch"])
+def test_a_blocker_whose_run_recorded_no_end_refuses_the_launch_and_is_set_aside_at_a_reread(branch):
+    w = a_board(a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]), a_milestone(3))
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    before = BoardPreflight(REPO, "main", 2, levels=[], milestones=[], prefixes={}, bases={}, levels_payload=[])
+    run_id = an_own_run(w, 1, "mine", "started")
+    if branch:
+        git(REPO, "branch", "mine-integrate", "main")
+    text = (
+        f"milestone {m2} is blocked by milestone {m1}, whose run {run_id} recorded no end and is not live:"
+        f" `unlit resume {run_id}`, or mark {m1} merged if its work has landed"
+    )
+
+    errors = [str(refused(w, MilestoneBlockersError, call, clock_reads=LIVE_READ)) for call in (preflight, read)]
+    again = reread(w, before)
+    marked(w, "Milestone 1", "merged")
+
+    assert (errors, again.set_aside, ids(again.plan.milestones), preflight(w).bases) == (
+        [text] * 2, {m2: f"MilestoneBlockersError: {text}"}, [m3], {m2: "main", m3: "main"},
+    )
+
+
+def test_a_failed_milestone_is_run_again_only_when_an_open_one_waits_for_it_through_failed_ones():
+    w = a_board(
+        a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"], status="done"), a_milestone(3, ["Milestone 2"]),
+        a_milestone(4, status="done"), a_milestone(5, ["Milestone 4"], status="done"),
+    )
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    for n in (1, 2, 4, 5):
+        an_own_run(w, n, f"own{n}", "escalated")
+
+    pre, preview, again = preflight(w), read(w), reread(w, preflight(w)).plan
+
+    assert ([ids(level) for level in pre.levels], pre.bases, preview, again) == (
+        [[m1], [m2], [m3]], {m1: "main", m2: "own1-integrate", m3: "own2-integrate"}, pre, pre,
+    )
+
+
+def test_a_blocker_set_done_over_open_cards_after_a_failed_run_is_not_built_and_refuses_its_dependent():
+    w = a_board(
+        [CardSeed("Milestone 1", status="done"), *a_milestone(1)[1:]], a_milestone(2, ["Milestone 1"]), a_milestone(3),
+    )
+    m1, m2, m3 = (milestone(w, n) for n in (1, 2, 3))
+    before = BoardPreflight(REPO, "main", 2, levels=[], milestones=[], prefixes={}, bases={}, levels_payload=[])
+    run_id = an_own_run(w, 1, "mine", "escalated")
+    text = (
+        f"milestone {m2} is blocked by milestone {m1}, which is done over open cards ({w.ids['Story 1']},"
+        f" {w.ids['Story 1 subtask 1']}) while its last run {run_id} ended escalated: finish or cancel those cards, or mark"
+        f" {m1} merged if its work has landed"
+    )
+
+    errors = [str(refused(w, MilestoneBlockersError, call, clock_reads=LIVE_READ)) for call in (preflight, read)]
+    again = reread(w, before)
+    for title in ("Story 1 subtask 1", "Story 1"):
+        marked(w, title, "done")
+
+    assert (errors, again.set_aside, ids(again.plan.milestones), ids(preflight(w).milestones)) == (
+        [text] * 2, {m2: f"MilestoneBlockersError: {text}"}, [m3], [m1, m3, m2],
+    )
+
+
+@pytest.mark.parametrize("ended, over", [
+    pytest.param("escalated", None, id="failed-over-open-cards"),
+    pytest.param("started", "done", id="recorded-no-end"),
+    pytest.param("done", "done", id="done-with-its-branch-gone"),
+])
+def test_a_blocker_no_open_milestone_needs_refuses_nothing(ended, over):
+    first = [CardSeed("Milestone 1", status="done"), *(replace(seed, status=over) for seed in a_milestone(1)[1:])]
+    w = a_board(first, a_milestone(2, ["Milestone 1"]), a_milestone(3, ["Milestone 1"], status="done"), a_milestone(4))
+    m2, m4 = milestone(w, 2), milestone(w, 4)
+    an_own_run(w, 1, "mine", ended)
+    a_live_run(w, ADOPTED_RUN, own_keys(w, 2), m2)
+
+    pre = preflight(w)
+
+    assert (ids(pre.milestones), pre.adopted, pre.bases[m4]) == ([m2, m4], {m2: ADOPTED_RUN}, "main")

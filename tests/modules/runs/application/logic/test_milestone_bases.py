@@ -384,3 +384,24 @@ def test_a_built_blocker_with_its_branch_or_landed_refuses_nothing(status, local
     blocked = a_board_milestone(2, blocked_by=(1,))
 
     assert milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", built={blocker.id}) == {blocked.id: base}
+
+
+@pytest.mark.parametrize("local, running, expected", [
+    pytest.param({"p1-integrate"}, False, None, id="its branch exists"),
+    pytest.param(set(), False, None, id="its branch is gone"),
+    pytest.param({"p1-integrate"}, True, "p1-integrate", id="the dependent already runs"),
+    pytest.param(set(), True, "main", id="the dependent already runs and the branch is gone"),
+])
+def test_an_unusable_blocker_refuses_a_dependent_that_does_not_run_yet(local, running, expected):
+    blocker = a_board_milestone(1, status="done", done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+    given = {
+        "built": {blocker.id}, "unusable": {blocker.id: "which is no base"}, "running": {blocked.id} if running else (),
+    }
+
+    if expected is not None:
+        assert milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", **given) == {blocked.id: expected}
+        return
+    with pytest.raises(MilestoneBlockersError) as caught:
+        milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", **given)
+    assert str(caught.value) == f"milestone {blocked.id} is blocked by milestone {blocker.id}, which is no base"

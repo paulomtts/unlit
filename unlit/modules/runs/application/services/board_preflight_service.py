@@ -15,6 +15,7 @@ from unlit.modules.runs.application.logic.flatten_milestone import flatten_miles
 from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
 from unlit.modules.runs.application.logic.milestone_is_open import is_closed_unlanded
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
+from unlit.modules.runs.application.logic.unusable_blockers import unusable_blockers
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
@@ -36,9 +37,12 @@ class BoardPreflightService:
     The live read, `own_milestone_runs`, is made once per call, right after the board, and only when the board holds a
     root that `is_closed_unlanded`; it may read the store's clock to judge the leases. Every decision of these calls on
     whether a milestone is open (its levels, its blockers' bases, the claim check and the adoption) takes
-    `milestone_is_open` with `also_open` the milestones that read shows live or failed, none when it is not made: a
-    milestone with a live run of its own is open unless it is `merged`, `canceled` or `archived`, even with every card
-    finished, and so is a closed one whose newest own run is over and did not end `done` (`failed_milestones`).
+    `milestone_is_open` with `also_open` the milestones that read shows live and those of `failed_milestones`, none when
+    it is not made: a milestone with a live run of its own is open unless it is `merged`, `canceled` or `archived`, even
+    with every card finished, and so is one with every card finished whose newest own run ended other than `done`, while
+    an open milestone waits for it. A closed blocker of `unusable_blockers` refuses its dependent with
+    `MilestoneBlockersError`. Nothing about a blocker's own runs refuses a milestone that has a live run of its own, and
+    a blocker no open milestone names refuses nothing.
 
     An open milestone's prefix is the one `branch_prefix_of` gives it, except that a milestone open only because its last
     run failed has the prefix that run recorded, `branch_prefix_of` not being asked for it. A direct blocker that is
@@ -77,7 +81,7 @@ class BoardPreflightService:
         `ValueError` for a missing, blank or shared prefix among them; a `WorkflowStepError` of a lookup, each
         unlanded, not open direct blocker's integrate branches being looked up once each, as `ref_exists(root,
         "refs/heads/<branch>")`, before any milestone's blockers are judged; `MilestoneBlockersError` for the first
-        open milestone left with two or more blockers to stack on, or with a built blocker whose branch is gone;
+        open milestone left with two or more blockers to stack on, with an unusable blocker, or with a built one whose branch is gone;
         `CardShapeError`, with `assert_card_shape`'s text,
         for the first open milestone in level order whose stories are misshapen, or `CensusOrderError` for a cycle
         among a judged story's subtasks, a milestone that is not open never being judged; `StoryBlockedError` for the
@@ -134,10 +138,10 @@ class BoardPreflightService:
         level order, each kept milestone of `pre.adopted` with its run and each fresh milestone adopted now, then each
         other id of `started` that is in `pre.adopted`, with its run. The own milestone runs are read afresh, as the
         class says, so a milestone whose own run went live since joins the plan, and one whose run ended since leaves it
-        unless its cards keep it open or, when it is not in `started`, that run failed. A blocker that is not open stands
+        unless its cards keep it open or, when it is not in `started`, `failed_milestones` names it. A blocker that is not open stands
         as the class says, kept or not, whatever its prefix in `pre.prefixes`; a dependent of one whose newest own run is
-        the run `pre.adopted` maps a started milestone to is not refused for a missing branch, and stacks on
-        `base_branch` then.
+        the run `pre.adopted` maps a started milestone to is not refused for it, and stacks on `base_branch`
+        when its branch is missing: the board run judges that blocker by how the wait ended.
 
         `BoardError` from the board, a failure of the live read, `DependencyCycleError` for a cycle among the open
         milestones and a lookup's `WorkflowStepError` raise, as `preflight` raises them. Any other refusal sets its fresh milestone aside:
@@ -155,6 +159,7 @@ class BoardPreflightService:
         own = self._own_runs(roots, pre.root)
         live = own.live()
         waited = {card_id: run_id for card_id, run_id in pre.adopted.items() if card_id in started}
+        unusable = unusable_blockers(roots, own, waited)
         again = failed_milestones(roots, own, started)
         also_open = {*live, *again}
         levels = board_levels(roots, also_open=also_open)
@@ -181,6 +186,7 @@ class BoardPreflightService:
             try:
                 stacked = milestone_bases(
                     alone[card.id], prefixes, local, pre.base_branch, also_open=also_open, built=own.built(waited),
+                    unusable=unusable, running=live,
                 )
                 bases[card.id] = stacked[card.id]
                 assert_card_shape(card)
@@ -304,7 +310,10 @@ class BoardPreflightService:
             *bases_lookups(all_roots, recorded, also_open=also_open), *bases_lookups(all_roots, derived, also_open=also_open),
         ])
         prefixes = standing_prefixes(derived, recorded, own, local)
-        bases = milestone_bases(all_roots, prefixes, local, base_branch, also_open=also_open, built=own.built({}))
+        bases = milestone_bases(
+            all_roots, prefixes, local, base_branch, also_open=also_open, built=own.built({}),
+            unusable=unusable_blockers(all_roots, own, {}), running=own.live(),
+        )
         _assert_runnable(all_roots, milestones, milestones)
         return BoardPreflight(
             root=root,

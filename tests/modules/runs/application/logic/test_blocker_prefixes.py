@@ -6,7 +6,7 @@ from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
 
 
 def a_run(id: str, milestone: str, prefix: str) -> OwnRun:
-    return OwnRun(id=id, milestone_id=milestone, branch_prefix=prefix, status="done", leased=False, live=False)
+    return OwnRun(id=id, milestone_id=milestone, branch_prefix=prefix, status="done", live=False)
 
 
 def test_a_closed_milestone_takes_the_prefix_of_its_newest_run_and_an_open_one_keeps_its_own():

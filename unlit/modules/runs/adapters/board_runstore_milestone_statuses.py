@@ -84,6 +84,5 @@ def _own_run(entry: dict[str, object]) -> OwnRun:
         milestone_id=str(entry["milestone_id"]),
         branch_prefix=str(entry["branch_prefix"]),
         status=str(entry["status"]),
-        leased=lease is not None,
         live=lease is not None and lease["live"] is True,
     )

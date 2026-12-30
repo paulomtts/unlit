@@ -205,9 +205,9 @@ def test_own_milestone_runs_lists_each_run_of_a_milestone_itself_newest_first():
 
     assert (own, workflow.asked, runstore.asked) == (
         OwnRuns((
-            OwnRun("r-m1", "m1", "p-r-m1", "running", leased=True, live=True),
-            OwnRun("r-m2", "m2", "p-r-m2", "paused", leased=True, live=False),
-            OwnRun("r-m1-old", "m1", "p-r-m1-old", "done", leased=False, live=False),
+            OwnRun("r-m1", "m1", "p-r-m1", "running", live=True),
+            OwnRun("r-m2", "m2", "p-r-m2", "paused", live=False),
+            OwnRun("r-m1-old", "m1", "p-r-m1-old", "done", live=False),
         )),
         [], [LISTED],
     )

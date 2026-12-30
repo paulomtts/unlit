@@ -37,6 +37,8 @@ def milestone_bases(
     *,
     also_open: Collection[str] = (),
     built: Collection[str] = (),
+    unusable: Mapping[str, str] | None = None,
+    running: Collection[str] = (),
 ) -> dict[str, str]:
     """The branch each open milestone of `milestones` stacks on, keyed by card id, in input order.
 
@@ -47,7 +49,9 @@ def milestone_bases(
     An unlanded blocker whose id is in `built` (its own run left an integrate branch) and whose branch is not in
     `local_branches` is `MilestoneBlockersError` for the first such milestone in input order, before its candidates are
     counted: `milestone <id> is blocked by milestone <blocker id>, which was built and is not marked merged, and its
-    branch <branch> does not exist: mark <blocker id> merged if its work has landed, or run it again`.
+    branch <branch> does not exist: mark <blocker id> merged if its work has landed, or run it again`. One that is a key
+    of `unusable` is that error too, whether or not its branch exists: `milestone <id> is blocked by milestone <blocker
+    id>, <its text>`. A milestone in `running` already has its base, so neither refuses it.
 
     No candidate stacks on `base_branch`, one on its branch. Two or more raise `MilestoneBlockersError` for the first such
     milestone in input order: `milestone <id> is blocked by <n> milestones that are not landed (<ids>); a milestone
@@ -64,10 +68,14 @@ def milestone_bases(
             branch = _blocker_branch(card.id, blocker.id, prefixes)
             if milestone_is_open(blocker, also_open):
                 candidates.append((blocker.id, branch))
+            elif card.id not in running and blocker.id in (unusable or {}):
+                raise MilestoneBlockersError(
+                    f"milestone {card.id} is blocked by milestone {blocker.id}, {(unusable or {})[blocker.id]}"
+                )
             elif branch in local_branches:
                 candidates.append((blocker.id, branch))
                 unlanded.append(blocker.id)
-            elif blocker.id in built:
+            elif card.id not in running and blocker.id in built:
                 raise MilestoneBlockersError(
                     f"milestone {card.id} is blocked by milestone {blocker.id}, which was built and is not marked merged,"
                     f" and its branch {branch} does not exist: mark {blocker.id} merged if its work has landed, or run it"
