@@ -96,6 +96,10 @@ FOUND = [
         Step((), (), red=True, resumes=True, follows=True),
         Step((('add', 102342),), ((1, 'move_out', 203348),), red=False, resumes=False, follows=True),
     )), id="a card after one that stands on a merged base whose blocker is moved out"),
+    pytest.param(Sequence_((1, 3, 1), ((), (0,), ()), (
+        Step((), ((2, 'move_out', 910379),), red=True, resumes=False, follows=False),
+        Step((('move', 909270),), (), red=False, resumes=False, follows=False),
+    )), id="an open card moved under a finished story another one waits for"),
 ]
 """The shortest form of each sequence the random test found a fault with."""
 
