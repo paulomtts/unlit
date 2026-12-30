@@ -39,6 +39,10 @@ class SqliteClient:
     the checkpoint and the file removal SQLite makes when the last connection closes (they would overwrite or delete
     the files the other connections now use), and opens a fresh one, so a write never goes to a file that no other
     connection can see.
+
+    Its methods may be called from several threads at once. The one lock is held only to read and change which
+    connection belongs to which thread: never while a connection opens, closes or runs a statement, and never across
+    a call into another object that takes a lock of its own but `threading.enumerate`. A forked child gets a new one.
     """
 
     def __init__(self, path: Path, migrations: Sequence[Migration]) -> None:
@@ -47,14 +51,19 @@ class SqliteClient:
         self._local = threading.local()
         self._inherited: list[sqlite3.Connection] = []
         self._opened: dict[int, sqlite3.Connection] = {}
+        self._lock = threading.Lock()
         _CLIENTS.add(self)
 
     def leave_inherited_connections(self) -> None:
-        """In a forked child, set aside the connection the forking thread inherited, unused and never closed, so the
-        next `connect()` on any thread opens a fresh one."""
+        """In a forked child, set aside every connection inherited, of the forking thread and of the threads the child
+        does not have, unused and never closed, so the next `connect()` on any thread opens a fresh one. Waits for
+        nothing: a lock another thread held at the fork is replaced."""
+        self._lock = threading.Lock()
         connection = getattr(self._local, "connection", None)
         if connection is not None:
             self._inherited.append(connection)
+        self._inherited.extend(self._opened.values())
+        self._opened = {}
         self._local = threading.local()
 
     @contextmanager
@@ -73,7 +82,7 @@ class SqliteClient:
             self.close_all(checkpoint=False)
             connection = None
         if connection is None:
-            connection = self._local.connection = self._open()
+            connection = self._open()
         self._local.depth = depth + 1
         try:
             yield connection
@@ -84,9 +93,10 @@ class SqliteClient:
 
     def close(self) -> None:
         """Close the calling thread's connection, if it has one. The next `connect()` on the thread opens a fresh one."""
-        connection = getattr(self._local, "connection", None)
-        self._local.connection = None
-        self._opened.pop(threading.get_ident(), None)
+        with self._lock:
+            connection = getattr(self._local, "connection", None)
+            self._local.connection = None
+            self._opened.pop(threading.get_ident(), None)
         if connection is not None:
             connection.close()
 
@@ -95,12 +105,16 @@ class SqliteClient:
 
         With `checkpoint=False` a connection closes without writing its WAL into the database and without removing
         the `-wal` and `-shm` files. A thread that is running a statement on its connection at that moment fails with
-        `sqlite3.ProgrammingError`.
+        `sqlite3.ProgrammingError`; its next `connect()` opens a fresh one too.
         """
-        opened = list(self._opened.values())
-        self._opened.clear()
-        self._local = threading.local()
-        for connection in opened:
+        with self._lock:
+            opened = list(self._opened.values())
+            self._opened.clear()
+            self._local = threading.local()
+        self._close_each(opened, checkpoint=checkpoint)
+
+    def _close_each(self, connections: Sequence[sqlite3.Connection], *, checkpoint: bool = True) -> None:
+        for connection in connections:
             try:
                 if not checkpoint:
                     connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
@@ -161,15 +175,20 @@ class SqliteClient:
         except BaseException:
             connection.close()
             raise
-        self._forget_dead_threads()
-        self._opened[threading.get_ident()] = connection
+        self._close_each(self._register(connection))
         self._local.side_files = self._side_file_ids()
         return connection
 
-    def _forget_dead_threads(self) -> None:
-        alive = {thread.ident for thread in threading.enumerate()}
-        for ident in [ident for ident in self._opened if ident not in alive]:
-            self._opened.pop(ident).close()
+    def _register(self, connection: sqlite3.Connection) -> list[sqlite3.Connection]:
+        """Make `connection` the calling thread's; the connections of ended threads, no longer kept, for the caller to
+        close: those whose ident no thread has now, and one an ended thread left under this thread's ident."""
+        mine = threading.get_ident()
+        with self._lock:
+            alive = {thread.ident for thread in threading.enumerate()} - {mine}
+            ended = [self._opened.pop(ident) for ident in list(self._opened) if ident not in alive]
+            self._opened[mine] = connection
+            self._local.connection = connection
+        return ended
 
     def _migrate(self, connection: sqlite3.Connection) -> None:
         newest = self._newest()
