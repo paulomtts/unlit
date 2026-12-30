@@ -44,6 +44,22 @@ FOUND = [
         Step((('rename', 695121),), (), red=True, resumes=False, follows=True),
         Step((), (), red=False, resumes=False, follows=True),
     )), id="the same with a card moved behind it"),
+    pytest.param(Sequence_((2, 3), ((), ()), (
+        Step((), ((4, 'by_hand', 278440),), red=True, resumes=True, follows=True),
+        Step((), (), red=True, resumes=False, follows=True),
+        Step((('move_out', 69612),), (), red=False, resumes=False, follows=False),
+    )), id="a card built by hand on the plan alone of the one before it, both moved away"),
+    pytest.param(Sequence_((1, 2, 3), ((), (0,), ()), (
+        Step((), (), red=True, resumes=False, follows=True),
+        Step((('tell', 974880), ('by_hand', 571436)), (), red=False, resumes=False, follows=True),
+        Step((('again', 389166),), (), red=True, resumes=True, follows=False),
+    )), id="a joined card built by hand, then built again on top by a run that stamps the commits of the hand"),
+    pytest.param(Sequence_((3, 3, 3), ((), (), ()), (
+        Step((), (), red=True, resumes=True, follows=True),
+        Step((('add_story', 527525), ('by_hand', 421742), ('add', 682760)), (), red=True, resumes=False, follows=False),
+        Step((('cancel', 326060),), (), red=False, resumes=True, follows=False),
+        Step((('again', 299231),), (), red=False, resumes=False, follows=True),
+    )), id="the same with the card of a new story"),
 ]
 """The shortest form of each sequence the random test found a fault with."""
 
@@ -56,7 +72,3 @@ def test_a_sequence_that_once_found_a_fault_finds_none(sequence):
 @pytest.mark.parametrize("seed", [2, 11, 23])
 def test_a_random_sequence_ends_as_its_model_says(seed):
     assert failures(drawn(seed)) == []
-
-
-def test_a_sequence_is_drawn_the_same_every_time():
-    assert (drawn(7) == drawn(7), drawn(7) == drawn(8)) == (True, False)

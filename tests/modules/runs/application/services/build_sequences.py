@@ -8,8 +8,8 @@ import os
 import random
 import re
 import shlex
-import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -17,6 +17,7 @@ from typing import Any
 from unittest import mock
 
 from tests.fakes.edges import REPO, fresh_sandbox
+from tests.modules.runs.application.services.expected_ends import ENDS, OUT, REDS, met
 from tests.modules.runs.application.services.milestone_program import (
     GREEN_SUITE,
     INTEGRATED_BRANCH,
@@ -35,21 +36,25 @@ from unlit.modules.runs.domain.errors import CardShapeError, NotResumableError, 
 
 MARKERS = "markers"
 """The folder in which every build commits one file of its own, `<card's name>.<number>`."""
-OUT = ("canceled", "archived")
 SUBJECT = re.compile(r"^(?:the work of )?card (?P<card>[0-9a-f-]{8,36}) (?!was edited)")
+MISSING = re.compile(r"card (?P<card>[0-9a-f-]{8,36}) is finished and ")
+BASED = re.compile(r"a build of card (?P<card>[0-9a-f]{8}) ")
+PLANS = "docs/superpowers/plans"
 NAMED = re.compile(r"(?:the work|another build) of card (?P<card>[0-9a-f-]{8,36})")
 
 
 @dataclass(frozen=True)
 class Step:
     """One run of the milestone: the `edits` a person makes before it, those made `during` it, each at the building of the
-    `at`-th card, whether the joined suite is `red`, and whether a person then does what a stopped run says."""
+    `at`-th card, whether the joined suite is `red`, whether a person then does what a stopped run says, and whether the
+    suite is red on a merged base."""
 
     edits: tuple[tuple[str, int], ...]
     during: tuple[tuple[int, str, int], ...]
     red: bool
     resumes: bool
     follows: bool
+    red_base: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,7 +74,7 @@ EDITS = (
 
 def drawn(seed: int) -> Sequence_:
     """The sequence of `seed`, always the same."""
-    r = random.Random(seed)
+    r, bases = random.Random(seed), random.Random(-seed - 1)
     stories = r.randint(2, 4)
 
     def edits(most: int) -> tuple[tuple[str, int], ...]:
@@ -78,7 +83,7 @@ def drawn(seed: int) -> Sequence_:
     steps = [
         Step(
             edits(3) if k else (), tuple((r.randint(1, 5), name, n) for name, n in edits(1)) if r.random() < 0.4 else (),
-            r.random() < 0.55, r.random() < 0.6, r.random() < 0.7,
+            r.random() < 0.55, r.random() < 0.6, r.random() < 0.7, bases.random() < 0.3,
         )
         for k in range(r.randint(3, 6))
     ]
@@ -88,6 +93,16 @@ def drawn(seed: int) -> Sequence_:
         tuple(r.randint(1, 3) for _ in range(stories)),
         tuple(tuple(j for j in range(k) if r.random() < 0.4) for k in range(stories)), tuple(steps),
     )
+
+
+class NothingToTouch(Exception):
+    """An edit found nothing on the board it could be made to."""
+
+
+def one_of[T](r: random.Random, choices: Sequence[T]) -> T:
+    if not choices:
+        raise NothingToTouch
+    return r.choice(choices)
 
 
 class Anywhere(set[str]):
@@ -113,14 +128,22 @@ class BuildingAgent(CallingAgent):
 
 @dataclass
 class World:
-    """One sequence as it is driven, and the model: `newest` maps each card's name to the markers its newest build holds."""
+    """One sequence as it is driven, and the model: `newest` maps each card's name to the markers of it that its newest build
+    holds, `whole` to the markers of every card that build holds; `by_agents` are the cards an agent built, `now` those one
+    built in the run that is driven."""
 
     w: Wired
     number: int = 0
     builds: int = 0
     newest: dict[str, set[str]] = field(default_factory=dict)
+    whole: dict[str, set[str]] = field(default_factory=dict)
+    by_agents: set[str] = field(default_factory=set)
+    now: set[str] = field(default_factory=set)
+    built_under: dict[str, str] = field(default_factory=dict)
+    ended: Counter[str] = field(default_factory=Counter)
     pending: list[tuple[int, str, int]] = field(default_factory=list)
     red: bool = False
+    red_base: bool = False
     log: list[str] = field(default_factory=list)
 
     def name_of(self, card: str) -> str:
@@ -134,6 +157,9 @@ class World:
             self.edit(edit, n)
         name = self.name_of(card)
         self.mark(name, cwd)
+        self.built_under[card] = self.tree()[name][1].id
+        self.by_agents.add(name)
+        self.now.add(name)
         self.log.append(f"  build {name}")
 
     def mark(self, name: str, cwd: Path) -> None:
@@ -141,7 +167,8 @@ class World:
         os.environ["GIT_COMMITTER_DATE"] = f"{1_800_000_000 + self.number} +0000"
         (cwd / MARKERS).mkdir(exist_ok=True)
         (cwd / MARKERS / f"{name}.{self.number}").touch()
-        self.newest[name] = {each.name for each in (cwd / MARKERS).glob(f"{name}.*")}
+        self.whole[name] = {each.name for each in (cwd / MARKERS).iterdir()}
+        self.newest[name] = {each for each in self.whole[name] if card_of(each) == name}
 
     def tree(self) -> dict[str, Any]:
         """Each card of the board by name, with its node, its story's node and its milestone's name."""
@@ -151,6 +178,24 @@ class World:
             names[card.id]: (card, story, names[root.id])
             for root in board.values() for story in root.children for card in story.children
         }
+
+    def cards(self) -> dict[str, tuple[Any, Any, str]]:
+        """`tree` by card id."""
+        return {node[0].id: node for node in self.tree().values()}
+
+    def stories(self) -> list[Any]:
+        """The nodes of the stories of `M`."""
+        return next(each for each in self.w.app.ports.runs.board.roots(repo_dir=REPO) if each.id == self.w.ids["M"]).children
+
+    def marker(self, card: str) -> str | None:
+        """The newest marker of the build of the card whose id is `card`, the id in place of its name."""
+        own = self.newest.get(self.name_of(card), set())
+        return None if not own else f"{card}.{max(int(each.rsplit('.', 1)[1]) for each in own)}"
+
+    def build_of(self, card: str) -> set[str]:
+        """The markers in the newest build of the card whose id is `card`, each with its card's id in place of its name."""
+        held = self.whole.get(self.name_of(card), set())
+        return {f"{self.w.ids[card_of(each)]}.{each.rsplit('.', 1)[1]}" for each in held}
 
     def live(self) -> dict[str, list[str]]:
         """The names of the cards in play of each story in play of `M`, first to last."""
@@ -177,14 +222,13 @@ class World:
         marked(self.w, "M", "todo")
 
     def edit(self, edit: str, n: int) -> None:
-        """Make the edit `edit` of the board, `n` choosing what it touches; one the board refuses, or with nothing to touch,
-        is no edit."""
+        """Make the edit `edit` of the board, `n` choosing what it touches; with nothing to touch there is no edit."""
         r = random.Random(n)
-        with contextlib.suppress(AssertionError, IndexError, subprocess.CalledProcessError):
+        with contextlib.suppress(NothingToTouch):
             self.log.append(f"  {edit} {getattr(self, f'_{edit}')(r, self.live())}")
 
     def _card(self, r: random.Random, live: dict[str, list[str]]) -> tuple[str, str]:
-        return r.choice([(story, card) for story, cards in live.items() for card in cards])
+        return one_of(r, [(story, card) for story, cards in live.items() for card in cards])
 
     def _rename(self, r: random.Random, live: dict[str, list[str]]) -> str:
         _, card = self._card(r, live)
@@ -217,7 +261,7 @@ class World:
         return self._cancel(r, live, "archived")
 
     def _cancel_story(self, r: random.Random, live: dict[str, list[str]]) -> str:
-        story = r.choice([*live])
+        story = one_of(r, [*live])
         marked(self.w, story, r.choice(OUT))
         return story
 
@@ -229,14 +273,14 @@ class World:
 
     def _move(self, r: random.Random, live: dict[str, list[str]]) -> str:
         story, card = self._card(r, live)
-        to = r.choice([each for each in live if each != story])
+        to = one_of(r, [each for each in live if each != story])
         self.chain([each for each in live[story] if each != card])
         moved(self.w, card, to)
         self.chain([*live[to], card])
         return f"{card} to {to}"
 
     def _move_out(self, r: random.Random, live: dict[str, list[str]]) -> str:
-        story = r.choice([*live])
+        story = one_of(r, [*live])
         for other in live:
             root = next(each for each in self.w.app.ports.runs.board.roots(repo_dir=REPO) if each.id == self.w.ids["M"])
             node = next(each for each in root.children if each.id == self.w.ids[other])
@@ -252,13 +296,13 @@ class World:
         return card
 
     def _add(self, r: random.Random, live: dict[str, list[str]]) -> str:
-        story = r.choice([*live])
+        story = one_of(r, [*live])
         card = self._new(story, live[story][-1] if live[story] else None)
         self.reopen(story)
         return f"{card} to {story}"
 
     def _insert(self, r: random.Random, live: dict[str, list[str]]) -> str:
-        story = r.choice([*live])
+        story = one_of(r, [*live])
         at = r.randint(0, len(live[story]))
         card = self._new(story, None)
         self.chain([*live[story][:at], card, *live[story][at:]])
@@ -276,11 +320,13 @@ class World:
     def _by_hand(self, r: random.Random, live: dict[str, list[str]]) -> str:
         """The last card of a story, not finished, built by a person on the branch of the one before it and set `done`."""
         tree = self.tree()
-        story = r.choice([
+        story = one_of(r, [
             each for each, cards in live.items() if cards and tree[cards[-1]][0].status not in ("done", "merged")
         ])
         card, before = live[story][-1], live[story][-2:-1]
         name, base = self.branch(card), self.branch(before[0]) if before else "main"
+        if f"branch refs/heads/{name}\n" in git(REPO, "worktree", "list", "--porcelain") or not self.exists(base):
+            raise NothingToTouch
         folder = REPO.parent / f"hand-{self.number}"
         git(REPO, "worktree", "add", "-q", *(["-b", name, str(folder), base] if not self.exists(name) else [str(folder), name]))
         self.mark(card, folder)
@@ -293,19 +339,19 @@ class World:
     def _done_again(self, r: random.Random, live: dict[str, list[str]]) -> str:
         """A card out of play that has a build set `done` again."""
         out = [name for name, (card, _, _) in self.tree().items() if card.status in OUT and name in self.newest]
-        card = r.choice(out)
+        card = one_of(r, out)
         marked(self.w, card, "done")
         return card
 
     def _unblock(self, r: random.Random, live: dict[str, list[str]]) -> str:
-        story = r.choice([*live])
+        story = one_of(r, [*live])
         rechained(self.w, story)
         return story
 
     def _block(self, r: random.Random, live: dict[str, list[str]]) -> str:
-        first, second = sorted(r.choices([*live], k=2))
+        first, second = sorted((one_of(r, [*live]), one_of(r, [*live])))
         if first == second:
-            raise IndexError
+            raise NothingToTouch
         rechained(self.w, second, first)
         return f"{second} by {first}"
 
@@ -316,12 +362,27 @@ class World:
     def exists(self, name: str) -> bool:
         return git(REPO, "branch", "--list", name).strip() != ""
 
-    def held(self) -> set[str]:
-        """The markers in the files of the integration branch, none when there is no such branch."""
-        if not self.exists(INTEGRATED_BRANCH):
+    def held(self, name: str = INTEGRATED_BRANCH, folder: str = MARKERS) -> set[str]:
+        """The names of the files in `folder` of the branch `name`, the markers of the integration branch when none are given;
+        none when there is no such branch."""
+        if not self.exists(name):
             return set()
-        files = git(REPO, "ls-tree", "-r", "--name-only", INTEGRATED_BRANCH, "--", MARKERS).split()
-        return {Path(each).name for each in files}
+        return {Path(each).name for each in git(REPO, "ls-tree", "-r", "--name-only", name, "--", folder).split()}
+
+    def planned(self, card: str) -> bool:
+        """Whether the files of the integration branch hold a plan of the card `card`: its work, if only the first of it."""
+        return any(each.endswith(f"{self.w.ids[card][:8]}.md") for each in self.held(folder=PLANS))
+
+    def bases(self) -> dict[str, set[str]]:
+        """The markers in the files of each merged base."""
+        names = git(REPO, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{PREFIX}/").split()
+        return {name: self.held(name) for name in names if name.startswith(f"{PREFIX}/base-") and "-old" not in name}
+
+    def covered(self) -> set[str]:
+        """The markers in the newest builds of the finished cards in play, and of those `judged` allows to stay unnamed: what
+        joining the stories afresh would hold."""
+        _, _, silent = self.judged()
+        return {each for name in self.newest if name in silent or right(self, name) for each in self.whole[name]}
 
     def judged(self) -> tuple[dict[str, str], dict[str, str], set[str]]:
         """By name: the cards whose work is held against the board, with why; those in play and finished whose newest build
@@ -336,18 +397,22 @@ class World:
             if milestone == "M" and card.status in ("done", "merged") and story.status not in OUT
         }
         for name, newest in self.newest.items():
-            mine = {each for each in held if each.rsplit(".", 1)[0] == name}
+            mine = {each for each in held if card_of(each) == name}
             if name in right:
                 if not mine <= newest:
                     wrong[name] = f"holds {sorted(mine - newest)} beside {sorted(newest)}"
                 if not newest <= held:
                     missing[name] = f"lacks {sorted(newest - held)}"
-            elif mine:
-                wrong[name] = f"holds {sorted(mine)} of a card that is no finished card in play"
+            elif mine or self.planned(name):
+                wrong[name] = f"holds {sorted(mine) or 'the plan'} of a card that is no finished card in play"
                 node = tree.get(name)
                 if node is not None and node[0].status in OUT and node[1].status not in OUT and node[2] == "M":
                     silent.add(name)
         return wrong, missing, silent
+
+
+def card_of(marker: str) -> str:
+    return marker.rsplit(".", 1)[0]
 
 
 def ran(world: World, step: Step, run: str | None) -> dict[str, Any]:
@@ -359,7 +424,7 @@ def ran(world: World, step: Step, run: str | None) -> dict[str, Any]:
         pauses += 1
 
     world.w.fakes.clock.advance(60)
-    world.builds, world.red = 0, step.red
+    world.builds, world.red, world.red_base, world.now = 0, step.red, step.red_base, set()
     world.pending = sorted(step.during)
     runs = world.w.milestone_runs(replans=world.w.replans(pause))
     if run is not None and step.resumes:
@@ -375,14 +440,18 @@ def followed(detail: str) -> None:
             git(REPO, *command[3:])
 
 
-def failures(sequence: Sequence_) -> list[str]:
+CLOSING = Step((), (), red=False, resumes=True, follows=True)
+"""The step repeated at the end of a sequence, until a run ends `done` or in a way only an edit settles."""
+
+
+def failures(sequence: Sequence_, ended: Counter[str] | None = None) -> list[str]:
     """What went wrong in `sequence`, driven from a new sandbox with its own commit dates; `[]` when the model and every
-    report agree."""
+    report agree and the sequence can be brought to an end. How each run ended is counted in `ended`."""
     with mock.patch.dict(os.environ):
-        return _driven(sequence)
+        return _driven(sequence, Counter() if ended is None else ended)
 
 
-def _driven(sequence: Sequence_) -> list[str]:
+def _driven(sequence: Sequence_, ended: Counter[str]) -> list[str]:
     fresh_sandbox()
     letters = "ABCD"
     world = World(a_board(*(
@@ -398,26 +467,31 @@ def _driven(sequence: Sequence_) -> list[str]:
 
     def run_command(argv: list[str], cwd: str, *rest: Any, **named: Any) -> Any:
         real(argv, cwd, *rest, **named)
-        return RED_SUITE if world.red and cwd == str(INTEGRATED_WORKTREE) else GREEN_SUITE
+        on_base = f"/worktrees/{PREFIX}/base-" in cwd
+        return RED_SUITE if (world.red and cwd == str(INTEGRATED_WORKTREE)) or (world.red_base and on_base) else GREEN_SUITE
 
     commands.run = run_command
     run: str | None = None
-    stopped = ""
-    wrongs: list[str] = []
-    for step in sequence.steps:
+    stopped, how = "", ""
+    for step in (*sequence.steps, *[CLOSING] * 4):
+        if step is CLOSING and how in ("done", "for a person"):
+            break
         for edit, n in step.edits:
             world.edit(edit, n)
+        before = (world.held(), world.bases())
         try:
             report = ran(world, step, run)
+            detail = str(report.get("detail", ""))
+            run = report["run_id"]
+            world.log.append(f"run {'done' if report.get('done') else 'escalated: ' + detail[:260]} | {report['warnings']}")
         except (CardShapeError, StoryBlockedError) as error:
-            world.log.append(f"  refused: {str(error)[:200]}")
-            continue
+            report, detail = {}, f"{type(error).__name__}: {error}"
+            world.log.append(f"  refused: {detail[:260]}")
         except Exception as error:
             return [f"the run raised {type(error).__name__}: {error}", *world.log]
-        run = report["run_id"]
-        detail = str(report.get("detail", ""))
-        world.log.append(f"run {'done' if report.get('done') else 'escalated: ' + detail[:260]} | {report['warnings']}")
-        wrongs = disagreements(world, report, detail)
+        how, wrongs = judged_end(world, report, detail, ended)
+        if report:
+            wrongs += [*disagreements(world, report, detail), *unmade_stops(world, report, detail, *before)]
         if detail and detail == stopped:
             wrongs.append(f"the way out was followed and the same stop came again: {detail}")
         if wrongs:
@@ -426,7 +500,28 @@ def _driven(sequence: Sequence_) -> list[str]:
         if "do these steps in order" in detail and step.follows:
             followed(detail)
             stopped = detail
-    return []
+    return [] if how in ("done", "for a person") else ["no green run brought the sequence to an end", *world.log]
+
+
+def judged_end(world: World, report: dict[str, Any], detail: str, ended: Counter[str]) -> tuple[str, list[str]]:
+    """How a run ended, `done`, `for a person` when only an edit helps, or `again` when another run does, and what is wrong with
+    that end: words the model does not know, or that board and git do not bear out."""
+    if report.get("done"):
+        ended["done"] += 1
+        return "done", []
+    if "do these steps in order" in detail:
+        ended["stopped with steps"] += 1
+        return "again", []
+    if MISSING.search(detail):
+        ended["missing work"] += 1
+        return "for a person", []
+    settled, wrong = met(world, detail, ENDS)
+    reds, unshown = met(world, detail, REDS)
+    for name in settled | reds:
+        ended[f"{'escalated' if report else 'refused'}: {name}"] += 1
+    if not settled | reds:
+        return "", [f"an end the model does not know: {detail}"]
+    return "for a person" if settled else "again", [*wrong, *unshown]
 
 
 def disagreements(world: World, report: dict[str, Any], detail: str) -> list[str]:
@@ -443,7 +538,39 @@ def disagreements(world: World, report: dict[str, Any], detail: str) -> list[str
     if "the stories are joined on" in detail:
         told = {names.get(each, each) for each in NAMED.findall(detail)}
         return [f"stopped for {name}, whose work is right" for name in told if name not in wrong]
-    return []
+    if "this story starts from" in detail:
+        base = re.search(r"nothing was changed on (\S+)\.", detail)
+        held = world.held(base[1]) if base is not None else set()
+        told = {names.get(each, each) for each in BASED.findall(detail)}
+        covered = world.covered()
+        return [f"stopped at a base for {name}, whose work is right" for name in told if {
+            each for each in held if card_of(each) == name
+        } <= covered]
+    lost = {names.get(each, each) for each in MISSING.findall(detail)}
+    return [f"escalated for {name} as missing, which is held" for name in lost if name not in missing]
+
+
+def unmade_stops(
+    world: World, report: dict[str, Any], detail: str, held: set[str], bases: dict[str, set[str]],
+) -> list[str]:
+    """The stops the model expects and `report` does not make, `held` being the markers in the integration branch before the
+    run and `bases` those in each merged base: work held against the board that joining afresh would drop, when the run ends
+    `done`; and a base used again for a card built in this run though it holds what no finished card in play does."""
+    wrong, _, silent = world.judged()
+    tree, covered = world.tree(), world.covered()
+    found: list[str] = []
+    for name in wrong if report.get("done") else ():
+        node = tree.get(name)
+        opened = node is not None and node[2] == "M" and node[0].status not in (*OUT, "done", "merged") and node[1].status not in OUT
+        only_warned = node is not None and node[2] != "M" and name not in world.by_agents
+        if name not in silent and not opened and not only_warned and {each for each in held if card_of(each) == name} - covered:
+            found.append(f"done, and the stop before the join did not happen for {name}")
+    for base, before in bases.items():
+        own = {name for name in world.now if name in tree and base.endswith(tree[name][1].id[:8])}
+        used = {name for name in own if (before - covered) & world.whole[name]}
+        if used and "this story starts from" not in detail:
+            found.append(f"{base} was used again for {sorted(used)} with {sorted(before - covered)}")
+    return found
 
 
 def right(world: World, name: str) -> bool:
@@ -480,13 +607,14 @@ def _smaller(sequence: Sequence_) -> list[Sequence_]:
 
 def main(first: int, last: int) -> int:
     failed = 0
+    ended: Counter[str] = Counter()
     for seed in range(first, last):
-        if failures(drawn(seed)):
+        if failures(drawn(seed), ended):
             failed += 1
             sequence, found = shrunk(drawn(seed))
             sys.stdout.write("\n".join([f"seed {seed} fails:", str(sequence), *found, ""]))
             sys.stdout.flush()
-    sys.stdout.write(f"{last - first} sequences, {failed} failed\n")
+    sys.stdout.write(f"{last - first} sequences, {failed} failed\n" + "".join(f"{n} runs {how}\n" for how, n in ended.most_common()))
     return min(failed, 1)
 
 
