@@ -46,6 +46,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
     IntegrationFactory,
@@ -243,6 +244,7 @@ class Wired:
         return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
             StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
@@ -254,6 +256,7 @@ class Wired:
             ports.steps, ports.walker(run), ports.records,
             LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
             TakenOutService(ports.steps, self.fakes.clock),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     def preflights(self) -> StoryPreflightService:

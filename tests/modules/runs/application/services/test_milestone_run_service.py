@@ -960,6 +960,124 @@ def test_a_built_card_set_back_to_todo_under_a_built_card_of_another_story_refus
     assert (resume_milestone(w)["done"], len(phases(w))) == (True, before)
 
 
+def branch_deleted(w: Wired, title: str) -> None:
+    """The branch of the subtask `title` and its worktree deleted by hand."""
+    git(REPO, "worktree", "remove", "--force", str(worktree_for(REPO, branch(w, title))))
+    git(REPO, "branch", "-D", branch(w, title))
+
+
+def lost_branch(w: Wired, title: str, leave: str = "cancel it") -> str:
+    """What to do about the card `title`, whose branch is gone; `leave` is how to go on without it."""
+    return (
+        f"branch {branch(w, title)} of card {w.ids[title]} is gone: bring it back, or set the card to `todo` to build it"
+        f" again, or {leave} to go on without it, then `unlit resume {run_id(w)}`"
+    )
+
+
+@pytest.mark.parametrize("cards, left", [
+    pytest.param(("a1", "a2"), ["B", "A"], id="the last card of a story"),
+    pytest.param(("a2",), ["B"], id="the only card of a story"),
+])
+def test_a_canceled_built_card_whose_branch_is_gone_drops_out_of_its_stack(cards, left):
+    w = a_red_join(a_story("B", "b1"), a_story("A", *cards))
+    name = branch(w, "a2")
+    branch_deleted(w, "a2")
+    marked(w, "a2", "canceled")
+
+    report = resume_milestone(w)
+
+    assert (report.get("done"), report["integrated"]["merged"]) == (True, [w.ids[title] for title in left]), report
+    assert report["warnings"][0] == (
+        f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {name} does not exist"
+    )
+    assert w.statuses()["a2"] == "canceled"
+
+
+def test_a_built_card_canceled_and_its_branch_deleted_while_the_milestone_runs_is_named_once_as_left_out():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2"))
+
+    def dropped() -> None:
+        branch_deleted(w, "a2")
+        marked(w, "a2", "canceled")
+        joined(w, CardSeed("b3", parent="B", blocked_by=["b2"]))
+
+    playing(w, calls={("b1", "implement"): dropped})
+
+    report = run_milestone(w)
+
+    text = f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {branch(w, 'a2')} does not exist"
+    assert (report["done"], left_out_warnings(report), held_by_the_integration([branch(w, "a1")])) == (True, [text], [True])
+    assert [notice["text"] for notice in noticed(w, "board_fault_known")] == [text]
+
+
+def test_a_built_card_canceled_with_its_branch_deleted_that_no_replan_saw_is_left_out_by_the_next_resume():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+
+    def dropped() -> None:
+        branch_deleted(w, "a2")
+        marked(w, "a2", "canceled")
+
+    playing(w, calls={("b1", "implement"): dropped})
+
+    first = run_milestone(w)
+    report = resume_milestone(w)
+
+    way = lost_branch(w, "a2", "when `origin` does not hold it either, leave it canceled")
+    assert (first["phase"], first["detail"].endswith(f"; {way}")) == ("integrate", True), first
+    assert (report["done"], len(left_out_warnings(report))) == (True, 1)
+
+
+@pytest.mark.parametrize("follow, twice", [
+    pytest.param("todo", 2, id="built again"), pytest.param("canceled", 1, id="canceled"),
+])
+def test_a_built_card_whose_branch_is_gone_ends_the_run_with_the_ways_out(follow, twice):
+    w = a_red_join(a_story("A", "a1", "a2"))
+    branch_deleted(w, "a2")
+
+    refused = resume_milestone(w)
+    marked(w, "a2", follow)
+    report = resume_milestone(w)
+
+    assert (refused["phase"], refused["story"], refused["detail"]) == (
+        "integrate", w.ids["A"],
+        f"cannot integrate into {INTEGRATED_BRANCH}: story tip {branch(w, 'a2')} does not exist in {REPO}; "
+        f"{lost_branch(w, 'a2')}",
+    )
+    assert (report.get("done"), phases(w).count(("a2", "implement"))) == (True, twice), report
+
+
+def built_once_more(w: Wired) -> None:
+    marked(w, "a1", "todo")
+
+
+def gone_on_without(w: Wired) -> None:
+    marked(w, "a1", "canceled")
+    rechained(w, "a2")
+
+
+@pytest.mark.parametrize("status, leave", [
+    pytest.param("done", "cancel it and block the next card by the one before it instead", id="done"),
+    pytest.param("canceled", "block the next card by the one before it instead", id="canceled"),
+])
+@pytest.mark.parametrize("follow, held", [
+    pytest.param(built_once_more, ["a1", "a2"], id="built again"), pytest.param(gone_on_without, ["a2"], id="left out"),
+])
+def test_a_new_card_after_a_built_card_whose_branch_is_gone_ends_the_run_with_the_ways_out(status, leave, follow, held):
+    w = a_red_join(a_story("A", "a1"))
+    branch_deleted(w, "a1")
+    marked(w, "a1", status)
+    joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+
+    refused = resume_milestone(w)
+    follow(w)
+    report = resume_milestone(w)
+
+    assert (refused["escalated"], refused["subtask"], refused["failed_phase"]) == (True, w.ids["a2"], "worktree")
+    assert refused["detail"].endswith(f"; {lost_branch(w, 'a1', leave)}")
+    assert (report.get("done"), all(held_by_the_integration([branch(w, title) for title in held]))) == (True, True), report
+    assert phases(w).count(("a1", "implement")) == len(held)
+
+
 def escalated_again(w: Wired) -> Steering:
     playing(w, {"review": [BLOCKED]})
     return Steering(w)

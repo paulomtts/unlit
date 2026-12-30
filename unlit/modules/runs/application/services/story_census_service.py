@@ -122,6 +122,13 @@ class StoryCensusService:
                     again.add(card.id)
         return {card: branch for card, branch in known.items() if card not in again}
 
+    def gone(self, root: Path, branches: Sequence[str]) -> set[str]:
+        """Those of `branches` that exist neither on `origin` nor locally. A `WorkflowStepError` of a lookup propagates."""
+        return {
+            branch for branch in branches
+            if not any(self._steps.ref_exists(root, f"refs/{where}/{branch}") for where in ("heads", "remotes/origin"))
+        }
+
     def _refs(self, root: Path, card: SubtaskPlan, branch_prefix: str) -> list[str]:
         branch = subtask_branch(branch_prefix, card)
         refs = (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}")

@@ -142,8 +142,9 @@ class MilestoneEngineService:
         `harness_error` and every open row of it `started` again. On a fresh run git is not
         refreshed: `pre.run_record` is recorded, then every planned story and its remaining subtasks `pending`. The
         yielded value carries the lease token, the plan rows, the checkpoints read (`None` on a fresh run), the
-        displaced lease (`None` on a fresh run, or when the lease was free), the repair walk's resume point and the
-        warnings of those marks, then of the story write (empty on a fresh run and on a story run). On
+        displaced lease (`None` on a fresh run, or when the lease was free), the repair walk's resume point and, on a
+        resumed milestone run, the warnings of `pre`, then those of the marks, then of the story write (empty on a fresh run
+        and on a story run). On
         every exit, an exception or a `BaseException` raised in the block included, the hold is released and the
         exception propagates unchanged; the recorded rows stay.
         """
@@ -178,7 +179,7 @@ class MilestoneEngineService:
             self._records.record_run(pre.run_record)
             warnings: tuple[str, ...] = ()
             if resumed is not None and pre.run_record.config.story_id is None:
-                caught_up: list[str] = []
+                caught_up = list(pre.warnings)
                 self._board_caught_up(pre, caught_up)
                 warnings = tuple(caught_up)
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)
@@ -384,7 +385,7 @@ class MilestoneEngineService:
         accepted = pre.milestone_card if pre.resumed is None else None
         outcomes: list[LaneOutcome] = []
         warnings: list[str] = []
-        known: set[str] = set()
+        known: set[str] = set() if pre.resumed is None else set(pre.warnings)
         prepared: list[_Rows] = []
 
         def prepare(new: MilestonePreflight) -> None:

@@ -14,7 +14,7 @@ from unlit.modules.runs.application.logic.flatten_milestone import flatten_miles
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride, with_harness_override
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.logic.plan_levels import plan_levels
-from unlit.modules.runs.application.logic.recorded_work import recorded_work
+from unlit.modules.runs.application.logic.recorded_work import last_kept, recorded_work, without_kept
 from unlit.modules.runs.application.logic.resume_settings import with_resume_settings
 from unlit.modules.runs.application.logic.run_id import mint_run_id
 from unlit.modules.runs.application.logic.stack_links import before_finished, links_to_check
@@ -114,8 +114,10 @@ class MilestonePreflightService:
 
         For a resumed run without a story, the plan, the shape check and the outside-blocker check read the board
         with the run's rows: a card whose row is `done` and that was canceled or archived since stays a link of its
-        story's stack, unless the run stacked other work around it (`recorded_work`); a card whose row is `done`, and an
-        unfinished one the run worked on, keeps its row's branch; a built card the board shows `in_progress` is finished;
+        story's stack, unless the run stacked other work around it (`recorded_work`) or it is the last of its stack and its
+        branch exists neither on `origin` nor locally (looked up for such a card alone), which is one of `warnings`;
+        a card whose row is `done`, and an unfinished one the run worked on, keeps its row's branch; a built card the
+        board shows `in_progress` is finished;
         a story the board shows `done` with a subtask neither finished nor out of play is planned, its open subtasks
         included. A fresh run and a resumed story run read the board as it is.
         `milestone_card` is the milestone as the tree read gave it, for every run.
@@ -132,7 +134,7 @@ class MilestonePreflightService:
         then of `before_finished`, each in census order and after `on the board since the run started: `, are `warnings`,
         never a refusal. A story `done` on the board now and in `accepted` that gained no open card reads `done` and is
         not planned. The shape check, the outside blockers, `built_work_problems` and the claims judge every story.
-        Without `accepted` every story is judged in full and `warnings` is `()`.
+        Without `accepted` every story is judged in full and `warnings` holds only the cards left out for a lost branch.
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
         `WorkflowStepError` propagate with the clock unread, then reads the clock once for its id and its record:
@@ -236,6 +238,9 @@ class MilestonePreflightService:
         story_id = None if resumed is None else resumed.config.story_id
         if resumed is None or story_id is None:
             planned, recorded = _built(tree, resumed)
+            dropped: tuple[str, ...] = ()
+            if recorded is not None:
+                planned, recorded, dropped = self._without_lost(root, tree, planned, recorded)
             touched: frozenset[str] | None = None
             if recorded is not None and accepted is not None:
                 judged = judged_stories(flatten_milestone(accepted), flatten_milestone(tree), recorded)
@@ -252,7 +257,7 @@ class MilestonePreflightService:
                     problems.extend(built_again_problems(plan, resumed))
                 if problems:
                     raise CardShapeError("built work: " + "; ".join(problems))
-                warnings = self._stack_warnings(root, plan, recorded, touched, branch_prefix=branch_prefix)
+                warnings = (*dropped, *self._stack_warnings(root, plan, recorded, touched, branch_prefix=branch_prefix))
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix), warnings
         story_card = next((card for card in tree.children if card.id == story_id), None)
@@ -264,6 +269,24 @@ class MilestonePreflightService:
             tree, story_card, roots, root=root, base_branch=base_branch, branch_prefix=branch_prefix,
         )
         return plan, levels, tips, keys, ()
+
+    def _without_lost(
+        self, root: Path, tree: CardNode, planned: CardNode, recorded: RecordedWork,
+    ) -> tuple[CardNode, RecordedWork, tuple[str, ...]]:
+        statuses = {card.id: card.status.lower() for story in tree.children for card in story.children}
+        texts: list[str] = []
+        while last := last_kept(planned, tree, recorded):
+            gone = self._stories.gone(root, list(last.values()))
+            lost = {card: branch for card, branch in last.items() if branch in gone}
+            if not lost:
+                break
+            texts.extend(
+                f"the work of card {card} is left out: it is {statuses[card]}, and its branch {branch} does not exist"
+                for card, branch in lost.items()
+            )
+            recorded = without_kept(recorded, lost)
+            planned = built_tree(tree, recorded)
+        return planned, recorded, tuple(texts)
 
     def _stack_warnings(
         self, root: Path, plan: Census, recorded: RecordedWork, touched: frozenset[str] | None, *, branch_prefix: str,

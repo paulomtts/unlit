@@ -21,6 +21,7 @@ from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
+from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
 from unlit.modules.runs.application.services.taken_out_service import TakenOutService
 from unlit.modules.runs.domain.census import StoryPlan
 from unlit.modules.runs.domain.errors import UnfinishedMergeError
@@ -34,17 +35,18 @@ class IntegrationService:
     to the `integrate` resolver under the story `integrate`; when a checker is configured, checks the integrated branch
     and hands its findings to the fixer; then verifies the integrated branch once. With `left_out` given, it first
     refuses to go on while a card the run finished is in no merged tip. With `taken_out` given, it first takes out of the
-    integration branch the cards' work no tip holds any more."""
+    integration branch the cards' work no tip holds any more. With `lost` given, a missing tip is told with what to do about it."""
 
     def __init__(
         self, steps: WorkflowSteps, walker: SubtaskWalker, records: RunRecords, left_out: LeftOutService | None = None,
-        taken_out: TakenOutService | None = None,
+        taken_out: TakenOutService | None = None, lost: LostBranchService | None = None,
     ) -> None:
         self._steps = steps
         self._walker = walker
         self._records = records
         self._left_out = left_out
         self._taken_out = taken_out
+        self._lost = lost
 
     def integrate(
         self,
@@ -66,7 +68,8 @@ class IntegrationService:
 
         `repo_dir` relative raises `ValueError` before any step; `stories` is read once, and a story with no subtasks
         is left out. A story tip that does not exist escalates before anything is merged, naming the first such story
-        in merge order and every missing tip. A merge already in progress in the worktree escalates naming its story,
+        in merge order and every missing tip, then the `ways_out` of `lost` for them, when the service was given one.
+        A merge already in progress in the worktree escalates naming its story,
         with the workflow's message, nothing walked. A conflicting tip is walked through the `integrate` resolver under
         the story `integrate` and a subtask named for the conflicting story (recorded before each walk); a walk that
         does not end `done` escalates naming the story and the unmerged files.
@@ -116,7 +119,8 @@ class IntegrationService:
         missing = [(story, tip) for story, tip in order if not self._steps.ref_exists(repo_dir, tip)]
         if missing:
             detail = missing_story_tips_detail(branch, [tip for _, tip in missing], repo_dir)
-            return IntegrateEscalation(missing[0][0].id, (), detail)
+            ways = [] if self._lost is None else self._lost.ways_out(repo_dir, [tip for _, tip in missing])
+            return IntegrateEscalation(missing[0][0].id, (), "; ".join([detail, *ways]))
         if self._taken_out is not None:
             tips = [tip for _, tip in order]
             taken = self._taken_out.set_aside(repo_dir, worktree, branch, base_branch, branch_prefix, tips)

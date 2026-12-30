@@ -866,7 +866,7 @@ board.
 | Cancel an unstarted card | Never built. Block the next card by the one before it, or the resume is refused. |
 | Cancel a started card | Not continued; its branch is kept and not integrated. Block the next card by the one before it. |
 | Cancel a story with built cards | Its work is left out, with a warning, also when it was already joined. |
-| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. |
+| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. When its branch is deleted and no card in play is blocked by it, it drops out of the stack, with the warning `the work of card X is left out: ...`. |
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
@@ -917,6 +917,12 @@ was joined before that work stays as it was, conflicts settled by hand included.
 When that would drop other work, the run changes nothing and ends `escalated` at `integrate`, with the commits and what
 to do in its text. Other work is a commit made on the branch by a person or the fixer, a merge of a branch that is no
 card's, a conflict settled for a story that stays, or an edit in the worktree that nobody committed.
+
+**A built card whose branch is gone.** A run stacks the next card on that branch, or merges it as the tip of its story, so
+it ends `escalated`: `cannot integrate into <prefix>-integrate: story tip B does not exist ...`, or at `worktree`
+`cannot cut <branch>: B does not exist ...`. Both go on with what to do: bring the branch back, set X to `todo` to
+build it again, or cancel X to go on without it, then `unlit resume`. When a card stands
+after X, also block that one by the card before X instead. A resume leaves a canceled X out by itself.
 
 A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
 them this way.
