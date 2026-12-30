@@ -1253,16 +1253,25 @@ def test_two_replans_in_a_row_over_a_reopened_story_build_its_card():
     assert report["integrated"]["merged"] == [w.ids["A"], w.ids["C"], w.ids["B"]]
 
 
-def test_a_card_under_a_story_finished_before_the_run_is_built():
+def test_a_card_under_a_story_finished_before_the_run_is_built_with_the_story_in_progress_before_its_lane_starts():
     w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
     finished(w, "b1")
-    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+    seen: list[str] = []
+
+    def add_b2() -> None:
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls[(w.ids["b2"], "explore")] = lambda: seen.append(w.statuses()["B"])
+
+    playing(w, calls={("a1", "implement"): add_b2})
 
     report = run_milestone(w)
 
+    assert seen == ["in_progress"]
     assert (report["done"], run_rows(w)) == (True, ["started", "done"])
-    assert launched(w) == ["a1", "b2"]
-    assert phases(w).count(("b2", "implement")) == 1
+    assert (launched(w), w.ids["b2"] in report["completed"]) == (["a1", "b2"], True)
+    assert [phase for title, phase in phases(w) if title == "b2"] == list(TASK_PHASES)
     assert driven(w) == [("a1", "main"), ("b2", branch(w, "b1"))]
     assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
     assert (w.statuses()["b2"], w.statuses()["B"]) == ("done", "done")
