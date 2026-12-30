@@ -4,7 +4,7 @@ import sqlite3
 import threading
 import time
 import weakref
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,10 +29,10 @@ class SqliteClient:
 
     A thread's connection is reused by every later `connect()` on that thread until `close()` or the end of the process.
     A process forked from one that used the client never uses or closes the connections it inherited: its first
-    `connect()` on each thread opens a fresh one. A process that is about to fork calls `close_every_connection()`
-    first: SQLite takes no lock for a connection a forked child opens beside an inherited one, so the child's
-    connections would hold no lock another process could see, and the last other process to close the database
-    would delete the `-wal` and `-shm` files under them.
+    `connect()` on each thread opens a fresh one. A process that is about to fork calls `close_for_fork()` first:
+    SQLite takes no lock for a connection a forked child opens beside an inherited one, so the child's connections
+    would hold no lock another process could see, and the last other process to close the database would delete the
+    `-wal` and `-shm` files under them.
 
     When the `-wal` or `-shm` file a thread's connection opened with is gone or replaced by another file, the
     thread's next outermost `connect()` logs a warning, closes the connections of every thread of the client without
@@ -183,6 +183,23 @@ class SqliteClient:
         self._close_each(ended)
         return connection, local
 
+    def _held_by(self, live: Mapping[int, str]) -> str | None:
+        """The name of a thread of `live` (ident to name) that holds a connection of this client, or `None`."""
+        with self._lock:
+            held = [ident for ident in self._opened if ident in live]
+        return live[held[0]] if held else None
+
+    def _close_unless_held(self, live: Collection[int]) -> None:
+        """Close the calling thread's connection and those of every thread whose ident is not in `live`, so the
+        calling thread's next `connect()` opens a fresh one."""
+        with self._lock:
+            connection = getattr(self._local, "connection", None)
+            self._local.connection = None
+            gone = [self._opened.pop(ident) for ident in list(self._opened) if ident not in live]
+        if connection is not None and connection not in gone:
+            gone.append(connection)
+        self._close_each(gone)
+
     def _register(self, connection: sqlite3.Connection) -> tuple[list[sqlite3.Connection], threading.local]:
         """Make `connection` the calling thread's, and answer the connections of ended threads, no longer kept, for the
         caller to close (those whose ident no thread has now, and one an ended thread left under this thread's ident),
@@ -248,6 +265,39 @@ def close_every_connection() -> None:
     """Close the connections every `SqliteClient` of this process holds, on every thread."""
     for client in list(_CLIENTS):
         client.close_all()
+
+
+class ForkWithLiveConnectionsError(RuntimeError):
+    """Raised before a fork when a live thread other than the caller holds a connection of a `SqliteClient`."""
+
+    def __init__(self, thread: str, path: Path) -> None:
+        super().__init__(
+            f"cannot fork: thread {thread} holds an open connection to {path}; "
+            "a child forked now could lose a committed write or hang inside SQLite"
+        )
+
+
+def close_for_fork() -> None:
+    """Make this process ready to fork: refuse when another live thread holds a connection of any `SqliteClient`,
+    else close the connections of the calling thread and of ended threads.
+
+    When a thread other than the caller is alive and holds a connection of any client, it raises
+    `ForkWithLiveConnectionsError` naming that thread and that client's path, and has closed nothing in any client:
+    every connection of every thread, the caller's included, still answers, and each thread's next `connect()` reuses
+    its own. Which holder is named when there are several is not part of the contract. A live thread that has no
+    connection of a client, because it never connected or called `close()`, does not refuse. Otherwise the calling
+    thread's connection and those ended threads left are closed in every client; a close that fails is logged and the
+    others still close. The calling thread's next `connect()` of each client then opens a fresh one.
+    """
+    mine = threading.get_ident()
+    live = {thread.ident: thread.name for thread in threading.enumerate() if thread.ident is not None and thread.ident != mine}
+    clients = list(_CLIENTS)
+    for client in clients:
+        holder = client._held_by(live)
+        if holder is not None:
+            raise ForkWithLiveConnectionsError(holder, client._path)
+    for client in clients:
+        client._close_unless_held(live)
 
 
 def _after_fork_in_child() -> None:
