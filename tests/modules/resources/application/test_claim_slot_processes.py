@@ -1,5 +1,7 @@
 """Use case: claim a slot of a class before a step starts, the slot line held by real processes on one machine."""
 import contextlib
+import os
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -105,3 +107,33 @@ def test_three_processes_get_the_slot_in_the_order_they_were_refused(children):
 
     assert ask(b, "release") == "done"
     assert ask(c, "claim") == "granted"
+
+
+def test_a_killed_first_in_line_is_passed_at_the_next_ask(children):
+    x, a, b = (children.start() for _ in range(3))
+    assert ask(x, "claim") == "granted"
+    assert [ask(a, "claim"), ask(b, "claim")] == ["limit", "limit"]
+
+    a.kill()
+    assert a.wait() == -signal.SIGKILL
+    assert ask(x, "release") == "done"
+
+    assert ask(b, "claim") == "granted"
+
+
+def test_a_stopped_first_in_line_is_passed_after_two_asks_and_is_first_again_when_it_wakes(children):
+    x, a, b = (children.start() for _ in range(3))
+    assert ask(x, "claim") == "granted"
+    assert [ask(a, "claim"), ask(b, "claim")] == ["limit", "limit"]
+
+    os.kill(a.pid, signal.SIGSTOP)
+    _, status = os.waitpid(a.pid, os.WUNTRACED)
+    assert os.WIFSTOPPED(status)
+    assert ask(x, "release") == "done"
+
+    assert [ask(b, "claim"), ask(b, "claim"), ask(b, "claim")] == ["line", "line", "granted"]
+
+    os.kill(a.pid, signal.SIGCONT)
+    assert ask(b, "release") == "done"
+
+    assert [ask(b, "claim"), ask(a, "claim")] == ["line", "granted"]
