@@ -3,7 +3,9 @@ repository, raises a store refusal as `RecordsRefusedError` with the store's kin
 needs a repository before any answered `locate` with nothing sent. A hold or an adoption sends its command when its
 block is entered, raises the store's answer as `LeaseHeldError`, `ClaimHeldError` or `RecordsRefusedError` with nothing
 released, and otherwise releases the run when the block is left, as failed when it is left by an exception; the
-hand-on and control calls send one command each and hand back the store's answer. The run records of `runs` and of
+hand-on and control calls send one command each and hand back the store's answer; a reclaim sends one command with the
+claims as a tuple, needs no repository, and raises the store's answer as `ClaimHeldError` or `RecordsRefusedError`. The
+run records of `runs` and of
 `runstore` have the same schema and the same structure, give the same answer to the same payload, and a full run
 survives the store and back. The four record writes need no repository,
 send the record's JSON dump and raise a store refusal as `RecordsRefusedError`; a notice is sent with its payload as a
@@ -44,6 +46,7 @@ from unlit.modules.runstore.contract import (
     ClaimEntry,
     ClaimFound,
     ClaimHeld,
+    ClaimsSwapped,
     ControlRecord,
     ControlRecorded,
     ControlRequestRefused,
@@ -82,6 +85,7 @@ from unlit.modules.runstore.contract import (
     ShowOpenCheckpoint,
     ShowRunCheckpoint,
     ShowTakeover,
+    SwapClaims,
     TakeoverShown,
 )
 
@@ -118,6 +122,10 @@ class _Answering:
     def hand_off_run(self, cmd: HandOffRun) -> Applied:
         self.asked.append(cmd)
         return Applied()
+
+    def swap_claims(self, cmd: SwapClaims) -> Any:
+        self.asked.append(cmd)
+        return self.result
 
     def release_handed_off(self, cmd: ReleaseHandedOff) -> Applied:
         self.asked.append(cmd)
@@ -606,6 +614,44 @@ def test_hand_off_sends_the_token():
     answer = RunstoreRunRecords(runstore).hand_off("tok")
 
     assert (answer, runstore.asked) == (None, [HandOffRun("tok")])
+
+
+def test_reclaim_sends_the_token_and_the_claims_as_a_tuple():
+    runstore = _Answering(ClaimsSwapped())
+
+    answer = RunstoreRunRecords(runstore).reclaim("tok", (key for key in CLAIMS))
+
+    assert (answer, runstore.asked) == (None, [SwapClaims("tok", ("card:c1", "branch:b"))])
+
+
+def test_reclaim_with_no_claims_sends_an_empty_tuple():
+    runstore = _Answering(ClaimsSwapped())
+
+    answer = RunstoreRunRecords(runstore).reclaim("tok", [])
+
+    assert (answer, runstore.asked) == (None, [SwapClaims("tok", ())])
+
+
+def test_a_claim_held_elsewhere_refuses_the_reclaim():
+    runstore = _Answering(ClaimHeld(ClaimEntry("card:c1", HOLDER)))
+
+    with pytest.raises(ClaimHeldError) as raised:
+        RunstoreRunRecords(runstore).reclaim("tok", CLAIMS)
+
+    holder = raised.value.holder
+    assert (holder.key, holder.run_id, holder.pid, holder.host, holder.heartbeat_at) == (
+        "card:c1", "run-0", 7, "host-a", STARTED)
+    assert runstore.asked == [SwapClaims("tok", tuple(CLAIMS))]
+
+
+def test_a_refused_reclaim_raises_the_store_refusal():
+    runstore = _Answering(HoldRefused("NoRunOpenError", "no run is open"))
+
+    with pytest.raises(RecordsRefusedError) as raised:
+        RunstoreRunRecords(runstore).reclaim("tok", CLAIMS)
+
+    assert (raised.value.kind, raised.value.message, runstore.asked) == (
+        "NoRunOpenError", "no run is open", [SwapClaims("tok", tuple(CLAIMS))])
 
 
 def test_set_holder_sends_the_root_run_token_and_pid():

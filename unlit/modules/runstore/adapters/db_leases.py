@@ -149,12 +149,7 @@ class DbLeases:
                 (project_id, run_id, token, pid, host, iso(now), iso(now)),
             )
             for key in keys:
-                connection.execute(
-                    "INSERT INTO run_claims (project_id, key, run_id, token, claimed_at) VALUES (?, ?, ?, ?, ?)"
-                    " ON CONFLICT(project_id, key) DO UPDATE SET run_id=excluded.run_id, token=excluded.token,"
-                    " claimed_at=excluded.claimed_at",
-                    (project_id, key, run_id, token, iso(now)),
-                )
+                self._upsert_claim(connection, project_id=project_id, key=key, run_id=run_id, token=token, now=now)
         lease = LeaseRow(
             run_id=run_id, token=token, pid=pid, host=host, acquired_at=now, heartbeat_at=now, accepting=True
         )
@@ -164,6 +159,48 @@ class DbLeases:
         """Delete `run_id`'s claims held under `token`, in every project; any other row is untouched."""
         with self._store.connect() as connection:
             connection.execute("DELETE FROM run_claims WHERE run_id = ? AND token = ?", (run_id, token))
+
+    def replace_claims(
+        self,
+        run_id: str,
+        *,
+        project_id: int,
+        token: str,
+        now: datetime,
+        is_live: Callable[[LeaseRow], bool],
+        claims: Iterable[str],
+    ) -> None:
+        """Make `run_id`'s claims under `token` in `project_id` exactly the keys of `claims`, or change nothing.
+
+        Does not commit: run it inside the caller's write transaction so the check and the writes are one locked write.
+        `claims` is read once; a key given twice counts once. First every key, in the order given, is checked as
+        `claim_conflicts` checks it: the first one another run of `project_id` holds under a live lease (by `is_live`)
+        raises `ClaimHeldError` naming that lease, and no row is written. Otherwise the token's claims in `project_id`
+        whose key is not in `claims` are deleted, a key the token already holds keeps its row and its `claimed_at`, and
+        every other key is upserted as `(project_id, key, run_id, token, now)`, taking over a row of a run whose lease
+        is not live, or of an older token of `run_id`. Rows of other projects, other runs' live claims and claims of
+        other tokens not in `claims` are untouched. `run_leases` and `run_controls` are not touched, and whether `token`
+        holds `run_id`'s lease is not checked. A `project_id` with no `projects` row raises `sqlite3.IntegrityError`
+        when a key is written.
+        """
+        keys = list(dict.fromkeys(claims))
+        with self._store.connect() as connection:
+            conflicts = self.claim_conflicts(keys, project_id=project_id, is_live=is_live, run_id=run_id)
+            if conflicts:
+                key, holder = conflicts[0]
+                raise ClaimHeldError(key, holder)
+            held = {
+                row["key"]
+                for row in connection.execute(
+                    "SELECT key FROM run_claims WHERE project_id = ? AND run_id = ? AND token = ?",
+                    (project_id, run_id, token),
+                )
+            }
+            for key in held.difference(keys):
+                connection.execute("DELETE FROM run_claims WHERE project_id = ? AND key = ?", (project_id, key))
+            for key in keys:
+                if key not in held:
+                    self._upsert_claim(connection, project_id=project_id, key=key, run_id=run_id, token=token, now=now)
 
     def beat(self, run_id: str, token: str, now: datetime) -> None:
         """Move the heartbeat of `run_id`'s lease to `now`, if `token` still holds it; otherwise nothing changes."""
@@ -217,6 +254,16 @@ class DbLeases:
 
     def _reading(self, connection: sqlite3.Connection | None) -> AbstractContextManager[sqlite3.Connection]:
         return self._store.connect() if connection is None else nullcontext(connection)
+
+    def _upsert_claim(
+        self, connection: sqlite3.Connection, *, project_id: int, key: str, run_id: str, token: str, now: datetime
+    ) -> None:
+        connection.execute(
+            "INSERT INTO run_claims (project_id, key, run_id, token, claimed_at) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT(project_id, key) DO UPDATE SET run_id=excluded.run_id, token=excluded.token,"
+            " claimed_at=excluded.claimed_at",
+            (project_id, key, run_id, token, iso(now)),
+        )
 
 
 def _lease_from_row(row: sqlite3.Row) -> LeaseRow:

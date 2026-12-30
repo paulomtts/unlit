@@ -3011,6 +3011,9 @@ def test_a_store_that_only_read_starts_no_writer(tmp_path):
     pytest.param(lambda store: store.pending_comments(card_ids=[]), id="pending_comments-no-cards"),
     pytest.param(lambda store: _take(store), id="take_lease"),
     pytest.param(lambda store: store.release_claims("t1"), id="release_claims"),
+    pytest.param(
+        lambda store: store.replace_claims("t1", now=NOW, is_live=lambda row: True, claims=[]), id="replace_claims"
+    ),
     pytest.param(lambda store: store.beat("t1", NOW), id="beat"),
     pytest.param(lambda store: store.close_window("t1"), id="close_window"),
     pytest.param(lambda store: store.release_lease("t1"), id="release_lease"),
@@ -3041,6 +3044,11 @@ def test_a_checkpoint_or_comment_call_after_close_raises_programming_error(tmp_p
     pytest.param("record_comment_failure", lambda store: store.record_comment_failure("k1"), id="record_comment_failure"),
     pytest.param("take_lease", lambda store: _take(store), id="take_lease"),
     pytest.param("release_claims", lambda store: store.release_claims("t1"), id="release_claims"),
+    pytest.param(
+        "replace_claims",
+        lambda store: store.replace_claims("t1", now=NOW, is_live=lambda row: True, claims=[]),
+        id="replace_claims",
+    ),
     pytest.param("beat", lambda store: store.beat("t1", NOW), id="beat"),
     pytest.param("close_window", lambda store: store.close_window("t1"), id="close_window"),
     pytest.param("release_lease", lambda store: store.release_lease("t1"), id="release_lease"),
@@ -3941,6 +3949,66 @@ def test_release_claims_deletes_only_its_own_tokens_rows(tmp_path):
     assert [claim.key for claim in _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "stale"))] == ["card:q"]
     assert [claim.key for claim in _leases(tmp_path, lambda leases: leases.held_claims(RUN_B, "tb"))] == ["card:z"]
     assert kept is not None and kept.token == "ta"
+
+
+class _BusyAfterReplace(DbLeases):
+    """`DbLeases` whose first `replace_claims` writes and then raises SQLite busy; each call appends its keys to `calls`."""
+
+    def __init__(self, store: SqliteClient, calls: list[list[str]]) -> None:
+        super().__init__(store)
+        self._calls = calls
+
+    def replace_claims(self, run_id: str, **fields: Any) -> None:
+        self._calls.append(list(fields["claims"]))
+        super().replace_claims(run_id, **fields)
+        if len(self._calls) == 1:
+            raise _busy()
+
+
+def test_a_lost_lease_refuses_the_swap(tmp_path):
+    store = _store(tmp_path)
+    try:
+        _take(store, claims=["k1"])
+        _steal(tmp_path)
+        with pytest.raises(LeaseLostError):
+            store.replace_claims("t1", now=NOW, is_live=lambda row: True, claims=["k2"])
+    finally:
+        store.close()
+
+    assert [claim.key for claim in _leases(tmp_path, lambda leases: leases.held_claims(RUN_A, "t1"))] == ["k1"]
+    assert [event.kind for event in _events(tmp_path)] == ["lease_acquired"]
+
+
+def test_no_event_is_written(tmp_path):
+    other, store = _store(tmp_path, RUN_B), _store(tmp_path)
+    try:
+        _take(store, claims=["k1"])
+        _take(other, "tb", pid=2, host="h2", claims=["k3"])
+        store.replace_claims("t1", now=NOW, is_live=lambda row: True, claims=["k2"])
+        with pytest.raises(ClaimHeldError) as caught:
+            store.replace_claims("t1", now=NOW, is_live=lambda row: True, claims=["k2", "k3"])
+    finally:
+        store.close()
+        other.close()
+
+    assert (caught.value.key, caught.value.holder.run_id) == ("k3", RUN_B)
+    assert [(event.kind, event.run_seq) for event in _events(tmp_path)] == [("lease_acquired", 1)]
+    assert _claims(tmp_path) == [("k2", RUN_A), ("k3", RUN_B)]
+
+
+def test_a_busy_re_run_of_replace_claims_writes_the_same_keys(tmp_path):
+    pauses: list[float] = []
+    calls: list[list[str]] = []
+    store = _store(tmp_path, retry=_retry(pauses), leases=lambda client: _BusyAfterReplace(client, calls))
+    try:
+        _take(store, claims=["k1"])
+        store.replace_claims("t1", now=NOW, is_live=lambda row: True, claims=(key for key in ["k2", "k3"]))
+    finally:
+        store.close()
+
+    assert (calls, len(pauses)) == ([["k2", "k3"], ["k2", "k3"]], 1)
+    assert _claims(tmp_path) == [("k2", RUN_A), ("k3", RUN_A)]
+    assert [event.kind for event in _events(tmp_path)] == ["lease_acquired"]
 
 
 def test_the_new_owner_continues_the_sequence(tmp_path):

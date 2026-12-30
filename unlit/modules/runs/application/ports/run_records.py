@@ -37,6 +37,17 @@ class RunRecords(Protocol):
         only closed. Writes nothing else."""
         ...
 
+    def reclaim(self, token: str, claims: Sequence[str]) -> None:
+        """Make the claims of the hold `token` (opened by `hold` or `adopt`, in any context of this process) exactly the
+        keys of `claims`, in one step under the lease it holds; the token, the lease and the heartbeat are unchanged.
+
+        `ClaimHeldError` for the first key, in the order given, that another run's live lease holds, its `holder` that
+        key and that lease. `RecordsRefusedError` with the store's kind and message for a store refusal, a token no open
+        hold has (`NoRunOpenError`) included. Nothing changes in either refusal. `LeaseLostError` crosses unchanged.
+        Needs no located repository.
+        """
+        ...
+
     def adopt(self, run_id: str, token: str) -> AbstractContextManager[None]:
         """Open the records of the run `run_id` for writing and take over the lease `token` it already holds, with no
         new lease and no claim taken.
