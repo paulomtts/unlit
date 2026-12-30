@@ -2145,3 +2145,71 @@ def test_a_blocker_that_holds_only_a_part_of_its_own_failed_blocker_is_no_base()
     assert (built_branch(w, "Story 1b subtask 1") in str(caught.value), f"`unlit run --milestone {m1} " in str(caught.value)) == (
         True, True,
     )
+
+
+def a_running_board_that_gets(w: Wired, change: Callable[[], object], running: int = 4) -> dict[str, Any]:
+    """The answer of the board of `w`, whose `Milestone <running>` is held in its own run until `change` was made and the
+    board was read again twice."""
+    real = Real(w, gated=[milestone(w, running)])
+    return ran(live(w, real, acting(real, change, nothing)), preflight(w))
+
+
+@pytest.mark.parametrize("reopened", [False, True], ids=["added", "reopened"])
+def test_a_milestone_that_joins_during_the_run_is_not_built_on_a_blocker_that_lacks_its_own_blockers_work(reopened):
+    w = a_board((1, ()), (2, (1,)), (4, ()), *([(3, (2,))] if reopened else []))
+    m2, m4 = milestone(w, 2), milestone(w, 4)
+    ends = [own_run(w, 1), own_run(w, 2)]
+    new = {"Milestone 3": w.ids["Milestone 3"]} if reopened else {}
+    if reopened:
+        marked(w, "Milestone 3", "canceled")
+
+    answer = a_running_board_that_gets(
+        w, (lambda: marked(w, "Milestone 3", "todo")) if reopened else (lambda: new.update(added(w, a_milestone(3, (2,))))),
+    )
+
+    m3 = new["Milestone 3"]
+    with pytest.raises(MilestoneBlockersError) as caught:
+        preflight(w)
+    reason = f"MilestoneBlockersError: {caught.value}"
+    assert f"milestone {m3} is blocked by milestone {m2}, whose branch {integrate(w, 2)} does not hold {integrate(w, 1)}" in reason
+    assert (ends, statuses_of(answer), answer["entries"][m3], answer["changes"]) == (
+        ["done", "done"], {m4: "done", m3: "blocked"}, blocked_for(m3, reason),
+        [{"change": "set_aside", "milestone_id": m3, "detail": reason}],
+    )
+
+
+def test_a_milestone_that_joins_during_the_run_is_told_which_blocker_to_take_when_nothing_of_its_own_is_left():
+    w = a_board((1, ()), (2, (1,)), (4, ()))
+    m1 = milestone(w, 1)
+    ends = [own_run(w, 1), own_run(w, 2, base=integrate(w, 1))]
+    marked(w, "Story 2", "canceled")
+    new: dict[str, str] = {}
+
+    answer = a_running_board_that_gets(w, lambda: new.update(added(w, a_milestone(3, (2,)))))
+
+    m3 = new["Milestone 3"]
+    with pytest.raises(MilestoneBlockersError, match=f"block what waits for it by {m1} instead") as caught:
+        preflight(w)
+    assert (ends, answer["entries"][m3]) == (["done", "done"], blocked_for(m3, f"MilestoneBlockersError: {caught.value}"))
+
+
+def test_the_warning_of_a_blocker_is_told_once_however_many_picks_its_dependent_waits():
+    second = CardSeed("Story 1 subtask 2", parent="Story 1", blocked_by=["Story 1 subtask 1"])
+    w = wired(cards=[*a_milestone(1), second, *a_milestone(4)], uuids=SPREAD_UUIDS, initialized=True)
+    m4 = milestone(w, 4)
+    ended = own_run(w, 1)
+    marked(w, "Story 1 subtask 1", "canceled")
+    new: dict[str, str] = {}
+
+    def held_by_a_merged_one_that_still_runs() -> None:
+        marked(w, "Milestone 4", "merged")
+        new.update(added(w, a_milestone(2, (1, 4))))
+
+    real = Real(w, gated=[m4])
+    noting = Noting(w, real.log)
+    answer = ran(live(w, real, acting(real, held_by_a_merged_one_that_still_runs, nothing), noting), preflight(w))
+
+    m2 = new["Milestone 2"]
+    waited = real.log[real.log.index(("run", m4)):real.log.index(("run", m2))].count(("reread", ""))
+    warnings = [change["milestone_id"] for change in answer["changes"] if change["change"] == "warning"]
+    assert (ended, statuses_of(answer), waited, warnings) == ("done", {m4: "done", m2: "done"}, 3, [m2])

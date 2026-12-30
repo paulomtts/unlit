@@ -190,11 +190,13 @@ class BoardPreflightService:
                 reasons[card_id] = _reason(error)
         local = self._local(pre.root, lookups)
         prefixes = standing_prefixes(derived, recorded, own, local)
-        needed = [
-            blocker for card_id, judged in alone.items() if card_id not in reasons
+        needed = {
+            blocker.id for card_id, judged in alone.items() if card_id not in reasons
             for blocker in closed_blockers(judged, also_open=also_open, running=live) if blocker.id not in unusable
-        ]
-        refused, warned = self._judged(pre.root, needed, roots, prefixes, own, local, also_open)
+        }
+        refused, warned = self._judged(
+            pre.root, [card for card in roots if card.id in needed], roots, prefixes, own, local, also_open,
+        )
         unusable |= refused
         bases = {card.id: pre.bases.get(card.id, pre.base_branch) for card in milestones if card.id in kept}
         for card in milestones:
