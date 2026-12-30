@@ -139,10 +139,15 @@ ENDS = (
     End("tip gone", r"story tip (.+?) does not exist in", _all_gone),
     End("tip gone", r"blocker tip (.+?) does not exist in", _all_gone),
     End("base gone", r"cannot cut \S+: (\S+) does not exist in", _all_gone),
+)
+"""The refusals and escalations that a person's next edit settles, not another run."""
+
+ASIDE = (
     End("plans mixed", r"commits on (\S+) carry their Plan-Hash", _other_plans),
     End("shared branch", r"(\S+) holds only commits of other plans, and among them", _other_plans),
 )
-"""The refusals and escalations that a person's next edit settles, not another run."""
+"""The escalations a person settles by setting the card's branch, the first group, aside: its work is kept, and the next run
+builds the card anew."""
 
 REDS = (
     End("red suite", r"the integrated branch failed its final verification", lambda board: board.red),

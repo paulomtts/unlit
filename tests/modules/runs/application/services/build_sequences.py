@@ -17,7 +17,7 @@ from typing import Any
 from unittest import mock
 
 from tests.fakes.edges import REPO, fresh_sandbox
-from tests.modules.runs.application.services.expected_ends import ENDS, OUT, REDS, met
+from tests.modules.runs.application.services.expected_ends import ASIDE, ENDS, OUT, REDS, met
 from tests.modules.runs.application.services.milestone_program import (
     GREEN_SUITE,
     INTEGRATED_BRANCH,
@@ -68,7 +68,8 @@ class Sequence_:
 
 EDITS = (
     "rename", "rename", "again", "again", "tell", "tell", "cancel", "cancel", "archive", "cancel_story", "delete", "move", "move_out",
-    "add", "add", "insert", "add_story", "by_hand", "done_again", "unblock", "block",
+    "add", "add", "insert", "add_story", "by_hand", "done_again", "unblock", "block", "lose_branch",
+    "lose_and_tell", "lose_and_tell", "reword", "reword",
 )
 
 
@@ -133,20 +134,22 @@ class BuildingAgent(CallingAgent):
 @dataclass
 class World:
     """One sequence as it is driven, and the model: `newest` maps each card's name to the markers of it that its newest build
-    holds, `whole` to the markers of every card that build holds, `on_bases` to the merged bases it
-    stands on; `by_agents` are the cards an agent built, `left` the
-    merged bases there were before the run that is driven, with their markers."""
+    holds, `whole` to the markers of every card that build holds; `building` while an agent builds
+    one; `by_agents` are the cards an agent built, `left` the
+    merged bases there were before the run that is driven, with their markers. `gone` are the cards whose newest build a person
+    deleted the branch of: nothing need tell of it."""
 
     w: Wired
     number: int = 0
     builds: int = 0
     newest: dict[str, set[str]] = field(default_factory=dict)
     whole: dict[str, set[str]] = field(default_factory=dict)
-    on_bases: dict[str, set[str]] = field(default_factory=dict)
+    building: bool = False
     by_agents: set[str] = field(default_factory=set)
     built_under: dict[str, str] = field(default_factory=dict)
     ended: Counter[str] = field(default_factory=Counter)
     pending: list[tuple[int, str, int]] = field(default_factory=list)
+    gone: set[str] = field(default_factory=set)
     left: dict[str, set[str]] = field(default_factory=dict)
     misused: list[str] = field(default_factory=list)
     red: bool = False
@@ -161,9 +164,11 @@ class World:
         self.builds += 1
         story = self.cards()[card][1].id
         self.judge_base(self.name_of(card), story, cwd)
+        self.building = True
         while self.pending and self.pending[0][0] <= self.builds:
             _, edit, n = self.pending.pop(0)
             self.edit(edit, n)
+        self.building = False
         name = self.name_of(card)
         self.mark(name, cwd)
         self.built_under[card] = story
@@ -177,7 +182,7 @@ class World:
         held = {each.name for each in (cwd / MARKERS).glob("*")}
         tree = self.tree()
         if base in self.left and not any(tree[each][1].id == story for each in map(card_of, held) if each in tree):
-            wrong = (self.left[base] & held) - self.beside(base) - self.whole.get(name, set())
+            wrong = (self.left[base] & held) - self.kept() - self.whole.get(name, set())
             if wrong:
                 self.misused.append(f"{base} was used again for {name} with {sorted(wrong)}")
 
@@ -186,8 +191,7 @@ class World:
         os.environ["GIT_COMMITTER_DATE"] = f"{1_800_000_000 + self.number} +0000"
         (cwd / MARKERS).mkdir(exist_ok=True)
         (cwd / MARKERS / f"{name}.{self.number}").touch()
-        on = git(cwd, "branch", "--merged", "HEAD", "--format=%(refname:short)", "--list", f"{PREFIX}/base-*")
-        self.on_bases[name] = {*on.split()}
+        self.gone.discard(name)
         self.whole[name] = {each.name for each in (cwd / MARKERS).iterdir()}
         self.newest[name] = {each for each in self.whole[name] if card_of(each) == name}
 
@@ -381,6 +385,41 @@ class World:
         rechained(self.w, second, first)
         return f"{second} by {first}"
 
+    def _built(self, r: random.Random) -> tuple[str, str]:
+        """A card that has a build and a branch, by name, with that branch."""
+        heads = git(REPO, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{PREFIX}/").split()
+        found = [(name, head) for name in self.newest for head in heads if head.endswith(self.w.ids[name][:8]) and "/task-" in head]
+        return one_of(r, found)
+
+    def _lose_branch(self, r: random.Random, live: dict[str, list[str]]) -> str:
+        """A card's branch deleted by hand, and its worktree; not while a card is built, which may stand on it."""
+        if self.building:
+            raise NothingToTouch
+        name, head = self._built(r)
+        without_worktree(head)
+        git(REPO, "branch", "-D", head)
+        self.gone.add(name)
+        return head
+
+    def _lose_and_tell(self, r: random.Random, live: dict[str, list[str]]) -> str:
+        """`_lose_branch` of a card in play, then `_tell` of it."""
+        built = [(story, card) for story, cards in live.items() for card in cards if self.exists(self.branch(card))]
+        story, card = one_of(r, [each for each in built if not self.building])
+        without_worktree(self.branch(card))
+        git(REPO, "branch", "-D", self.branch(card))
+        return self._tell(r, {story: [card]})
+
+    def _reword(self, r: random.Random, live: dict[str, list[str]]) -> str:
+        """The message of the last commit of a card's branch amended by hand, the branches above left as they are."""
+        _, head = self._built(r)
+        message = git(REPO, "log", "-1", "--format=%B", head)
+        author = git(REPO, "log", "-1", "--format=%at +0000", head).strip()
+        parents = [word for each in git(REPO, "log", "-1", "--format=%P", head).split() for word in ("-p", each)]
+        with mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": author}):
+            new = git(REPO, "commit-tree", f"{head}^{{tree}}", *parents, "-m", f"reworded: {message}").strip()
+        git(REPO, "update-ref", f"refs/heads/{head}", new)
+        return head
+
     def branch(self, name: str) -> str:
         card, _, _ = self.tree()[name]
         return subtask_branch(PREFIX, SubtaskPlan(card.id, card.title, card.status))
@@ -410,14 +449,15 @@ class World:
         _, _, silent = self.judged()
         return {each for name in self.newest if name in silent or right(self, name) for each in self.whole[name]}
 
-    def beside(self, base: str) -> set[str]:
-        """The markers that the cards of `covered` hold which do not stand on the merged base `base`: what merging it afresh, or
-        the cards beside it, would hold."""
-        _, _, silent = self.judged()
-        return {
-            each for name in self.newest if (name in silent or right(self, name)) and base not in self.on_bases[name]
-            for each in self.whole[name]
+    def kept(self) -> set[str]:
+        """The markers that the builds of the finished cards in play hold, and of the canceled cards, whose work a resume of the
+        run that built them keeps in their story's stack. A merged base may hold them as the joined result may: merging it
+        afresh, or a card in play that stands on it already, would hold them all the same."""
+        stay = {
+            name for name, (card, story, milestone) in self.tree().items()
+            if milestone == "M" and card.status in OUT and story.status not in OUT
         }
+        return {each for name in self.newest if name in stay or right(self, name) for each in self.whole[name]}
 
     def judged(self) -> tuple[dict[str, str], dict[str, str], set[str]]:
         """By name: the cards whose work is held against the board, with why; those in play and finished whose newest build
@@ -433,6 +473,8 @@ class World:
         }
         for name, newest in self.newest.items():
             mine = {each for each in held if card_of(each) == name}
+            if name in self.gone:
+                silent.add(name)
             if name in right:
                 if not mine <= newest:
                     wrong[name] = f"holds {sorted(mine - newest)} beside {sorted(newest)}"
@@ -466,6 +508,13 @@ def ran(world: World, step: Step, run: str | None) -> dict[str, Any]:
         with contextlib.suppress(NotResumableError):
             return runs.run(None, root=REPO, commands=["true"], resume_run_id=run)
     return runs.run(world.w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
+
+
+def without_worktree(head: str) -> None:
+    """The worktree that has the branch `head` checked out removed, when there is one."""
+    lines = git(REPO, "worktree", "list", "--porcelain").split("\n\n")
+    for folder in [each.split("\n")[0].removeprefix("worktree ") for each in lines if f"branch refs/heads/{head}\n" in f"{each}\n"]:
+        git(REPO, "worktree", "remove", "--force", folder)
 
 
 def followed(detail: str) -> None:
@@ -508,7 +557,7 @@ def _driven(sequence: Sequence_, ended: Counter[str]) -> list[str]:
     commands.run = run_command
     run: str | None = None
     stopped, how = "", ""
-    for step in (*sequence.steps, *[CLOSING] * 4):
+    for step in (*sequence.steps, *[CLOSING] * 8):
         if step is CLOSING and how in ("done", "for a person"):
             break
         for edit, n in step.edits:
@@ -527,6 +576,8 @@ def _driven(sequence: Sequence_, ended: Counter[str]) -> list[str]:
         how, wrongs = judged_end(world, report, detail, ended)
         if report:
             wrongs += [*disagreements(world, report, detail), *unmade_stops(world, report, before)]
+        if how == "done":
+            wrongs += as_a_blocker(world)
         if detail and detail == stopped:
             wrongs.append(f"the way out was followed and the same stop came again: {detail}")
         if wrongs:
@@ -536,6 +587,23 @@ def _driven(sequence: Sequence_, ended: Counter[str]) -> list[str]:
             followed(detail)
             stopped = detail
     return [] if how in ("done", "for a person") else ["no green run brought the sequence to an end", *world.log]
+
+
+def as_a_blocker(world: World) -> list[str]:
+    """What the board's check of the finished milestone says against the model: whether another one may be built on it."""
+    wrong, missing, _ = world.judged()
+    ports = world.w.app.ports.runs
+    roots = ports.board.roots(repo_dir=REPO)
+    card = next(each for each in roots if each.id == world.w.ids["M"])
+    tree = world.tree()
+    lacks = {name for name in missing if name not in world.gone}
+    unsure = world.gone | {name for name in wrong if name not in tree or tree[name][2] != "M" or tree[name][0].status not in (
+        *OUT, "done", "merged",
+    )}
+    reason, _ = world.w.blocker_bases().base(REPO, card, roots, ports.statuses.own_milestone_runs(REPO), PREFIX)
+    if reason is None:
+        return [f"a base for another milestone, though it lacks {sorted(lacks)}"] if lacks else []
+    return [] if lacks or unsure else [f"no base for another milestone for nothing: {reason}"]
 
 
 def judged_end(world: World, report: dict[str, Any], detail: str, ended: Counter[str]) -> tuple[str, list[str]]:
@@ -551,7 +619,11 @@ def judged_end(world: World, report: dict[str, Any], detail: str, ended: Counter
         ended["missing work"] += 1
         return "for a person", []
     settled, wrong = met(world, detail, ENDS)
-    reds, unshown = met(world, detail, REDS)
+    reds, unshown = met(world, detail, (*REDS, *ASIDE))
+    for end in ASIDE:
+        for head in dict.fromkeys(found[1] for found in re.finditer(end.words, detail)):
+            without_worktree(head)
+            git(REPO, "branch", "-m", head, f"by-hand-{world.number}-{head.rsplit('/', 1)[1]}")
     for name in settled | reds:
         ended[f"{'escalated' if report else 'refused'}: {name}"] += 1
     if not settled | reds:
@@ -567,7 +639,7 @@ def disagreements(world: World, report: dict[str, Any], detail: str) -> list[str
     if report.get("done"):
         return [
             *(f"done, and nobody is told: {name} {why}" for name, why in wrong.items() if name not in said | silent),
-            *(f"done, and nobody is told: {name} {why}" for name, why in missing.items() if name not in said),
+            *(f"done, and nobody is told: {name} {why}" for name, why in missing.items() if name not in said | world.gone),
             *(f"done, and {name} is named for nothing" for name in said - {*wrong, *missing} if right(world, name)),
         ]
     if "the stories are joined on" in detail:
@@ -577,7 +649,7 @@ def disagreements(world: World, report: dict[str, Any], detail: str) -> list[str
         base = re.search(r"nothing was changed on (\S+)\.", detail)
         held = world.held(base[1]) if base is not None else set()
         told = {names.get(each, each) for each in BASED.findall(detail)}
-        covered = world.beside(base[1]) if base is not None else set()
+        covered = world.kept()
         return [f"stopped at a base for {name}, whose work is right" for name in told if {
             each for each in held if card_of(each) == name
         } <= covered]
