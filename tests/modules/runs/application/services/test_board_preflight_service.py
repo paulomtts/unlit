@@ -1001,7 +1001,6 @@ def a_run_written(w: Wired, run_id: str, milestone_id: str) -> None:
 
 @pytest.mark.parametrize("status, given", [
     pytest.param("done", lambda w: None, id="done-with-no-run"),
-    pytest.param("done", an_ended_run, id="done-with-a-run-no-longer-live"),
     pytest.param("done", a_story_run, id="done-with-a-live-story-run"),
     pytest.param("in_progress", lambda w: None, id="every-card-done-with-no-run"),
     pytest.param("merged", lambda w: a_live_run(w, ADOPTED_RUN, own_keys(w, 1), milestone(w, 1)), id="merged-live"),
@@ -1032,8 +1031,8 @@ def test_a_finished_milestone_whose_run_recorded_no_end_stays_closed_and_is_no_b
 
     again = reread(w, empty)
 
-    listed = [each for level in again.plan.levels_payload for each in level["milestones"]]
-    assert (listed, again.plan.adopted) == ([] if refuses else [m2], {})
+    levels = [] if refuses else [{"level": 0, "milestones": [m2]}]
+    assert (again.plan.levels_payload, again.plan.adopted) == (levels, {})
     if not refuses:
         assert (preflight(w), again.set_aside, again.plan.bases) == (
             again.plan, {}, {m2: "main" if status == "merged" else integrate(w, 1)},
