@@ -2,9 +2,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from tests.modules.runs.builders import a_card, a_phase_run, a_run, a_story_run, a_subtask_run
-from unlit.modules.runs.application.logic.left_out import finished_rows, left_out
+from tests.modules.runs.builders import a_card, a_phase_run, a_plan_id, a_run, a_story_run, a_subtask_run
+from unlit.modules.runs.application.logic.left_out import finished_rows, left_out, left_out_elsewhere
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.domain.bases import BASES_STORY_ID
+from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, LeftOut
 
 ROOT = a_card("m", "in_progress", [
@@ -49,3 +51,40 @@ def test_left_out_tells_what_the_branch_does_not_hold(card, expected):
     rows = [(a_story_run("s1", []), a_subtask_run(card, "done"))]
 
     assert left_out(rows, ROOT, {"s1": "m1/task-t9"}, "m1-integrate", "r1") == expected
+
+
+CARD, BUILT = a_plan_id(7), a_plan_id(8)
+HELD = subtask_branch("m1", SubtaskPlan(CARD, "a card", "done"))
+RUN_ID = a_run().id
+
+
+def elsewhere(status: str, *, row: str = "done", story: str = "in_progress") -> LeftOut:
+    """What is said of a card of the story `s1`, `status` on the board, whose branch is not held, when the run's row of the
+    card before it is `row` and the story is `story`."""
+    card = a_card(CARD, status).model_copy(update={"title": "a card"})
+    root = a_card("m", "in_progress", [a_card("s1", story, [a_card(BUILT, "done"), card])])
+    run = a_run([a_story_run("s1", [a_subtask_run(BUILT, row)])])
+    return left_out_elsewhere(root, {HELD}, set(), {"s1": "m1/tip"}, "m1-integrate", run)
+
+
+@pytest.mark.parametrize("row, expected", [
+    pytest.param("done", LeftOut(missing=(
+        f"card {CARD} is finished and m1-integrate does not hold its branch {HELD}, because m1/tip, the tip of its story, "
+        f"does not; merge {HELD} into m1/tip, or cancel card {CARD} to leave its work out, then `unlit resume {RUN_ID}`",
+    )), id="in_a_story_the_run_built_a_card_of"),
+    pytest.param("pending", LeftOut(warnings=(
+        f"card {CARD} is finished, this run did not build it, and m1-integrate does not hold its branch {HELD}; "
+        f"merge {HELD} into m1/tip, the tip of its story, if that work is needed",
+    )), id="in_a_story_the_run_built_nothing_of"),
+])
+def test_a_finished_card_the_run_did_not_build_is_told_when_its_branch_is_not_held(row, expected):
+    assert elsewhere("done", row=row) == expected
+
+
+@pytest.mark.parametrize("status, story", [
+    pytest.param("todo", "in_progress", id="an_open_card"),
+    pytest.param("canceled", "in_progress", id="a_canceled_card"),
+    pytest.param("done", "canceled", id="a_card_of_a_canceled_story"),
+])
+def test_a_card_that_is_not_finished_or_out_of_play_is_not_told(status, story):
+    assert elsewhere(status, story=story) == LeftOut()

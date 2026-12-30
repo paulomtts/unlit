@@ -1,8 +1,10 @@
 from collections.abc import Collection, Mapping, Sequence
 
-from unlit.modules.runs.application.logic.card_status import is_out_of_play
+from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
 from unlit.modules.runs.application.logic.recorded_work import has_finished
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.domain.bases import BASES_STORY_ID
+from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID, LeftOut
 from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import CardNode
@@ -37,12 +39,48 @@ def left_out(
             continue
         story, _card = places[row.card_id]
         tip = tips.get(story.id, tips.get(story_row.card_id, branch))
-        missing.append(
-            f"card {row.card_id} is finished and {branch} does not hold its branch {row.branch}, because {tip}, the tip of its "
-            f"story, does not; merge {row.branch} into {tip}, or cancel card {row.card_id} to leave its work out, then "
-            f"`unlit resume {run_id}`"
-        )
+        missing.append(_missing(row.card_id, row.branch, tip, branch, run_id))
     return LeftOut(tuple(missing), tuple(warnings))
+
+
+def left_out_elsewhere(
+    root: CardNode, branches: Collection[str], told: Collection[str], tips: Mapping[str, str], branch: str, run: Run,
+) -> LeftOut:
+    """What to say of each finished card whose branch under the prefix of `run` and its title now is in `branches`, the
+    ones the integration branch `branch` does not hold: a card built, or built again, outside the run.
+
+    `root` is the milestone as the board shows it now. Only the cards of a story in play that `tips` names are judged, and
+    none whose branch is in `told`. A card is one of `missing`, in the words `left_out` has for a card in play, when the
+    run finished a card of its story. In a story the run finished nothing of, an old fault the run did not make, it is one
+    of `warnings`: the text names the card, its branch, the tip of its story and what to do. Both follow the order of
+    `root`.
+    """
+    worked = {story.card_id for story in run.stories if any(has_finished(row) for row in story.subtasks)}
+    missing: list[str] = []
+    warnings: list[str] = []
+    for story in root.children:
+        if story.id not in tips or is_out_of_play(story.status):
+            continue
+        for card in story.children:
+            name = subtask_branch(run.branch_prefix, SubtaskPlan(card.id, card.title, card.status))
+            if not is_finished(card.status) or name not in branches or name in told:
+                continue
+            if story.id in worked:
+                missing.append(_missing(card.id, name, tips[story.id], branch, run.id))
+            else:
+                warnings.append(
+                    f"card {card.id} is finished, this run did not build it, and {branch} does not hold its branch {name}; "
+                    f"merge {name} into {tips[story.id]}, the tip of its story, if that work is needed"
+                )
+    return LeftOut(tuple(missing), tuple(warnings))
+
+
+def _missing(card: str, held: str, tip: str, branch: str, run_id: str) -> str:
+    return (
+        f"card {card} is finished and {branch} does not hold its branch {held}, because {tip}, the tip of its "
+        f"story, does not; merge {held} into {tip}, or cancel card {card} to leave its work out, then "
+        f"`unlit resume {run_id}`"
+    )
 
 
 def _out_of_play(place: tuple[CardNode, CardNode] | None) -> str | None:

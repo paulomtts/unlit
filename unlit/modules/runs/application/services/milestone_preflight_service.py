@@ -121,7 +121,8 @@ class MilestonePreflightService:
 
         `branches` maps the subtasks the plan in force of a live run holds finished to the branches it has them on; only a
         resumed run without a story reads it, for the cards finished outside the run: a card named in it stays on that
-        branch, whatever its title is now.
+        branch, whatever its title is now, unless its title now gives another branch that exists, on `origin` or locally
+        (one lookup of each for a card whose title changed): then it was built again, and is on that one.
 
         `accepted` is the milestone's tree as the run's first, fresh preflight read it; only a resumed run without a story
         reads it, a fresh run and a resumed story run behaving as without it, whatever it holds. With it, a cycle in it
@@ -238,7 +239,8 @@ class MilestonePreflightService:
             if recorded is not None and accepted is not None:
                 judged = judged_stories(flatten_milestone(accepted), flatten_milestone(tree), recorded)
                 planned, touched = closed_again(planned, tree, accepted, judged.gained), judged.touched
-            plan = flatten_milestone(planned, None if recorded is None else planned_branches(planned, recorded, branches))
+            known = self._stories.not_built_again(root, planned, branches, branch_prefix=branch_prefix) if branches else {}
+            plan = flatten_milestone(planned, None if recorded is None else planned_branches(planned, recorded, known))
             levels = plan_levels(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             assert_card_shape(planned)
             assert_no_open_outside_blockers(roots, planned, plan.stories)

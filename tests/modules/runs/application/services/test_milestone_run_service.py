@@ -1746,6 +1746,71 @@ def test_a_card_an_earlier_run_finished_keeps_its_branch_when_it_is_renamed_duri
     assert held_by_the_integration([held, branch(w, "b2")]) == [True, True]
 
 
+def rebuilt_elsewhere(w: Wired, title: str, new_title: str, onto: str) -> str:
+    """The branch the card `title`, renamed to `new_title`, has when it is built again outside the run: cut from `onto`
+    when it does not exist, with one commit more, the card set `todo` before and `done` after."""
+    retitled(w, title, new_title)
+    marked(w, title, "todo")
+    name = subtask_branch(PREFIX, SubtaskPlan(w.ids[title], new_title, "done"))
+    if git(REPO, "branch", "--list", name) == "":
+        git(REPO, "branch", name, onto)
+    tree = git(REPO, "rev-parse", f"{name}^{{tree}}").strip()
+    commit = git(REPO, "commit-tree", tree, "-p", name, "-m", f"build {title} again").strip()
+    git(REPO, "update-ref", f"refs/heads/{name}", commit)
+    marked(w, title, "done")
+    return name
+
+
+def test_a_finished_card_renamed_and_built_again_elsewhere_is_taken_on_its_new_branch_when_the_run_plans_again():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    names: list[str] = []
+
+    def again() -> None:
+        names.append(rebuilt_elsewhere(w, "b1", "b1 with another title", "main"))
+        joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+
+    playing(w, calls={("a1", "implement"): again})
+
+    report = run_milestone(w)
+
+    assert (report["done"], noticed(w, "board_change_refused")) == (True, [])
+    assert ("b2", names[0]) in driven(w)
+    assert held_by_the_integration([names[0], branch(w, "b2")]) == [True, True]
+
+
+@pytest.mark.parametrize("new_title", [
+    pytest.param("b1 with another title", id="renamed"), pytest.param("b1", id="under-its-old-title"),
+])
+def test_a_run_never_ends_done_without_the_work_of_a_finished_card_built_again_elsewhere(new_title):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    names: list[str] = []
+
+    def again() -> None:
+        names.append(rebuilt_elsewhere(w, "b1", new_title, "main"))
+
+    playing(w, calls={("b2", "implement"): again})
+
+    report = run_milestone(w)
+
+    tip = branch(w, "b2")
+    assert (report.get("done"), report["escalated"], run_rows(w)) == (None, True, ["started", "escalated"])
+    assert report["detail"] == (
+        f"card {w.ids['b1']} is finished and {INTEGRATED_BRANCH} does not hold its branch {names[0]}, because {tip}, the tip "
+        f"of its story, does not; merge {names[0]} into {tip}, or cancel card {w.ids['b1']} to leave its work out, then "
+        f"`unlit resume {run_id(w)}`"
+    )
+
+    git(REPO, "update-ref", f"refs/heads/{tip}", git(
+        REPO, "commit-tree", git(REPO, "rev-parse", f"{tip}^{{tree}}").strip(), "-p", tip, "-p", names[0], "-m", "merge b1",
+    ).strip())
+    playing(w)
+
+    assert resume_milestone(w)["done"] is True
+    assert held_by_the_integration([names[0], tip]) == [True, True]
+
+
 def test_a_board_whose_database_stays_locked_while_a_round_is_prepared_does_not_end_the_run(monkeypatch):
     monkeypatch.setattr("unlit.infra.sql.client._BUSY_TIMEOUT", 0.05)
     w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2"))

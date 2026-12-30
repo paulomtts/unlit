@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -106,6 +106,21 @@ class StoryCensusService:
             if text is not None:
                 texts.append(text)
         return texts
+
+    def not_built_again(
+        self, root: Path, tree: CardNode, known: Mapping[str, str], *, branch_prefix: str,
+    ) -> dict[str, str]:
+        """`known`, a map of subtask ids to branches, without each subtask of `tree` whose title now gives another branch
+        that exists, on `origin` or locally: it was built again under that title. A subtask whose title still gives its
+        known branch is not looked up. A `WorkflowStepError` of a lookup propagates."""
+        again: set[str] = set()
+        for story in tree.children:
+            for card in story.children:
+                now = SubtaskPlan(card.id, card.title, card.status)
+                renamed = card.id in known and subtask_branch(branch_prefix, now) != known[card.id]
+                if renamed and self._refs(root, now, branch_prefix):
+                    again.add(card.id)
+        return {card: branch for card, branch in known.items() if card not in again}
 
     def _refs(self, root: Path, card: SubtaskPlan, branch_prefix: str) -> list[str]:
         branch = subtask_branch(branch_prefix, card)

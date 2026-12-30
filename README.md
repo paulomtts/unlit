@@ -786,7 +786,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Start `unlit run --card` or `--story` on a card the run plans | Refused with `ClaimedError`, also for a card the run took in a replan. |
 | Add a card to the milestone while a `--card` run builds it | The milestone run waits while that run is live. When it has ended the card is `done`, and it is taken as built only if its branch holds the card before it. |
 | Cancel or archive a card an earlier run finished | The run plans again without it. When a card stands after it, block that card by the one before, or the plan is refused. |
-| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. Before an `unlit resume`, give a card this run did not build its old title back, or the resume is refused: its branch is looked for by its title. |
+| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. Built again under the new title, it is taken on its new branch at the next replan. Before an `unlit resume`, give a card this run did not build its old title back, because its branch is looked for by its title: else the resume is refused, or, when no open card stands after it, ends `escalated` at `integrate` with `story tip ... does not exist`. |
 | Change the board after one story escalated | The other stories finish what they planned and stop only before a card that is now out of play or finished, or whose story is out of play. The `unlit resume` that follows plans from the board. |
 | Change anything after Integrate started | Not seen. The run ends; the next run takes the change. |
 | `unlit pause` or `unlit cancel` | As at any time. While the run waits for the board, it takes up to a minute. |
@@ -900,6 +900,8 @@ that is among them is never passed over in silence:
   leave its work out, then `unlit resume`.
 - When the card or its story is `canceled` or `archived`, or the card is gone, the run goes on, and its report has the
   warning `the work of card X is left out: ...`.
+- A finished card this run did not build is judged too, by the branch its title now gives: someone may have built it
+  again while the run stacked on its earlier build. In a story the run built nothing of, it is a warning and not an end.
 - This holds for a run that was never resumed too. A relaunch after the board lost its marks builds each card again; the
   cards after it still stand on the earlier build, so the run ends `escalated` and names the branch to merge.
 
