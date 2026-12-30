@@ -45,6 +45,18 @@ class CommentOutboxService:
                 warnings.append(outbox_warning(row.key, row.card_id, count, error))
         return warnings
 
+    def flush_when_writable(self, repo_dir: Path, *, card_ids: Sequence[str]) -> list[str]:
+        """Takes the board's write lock once and gives it back at once, then answers
+        `flush(repo_dir, card_ids=card_ids)`, whose first take of the lock comes after this one is given back. When
+        taking it raises `BoardLockError`, answers `[]` with no comment read, posted or counted; any other exception of
+        taking it propagates."""
+        try:
+            with self._board.write_lock(repo_dir):
+                pass
+        except BoardLockError:
+            return []
+        return self.flush(repo_dir, card_ids=card_ids)
+
     def _post(self, row: PendingComment, repo_dir: Path) -> None:
         marker = f"unlit-key: {row.key}"
         listed = self._board.comment_list(row.card_id, repo_dir=repo_dir)

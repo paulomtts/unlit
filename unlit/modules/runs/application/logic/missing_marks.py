@@ -34,3 +34,19 @@ def missing_marks(rows: Sequence[tuple[str, str]], board: Mapping[str, str]) -> 
         elif ran in _UNDER_WAY and shown == "todo":
             marks.append(Mark(card_id, "in_progress", was))
     return marks
+
+
+def unfinished_marks(rows: Sequence[tuple[str, str]], board: Mapping[str, str]) -> list[Mark]:
+    """The marks `done` a finished run may write, one per `(card id, run status)` row of `rows` that needs one, in the
+    order of `rows`.
+
+    `board` maps a card id to its board status. A row run `done` whose board status is `in_progress` gets `done`; any
+    other row, a row whose board status is anything else (`todo`, `blocked`, `done`, `merged`, `canceled`,
+    `archived`, ...), and a row whose card `board` lacks, gets none. Statuses compare in lower case; `was` is the board
+    status exactly as given. `[]` when no row needs a mark. Reads and writes nothing.
+    """
+    return [
+        Mark(card_id, "done", board[card_id])
+        for card_id, run_status in rows
+        if run_status.lower() == "done" and board.get(card_id, "").lower() == "in_progress"
+    ]
