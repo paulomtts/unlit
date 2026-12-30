@@ -66,10 +66,17 @@ def test_with_no_story_integrated_and_no_integration_branch_every_finished_card_
 
 def test_a_deleted_branch_is_not_judged():
     w = with_a1_built()
-    git(REPO, "branch", INTEGRATED_BRANCH, "main")
+    joined(w, CardSeed("a2", parent="A"))
+    finished(w, "a2")
+    for title in ("a1", "a2"):
+        marked(w, title, "done")
+    git(REPO, "branch", INTEGRATED_BRANCH, branch(w, "a2"))
+    before = judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a2")})
     git(REPO, "branch", "-D", branch(w, "a1"))
 
-    assert judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: "main"}) == LeftOut()
+    after = judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a2")})
+
+    assert ([branch(w, "a1") in text for text in before.missing], after) == ([True], LeftOut())
 
 
 def test_a_git_that_cannot_answer_is_missing_work():
@@ -213,7 +220,8 @@ def test_a_first_build_only_its_plan_commit_tells_of_is_told_whether_or_not_the_
     first = committed("first", a1, start="main")
     if removed_later:
         committed("first", removed=[a1])
-    git(REPO, "checkout", "-q", "-b", INTEGRATED_BRANCH, "first")
+    git(REPO, "checkout", "-q", "-b", INTEGRATED_BRANCH, "main")
+    git(REPO, "merge", "-q", "--no-edit", "--no-ff", "first")
     git(REPO, "merge", "-q", "--no-edit", "--no-ff", branch(w, "a1"))
     git(REPO, "checkout", "-q", "main")
 
@@ -238,3 +246,20 @@ def test_a_squashed_commit_with_the_plans_of_several_cards_tells_of_none_of_them
     git(REPO, "checkout", "-q", "main")
 
     assert (judging(w).judge(REPO, INTEGRATED_BRANCH, {w.ids["A"]: branch(w, "a2")}), asked(w, (branch(w, "a2"),))) == (LeftOut(), None)
+
+
+def test_the_plan_of_a_card_written_again_in_the_branch_of_another_card_is_no_build_of_it():
+    w = with_a1_built()
+    joined(w, CardSeed("B", parent="M"), CardSeed("b1", parent="B"))
+    committed(branch(w, "a1"), w.ids["a1"])
+    committed(branch(w, "b1"), w.ids["b1"], start="main")
+    committed(branch(w, "b1"), w.ids["a1"])
+    for title in ("a1", "b1"):
+        marked(w, title, "done")
+    git(REPO, "checkout", "-q", "-b", INTEGRATED_BRANCH, "main")
+    for title in ("a1", "b1"):
+        git(REPO, "merge", "-q", "--no-edit", "--no-ff", "-X", "ours", branch(w, title))
+    git(REPO, "checkout", "-q", "main")
+    tips = {w.ids["A"]: branch(w, "a1"), w.ids["B"]: branch(w, "b1")}
+
+    assert (judging(w).judge(REPO, INTEGRATED_BRANCH, tips), asked(w, tuple(tips.values()))) == (LeftOut(), None)

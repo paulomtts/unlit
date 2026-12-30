@@ -25,14 +25,14 @@ class LostBranchService:
         if root is None:
             return []
         listing = self._steps.run_git(repo_dir, ("for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/"))
-        others = (listing or "").splitlines()
+        others = (listing or "").split("\n")
         texts = [lost_branch_text(root, branch, self._run_id, others) for branch in branches]
         return [text for text in texts if text is not None]
 
     def cannot_cut(self, repo_dir: Path, branch: str, base: str) -> str | None:
-        """Why a card's `branch` cannot be cut from `base`, another card's branch, with what to do; `None` when either
-        exists, `base` on `origin` or locally, or when `base` is no card's."""
-        if any(self._steps.ref_exists(repo_dir, ref) for ref in (base, f"origin/{base}", f"refs/heads/{branch}")):
+        """Why a card's `branch` cannot be cut from `base`, another card's branch, or measured against it, with what to
+        do; `None` when `base` exists, on `origin` or locally, or is no card's."""
+        if any(self._steps.ref_exists(repo_dir, ref) for ref in (base, f"origin/{base}")):
             return None
         ways = self.ways_out(repo_dir, [base])
         return f"cannot cut {branch}: {base} does not exist in {repo_dir}; {ways[0]}" if ways else None

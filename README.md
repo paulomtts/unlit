@@ -953,6 +953,9 @@ changes a branch or a card for it.
 - The build a card **goes by** is on the branch the run's plan names, else on the branch of the card's title, else on its
   newest branch.
 - What the base branch holds already is not judged.
+- A build that was written anew counts as the same build when its files and its author's date are the same, as when a run
+  stamps commits you made by hand. When you rebase a stack yourself, use `git rebase --update-refs`, or move the branches of
+  the cards below to their new commits: else each of them still names the old build.
 
 **The rule.** The result should hold, for each finished card in play, the build the card goes by, and no other work of a
 card.
@@ -981,8 +984,12 @@ unlit resume RUN_ID                                                             
 
 The stories are then joined again from the base, and the new branch is checked afresh. What you did by hand on the old
 branch, a settled conflict, a commit or an edit not committed, stays on `<prefix>-integrate-old` and in its folder; take over
-what you need. When a branch or a folder `-old` exists, the text gives a free name. Git does not move a worktree that has a
-submodule: finish or copy what is in it, then run `git worktree remove --force` on it in place of step 1.
+what you need. When a branch or a folder `-old` exists, the text gives a free name. When step 1 fails, do not go on
+to step 2: the next run would join into the old folder.
+
+**When git does not move the worktree.** Git refuses to move a locked worktree: run `git worktree unlock` on it, then step 1
+again. It refuses one with a submodule too: finish or copy what is in it, then run `git worktree remove --force` on it in
+place of step 1. Then go on with step 2.
 
 A story blocked by two or more stories starts from a merged base, `<prefix>/base-<id>`. When one of an earlier try is left
 and holds a build its stories have no more, the run stops at `base` with the same steps for that branch.

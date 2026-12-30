@@ -150,6 +150,7 @@ FOREIGN = {short_id(a_plan_id(12)): a_plan_id(12)}
     pytest.param(a_root("done", c11="done"), {on(11): "x"}, (), (), [], id="the build a card goes by"),
     pytest.param(a_root("done", c11="done"), {on(11): "y"}, (), (), [], id="a build the current one stands on"),
     pytest.param(a_root("done", c11="done"), {on(11): "z"}, (), (), [(a_plan_id(11), None)], id="another build"),
+    pytest.param(a_root("done", c11="done"), {}, (), (), [], id="the build of a card whose branch is gone"),
     pytest.param(a_root("done", c11="done"), {on(11): "z", on(11, "new-"): "y"}, (on(11, "new-"),), (), [],
                  id="the branch of the plan before the one of the title"),
     pytest.param(a_root("done", c11="Canceled"), {on(11): "x"}, (), (), [(a_plan_id(11), "it is canceled")], id="a canceled card"),

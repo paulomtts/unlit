@@ -80,7 +80,8 @@ def wrong_builds(
     """Each build among the commits `held` that the milestone `root` does not account for, with its card's id and why the
     card is out of play, `None` when it is another build of a card in play.
 
-    A build is right when its card is in play and it is the card's `current_branch` or stands under it, or when it is the
+    A build is right when its card is in play and it is the card's `current_branch` or stands under it, written
+    anew or not, or when it is the
     one another finished card in play goes by: a branch at that commit holds nothing of its own. With `built`, the
     cards the run finished, a card must be finished too: on the board, or in `built` when it only missed its mark. A card
     the milestone does not hold is named by `foreign`, the cards of other milestones by short id, else by its short id.
@@ -106,7 +107,7 @@ def wrong_builds(
         status = card.status.lower()
         if built is not None and not is_finished(status) and not (status == "in_progress" and card.id in built):
             found.append((build, card.id, OPEN))
-        elif now is not None and build.sha not in history.reach([history.heads[now]]):
+        elif now is not None and build.sha not in history.covered([history.heads[now]]):
             found.append((build, card.id, reason))
     return found
 

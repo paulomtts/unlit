@@ -1,6 +1,7 @@
 import re
 import shlex
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 from unlit.kernel.logic.short_id import short_id
@@ -23,17 +24,18 @@ def is_card_branch(name: str, branch_prefix: str) -> bool:
 def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: str) -> BuildHistory:
     """What `refs`, full ref names mapped to their commits, `log` and `plans` tell of the cards' builds under `branch_prefix`.
 
-    `log` has one line a commit: its sha and its parents', a tab, its subject. `plans` has the commits that added a file to
-    the plans' folder: a line with a tab and the sha, then the files. A build is the commit of a card's branch, of a stale
-    ref that keeps one, what a merge took in from a card's branch, as its subject says, or the commit that added the plan
-    of the card and of no other, for a card any of the others tells of. A branch still at the merge its story's
-    base ends on holds no build yet."""
+    `log` has one line a commit: its sha and its parents', a tab, what it holds, a tab, its subject. `plans` has the commits
+    that added a file to the plans' folder: a line with a tab and the sha, then the files. A build is the commit of a card's
+    branch, of a stale ref that keeps one, what a merge took in from a card's branch, as its subject says, or the commit
+    that added the plan of the card and of no other, for a card any of the others tells of; not one that builds of other
+    cards alone hold. A branch still at the merge its story's base ends on holds no build yet."""
     commits: dict[str, tuple[str, ...]] = {}
     found: list[tuple[str, Build]] = []
-    for line in log.splitlines():
-        shas, _, subject = line.partition("\t")
+    content: dict[str, str] = {}
+    for line in filter(None, log.split("\n")):
+        shas, made, subject = line.split("\t", 2)
         sha, *parents = shas.split()
-        commits[sha] = tuple(parents)
+        commits[sha], content[sha] = tuple(parents), made
         start, _, rest = subject.partition("'")
         name = rest.partition("'")[0]
         if start == "Merge branch " and is_card_branch(name, branch_prefix):
@@ -43,12 +45,16 @@ def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: 
     heads = {name: sha for name, sha in heads.items() if is_card_branch(name, branch_prefix)}
     stale = [Build(ref.removeprefix(STALE).rpartition("/")[0], sha) for ref, sha in refs.items() if ref.startswith(STALE)]
     stale = [build for build in stale if is_card_branch(build.name, branch_prefix)]
-    names = {name[-8:]: name for name in (*(build.name for build in (*(each for _, each in found), *stale)), *heads)}
+    known = [*(build for _, build in found), *stale, *(Build(name, sha) for name, sha in heads.items())]
+    names = {build.name[-8:]: build.name for build in known}
+    history = BuildHistory(heads=heads, stale=tuple(stale), found=(), commits=commits, content=content)
+    reached = [(build.name[-8:], history.reach([build.sha])) for build in known]
     for added in plans.split("\t")[1:]:
         sha, *files = added.split("\n")
         cards = {plan[1] for file in files if (plan := _PLAN.fullmatch(file)) is not None}
-        found.extend((sha, Build(names[card], sha)) for card in cards if len(cards) == 1 and card in names)
-    return BuildHistory(heads=heads, stale=tuple(stale), found=tuple(found), commits=commits)
+        within = {card for card, commits_of in reached if sha in commits_of}
+        found.extend((sha, Build(names[card], sha)) for card in cards & {*names} if len(cards) == 1 and (card in within or not within))
+    return replace(history, found=tuple(found))
 
 
 def current_branch(card: CardNode, history: BuildHistory, planned: Collection[str], branch_prefix: str) -> str | None:
@@ -69,6 +75,8 @@ def set_aside_detail(
     return (
         f"Nothing is lost, and nothing was changed on {branch}. The run stopped because {branch}, the branch {role}, still"
         f" holds {' and '.join(held)}, so the result would hold it too. {goal}, do these steps in order. 1. If the folder"
-        f" {folder} exists: `{git} worktree move {folder} {aside}`. 2. `{git} branch -m {branch} {free}`. 3. {resume}, or run"
+        f" {folder} exists: `{git} worktree move {folder} {aside}`. When git refuses, for a locked worktree or one with a"
+        " submodule, stop here and read \"When git does not move the worktree\" in the README. 2."
+        f" `{git} branch -m {branch} {free}`. 3. {resume}, or run"
         f" the milestone again. What was done by hand on the old branch stays on {free}."
     )

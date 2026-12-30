@@ -85,15 +85,11 @@ class LeftOutService:
         if run is None or read is None:
             return None if run is None else f"git could not read what {branch} holds; resume the run to ask again"
         history, refs = read
-        held = history.reach([refs.get(HEADS + branch, "")]) - history.reach(history.heads.get(tip, "") for tip in tips)
+        held = history.reach([refs.get(HEADS + branch, "")]) - history.covered(history.heads.get(tip, "") for tip in tips)
         if self._milestone_id is None or not history.builds_in(held):
             return None
         root, foreign = self._milestone(repo_dir)
-        now = [
-            current_branch(card, history, planned, run.branch_prefix)
-            for story in root.children for card in story.children if out_of_play((story, card)) is None
-        ]
-        held -= history.reach(history.heads[name] for name in now if name is not None)
+        held -= history.covered(_going_by(root, history, planned, run.branch_prefix))
         found = wrong_builds(root, held, history, planned, run.branch_prefix, foreign)
         if any(card in foreign.values() for _, card, _ in found):
             own = self._built_by_the_milestone(run)
@@ -108,14 +104,17 @@ class LeftOutService:
 
     def leftover(self, repo_dir: Path, branch: str, tips: Sequence[str]) -> str | None:
         """Why the merged base `branch` of an earlier try is not to be used again for `tips`: `set_aside_detail` of the
-        builds it holds and no tip does; `None` when there is none or `branch` does not exist. It asks nothing of the board."""
+        builds it holds and neither a tip nor the `current_branch` of a card in play does; `None` when there is none or `branch`
+        does not exist."""
         if not self._steps.ref_exists(repo_dir, HEADS + branch):
             return None
         read = self._read(repo_dir, branch, branch.rpartition("/")[0], tips=tips)
         if read is None:
             return f"git could not read what {branch} holds; resume the run to ask again"
         history, refs = read
-        held = history.reach([refs[HEADS + branch]]) - history.reach(history.heads.get(tip, "") for tip in tips)
+        root, _ = self._milestone(repo_dir)
+        right = [*(history.heads.get(tip, "") for tip in tips), *_going_by(root, history, (), branch.rpartition("/")[0])]
+        held = history.reach([refs[HEADS + branch]]) - history.covered(right)
         builds = [f"a build of card {build.name[-8:]} (commit {build.sha[:8]})" for build in history.builds_in(held)]
         return None if not builds else set_aside_detail(
             repo_dir, branch, "this story starts from, merged in an earlier try", builds, self._free_name(repo_dir, branch, refs),
@@ -132,13 +131,13 @@ class LeftOutService:
             "for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(refname)",
             f"{HEADS}{prefix}/", f"refs/unlit/stale/{prefix}/", ref, f"{ref}-*", *bases,
         ))
-        refs = {name: sha for sha, name in (line.split(" ", 1) for line in (listing or "").splitlines())}
+        refs = {name: sha for sha, name in (line.split(" ", 1) for line in filter(None, (listing or "").split("\n")))}
         cards = {name: sha for name, sha in refs.items() if f"/{prefix}/task-" in name}
         wanted = [*([ref] if ref in refs else []), *tips, *dict.fromkeys(cards.values())]
         if listing is None or not wanted:
             return None if listing is None else (build_history(refs, "", "", prefix), refs)
         commits = [*wanted, "--not", *[name for name in bases if name in refs], "--"]
-        log = self._steps.run_git(repo_dir, ("log", "--format=%H %P%x09%s", *commits))
+        log = self._steps.run_git(repo_dir, ("log", "--format=%H %P%x09%T %at%x09%s", *commits))
         plans = self._steps.run_git(repo_dir, (
             "log", "--full-history", "--diff-filter=A", "--name-only", "--format=%x09%H", *commits, DEFAULT_PLANS_DIR,
         ))
@@ -160,6 +159,12 @@ class LeftOutService:
         listed = () if self._statuses is None else self._statuses.own_milestone_runs(run.repo_dir).runs
         runs = [self._records.load_run(each.id) for each in listed if each.milestone_id == self._milestone_id]
         return {row.card_id for each in (run, *runs) if each is not None for story in each.stories for row in story.subtasks}
+
+
+def _going_by(root: CardNode, history: BuildHistory, planned: Collection[str], prefix: str) -> list[str]:
+    """The commit of the `current_branch` of each card in play of the milestone `root` that has one."""
+    in_play = (card for story in root.children for card in story.children if out_of_play((story, card)) is None)
+    return [history.heads[name] for card in in_play if (name := current_branch(card, history, planned, prefix)) is not None]
 
 
 def _ids(cards: Sequence[CardNode]) -> Iterator[str]:

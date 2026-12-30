@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -16,13 +16,14 @@ class BuildHistory:
 
     `heads` maps the cards' branches to their commits, newest first. `stale` are the builds kept when a branch was cut
     again. `found` pairs a commit that tells of a build, a merge or the one that added a card's plan, with that build.
-    `commits` maps each commit to its parents.
+    `commits` maps each commit to its parents and `content` to what it holds: its files and its author's date.
     """
 
     heads: Mapping[str, str]
     stale: tuple[Build, ...]
     found: tuple[tuple[str, Build], ...]
     commits: Mapping[str, tuple[str, ...]]
+    content: Mapping[str, str] = field(default_factory=dict)
 
     def reach(self, shas: Iterable[str]) -> set[str]:
         """Those of `shas` and of their ancestors that no base holds."""
@@ -34,6 +35,12 @@ class BuildHistory:
                 found.add(sha)
                 waiting.extend(self.commits[sha])
         return found
+
+    def covered(self, shas: Iterable[str]) -> set[str]:
+        """The `reach` of `shas` with each commit that was written anew in it, its files and its author's date the same."""
+        found = self.reach(shas)
+        content = {self.content.get(sha, sha) for sha in found}
+        return {sha for sha in self.commits if self.content.get(sha, sha) in content}
 
     def builds_in(self, held: set[str]) -> list[Build]:
         """Each build whose commit is in `held`, branches first, then stale ones, then those another commit in `held` tells of; a

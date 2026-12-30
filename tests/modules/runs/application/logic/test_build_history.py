@@ -33,8 +33,9 @@ def test_a_history_reads_the_builds_that_refs_merges_and_plans_name_and_no_other
         f"refs/unlit/stale/{C}/c-20260101T000000Z": "c",
     }
     log = (
-        f"m3 m2 h\tMerge branch 'm1/task-hotfix' into i\nm2 m1 b\tMerge branch '{B}' into m1/base-0000000e\n"
-        "m1 base side\tMerge branch 'side'\nside base\tby hand\na base\tone\ttwo\nb base\tb\nh base\th\nc\troot\n"
+        f"m3 m2 h\tt 1\tMerge branch 'm1/task-hotfix' into i\nm2 m1 b\tt 1\tMerge branch '{B}' into m1/base-0000000e\n"
+        "m1 base side\tt 1\tMerge branch 'side'\nside base\tt 1\tby hand\n"
+        "a base\tt 1\tone\ttwo\nb base\tt 1\tb\nh base\tt 1\th\nc\tt 1\troot\n"
     )
 
     plans = (
@@ -46,15 +47,48 @@ def test_a_history_reads_the_builds_that_refs_merges_and_plans_name_and_no_other
     history = build_history(refs, log, plans, "m1")
 
     assert (dict(history.heads), history.stale, history.found) == (
-        {A: "a"}, (Build(C, "c"),), (("m2", Build(B, "b")), ("a", Build(A, "a")), ("b", Build(A, "b"))),
+        {A: "a"}, (Build(C, "c"),), (("m2", Build(B, "b")), ("a", Build(A, "a"))),
     )
     assert (history.commits["m2"], history.commits["c"]) == (("m1", "b"), ())
+
+
+def test_a_subject_with_line_breaks_that_are_none_for_git_is_one_line():
+    log = "a base\ttree 1\tone\x0c\x0ctwo\u2028\u2028three\x85\x85four\n\nb a\ttree 2\tnext\n"
+
+    assert dict(build_history({}, log, "", "m1").commits) == {"a": ("base",), "b": ("a",)}
+
+
+def told_by_plans(refs: dict[str, str], log: str, *commits: str) -> list[str]:
+    """The commits a history takes for builds of the card of `A` when each of `commits` adds a file with its short id."""
+    plans = "".join(f"\t{sha}\n\ndocs/superpowers/plans/part2-{A[-8:]}.md\n" for sha in commits)
+    return [build.sha for sha, build in build_history(refs, log, plans, "m1").found if build.name == A]
+
+
+@pytest.mark.parametrize("refs, told", [
+    pytest.param({f"refs/heads/{A}": "a2", f"refs/heads/{B}": "b"}, ["a1"], id="its own first commit and not one of a card on top"),
+    pytest.param({f"refs/unlit/stale/{A}/x": "a2", f"refs/heads/{B}": "b"}, ["a1"], id="the same with a retired build"),
+    pytest.param({f"refs/heads/{A}": "c", f"refs/heads/{B}": "b"}, [], id="none of commits that another card's branch alone holds"),
+    pytest.param({f"refs/heads/{A}": "c"}, ["a1", "b"], id="commits that no branch holds"),
+])
+def test_a_plan_written_again_in_the_build_of_another_card_is_no_build(refs, told):
+    log = "b a2\tt4 1\tb\na2 a1\tt2 1\ta\na1 base\tt1 1\ta\nc base\tt3 1\tc\n"
+
+    assert told_by_plans(refs, log, "a1", "b") == told
 
 
 HISTORY = BuildHistory(
     heads={A: "a2", B: "b"}, stale=(Build(A, "a1"), Build(A, "other")), found=(("m", Build(A, "a1")), ("n", Build(C, "c"))),
     commits={"a1": ("base",), "a2": ("a1",), "b": ("a2",), "other": (), "c": (), "m": ("b", "a1"), "n": ("c",)},
 )
+
+
+def test_a_commit_written_anew_with_the_same_files_and_date_is_covered():
+    history = BuildHistory(
+        heads={}, stale=(), found=(), commits={"old": (), "new": (), "top": ("new",), "other": ()},
+        content={"old": "t 1", "new": "t 1", "top": "u 2", "other": "t 9"},
+    )
+
+    assert (history.covered(["top"]), history.covered(["old"])) == ({"old", "new", "top"}, {"old", "new"})
 
 
 def test_reach_goes_down_to_the_base():
@@ -89,7 +123,9 @@ def test_the_steps_quote_the_paths_and_end_with_what_resumes():
     assert detail == (
         "Nothing is lost, and nothing was changed on i. The run stopped because i, the branch of the result, still holds x and y,"
         " so the result would hold it too. To drop it, do these steps in order. 1. If the folder '/a b/.claude/worktrees/i'"
-        " exists: `git -C '/a b' worktree move '/a b/.claude/worktrees/i' '/a b/.claude/worktrees/i-old'`. 2. `git -C '/a b'"
-        " branch -m i i-old`. 3. `unlit resume r1`, or run the milestone again. What was done by hand on the old branch stays on"
+        " exists: `git -C '/a b' worktree move '/a b/.claude/worktrees/i' '/a b/.claude/worktrees/i-old'`. When git"
+        " refuses, for a locked worktree or one with a submodule, stop here and read \"When git does not move the worktree\" in the"
+        " README. 2. `git -C '/a b' branch -m i i-old`. 3. `unlit resume r1`, or run the milestone again."
+        " What was done by hand on the old branch stays on"
         " i-old."
     )
