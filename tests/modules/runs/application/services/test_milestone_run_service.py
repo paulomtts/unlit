@@ -2,8 +2,9 @@ import asyncio
 import contextlib
 import fcntl
 import shlex
+import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 from typing import Any, Literal
 
@@ -24,6 +25,7 @@ from tests.modules.runs.application.services.milestone_program import (
     NO_FINDINGS,
     PREFIX,
     RED_SUITE,
+    CallingAgent,
     DoneClock,
     Held,
     Steering,
@@ -58,19 +60,23 @@ from tests.modules.runs.application.services.milestone_program import (
     verifying,
     written,
 )
-from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, git, retitled, wired
+from tests.modules.runs.application.wired import TASK_PHASES, TEMPLATE, CardSeed, Wired, deleted, git, marked, rechained, retitled, wired
 from tests.modules.runs.graph_works import Killed
 from unlit.kernel.stop import Command
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_escalated
+from unlit.modules.runs.application.logic.in_hand_comments import (
+    compose_canceled_while_running,
+    compose_edited_while_running,
+)
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
-from unlit.modules.runs.application.services.replan_service import ReplanService
+from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import CheckpointMismatchError, WorkflowStepError
+from unlit.modules.runs.domain.errors import CardShapeError, CheckpointMismatchError, WorkflowStepError
 from unlit.modules.runs.domain.models import Run
 
 EDITS = {"name": "task", "remove": ["validate_plan"]}
@@ -191,12 +197,23 @@ def paused_during(w: Wired, title: str, phase: str) -> None:
     assert run_milestone(w, steer.supervisors)["paused"] is True
 
 
+def updated_by_hand(w: Wired, title: str, *options: str) -> None:
+    """The card `title` updated on the board with the `update` options `options`, as a person does; the command
+    exits 0."""
+    with contextlib.chdir(REPO):
+        result = CliRunner().invoke(w.app.cli, ["update", w.ids[title], *options], obj=w.app)
+        assert result.exit_code == 0, result.output
+
+
 def finished_by_hand(w: Wired, *titles: str) -> None:
     """Each of `titles` set `done` on the board, as a person does."""
-    with contextlib.chdir(REPO):
-        for title in titles:
-            result = CliRunner().invoke(w.app.cli, ["update", w.ids[title], "--status", "done"], obj=w.app)
-            assert result.exit_code == 0, result.output
+    for title in titles:
+        updated_by_hand(w, title, "--status", "done")
+
+
+def described(w: Wired, title: str, text: str) -> None:
+    """The description of the card `title` set to `text` on the board, as a person does."""
+    updated_by_hand(w, title, "--description", text)
 
 
 def saved_under_another_digest(w: Wired, title: str) -> None:
@@ -1029,3 +1046,912 @@ def test_a_cancel_during_a_write_of_a_replan_waits_for_it_before_the_hold_is_rel
     waiting = asyncio.run(cancelled())
 
     assert (waiting, held.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], ["started"])
+
+
+def one_run_with_one_replan(
+    w: Wired, report: dict[str, Any], built: list[tuple[str, str]], *, added: Sequence[str] = (),
+    removed: Sequence[str] = (),
+) -> None:
+    """Assert that `report` is of one run of `M` that ended `done` under one run id and one lease, its run rows
+    `started` then `done`; that the run completed and launched the subtasks `built` names, in its order, each launched
+    for `implement` once and on the base `built` gives it; that `a1` is `done` on the board; that the run recorded
+    exactly one `board_replan` notice, whose `added` and `removed` are the ids of the titles `added` and `removed`; and
+    that the integration merged only the story `A` and holds the branch of the last subtask of `built`."""
+    titles = [title for title, _ in built]
+    notices = [payload for payload in written(w, "warning") if payload.get("code") == "board_replan"]
+    assert (report["done"], report["run_id"], len(tokens(w)), run_rows(w)) == (True, run_id(w), 1, ["started", "done"])
+    assert (report["completed"], launched(w), driven(w)) == ([w.ids[title] for title in titles], titles, built)
+    assert [phases(w).count((title, "implement")) for title in titles] == [1] * len(titles)
+    assert w.statuses()["a1"] == "done"
+    assert [(notice["added"], notice["removed"]) for notice in notices] == [
+        ([w.ids[title] for title in added], [w.ids[title] for title in removed]),
+    ]
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, titles[-1]), INTEGRATED_BRANCH) == ""
+
+
+def test_behaviour_1_a_card_added_while_the_milestone_runs_is_built_by_the_same_run():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))})
+
+    report = run_milestone(w)
+
+    one_run_with_one_replan(w, report, [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))], added=["a3"])
+
+
+def test_behaviour_1_a_card_canceled_before_it_starts_is_never_built():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+
+    def canceled_and_rechained() -> None:
+        marked(w, "a2", "canceled")
+        rechained(w, "a3", "a1")
+
+    playing(w, calls={("a1", "implement"): canceled_and_rechained})
+
+    report = run_milestone(w)
+
+    one_run_with_one_replan(w, report, [("a1", "main"), ("a3", branch(w, "a1"))], removed=["a2"])
+    assert ([title for title, _ in phases(w) if title == "a2"], w.statuses()["a2"]) == ([], "canceled")
+    assert git(REPO, "branch", "--list", branch(w, "a2")) == ""
+
+
+def test_behaviour_1_cards_reordered_before_they_start_are_built_in_the_new_order():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+
+    def reordered() -> None:
+        rechained(w, "a3", "a1")
+        rechained(w, "a2", "a3")
+
+    playing(w, calls={("a1", "implement"): reordered})
+
+    report = run_milestone(w)
+
+    one_run_with_one_replan(w, report, [("a1", "main"), ("a3", branch(w, "a1")), ("a2", branch(w, "a3"))])
+
+
+def first_brief(w: Wired, title: str) -> str:
+    """The text of the brief of the first launch of an agent for the card `title`."""
+    agent = w.fakes.launcher.agent
+    assert agent is not None
+    briefs = [launch.brief for launch in agent.launches if launch.brief.parent.parent.name == w.ids[title]]
+    assert briefs, f"no launch for {title}"
+    return briefs[0].read_text()
+
+
+def noticed(w: Wired, code: str) -> list[dict[str, Any]]:
+    """The payload of each `warning` event of `code` the store took, oldest first."""
+    return [payload for payload in written(w, "warning") if payload.get("code") == code]
+
+
+def comments_on(w: Wired, title: str, first_line: str) -> list[str]:
+    """The body of each comment `unlit` put on the card `title` whose first line is `first_line`, in the order the
+    board added them."""
+    return [body for card, body in posted(w) if card == w.ids[title] and body.splitlines()[0] == first_line]
+
+
+def test_behaviour_2_a_card_edited_before_it_starts_is_built_from_the_new_text():
+    w = a_board(a_story("A", "a1", "a2"))
+    described(w, "a2", "the old text of a2")
+    playing(w, calls={("a1", "implement"): lambda: described(w, "a2", "the new text of a2")})
+
+    report = run_milestone(w)
+
+    assert (report["done"], launched(w)) == (True, ["a1", "a2"])
+    brief = first_brief(w, "a2")
+    assert ("the new text of a2" in brief, "the old text of a2" in brief) == (True, False)
+    assert (noticed(w, "board_replan"), noticed(w, "card_edited_while_running")) == ([], [])
+
+
+def test_behaviour_3_the_card_in_hand_edited_is_not_interrupted_and_gets_a_review_comment():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a1", "implement"): lambda: described(w, "a1", "the new text of a1")})
+
+    report = run_milestone(w)
+
+    expected = compose_edited_while_running(
+        run_id=report["run_id"], card_id=w.ids["a1"], fields=("description",), title="a1",
+        description="the new text of a1",
+    )
+    assert report["done"] is True
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert w.statuses()["a1"] == "done"
+    assert comments_on(w, "a1", "unlit: review needed, this card was edited while it was built") == [expected.body]
+    assert expected.body.splitlines()[1] == "changed: description"
+    assert [(notice["fields"], notice["text"]) for notice in noticed(w, "card_edited_while_running")] == [(
+        ["description"], f"card {w.ids['a1']} was edited while it was built: its description changed; it needs review",
+    )]
+    assert launched(w) == ["a1", "a2"]
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1"))]
+
+
+def test_behaviour_4_the_card_in_hand_canceled_keeps_its_work_in_the_stack_and_says_how_to_drop_it():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def canceled_then_joined() -> None:
+        marked(w, "a1", "canceled")
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+
+    playing(w, calls={("a1", "implement"): canceled_then_joined})
+
+    report = run_milestone(w)
+
+    expected = compose_canceled_while_running(
+        run_id=report["run_id"], card_id=w.ids["a1"], status="canceled", branch=branch(w, "a1"),
+    )
+    assert (report["done"], phases(w).count(("a1", "implement")), w.statuses()["a1"]) == (True, 1, "canceled")
+    assert [notice["added"] for notice in noticed(w, "board_replan")] == [[w.ids["a3"]]]
+    assert launched(w) == ["a1", "a2", "a3"]
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a1"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+    assert comments_on(
+        w, "a1", "unlit: this card is canceled, but it was already being built, so it was finished",
+    ) == [expected.body]
+    assert f"its work is kept on branch {branch(w, 'a1')}" in expected.body
+    assert "to drop the work, revert its commits in a later card" in expected.body
+    assert [(notice["status"], notice["branch"]) for notice in noticed(w, "card_canceled_while_running")] == [
+        ("canceled", branch(w, "a1")),
+    ]
+
+
+def test_a_card_that_replaces_the_last_open_card_of_a_story_is_built():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    playing(w, calls={
+        ("a1", "implement"): lambda: marked(w, "a2", "canceled"),
+        ("b1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a1"])),
+    })
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (launched(w), w.statuses()["a2"]) == (["a1", "b1", "a3"], "canceled")
+    assert git(REPO, "branch", "--list", branch(w, "a2")) == ""
+    assert phases(w).count(("a3", "implement")) == 1
+    assert driven(w) == [("a1", "main"), ("b1", branch(w, "a1")), ("a3", branch(w, "a1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [
+        ([], [w.ids["a2"]]), ([w.ids["a3"]], []),
+    ]
+    assert (w.statuses()["a3"], w.statuses()["A"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+
+
+def test_two_replans_in_a_row_over_a_reopened_story_build_its_card():
+    w = a_board(
+        a_story("A", "a1"), a_story("C", "c1", blocked_by=["A"]), a_story("B", "b1", blocked_by=["C"], done=["B", "b1"]),
+    )
+    finished(w, "b1")
+    playing(w, calls={
+        ("a1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"])),
+        ("c1", "implement"): lambda: joined(w, CardSeed("c2", parent="C", blocked_by=["c1"])),
+    })
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert launched(w) == ["a1", "c1", "c2", "b2"]
+    assert phases(w).count(("b2", "implement")) == 1
+    assert driven(w) == [("a1", "main"), ("c1", branch(w, "a1")), ("c2", branch(w, "c1")), ("b2", branch(w, "b1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [
+        ([w.ids["b2"]], []), ([w.ids["c2"]], []),
+    ]
+    assert (w.statuses()["b2"], w.statuses()["B"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "b2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["C"], w.ids["B"]]
+
+
+def test_a_card_under_a_story_finished_before_the_run_is_built():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
+    finished(w, "b1")
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert launched(w) == ["a1", "b2"]
+    assert phases(w).count(("b2", "implement")) == 1
+    assert driven(w) == [("a1", "main"), ("b2", branch(w, "b1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert (w.statuses()["b2"], w.statuses()["B"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "b2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+
+
+def test_a_new_card_put_before_the_card_in_hand_is_refused_until_it_is_moved_after_it():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    def put_before_a1() -> None:
+        joined(w, CardSeed("a0", parent="A"))
+        rechained(w, "a1", "a0")
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+        if len(waited) == 1:
+            rechained(w, "a1")
+            rechained(w, "a0", "a1")
+            rechained(w, "a2", "a0")
+
+    playing(w, calls={("a1", "implement"): put_before_a1})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: built work: card {w.ids['a0']} is open and stands before card {w.ids['a1']}, which this run "
+        "already built; set it done again, or move it after the built cards"
+    )
+    assert (report["done"], run_rows(w), waited) == (True, ["started", "done"], [60.0])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert launched(w) == ["a1", "a0", "a2"]
+    assert driven(w) == [("a1", "main"), ("a0", branch(w, "a1")), ("a2", branch(w, "a0"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["a0"]], [])]
+    assert (w.statuses()["a0"], w.statuses()["a1"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def cut(w: Wired, title: str, start: str) -> None:
+    """The branch of the subtask `title` made, pointing at one new commit whose parent is `start` and whose tree is
+    `start`'s; the working directory of `REPO` is not touched."""
+    tree = git(REPO, "rev-parse", f"{start}^{{tree}}").strip()
+    commit = git(REPO, "commit-tree", tree, "-p", start, "-m", f"finish {title}").strip()
+    git(REPO, "branch", branch(w, title), commit)
+
+
+def test_a_card_built_on_main_by_another_run_while_the_milestone_ran_ends_it_escalated_and_starts_nothing_on_it():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    def built_on_main() -> None:
+        joined(
+            w, CardSeed("a3", parent="A", blocked_by=["a2"], status="done"), CardSeed("a4", parent="A", blocked_by=["a3"]),
+        )
+        cut(w, "a3", "main")
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    playing(w, calls={("a2", "review"): built_on_main})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: stack: branch {branch(w, 'a3')} of done card {w.ids['a3']}, which this run did not build, "
+        f"does not hold {branch(w, 'a2')}, the branch of the card before it; merge {branch(w, 'a2')} into "
+        f"{branch(w, 'a3')}, or cancel card {w.ids['a3']}"
+    )
+    assert (report["escalated"], report["phase"], report["story"], report["files"], report["detail"]) == (
+        True, "replan", None, [], refusal,
+    )
+    assert "done" not in report
+    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
+    assert run_rows(w) == ["started", "escalated"]
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert noticed(w, "board_replan") == []
+    assert launched(w) == ["a1", "a2"]
+    assert phases(w).count(("a4", "implement")) == 0
+    assert git(REPO, "branch", "--list", branch(w, "a4")) == ""
+    assert merged_into_the_integration(w) == []
+    assert git(REPO, "branch", "--list", INTEGRATED_BRANCH) == ""
+    assert (w.statuses()["a3"], w.statuses()["a4"]) == ("done", "todo")
+
+
+def test_a_card_added_and_built_by_another_run_between_two_picks_is_integrated():
+    w = a_board(a_story("A", "a1", "a2"))
+
+    def built_on_a2() -> None:
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"], status="done"))
+        cut(w, "a3", branch(w, "a2"))
+
+    playing(w, calls={("a2", "review"): built_on_a2})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert launched(w) == ["a1", "a2"]
+    assert phases(w).count(("a3", "implement")) == 0
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1"))]
+    assert (w.statuses()["a3"], w.statuses()["A"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_card_set_done_by_hand_is_refused_until_it_is_canceled_and_the_next_one_re_chained():
+    w = a_board(a_story("A", "a1", "a2", "a3"))
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+        if len(waited) == 1:
+            marked(w, "a2", "canceled")
+            rechained(w, "a3", "a1")
+
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "a2", "done")})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: stack: card {w.ids['a2']} is done, this run did not build it, and its branch "
+        f"{branch(w, 'a2')} does not exist; cancel the card to leave it out of the stack"
+    )
+    assert (report["done"], run_rows(w), waited) == (True, ["started", "done"], [60.0])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert launched(w) == ["a1", "a3"]
+    assert driven(w) == [("a1", "main"), ("a3", branch(w, "a1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([], [w.ids["a2"]])]
+    assert w.statuses()["a2"] == "canceled"
+    assert git(REPO, "branch", "--list", branch(w, "a2")) == ""
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+BOARD_DB = DATA / "unlit" / "unlit.db"
+"""The board's database under the sandbox data folder, where `a_board` puts it."""
+
+
+def on_the_board(statement: str) -> None:
+    """Run `statement` on the board's database through a connection of its own, closed after it."""
+    with contextlib.closing(sqlite3.connect(BOARD_DB, isolation_level=None)) as connection:
+        connection.execute(statement)
+
+
+def refusing(w: Wired, title: str) -> str:
+    """The statement that makes the trigger `refuse_the_mark` of the board's database, which aborts every write of the
+    status `done` on the card `title` with the message `the board refuses the mark`, and nothing else."""
+    return (
+        "CREATE TRIGGER refuse_the_mark BEFORE UPDATE OF status ON cards"
+        f" WHEN NEW.status = 'done' AND OLD.id = '{w.ids[title]}' BEGIN SELECT RAISE(ABORT, 'the board refuses the mark'); END"
+    )
+
+
+def a_then_b() -> Wired:
+    """A board of the story `A` with `a1` then `a2`, and the story `B` with `b1`, blocked by `A`."""
+    return a_board(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+
+
+def a_then_b_built_once(w: Wired, report: dict[str, Any], merged: Sequence[str]) -> None:
+    """Assert that `report` is of one run of `M` that ended `done`, its run rows `started` then `done`; that it launched
+    `a1`, `a2`, `b1` and `b2` in that order, each for `implement` once and each on the branch of the one before it,
+    `a1` on `main`; and that the integration merged the stories `merged`, in that order."""
+    titles = ("a1", "a2", "b1", "b2")
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, "implement")) for title in titles] == [1, 1, 1, 1]
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("b1", branch(w, "a2")), ("b2", branch(w, "b1"))]
+    assert report["integrated"]["merged"] == [w.ids[title] for title in merged]
+
+
+def test_a_built_card_set_back_to_todo_while_its_lane_runs_is_marked_done_again_and_built_once():
+    w = a_board(a_story("A", "a1", "a2"))
+    playing(w, calls={("a2", "implement"): lambda: marked(w, "a1", "todo")})
+
+    report = run_milestone(w)
+
+    repaired = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'todo'"
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [notice["text"] for notice in noticed(w, "mark_repaired")] == [repaired]
+    assert report["warnings"] == [repaired]
+    assert noticed(w, "board_replan") == []
+    assert noticed(w, "board_change_refused") == []
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert launched(w) == ["a1", "a2"]
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1"))]
+    assert (w.statuses()["a1"], w.statuses()["A"]) == ("done", "done")
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_built_card_set_back_to_todo_under_a_built_one_after_its_lane_ended_is_refused_and_not_built_again():
+    w = a_then_b()
+    waited: list[float] = []
+
+    def set_back_and_added() -> None:
+        marked(w, "a1", "todo")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+        if len(waited) == 1:
+            marked(w, "a1", "done")
+
+    playing(w, calls={("b1", "implement"): set_back_and_added})
+
+    report = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: built work: card {w.ids['a1']} is open and stands before card {w.ids['a2']}, which this run "
+        "already built; set it done again, or move it after the built cards"
+    )
+    a_then_b_built_once(w, report, ["A", "B"])
+    assert waited == [60.0]
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert w.statuses()["a1"] == "done"
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "b2"), INTEGRATED_BRANCH) == ""
+
+
+def test_a_built_card_planned_again_and_then_canceled_is_not_built_a_second_time():
+    w = a_then_b()
+
+    def planned_again() -> None:
+        marked(w, "a2", "todo")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        rechained(w, "B")
+        rechained(w, "A", "B")
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls[(w.ids["b2"], "implement")] = lambda: marked(w, "a2", "canceled")
+
+    playing(w, calls={("b1", "implement"): planned_again})
+
+    report = run_milestone(w)
+
+    a_then_b_built_once(w, report, ["B", "A"])
+    assert w.statuses()["a2"] == "canceled"
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [
+        ([w.ids["b2"]], []), ([], []),
+    ]
+    assert noticed(w, "board_change_refused") == []
+    assert [phases(w).count(("a2", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
+
+
+def test_a_card_whose_done_mark_was_missed_is_built_once():
+    w = a_then_b()
+    on_the_board(refusing(w, "a1"))
+
+    def mark_allowed_and_added() -> None:
+        on_the_board("DROP TRIGGER refuse_the_mark")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    playing(w, calls={("b1", "implement"): mark_allowed_and_added})
+
+    report = run_milestone(w)
+
+    repaired = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    a_then_b_built_once(w, report, ["A", "B"])
+    assert [notice["text"] for notice in noticed(w, "mark_repaired")] == [repaired]
+    assert repaired in report["warnings"]
+    assert any(
+        "best-effort phase 'mark_done' failed" in each and "the board refuses the mark" in each for each in report["warnings"]
+    )
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert [phases(w).count(("a1", phase)) for phase in TASK_PHASES] == [1] * len(TASK_PHASES)
+    assert w.statuses()["a1"] == "done"
+
+
+def put_before_a1_while_it_is_built(w: Wired) -> None:
+    """From now on `w` launches an agent that, while `a1`'s `implement` runs, adds `a0` under `A` and chains `a1` after
+    it."""
+
+    def put_before_a1() -> None:
+        joined(w, CardSeed("a0", parent="A"))
+        rechained(w, "a1", "a0")
+
+    playing(w, calls={("a1", "implement"): put_before_a1})
+
+
+def built_work_refusal(w: Wired) -> str:
+    """The refusal text of a plan in which the open `a0` stands before the built `a1`."""
+    return (
+        f"CardShapeError: built work: card {w.ids['a0']} is open and stands before card {w.ids['a1']}, which this run "
+        "already built; set it done again, or move it after the built cards"
+    )
+
+
+def test_a_run_killed_while_it_waits_for_the_board_resumes_from_the_board():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    async def killing(seconds: float) -> None:
+        waited.append(seconds)
+        raise Killed()
+
+    put_before_a1_while_it_is_built(w)
+
+    with pytest.raises(Killed):
+        run_milestone(w, replans=w.replans(killing))
+
+    refusal = built_work_refusal(w)
+    assert waited == [60.0]
+    assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started"], "started", [])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert noticed(w, "board_replan") == []
+    assert launched(w) == ["a1"]
+
+    rechained(w, "a1")
+    rechained(w, "a0", "a1")
+    rechained(w, "a2", "a0")
+    report = resume_milestone(w)
+
+    titles = ("a1", "a0", "a2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "started", "done"])
+    assert report["completed"] == [w.ids["a0"], w.ids["a2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("a0", branch(w, "a1")), ("a2", branch(w, "a0"))]
+    assert lease_rows(w) == []
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_run_killed_right_after_a_replan_recorded_its_plan_resumes_and_builds_the_added_card():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
+    finished(w, "b1")
+
+    def killed() -> None:
+        raise Killed()
+
+    def added_under_b() -> None:
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls[(w.ids["b2"], "explore")] = killed
+
+    playing(w, calls={("a1", "implement"): added_under_b})
+
+    with pytest.raises(Killed):
+        run_milestone(w)
+
+    replanned = [([w.ids["b2"]], [])]
+    assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started"], "started", [])
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == replanned
+    assert launched(w) == ["a1"]
+    assert (w.statuses()["B"], w.statuses()["b2"]) == ("in_progress", "todo")
+
+    agent = w.fakes.launcher.agent
+    assert isinstance(agent, CallingAgent)
+    agent.calls.pop((w.ids["b2"], "explore"))
+    report = resume_milestone(w)
+
+    titles = ("a1", "b2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "started", "done"])
+    assert report["completed"] == [w.ids["b2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("b2", branch(w, "b1"))]
+    assert (w.statuses()["b2"], w.statuses()["B"]) == ("done", "done")
+    assert lease_rows(w) == []
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == replanned
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "b2"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+
+
+def test_a_resume_after_a_refused_board_that_nobody_fixed_refuses_with_the_same_text():
+    w = a_board(a_story("A", "a1", "a2"))
+    waited: list[float] = []
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    put_before_a1_while_it_is_built(w)
+
+    first = run_milestone(w, replans=w.replans(pause))
+
+    refusal = built_work_refusal(w)
+    assert (first["escalated"], first["phase"], first["detail"]) == (True, "replan", refusal)
+    assert run_rows(w) == ["started", "escalated"]
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+
+    with pytest.raises(CardShapeError) as refused_again:
+        resume_milestone(w, replans=w.replans(pause))
+
+    assert f"CardShapeError: {refused_again.value}" == first["detail"]
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert (run_rows(w), stored(w).status, lease_rows(w)) == (["started", "escalated"], "escalated", [])
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert launched(w) == ["a1"]
+
+
+def test_swapped_built_cards_end_the_run_escalated_and_lose_nothing():
+    w = a_then_b()
+    waited: list[float] = []
+
+    def swapped_and_added() -> None:
+        rechained(w, "a2")
+        rechained(w, "a1", "a2")
+        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
+
+    async def pause(seconds: float) -> None:
+        waited.append(seconds)
+
+    playing(w, calls={("b1", "implement"): swapped_and_added})
+
+    first = run_milestone(w, replans=w.replans(pause))
+
+    refusal = (
+        f"CardShapeError: built work: card {w.ids['a1']} was built on main and the board now puts it after card "
+        f"{w.ids['a2']}; put the cards before it back as they were"
+    )
+    assert (first["escalated"], first["phase"], first["detail"]) == (True, "replan", refusal)
+    assert (run_rows(w), lease_rows(w)) == (["started", "escalated"], [])
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+    assert noticed(w, "board_replan") == []
+    assert launched(w) == ["a1", "a2", "b1"]
+
+    rechained(w, "a1")
+    rechained(w, "a2", "a1")
+    report = resume_milestone(w)
+
+    titles = ("a1", "a2", "b1", "b2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "escalated", "started", "done"])
+    assert report["completed"] == [w.ids["b2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("b1", branch(w, "a2")), ("b2", branch(w, "b1"))]
+    assert [git(REPO, "merge-base", "--is-ancestor", branch(w, title), INTEGRATED_BRANCH) for title in ("a1", "a2")] == ["", ""]
+    assert report["integrated"]["merged"] == [w.ids["A"], w.ids["B"]]
+    assert lease_rows(w) == []
+    assert waited == [60.0] * (BOARD_WAIT_POLLS - 1)
+    assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
+
+
+def test_a_resumed_run_plans_again_and_still_reports_resumed():
+    w = a_board(a_story("A", "a1", "a2"))
+    seed = Run(id=run_id(w), workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=PREFIX, status="escalated")
+    records = w.app.ports.runs.records
+    with records.hold(seed.id, ()):
+        records.record_run(seed)
+    playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))})
+
+    report = resume_milestone(w)
+
+    titles = ("a1", "a2", "a3")
+    assert (report["done"], report["resumed"], report["run_id"]) == (True, True, run_id(w))
+    assert run_rows(w) == ["escalated", "started", "done"]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["a3"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert report["completed"] == [w.ids[title] for title in titles]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert driven(w) == [("a1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert (stored(w).status, stored(w).milestone_id, lease_rows(w)) == ("done", w.ids["M"], [])
+    assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a3"), INTEGRATED_BRANCH) == ""
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_resume_that_repaired_a_mark_does_not_plan_again_for_it():
+    w = a_board(a_story("A", "a1", "a2"))
+    on_the_board(refusing(w, "a1"))
+
+    paused_during(w, "a2", "implement")
+
+    assert (run_rows(w), lease_rows(w)) == (["started", "stopped"], [])
+    assert w.statuses()["a1"] == "in_progress"
+    assert noticed(w, "mark_repaired") == []
+
+    on_the_board("DROP TRIGGER refuse_the_mark")
+    report = resume_milestone(w)
+
+    repaired = f"re-applied the mark 'done' on {w.ids['a1']}: the board said 'in_progress'"
+    titles = ("a1", "a2")
+    assert (report["done"], report["resumed"], run_rows(w)) == (True, True, ["started", "stopped", "started", "done"])
+    assert [notice["text"] for notice in noticed(w, "mark_repaired")] == [repaired]
+    assert report["warnings"] == [repaired]
+    assert noticed(w, "board_replan") == []
+    assert noticed(w, "board_change_refused") == []
+    assert report["completed"] == [w.ids["a2"]]
+    assert launched(w) == list(titles)
+    assert [phases(w).count((title, phase)) for title in titles for phase in TASK_PHASES] == (
+        [1] * (len(titles) * len(TASK_PHASES))
+    )
+    assert (w.statuses()["a1"], w.statuses()["a2"], w.statuses()["A"]) == ("done", "done", "done")
+    assert lease_rows(w) == []
+    assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def left_out_warnings(report: dict[str, Any]) -> list[str]:
+    """The warnings of `report` that start with `the work of card `, in the order of the report."""
+    return [text for text in report["warnings"] if text.startswith("the work of card ")]
+
+
+def held_by_the_integration(branches: Sequence[str]) -> list[bool]:
+    """For each of `branches`, in order, whether `INTEGRATED_BRANCH` holds it, as `git branch --merged` lists it."""
+    held = git(REPO, "branch", "--merged", INTEGRATED_BRANCH, "--format=%(refname:short)").split()
+    return [name in held for name in branches]
+
+
+def left_out_text(w: Wired, title: str, reason: str) -> str:
+    """The warning that the work of the card `title` is left out for `reason` and that `INTEGRATED_BRANCH` does not hold
+    the card's branch."""
+    return (
+        f"the work of card {w.ids[title]} is left out: {reason}, and {INTEGRATED_BRANCH} does not hold its branch "
+        f"{branch(w, title)}"
+    )
+
+
+def test_a_story_canceled_while_its_card_is_built_is_not_merged_and_its_work_is_named_as_left_out():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={("a1", "implement"): lambda: marked(w, "A", "canceled")})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert phases(w).count(("a1", "implement")) == 1
+    assert (w.statuses()["a1"], w.statuses()["A"]) == ("done", "canceled")
+    assert "a2" not in launched(w)
+    assert sorted(launched(w)) == ["a1", "b1"]
+    assert len(noticed(w, "board_replan")) == 1
+    assert report["integrated"]["merged"] == [w.ids["B"]]
+    assert held_by_the_integration([branch(w, "b1"), branch(w, "a1")]) == [True, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a1", f"its story {w.ids['A']} is canceled")]
+
+
+def test_a_story_canceled_after_its_cards_were_built_is_left_out_with_a_warning():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    built = threading.Event()
+
+    def canceled_once_built() -> None:
+        assert built.wait(HANG_GUARD)
+        marked(w, "A", "canceled")
+
+    playing(w, calls={("b1", "implement"): canceled_once_built})
+    w.fakes.clock = DoneClock(w, "A", built.set)
+
+    report = run_milestone(w, max_concurrent=2)
+
+    reason = f"its story {w.ids['A']} is canceled"
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [phases(w).count((title, "implement")) for title in ("a1", "a2", "b1")] == [1, 1, 1]
+    assert ("a2", branch(w, "a1")) in driven(w)
+    assert len(noticed(w, "board_replan")) == 1
+    assert w.statuses()["A"] == "canceled"
+    assert report["integrated"]["merged"] == [w.ids["B"]]
+    assert held_by_the_integration([branch(w, "b1"), branch(w, "a1"), branch(w, "a2")]) == [True, False, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a1", reason), left_out_text(w, "a2", reason)]
+
+
+def test_a_card_canceled_in_hand_as_the_last_of_its_story_is_integrated_and_not_named():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+    playing(w, calls={("a2", "implement"): lambda: marked(w, "a2", "canceled")})
+
+    report = run_milestone(w)
+
+    expected = compose_canceled_while_running(
+        run_id=report["run_id"], card_id=w.ids["a2"], status="canceled", branch=branch(w, "a2"),
+    )
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert phases(w).count(("a2", "implement")) == 1
+    assert w.statuses()["a2"] == "canceled"
+    assert comments_on(
+        w, "a2", "unlit: this card is canceled, but it was already being built, so it was finished",
+    ) == [expected.body]
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, "a2"), branch(w, "b1")]) == [True, True]
+    assert left_out_warnings(report) == []
+
+
+def test_a_built_card_deleted_while_the_milestone_runs_is_named_as_left_out(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2", "a3"), a_story("B", "b1"))
+    board = w.app.ports.runs.board
+    held = Held(lambda card, *_: card == w.ids["a2"])
+    monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
+
+    def deleted_once_built() -> None:
+        assert held.entered.wait(HANG_GUARD)
+        marked(w, "a3", "canceled")
+        deleted(w, "a2")
+        held.go.set()
+
+    playing(w, calls={("b1", "implement"): deleted_once_built})
+
+    report = run_milestone(w, max_concurrent=2)
+
+    assert held.released == [True]
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert [phases(w).count((title, "implement")) for title in ("a1", "a2", "b1")] == [1, 1, 1]
+    assert sorted(launched(w)) == ["a1", "a2", "b1"]
+    assert len(noticed(w, "board_replan")) == 1
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "b1", "a2")]) == [True, True, False]
+    assert left_out_warnings(report) == [left_out_text(w, "a2", "it is no longer on the milestone")]
+
+
+KNOWN = "on the board since the run started: "
+
+
+def test_an_edit_elsewhere_does_not_refuse_a_finished_story_whose_link_is_broken_from_the_start():
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1", "a2"]), a_story("B", "b1"))
+    finished(w, "a1", "a2")
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = run_milestone(w)
+
+    unlinked = (
+        f"branch {branch(w, 'a2')} of done card {w.ids['a2']}, which this run did not build, does not hold "
+        f"{branch(w, 'a1')}, the branch of the card before it; merge {branch(w, 'a1')} into {branch(w, 'a2')}, "
+        f"or cancel card {w.ids['a2']}"
+    )
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (launched(w), phases(w).count(("b2", "implement"))) == (["b1", "b2"], 1)
+    assert driven(w) == [("b1", "main"), ("b2", branch(w, "b1"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    [told] = noticed(w, "board_fault_known")
+    assert told["text"] == KNOWN + unlinked
+    assert report["warnings"].count(told["text"]) == 1
+    assert (w.statuses()["A"], w.statuses()["a2"]) == ("done", "done")
+    assert w.ids["B"] in report["integrated"]["merged"]
+    assert held_by_the_integration([branch(w, "b2")]) == [True]
+
+
+def test_an_edit_elsewhere_does_not_open_a_done_story_that_held_an_open_card_from_the_start():
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1"]), a_story("B", "b1"))
+    finished(w, "a1", "a2")
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (launched(w), [title for title, _ in phases(w) if title == "a2"]) == (["b1", "b2"], [])
+    assert (w.statuses()["A"], w.statuses()["a2"]) == ("done", "todo")
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["b2"]], [])]
+    assert noticed(w, "board_change_refused") == []
+    assert phases(w).count(("b2", "implement")) == 1
+    assert held_by_the_integration([branch(w, "b2")]) == [True]
+
+
+def test_a_card_added_to_that_story_opens_it_again_and_both_cards_are_built():
+    w = a_board(a_story("A", "a1", "a2", done=["A", "a1"]), a_story("B", "b1"))
+    finished(w, "a1")
+    playing(w, calls={("b1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))})
+
+    report = run_milestone(w)
+
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert launched(w) == ["b1", "a2", "a3"]
+    assert [phases(w).count((title, "implement")) for title in ("a2", "a3")] == [1, 1]
+    assert driven(w) == [("b1", "main"), ("a2", branch(w, "a1")), ("a3", branch(w, "a2"))]
+    assert [(notice["added"], notice["removed"]) for notice in noticed(w, "board_replan")] == [([w.ids["a3"]], [])]
+    assert (noticed(w, "board_change_refused"), noticed(w, "board_fault_known")) == ([], [])
+    assert (w.statuses()["a2"], w.statuses()["a3"], w.statuses()["A"]) == ("done", "done", "done")
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, "a3"), branch(w, "b1")]) == [True, True]
+
+
+def test_a_story_the_run_closed_whose_canceled_card_is_set_back_is_opened_and_the_card_built(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2"))
+    board = w.app.ports.runs.board
+    held = Held(lambda card, *_: card == w.ids["a1"])
+    monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
+    seen: list[str] = []
+
+    def canceled_once_a1_is_built() -> None:
+        assert held.entered.wait(HANG_GUARD)
+        marked(w, "a2", "canceled")
+        held.go.set()
+
+    def set_back() -> None:
+        seen.append(w.statuses()["A"])
+        marked(w, "a2", "todo")
+
+    playing(w, calls={("b1", "implement"): canceled_once_a1_is_built, ("b2", "implement"): set_back})
+
+    report = run_milestone(w, max_concurrent=2)
+
+    assert (held.released, seen) == ([True], ["done"])
+    assert (report["done"], run_rows(w)) == (True, ["started", "done"])
+    assert (phases(w).count(("a2", "implement")), launched(w)[-1]) == (1, "a2")
+    assert (w.statuses()["a2"], w.statuses()["A"]) == ("done", "done")
+    assert ("a2", branch(w, "a1")) in driven(w)
+    assert [phases(w).count((title, "implement")) for title in ("a1", "b1", "b2")] == [1, 1, 1]
+    assert (noticed(w, "board_change_refused"), noticed(w, "board_fault_known")) == ([], [])
+    assert sorted(report["integrated"]["merged"]) == sorted([w.ids["A"], w.ids["B"]])
+    assert held_by_the_integration([branch(w, "a2"), branch(w, "b2")]) == [True, True]
