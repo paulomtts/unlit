@@ -3,8 +3,11 @@ from dataclasses import dataclass, field
 import pytest
 
 from unlit.modules.resources.contract import (
+    NEW_PLACE,
     ClaimSlot,
+    LeaveLine,
     LimitChanged,
+    LineLeft,
     ReleaseSlot,
     ResourcesRefused,
     ResourcesShown,
@@ -26,7 +29,7 @@ REFUSAL = "/cfg/machine.toml: resources.gates_max: must be an integer"
 
 @dataclass
 class StubResources:
-    """The resources controller's three calls: each records the command it is given and answers `answer`."""
+    """The resources controller's four calls: each records the command it is given and answers `answer`."""
 
     answer: object
     received: list[object] = field(default_factory=list)
@@ -40,6 +43,10 @@ class StubResources:
         return self.answer
 
     def show(self, cmd: ShowResources) -> object:
+        self.received.append(cmd)
+        return self.answer
+
+    def leave(self, cmd: LeaveLine) -> object:
         self.received.append(cmd)
         return self.answer
 
@@ -104,6 +111,40 @@ def test_a_kind_that_is_no_slot_class_is_refused_before_the_controller_is_asked(
         ResourcesStepSlots(resources).claim("heavy", 1)
 
     assert resources.received == []
+
+
+FAULT = "limit; line fault: [Errno 28] No space left on device"
+
+
+@pytest.mark.parametrize("answer, place, expected", [
+    pytest.param(SlotWithheld(limit=1, running=1, reason="busy", place=NEW_PLACE), NEW_PLACE,
+                 SlotAnswer(hold=None, changes=(), limit=1, running=1, reason="busy", place=NEW_PLACE),
+                 id="a first ask names the new place"),
+    pytest.param(SlotWithheld(limit=1, running=1, reason="line", place=7), 7,
+                 SlotAnswer(hold=None, changes=(), limit=1, running=1, reason="line", place=7),
+                 id="a later ask names its place"),
+    pytest.param(SlotWithheld(limit=1, running=1, reason="line", place=3), NEW_PLACE,
+                 SlotAnswer(hold=None, changes=(), limit=1, running=1, reason="line", place=3),
+                 id="a withheld claim answers its place"),
+    pytest.param(SlotGranted(hold=4), 7, granted(4), id="a grant answers no place"),
+    pytest.param(SlotWithheld(limit=1, running=1, reason=FAULT, place=None), NEW_PLACE,
+                 SlotAnswer(hold=None, changes=(), limit=1, running=1, reason=FAULT, place=None),
+                 id="a reason with a line fault is passed verbatim"),
+])
+def test_a_claim_names_its_place_and_maps_the_place_answered(answer, place, expected):
+    resources = StubResources(answer)
+
+    result = ResourcesStepSlots(resources).claim("gate", 1, place)
+
+    assert result == expected
+    assert resources.received == [ClaimSlot("gate", 1, place)]
+
+
+def test_a_leave_sends_one_command_and_answers_nothing():
+    resources = StubResources(LineLeft())
+
+    assert ResourcesStepSlots(resources).leave(3) is None
+    assert resources.received == [LeaveLine(place=3)]
 
 
 @pytest.mark.parametrize("answer, hold", [
