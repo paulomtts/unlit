@@ -897,7 +897,8 @@ def holds_taken_out(w: Wired, *held: str, run: str | None = None, old: str = OLD
         f"Nothing is lost, and nothing was changed on {INTEGRATED_BRANCH}. The run stopped because {INTEGRATED_BRANCH}, the"
         f" branch the stories are joined on, still holds {' and '.join(held)}, so the result would hold it too. To join the"
         f" stories again without it, do these steps in order. 1. If the folder {INTEGRATED_WORKTREE} exists: `{git_in} worktree"
-        f" move {INTEGRATED_WORKTREE} {worktree_for(REPO, old)}`. 2. `{git_in} branch -m {INTEGRATED_BRANCH} {old}`."
+        f" move {INTEGRATED_WORKTREE} {worktree_for(REPO, old)}`. When git refuses, for a locked worktree or one with a submodule,"
+        f" stop here and read \"When git does not move the worktree\" in the README. 2. `{git_in} branch -m {INTEGRATED_BRANCH} {old}`."
         f" 3. `unlit resume {run_id(w) if run is None else run}`, or run the milestone again. What was done by hand on the old"
         f" branch stays on {old}."
     ) + ("" if keep is None else kept(f"story {w.ids[keep]}"))
@@ -1388,6 +1389,22 @@ def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_ag
     assert (first in held_commits(), held_by_the_joined(branch(w, "b1"))) == (False, True)
 
 
+def test_a_merged_base_that_holds_a_finished_card_in_play_its_story_waits_for_no_more_is_used_again():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"), a_story("C", "c1", blocked_by=["A", "B"]))
+    verifying(w, *[GREEN_SUITE] * 4, RED_SUITE, GREEN_SUITE)
+    red = run_milestone(w)
+    joined(w, CardSeed("D", parent="M"))
+    moved(w, "a2", "D")
+    rechained(w, "a2")
+    w.fakes.clock.advance(60)
+
+    report = run_milestone(w)
+
+    assert red["failed_phase"] == "base"
+    assert (report.get("done"), [text for text in report["warnings"] if "still holds" in text]) == (True, []), report
+    assert held_by_the_integration([branch(w, title) for title in ("a1", "a2", "b1", "c1")]) == [True] * 4
+
+
 def test_a_card_canceled_while_the_card_put_before_it_was_built_is_told_with_its_first_build():
     w = a_red_join(a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
     joined(w, CardSeed("n", parent="A", blocked_by=["a1"]))
@@ -1503,11 +1520,55 @@ def test_a_built_card_set_back_to_todo_under_a_built_card_of_another_story_refus
     assert (resume_milestone(w)["done"], len(phases(w))) == (True, before)
 
 
+@pytest.mark.parametrize("card", ["a2", "b1"])
+def test_a_built_card_set_back_to_todo_under_a_merged_base_a_resolver_finished_refuses_the_resume(card):
+    w = two_stories_and_their_dependent()
+    a_red_final_verification(w)
+    assert run_milestone(w)["phase"] == "integrate"
+    marked(w, card, "todo")
+
+    with pytest.raises(CardShapeError) as raised:
+        resume_milestone(w)
+
+    assert f"card {w.ids[card]} is open and card {w.ids['c1']} of story {w.ids['C']}, which this run already built" in str(raised.value)
+
+
+@pytest.mark.parametrize("card, story", [pytest.param("a2", "A", id="the first blocker"), pytest.param("b1", "B", id="the second")])
+def test_a_live_run_says_that_it_builds_a_card_again_under_a_merged_base_a_resolver_finished(card, story):
+    w = two_stories_and_their_dependent()
+
+    def again() -> None:
+        marked(w, card, "todo")
+        joined(w, CardSeed("c2", parent="C", blocked_by=["c1"]))
+
+    playing(w, calls={("c1", "implement"): again})
+
+    report = run_milestone(w)
+
+    assert report["done"] is True
+    assert [notice["text"] for notice in noticed(w, "card_built_again")] == [built_again_under(w, card, ["c1"], ["C"], story)]
+
+
+def test_the_first_card_moved_out_from_under_a_merged_base_is_refused_as_work_that_stays():
+    w = two_stories_and_their_dependent()
+    a_red_final_verification(w)
+    assert run_milestone(w)["phase"] == "integrate"
+    joined(w, CardSeed("D", parent="M"))
+    moved(w, "b1", "D")
+    joined(w, CardSeed("b2", parent="B"))
+
+    with pytest.raises(CardShapeError) as raised:
+        resume_milestone(w)
+
+    assert f"or cancel it: its work stays all the same, because card {w.ids['c1']} stands on it" in str(raised.value)
+
+
 def built_again_under(w: Wired, card: str, above: Sequence[str], stories: Sequence[str], waits_for: str) -> str:
     """The warning that `card`, of the story `waits_for`, is built again under the cards `above` of `stories`."""
     return (
-        f"card {w.ids[card]} is built again while {', '.join(f'card {w.ids[each]}' for each in above)} stand on its earlier"
-        f" build, so the joined result holds both builds; to have that work stand on the new build alone, pause the run,"
+        f"card {w.ids[card]} is built again while {', '.join(f'card {w.ids[each]}' for each in above)}"
+        f" {'stands' if len(above) == 1 else 'stand'} on its earlier build, so the joined result holds both builds;"
+        " to have that work stand on the new build alone, pause the run,"
         f" cancel {', '.join(f'story {w.ids[each]}' for each in stories)}, add their cards again as new stories blocked by"
         f" story {w.ids[waits_for]}, then `unlit resume {run_id(w)}`"
     )
