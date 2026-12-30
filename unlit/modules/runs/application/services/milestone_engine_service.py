@@ -210,11 +210,11 @@ class MilestoneEngineService:
         In order: the pending comments are posted in one flush (a board refusal is a warning and the run goes on) of
         the milestone card, the plan's stories and their subtasks, and on a resume the cards of the recorded run's
         story and subtask rows but `integrate` and `bases`; the stale stories are re-rolled; one comment poster is
-        bound to the run and the lease token; the supervisor is
-        built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
-        reaching every lane through one stop, with `commands` as a tuple, the `task` digest for the cap (`check_cap`)
-        and the task edits of `pre.run_record`, and the slots `slots` when given; edits the workflow refuses raise
-        `CheckpointMismatchError` as in `recorded`, before any lane is driven.
+        bound to the run and the lease token; the supervisor is built once from `pre.run_record` and that poster, and
+        every lane runs under live control, a pause or cancel reaching every lane through one stop, with `commands` as
+        a tuple, the `task` digest for the cap (`check_cap`) and the task edits of `pre.run_record`, and the slots
+        `slots` when given; edits the workflow refuses raise `CheckpointMismatchError` as in `recorded`, before any
+        lane is driven.
 
         Without `replans`, or for a story run, the lanes are supervised once and handed no watch. With `replans`, a
         milestone run's lanes are supervised in rounds, all inside one control window, by the one supervisor, under the
