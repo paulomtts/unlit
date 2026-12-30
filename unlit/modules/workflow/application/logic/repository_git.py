@@ -3,10 +3,11 @@ from pathlib import Path
 
 
 def required_repo(value: object, use_case: str) -> str:
-    """`value`'s text, stripped, when `value` is a string or a `Path` whose stripped text is a non-empty absolute path;
-    otherwise `ValueError("<use_case> needs an absolute path for repo, got <value!r>")`, the repr of the value as given."""
+    """The text of `value`, a `Path`'s as it is, so a folder whose name ends in a space keeps it, and a string's stripped,
+    when it is a non-empty absolute path; otherwise
+    `ValueError("<use_case> needs an absolute path for repo, got <value!r>")`, the repr of the value as given."""
     if isinstance(value, (str, Path)):
-        text = str(value).strip()
+        text = str(value) if isinstance(value, Path) else value.strip()
         if text != "" and Path(text).is_absolute():
             return text
     raise ValueError(f"{use_case} needs an absolute path for repo, got {value!r}")
