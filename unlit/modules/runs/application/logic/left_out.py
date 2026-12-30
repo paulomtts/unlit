@@ -43,6 +43,17 @@ def left_out(
     return LeftOut(tuple(missing), tuple(warnings))
 
 
+def finished_branches(root: CardNode, branches: Collection[str], prefix: str) -> list[tuple[CardNode, CardNode, str]]:
+    """Each finished card of `root`, under a story in play, whose branch under `prefix` and its title now is in
+    `branches`, with its story and that branch, in the order of `root`."""
+    return [
+        (story, card, name)
+        for story in root.children if not is_out_of_play(story.status)
+        for card in story.children if is_finished(card.status)
+        if (name := subtask_branch(prefix, SubtaskPlan(card.id, card.title, card.status))) in branches
+    ]
+
+
 def left_out_elsewhere(
     root: CardNode, branches: Collection[str], told: Collection[str], tips: Mapping[str, str], branch: str, run: Run,
 ) -> LeftOut:
@@ -58,20 +69,16 @@ def left_out_elsewhere(
     worked = {story.card_id for story in run.stories if any(has_finished(row) for row in story.subtasks)}
     missing: list[str] = []
     warnings: list[str] = []
-    for story in root.children:
-        if story.id not in tips or is_out_of_play(story.status):
+    for story, card, name in finished_branches(root, branches, run.branch_prefix):
+        if story.id not in tips or name in told:
             continue
-        for card in story.children:
-            name = subtask_branch(run.branch_prefix, SubtaskPlan(card.id, card.title, card.status))
-            if not is_finished(card.status) or name not in branches or name in told:
-                continue
-            if story.id in worked:
-                missing.append(_missing(card.id, name, tips[story.id], branch, run.id))
-            else:
-                warnings.append(
-                    f"card {card.id} is finished, this run did not build it, and {branch} does not hold its branch {name}; "
-                    f"merge {name} into {tips[story.id]}, the tip of its story, if that work is needed"
-                )
+        if story.id in worked:
+            missing.append(_missing(card.id, name, tips[story.id], branch, run.id))
+        else:
+            warnings.append(
+                f"card {card.id} is finished, this run did not build it, and {branch} does not hold its branch {name}; "
+                f"merge {name} into {tips[story.id]}, the tip of its story, if that work is needed"
+            )
     return LeftOut(tuple(missing), tuple(warnings))
 
 

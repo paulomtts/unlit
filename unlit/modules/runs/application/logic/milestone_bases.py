@@ -29,6 +29,18 @@ def bases_lookups(
     return list(dict.fromkeys(lookups))
 
 
+def closed_blockers(
+    milestones: Sequence[CardNode], *, also_open: Collection[str] = (), running: Collection[str] = (),
+) -> list[CardNode]:
+    """The cards of `milestones` that are neither open nor landed and that an open one not in `running` names in its
+    `blocked_by`, each once, the open ones read in input order as `bases_lookups` reads them. No input is changed."""
+    found = {
+        blocker.id: blocker for card, blockers in _needed_blockers(milestones, also_open) if card.id not in running
+        for blocker in blockers if not milestone_is_open(blocker, also_open)
+    }
+    return list(found.values())
+
+
 def milestone_bases(
     milestones: Sequence[CardNode],
     prefixes: Mapping[str, str],

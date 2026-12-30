@@ -1480,3 +1480,49 @@ def test_a_blocker_no_open_milestone_needs_refuses_nothing(ended, over):
 
     assert (ids(pre.milestones), pre.adopted, pre.bases[m4]) == ([m2, m4], {m2: ADOPTED_RUN}, "main")
     assert (again.set_aside, ids(again.plan.milestones), again.plan.adopted) == ({}, [m2, m4], {m2: ADOPTED_RUN})
+
+
+def listing(prefix: str) -> list[str]:
+    """The arguments of the `git` that lists the branches under `prefix` its integrate branch does not hold."""
+    return [
+        "-C", str(REPO), "for-each-ref", "--format=%(refname)", "--no-merged", f"refs/heads/{prefix}-integrate",
+        f"refs/heads/{prefix}/",
+    ]
+
+
+def test_a_built_blocker_two_milestones_need_is_listed_once_and_one_nothing_needs_never(monkeypatch):
+    w = a_board(
+        a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]), a_milestone(3, ["Milestone 1"]),
+        a_milestone(4, status="done"),
+    )
+    m2, m3 = milestone(w, 2), milestone(w, 3)
+    for n in (1, 4):
+        an_own_run(w, n, f"own{n}")
+        git(REPO, "branch", f"own{n}-integrate", "main")
+    empty = BoardPreflight(REPO, "main", 2, levels=[], milestones=[], prefixes={}, bases={}, levels_payload=[])
+    trace_git(monkeypatch)
+
+    pre = preflight(w)
+    at_launch = traced()
+    again = reread(w, empty)
+
+    assert (pre.bases, again.plan.bases, again.set_aside) == (
+        {m2: "own1-integrate", m3: "own1-integrate"}, {m2: "own1-integrate", m3: "own1-integrate"}, {},
+    )
+    assert (at_launch.count(listing("own1")), traced().count(listing("own1")), listing("own4") in traced()) == (1, 2, False)
+
+
+def test_a_git_that_cannot_list_the_branches_refuses_the_dependent_of_a_built_blocker():
+    w = a_done_blocker_root()
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    an_own_run(w, 1, "mine")
+    git(REPO, "branch", "mine-integrate", "main")
+    (REPO / ".git/refs/heads/mine-integrate").write_text("1" * 40 + "\n", encoding="utf-8")
+
+    with pytest.raises(MilestoneBlockersError) as caught:
+        preflight(w)
+
+    assert str(caught.value) == (
+        f"milestone {m2} is blocked by milestone {m1}, and git could not list the branches mine-integrate does not hold: run"
+        f" the board again once git answers, or mark {m1} merged if its work has landed"
+    )

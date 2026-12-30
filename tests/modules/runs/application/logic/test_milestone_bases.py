@@ -4,7 +4,7 @@ from tests.modules.runs.builders import a_board_milestone, a_plan_id
 from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
-from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, milestone_bases
+from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, closed_blockers, milestone_bases
 from unlit.modules.runs.domain.errors import MilestoneBlockersError
 from unlit.modules.runs.domain.published import CardNode
 
@@ -406,3 +406,15 @@ def test_an_unusable_blocker_refuses_a_dependent_that_does_not_run_yet(local, ru
     with pytest.raises(MilestoneBlockersError) as caught:
         milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", **given)
     assert str(caught.value) == f"milestone {blocked.id} is blocked by milestone {blocker.id}, which is no base"
+
+
+def test_closed_blockers_are_the_finished_unlanded_ones_an_open_milestone_that_does_not_run_needs():
+    done, merged, unneeded, held, still_open = (
+        a_board_milestone(n, status=status, done_children=status != "todo")
+        for n, status in ((1, "done"), (2, "merged"), (3, "done"), (4, "done"), (5, "todo"))
+    )
+    first, second = a_board_milestone(6, blocked_by=(1, 2, 5)), a_board_milestone(7, blocked_by=(1,))
+    running = a_board_milestone(8, blocked_by=(4,))
+    milestones = [done, merged, unneeded, held, still_open, first, second, running]
+
+    assert closed_blockers(milestones, running={running.id}) == [done]

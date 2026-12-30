@@ -738,6 +738,13 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   again by hand and it still runs, the board waits for that run, reports the blocker `"adopted": true`, and builds the
   dependent on the new work. When that run failed or recorded no end, or the blocker has open cards again, only its
   dependents are set aside, with the blocker, the run and the way out named.
+- **A blocker whose branch misses finished work is a refusal.** Before a milestone is built on a finished blocker that has
+  a run of its own, the board asks git which branches under the blocker's prefix its integrate branch does not hold. When
+  the branch of a finished card is among them (you finished an added story with `unlit run --story`, or built a card by
+  hand on its branch), the dependent is refused, or set aside at a re-read, with the card, its branch and the way out
+  named: `unlit run --milestone M --branch-prefix <its prefix>` joins the work. The branch of a card is the one its title
+  gives under that prefix, so work under another prefix is not seen, nor is a branch that is gone. A blocker with no run
+  of its own is not asked about.
 - **The branch prefix a board run uses.** A finished milestone keeps the prefix its newest own run recorded: its
   dependents stack on `<that prefix>-integrate`, and a board run that runs it again does so under that prefix, whatever
   `--branch-prefix` the board has now. An open milestone gets the prefix of the board, even when a run of its own
