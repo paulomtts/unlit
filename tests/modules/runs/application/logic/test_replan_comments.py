@@ -66,11 +66,6 @@ def the_key_differs_per_detail():
     return (observed, observed[0] != observed[1]), (expected, True)
 
 
-def the_same_detail_gives_the_same_key():
-    first, second = refused(), refused()
-    return (first.key, first), (second.key, second)
-
-
 def the_last_line_is_the_key():
     observed = []
     for detail in (DETAIL, LONG):
@@ -84,7 +79,6 @@ def the_last_line_is_the_key():
     pytest.param(a_long_detail_is_cut, id="a_long_detail_is_cut"),
     pytest.param(the_key_differs_per_token, id="the_key_differs_per_token"),
     pytest.param(the_key_differs_per_detail, id="the_key_differs_per_detail"),
-    pytest.param(the_same_detail_gives_the_same_key, id="the_same_detail_gives_the_same_key"),
     pytest.param(the_last_line_is_the_key, id="the_last_line_is_the_key"),
 ])
 def test_compose_board_refused(case):

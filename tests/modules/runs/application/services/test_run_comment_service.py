@@ -3,6 +3,7 @@ from datetime import timedelta
 import pytest
 
 from tests.fakes.edges import NOW, REPO
+from tests.modules.runs.application.services.milestone_program import posted as on_the_board
 from tests.modules.runs.application.wired import CardSeed, RunSeed, Wired, a_repository, wired
 from tests.modules.runs.builders import a_card_uuid, a_run
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -123,12 +124,13 @@ def test_comments_posted_together_are_all_queued_before_the_first_is_posted(monk
     assert ([row.key for row in pending(w)], w.posts()) == ([first.key, second.key], {CARD: [], OTHER_CARD: []})
 
 
-def test_comments_posted_together_are_posted_in_order_and_none_is_no_work():
+def test_comments_posted_together_are_posted_in_order_across_cards_and_none_is_no_work():
     w = a_board()
-    first, second = comment(w.ids[CARD]), comment(w.ids[OTHER_CARD])
+    card, other = w.ids[CARD], w.ids[OTHER_CARD]
+    comments = [comment(card), comment(other), Comment(card_id=card, key="last", body="the last one\nunlit-key: last")]
 
     with w.app.ports.runs.records.hold(RUN_ID, ()) as token:
         poster = a_poster(w, token)
-        answers = (poster.post_together([], REPO), poster.post_together([first, second], REPO))
+        answers = (poster.post_together([], REPO), poster.post_together(comments, REPO))
 
-    assert (answers, pending(w), w.posts()) == (([], []), [], {CARD: [first.body], OTHER_CARD: [second.body]})
+    assert (answers, pending(w), on_the_board(w)) == (([], []), [], [(each.card_id, each.body) for each in comments])
