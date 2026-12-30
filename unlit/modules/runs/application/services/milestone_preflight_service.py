@@ -5,7 +5,11 @@ from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.accepted_board import closed_again, judged_stories
 from unlit.modules.runs.application.logic.assert_card_shape import assert_card_shape
 from unlit.modules.runs.application.logic.built_tree import built_tree, planned_branches
-from unlit.modules.runs.application.logic.built_work import built_again_problems, built_work_problems
+from unlit.modules.runs.application.logic.built_work import (
+    built_again_problems,
+    built_work_problems,
+    rebuilt_under_others,
+)
 from unlit.modules.runs.application.logic.card_status import is_out_of_play
 from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
@@ -134,6 +138,7 @@ class MilestonePreflightService:
         then of `before_finished`, each in census order and after `on the board since the run started: `, are `warnings`,
         never a refusal. A story `done` on the board now and in `accepted` that gained no open card reads `done` and is
         not planned. The shape check, the outside blockers, `built_work_problems` and the claims judge every story.
+        `rebuilt` is `rebuilt_under_others` of the plan and the loaded run for a resumed run without a story, else empty.
         Without `accepted` every story is judged in full and `warnings` holds only the cards left out for a lost branch.
 
         A fresh run then refreshes git once, its only side effect, letting `RepositoryBusyError` and
@@ -229,6 +234,7 @@ class MilestonePreflightService:
             run_id=run_id,
             run_record=run_record,
             warnings=warnings,
+            rebuilt={} if resumed is None or resumed.config.story_id is not None else rebuilt_under_others(plan, resumed),
         )
 
     def _plan(

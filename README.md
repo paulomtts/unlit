@@ -777,7 +777,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Move a built card to another milestone | **Refused**: `card X, which this run built under story S, is now under another milestone`. The run waits. Move the card back, or cancel it to leave its work out. |
 | Swap two built cards, or move a built card to another story | **Refused** at the next replan, by the built rules of [Changing the board of a paused run](#changing-the-board-of-a-paused-run), and by `unlit resume` with the same text. When nothing else changes, the run does not plan again and integrates the card where it was built. |
 | Chain cards not started yet into another shape that reads in the same order, or move one before the card being built | When nothing else changes, the run does not plan again and finishes in the order it had. An `unlit resume` can refuse such a board, and says why. |
-| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it, else the plan is **refused**. To be sure: `unlit pause`, set it, `unlit resume`. |
+| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it in its story, else the plan is **refused**. When cards of other stories stand on its earlier build, the joined result holds both builds, and a warning `card_built_again` names them. To have only the new build, pause, cancel their stories, add their cards again as new stories blocked by this card's story, and resume. To be sure: `unlit pause`, set it, `unlit resume`. |
 | Block a started story by another story | The run plans again. The story's unstarted cards wait for the new blocker: after it ended when it is open, not at all when it escalates. The story's stack does not move. |
 | Edit one story while another story has an old fault (a finished card of an earlier run whose branch is gone, a `done` story with a forgotten open card) | The run plans again for your edit. The old fault is a warning `board_fault_known`, and the `done` story stays closed. A resume after a kill judges everything in full and can refuse it. |
 | Add a card to a `done` story that also holds a forgotten open card | The story is opened again and both cards are built: the story gained an open card. |
@@ -815,6 +815,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | `board_replan` | `added`, `removed` | none |
 | `board_change_refused` | none | on the milestone card, once for each distinct refusal |
 | `board_fault_known` | none | none; the text is in the report's `warnings`, once |
+| `card_built_again` | none | none; the text is in the report's `warnings`, once for each card |
 | `card_edited_while_running` | `fields` | on the card: `unlit: review needed, this card was edited while it was built`, with the changed fields |
 | `card_canceled_while_running` | `status`, `branch` | on the card: its branch, that its work stays in its story's stack, to leave its `blocked_by` edges as they are, and to revert its commits in a later card to drop the work |
 
@@ -870,7 +871,7 @@ board.
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
-| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story: pause it first. |
+| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story and warns of the others (`card_built_again`): pause it first. |
 
 When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. In a
 paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again

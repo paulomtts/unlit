@@ -4,7 +4,7 @@ from datetime import datetime
 
 from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
-from unlit.modules.runs.application.logic.recorded_work import has_begun
+from unlit.modules.runs.application.logic.recorded_work import LAST_PHASE, has_begun, has_finished
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.domain.census import Census, StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID
@@ -113,6 +113,63 @@ def built_again_problems(census: Census, run: Run) -> list[str]:
             if above is not None:
                 texts.append(_stood_on(card.id, above, places.story_of[above.card_id]))
     return texts
+
+
+def rebuilt_under_others(census: Census, run: Run) -> dict[str, str]:
+    """What to say of each card of `census` that is built a second time while begun cards of `run` in other stories of
+    `census` stand on its earlier build, by card id, in census order.
+
+    Such a card is one `run` once finished that is open again, or whose last phase started after a card cut from its
+    branch did. Every card that stands on it counts, over any number of cards and, for an open card, over the merged base
+    of a story that waits for its story, when it was finished before the first card on that base started. The text names
+    the card, those cards, that the joined result holds both builds, and how to have only the new one. No argument is
+    changed.
+    """
+    places = _places(census, run)
+    waits = {story.id: _waits_for(story.id, census) for story in census.stories}
+    begun = {row.card_id: row for row in places.begun}
+    texts: dict[str, str] = {}
+    for story in census.stories:
+        for card in story.subtasks:
+            row = begun.get(card.id)
+            if row is None or not has_finished(row):
+                continue
+            above = [
+                each.card_id for each in places.begun
+                if each.card_id in places.cards and places.story_of[each.card_id] != story.id
+                and _on_earlier_build(each, row, story.id, waits, places, opened=_is_open(card))
+            ]
+            if above:
+                texts[card.id] = _rebuilt(card.id, story.id, above, run.id, places)
+    return texts
+
+
+def _on_earlier_build(
+    above: SubtaskRun, card: SubtaskRun, story_id: str, waits: dict[str, set[str]], places: _Places, *, opened: bool,
+) -> bool:
+    if opened:
+        return _holds(above, card.card_id, places) or _on_a_base_over(above, card, story_id, waits, places)
+    by_branch = {each.branch[-8:]: each for each in places.begun}
+    step: SubtaskRun | None = above
+    seen: set[str] = set()
+    while step is not None and step.card_id not in seen:
+        if step.base_branch.endswith(short_id(card.card_id)):
+            began, ended = min(_starts(step), default=None), max(_starts(card), default=None)
+            return began is not None and ended is not None and began < ended
+        seen.add(step.card_id)
+        step = by_branch.get(step.base_branch[-8:])
+    return False
+
+
+def _rebuilt(card: str, story_id: str, above: list[str], run_id: str, places: _Places) -> str:
+    stories = dict.fromkeys(places.story_of[each] for each in above)
+    return (
+        f"card {card} is built again while {', '.join(f'card {each}' for each in above)} "
+        f"{'stands' if len(above) == 1 else 'stand'} on its earlier build, so the joined result holds both builds; "
+        "to have that work stand on the new build alone, pause the run, cancel "
+        f"{', '.join(f'story {each}' for each in stories)}, add their cards again as new stories blocked by story {story_id}, "
+        f"then `unlit resume {run_id}`"
+    )
 
 
 def _places(census: Census, run: Run) -> _Places:
@@ -282,7 +339,8 @@ def _on_a_base_over(
     over = next((
         waited for story, waited in waits.items() if bottom.base_branch.endswith(f"/base-{short_id(story)}")
     ), set())
-    ended, began = max(_starts(card), default=None), min(_starts(bottom), default=None)
+    finished = [phase.started_at for phase in card.phases if phase.name == LAST_PHASE and phase.started_at is not None]
+    ended, began = max(finished or _starts(card), default=None), min(_starts(bottom), default=None)
     return story_id in over and (ended is None or began is None or ended <= began)
 
 

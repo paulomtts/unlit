@@ -960,6 +960,83 @@ def test_a_built_card_set_back_to_todo_under_a_built_card_of_another_story_refus
     assert (resume_milestone(w)["done"], len(phases(w))) == (True, before)
 
 
+def built_again_under(w: Wired, card: str, above: Sequence[str], stories: Sequence[str], waits_for: str) -> str:
+    """The warning that `card`, of the story `waits_for`, is built again under the cards `above` of `stories`."""
+    return (
+        f"card {w.ids[card]} is built again while {', '.join(f'card {w.ids[each]}' for each in above)} stand on its earlier"
+        f" build, so the joined result holds both builds; to have that work stand on the new build alone, pause the run,"
+        f" cancel {', '.join(f'story {w.ids[each]}' for each in stories)}, add their cards again as new stories blocked by"
+        f" story {w.ids[waits_for]}, then `unlit resume {run_id(w)}`"
+    )
+
+
+def a1_opened_under_b1_and_c1(calls: Callable[[Wired], dict[tuple[str, str], Callable[[], object]]]) -> tuple[Wired, list[str]]:
+    """The board of `A` (`a1`), `B` (`b1`) after it and `C` (`c1`) after that one, where, a minute into the building of
+    `c1`, `a1` is retitled and set back to `todo` and `c2` joins `C`; its agent makes `calls` from then on. The commit of
+    the first build of `a1` is put into the list."""
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]), a_story("C", "c1", blocked_by=["B"]))
+    first: list[str] = []
+
+    def again() -> None:
+        w.fakes.clock.advance(60)
+        first.append(commit_of(branch(w, "a1")))
+        retitled(w, "a1", "a1 told otherwise")
+        marked(w, "a1", "todo")
+        joined(w, CardSeed("c2", parent="C", blocked_by=["c1"]))
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls.update({(w.ids[title], phase): call for (title, phase), call in calls(w).items()})
+
+    playing(w, calls={("c1", "implement"): again})
+    return w, first
+
+
+def said_built_again(report: dict[str, Any]) -> list[str]:
+    return [text for text in report["warnings"] if "is built again while" in text]
+
+
+def test_a_live_run_that_builds_a_card_again_under_cards_of_other_stories_says_so_once():
+    w, first = a1_opened_under_b1_and_c1(
+        lambda w: {("a1", "review"): lambda: joined(w, CardSeed("c3", parent="C", blocked_by=["c2"]))},
+    )
+
+    report = run_milestone(w)
+
+    text = built_again_under(w, "a1", ["b1", "c1"], ["B", "C"], "A")
+    held = git(REPO, "rev-list", INTEGRATED_BRANCH).split()
+    assert (report["done"], len(noticed(w, "board_replan")), said_built_again(report)) == (True, 2, [text])
+    assert [notice["text"] for notice in noticed(w, "card_built_again")] == [text]
+    assert (first[0] in held, commit_of(branch(w, "a1")) in held) == (True, True)
+    assert first[0] not in git(REPO, "rev-list", branch(w, "a1")).split()
+
+
+@pytest.mark.parametrize("stopped_at, above", [
+    pytest.param(("a1", "review"), ["b1", "c1"], id="while it is built again"),
+    pytest.param(("c2", "implement"), ["b1", "c1", "c2"], id="once it is built again"),
+])
+def test_a_resume_reports_the_card_built_again_with_no_second_notice_and_the_way_out_drops_the_first_build(stopped_at, above):
+    steers: list[Steering] = []
+    w, first = a1_opened_under_b1_and_c1(lambda w: {stopped_at: lambda: steers[-1].stop.request("pause")})
+    steers.append(Steering(w))
+    paused = run_milestone(w, steers[-1].supervisors)
+    [told, said] = [built_again_under(w, "a1", cards, ["B", "C"], "A") for cards in (["b1", "c1"], above)]
+    steers.append(Steering(w))
+    playing(w, calls={("c2", "review"): lambda: steers[-1].stop.request("pause")})
+
+    resumed = resume_milestone(w, steers[-1].supervisors)
+    marked(w, "B", "canceled")
+    marked(w, "C", "canceled")
+    joined(w, CardSeed("D", parent="M", blocked_by=["A"]), CardSeed("d1", parent="D"))
+    playing(w)
+    report = resume_milestone(w)
+
+    held = git(REPO, "rev-list", INTEGRATED_BRANCH).split()
+    assert (paused["paused"], resumed["paused"], said_built_again(resumed)) == (True, True, [said])
+    assert [notice["text"] for notice in noticed(w, "card_built_again")] == [told]
+    assert (report["done"], said_built_again(report)) == (True, [])
+    assert (first[0] in held, commit_of(branch(w, "a1")) in held) == (False, True)
+
+
 def branch_deleted(w: Wired, title: str) -> None:
     """The branch of the subtask `title` and its worktree deleted by hand."""
     git(REPO, "worktree", "remove", "--force", str(worktree_for(REPO, branch(w, title))))
