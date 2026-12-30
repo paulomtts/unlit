@@ -984,7 +984,10 @@ def test_a_canceled_built_card_nothing_stands_after_leaves_the_stack_only_when_i
     pre = accepted(w, ran=[lookup(b2), probes(b2)[0]])
 
     assert (list(census_of(pre)), pre.warnings) == (([s1, s2], ()) if on_origin else (
-        [s1], (f"the work of card {s2} is left out: it is canceled, and its branch {b2} does not exist",),
+        [s1], (
+            f"card {s2} is out of its story's stack: it is canceled, and its branch {b2} does not exist; "
+            "a card built on it may still hold its work",
+        ),
     ))
 
 

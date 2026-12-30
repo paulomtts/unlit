@@ -1322,7 +1322,8 @@ def test_a_canceled_built_card_whose_branch_is_gone_drops_out_of_its_stack(cards
 
     assert (report.get("done"), report["integrated"]["merged"]) == (True, [w.ids[title] for title in left]), report
     assert report["warnings"][0] == (
-        f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {name} does not exist"
+        f"card {w.ids['a2']} is out of its story's stack: it is canceled, and its branch {name} does not exist; "
+        "a card built on it may still hold its work"
     )
     assert w.statuses()["a2"] == "canceled"
 
@@ -1339,7 +1340,10 @@ def test_a_built_card_canceled_and_its_branch_deleted_while_the_milestone_runs_i
 
     report = run_milestone(w)
 
-    text = f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {branch(w, 'a2')} does not exist"
+    text = (
+        f"card {w.ids['a2']} is out of its story's stack: it is canceled, and its branch {branch(w, 'a2')} does not exist; "
+        "a card built on it may still hold its work"
+    )
     assert (report["done"], left_out_warnings(report), held_by_the_integration([branch(w, "a1")])) == (True, [text], [True])
     assert [notice["text"] for notice in noticed(w, "board_fault_known")] == [text]
 
@@ -1360,7 +1364,10 @@ def test_a_resumed_run_that_plans_again_does_not_tell_of_a_lost_branch_a_second_
 
     report = resume_milestone(w)
 
-    text = f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {branch(w, 'a2')} does not exist"
+    text = (
+        f"card {w.ids['a2']} is out of its story's stack: it is canceled, and its branch {branch(w, 'a2')} does not exist; "
+        "a card built on it may still hold its work"
+    )
     assert (paused["paused"], planned, len(noticed(w, "board_replan"))) == (True, 1, 2)
     assert (report["done"], "b4" in launched(w), left_out_warnings(report)) == (True, True, [text])
     assert [notice["text"] for notice in noticed(w, "board_fault_known")] == [text]
@@ -2660,8 +2667,9 @@ def test_a_resume_that_repaired_a_mark_does_not_plan_again_for_it():
 
 
 def left_out_warnings(report: dict[str, Any]) -> list[str]:
-    """The warnings of `report` that start with `the work of card `, in the order of the report."""
-    return [text for text in report["warnings"] if text.startswith("the work of card ")]
+    """The warnings of `report` that tell of work left out or of a card out of its story's stack, in the order of the
+    report."""
+    return [text for text in report["warnings"] if text.startswith("the work of card ") or " is out of its story's stack: " in text]
 
 
 def held_by_the_integration(branches: Sequence[str]) -> list[bool]:

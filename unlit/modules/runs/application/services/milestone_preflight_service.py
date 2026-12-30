@@ -287,7 +287,8 @@ class MilestonePreflightService:
             if not lost:
                 break
             texts.extend(
-                f"the work of card {card} is left out: it is {statuses[card]}, and its branch {branch} does not exist"
+                f"card {card} is out of its story's stack: it is {statuses[card]}, and its branch {branch} does not exist; "
+                "a card built on it may still hold its work"
                 for card, branch in lost.items()
             )
             recorded = without_kept(recorded, lost)
