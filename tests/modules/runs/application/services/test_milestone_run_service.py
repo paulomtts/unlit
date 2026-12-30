@@ -860,6 +860,301 @@ def test_a_resume_after_an_integrate_escalation_retries_integrate():
     )
 
 
+def a_red_join(*stories: Sequence[CardSeed]) -> Wired:
+    """The run of `M` with `stories`, escalated because the suite was red in the integration worktree; it is green from
+    then on."""
+    w = a_board(*stories)
+    walks = sum(len(seeds) - 1 for seeds in stories)
+    resolved = sum(not seeds[0].blocked_by for seeds in stories) - 1
+    verifying(w, *[GREEN_SUITE] * (walks + resolved), RED_SUITE, GREEN_SUITE)
+    report = run_milestone(w)
+    assert (report["phase"], report["story"]) == ("integrate", None), report
+    return w
+
+
+def set_aside(names: Sequence[str], tip: str) -> str:
+    """The warning that the integration branch, at `tip`, was cut again without the branches `names`."""
+    return (
+        f"{INTEGRATED_BRANCH} held {', '.join(names)}, which no story's tip holds any more: the branch is set aside under"
+        f" refs/unlit/stale/{INTEGRATED_BRANCH}/{tip[:8]}-20260101T000000Z, and the stories are joined again without that work"
+    )
+
+
+def commit_of(ref: str) -> str:
+    return git(REPO, "rev-parse", ref).strip()
+
+
+def test_a_story_canceled_after_the_join_went_red_is_taken_out_of_the_joined_branch():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1"))
+    joined_tip = commit_of(INTEGRATED_BRANCH)
+    marked(w, "B", "canceled")
+
+    report = resume_milestone(w)
+
+    assert (report["done"], report["integrated"]["merged"], held_by_the_integration([branch(w, "a1"), branch(w, "b1")])) == (
+        True, [w.ids["A"]], [True, False],
+    )
+    assert report["warnings"] == [
+        set_aside([branch(w, "b1")], joined_tip), left_out_text(w, "b1", f"its story {w.ids['B']} is canceled"),
+    ]
+    assert git(REPO, "for-each-ref", "--format=%(objectname)", f"refs/unlit/stale/{INTEGRATED_BRANCH}").split() == [joined_tip]
+
+
+def test_a_card_built_again_after_the_join_went_red_replaces_its_first_build_in_the_joined_branch():
+    w = a_red_join(a_story("A", "a1"))
+    first, joined_tip = commit_of(branch(w, "a1")), commit_of(INTEGRATED_BRANCH)
+    name = branch(w, "a1")
+    retitled(w, "a1", "a1 told otherwise")
+    marked(w, "a1", "todo")
+
+    report = resume_milestone(w)
+
+    held = git(REPO, "rev-list", INTEGRATED_BRANCH).split()
+    assert (report["done"], commit_of(name) in held, first in held) == (True, True, False)
+    assert report["warnings"][-1] == set_aside([name], joined_tip)
+
+
+def test_a_commit_made_by_hand_on_the_joined_branch_is_not_dropped_with_the_work_taken_out():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1"))
+    before_b = commit_of(f"{INTEGRATED_BRANCH}^1")
+    (INTEGRATED_WORKTREE / "fix.txt").write_text("fixed\n", encoding="utf-8")
+    git(INTEGRATED_WORKTREE, "add", "fix.txt")
+    git(INTEGRATED_WORKTREE, "commit", "-q", "-m", "fix by hand")
+    fix = commit_of(INTEGRATED_BRANCH)
+    marked(w, "B", "canceled")
+
+    refused = resume_milestone(w)
+    left = commit_of(INTEGRATED_BRANCH)
+    git(INTEGRATED_WORKTREE, "branch", f"{INTEGRATED_BRANCH}-kept")
+    git(INTEGRATED_WORKTREE, "reset", "-q", "--hard", before_b[:8])
+    git(INTEGRATED_WORKTREE, "cherry-pick", f"{INTEGRATED_BRANCH}-kept")
+    report = resume_milestone(w)
+
+    assert (refused["phase"], refused["story"], left, refused["detail"]) == (
+        "integrate", None, fix,
+        f"{INTEGRATED_BRANCH} holds {branch(w, 'b1')}, which no story's tip holds any more, and joining the stories again"
+        f" without it would drop {fix[:8]} (fix by hand). To leave that work out, in {INTEGRATED_WORKTREE} commit or discard"
+        f" what no commit holds, run `git branch {INTEGRATED_BRANCH}-kept`, then `git reset --hard {before_b[:8]}`, and merge"
+        f" {branch(w, 'a1')} there and take over what you need of {INTEGRATED_BRANCH}-kept. To keep it, set its card back as"
+        " it was. Then resume the run.",
+    )
+    assert (report["done"], held_by_the_integration([branch(w, "a1"), branch(w, "b1")])) == (True, [True, False])
+    assert (INTEGRATED_WORKTREE / "fix.txt").exists()
+
+
+def test_a_built_card_set_back_to_todo_under_a_built_card_of_another_story_refuses_the_resume():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    retitled(w, "a1", "a1 told otherwise")
+    marked(w, "a1", "todo")
+    before = len(phases(w))
+
+    with pytest.raises(CardShapeError) as raised:
+        resume_milestone(w)
+
+    assert str(raised.value) == (
+        f"built work: card {w.ids['a1']} is open and card {w.ids['b1']} of story {w.ids['B']}, which this run already built,"
+        f" stands on it; set card {w.ids['a1']} done again to keep its work, and put what is to change in a new card after"
+        f" card {w.ids['b1']}"
+    )
+    marked(w, "a1", "done")
+    assert (resume_milestone(w)["done"], len(phases(w))) == (True, before)
+
+
+def built_again_under(w: Wired, card: str, above: Sequence[str], stories: Sequence[str], waits_for: str) -> str:
+    """The warning that `card`, of the story `waits_for`, is built again under the cards `above` of `stories`."""
+    return (
+        f"card {w.ids[card]} is built again while {', '.join(f'card {w.ids[each]}' for each in above)} stand on its earlier"
+        f" build, so the joined result holds both builds; to have that work stand on the new build alone, pause the run,"
+        f" cancel {', '.join(f'story {w.ids[each]}' for each in stories)}, add their cards again as new stories blocked by"
+        f" story {w.ids[waits_for]}, then `unlit resume {run_id(w)}`"
+    )
+
+
+def a1_opened_under_b1_and_c1(calls: Callable[[Wired], dict[tuple[str, str], Callable[[], object]]]) -> tuple[Wired, list[str]]:
+    """The board of `A` (`a1`), `B` (`b1`) after it and `C` (`c1`) after that one, where, a minute into the building of
+    `c1`, `a1` is retitled and set back to `todo` and `c2` joins `C`; its agent makes `calls` from then on. The commit of
+    the first build of `a1` is put into the list."""
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]), a_story("C", "c1", blocked_by=["B"]))
+    first: list[str] = []
+
+    def again() -> None:
+        w.fakes.clock.advance(60)
+        first.append(commit_of(branch(w, "a1")))
+        retitled(w, "a1", "a1 told otherwise")
+        marked(w, "a1", "todo")
+        joined(w, CardSeed("c2", parent="C", blocked_by=["c1"]))
+        agent = w.fakes.launcher.agent
+        assert isinstance(agent, CallingAgent)
+        agent.calls.update({(w.ids[title], phase): call for (title, phase), call in calls(w).items()})
+
+    playing(w, calls={("c1", "implement"): again})
+    return w, first
+
+
+def said_built_again(report: dict[str, Any]) -> list[str]:
+    return [text for text in report["warnings"] if "is built again while" in text]
+
+
+def test_a_live_run_that_builds_a_card_again_under_cards_of_other_stories_says_so_once():
+    w, first = a1_opened_under_b1_and_c1(
+        lambda w: {("a1", "review"): lambda: joined(w, CardSeed("c3", parent="C", blocked_by=["c2"]))},
+    )
+
+    report = run_milestone(w)
+
+    text = built_again_under(w, "a1", ["b1", "c1"], ["B", "C"], "A")
+    held = git(REPO, "rev-list", INTEGRATED_BRANCH).split()
+    assert (report["done"], len(noticed(w, "board_replan")), said_built_again(report)) == (True, 2, [text])
+    assert [notice["text"] for notice in noticed(w, "card_built_again")] == [text]
+    assert (first[0] in held, commit_of(branch(w, "a1")) in held) == (True, True)
+    assert first[0] not in git(REPO, "rev-list", branch(w, "a1")).split()
+
+
+@pytest.mark.parametrize("stopped_at, above", [
+    pytest.param(("a1", "review"), ["b1", "c1"], id="while it is built again"),
+    pytest.param(("c2", "implement"), ["b1", "c1", "c2"], id="once it is built again"),
+])
+def test_a_resume_reports_the_card_built_again_with_no_second_notice_and_the_way_out_drops_the_first_build(stopped_at, above):
+    steers: list[Steering] = []
+    w, first = a1_opened_under_b1_and_c1(lambda w: {stopped_at: lambda: steers[-1].stop.request("pause")})
+    steers.append(Steering(w))
+    paused = run_milestone(w, steers[-1].supervisors)
+    [told, said] = [built_again_under(w, "a1", cards, ["B", "C"], "A") for cards in (["b1", "c1"], above)]
+    steers.append(Steering(w))
+    playing(w, calls={("c2", "review"): lambda: steers[-1].stop.request("pause")})
+
+    resumed = resume_milestone(w, steers[-1].supervisors)
+    marked(w, "B", "canceled")
+    marked(w, "C", "canceled")
+    joined(w, CardSeed("D", parent="M", blocked_by=["A"]), CardSeed("d1", parent="D"))
+    playing(w)
+    report = resume_milestone(w)
+
+    held = git(REPO, "rev-list", INTEGRATED_BRANCH).split()
+    assert (paused["paused"], resumed["paused"], said_built_again(resumed)) == (True, True, [said])
+    assert [notice["text"] for notice in noticed(w, "card_built_again")] == [told]
+    assert (report["done"], said_built_again(report)) == (True, [])
+    assert (first[0] in held, commit_of(branch(w, "a1")) in held) == (False, True)
+
+
+def branch_deleted(w: Wired, title: str) -> None:
+    """The branch of the subtask `title` and its worktree deleted by hand."""
+    git(REPO, "worktree", "remove", "--force", str(worktree_for(REPO, branch(w, title))))
+    git(REPO, "branch", "-D", branch(w, title))
+
+
+def lost_branch(w: Wired, title: str, leave: str = "cancel it") -> str:
+    """What to do about the card `title`, whose branch is gone; `leave` is how to go on without it."""
+    return (
+        f"branch {branch(w, title)} of card {w.ids[title]} is gone: bring it back, or set the card to `todo` to build it"
+        f" again, or {leave} to go on without it, then `unlit resume {run_id(w)}`"
+    )
+
+
+@pytest.mark.parametrize("cards, left", [
+    pytest.param(("a1", "a2"), ["B", "A"], id="the last card of a story"),
+    pytest.param(("a2",), ["B"], id="the only card of a story"),
+])
+def test_a_canceled_built_card_whose_branch_is_gone_drops_out_of_its_stack(cards, left):
+    w = a_red_join(a_story("B", "b1"), a_story("A", *cards))
+    name = branch(w, "a2")
+    branch_deleted(w, "a2")
+    marked(w, "a2", "canceled")
+
+    report = resume_milestone(w)
+
+    assert (report.get("done"), report["integrated"]["merged"]) == (True, [w.ids[title] for title in left]), report
+    assert report["warnings"][0] == (
+        f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {name} does not exist"
+    )
+    assert w.statuses()["a2"] == "canceled"
+
+
+def test_a_built_card_canceled_and_its_branch_deleted_while_the_milestone_runs_is_named_once_as_left_out():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2"))
+
+    def dropped() -> None:
+        branch_deleted(w, "a2")
+        marked(w, "a2", "canceled")
+        joined(w, CardSeed("b3", parent="B", blocked_by=["b2"]))
+
+    playing(w, calls={("b1", "implement"): dropped})
+
+    report = run_milestone(w)
+
+    text = f"the work of card {w.ids['a2']} is left out: it is canceled, and its branch {branch(w, 'a2')} does not exist"
+    assert (report["done"], left_out_warnings(report), held_by_the_integration([branch(w, "a1")])) == (True, [text], [True])
+    assert [notice["text"] for notice in noticed(w, "board_fault_known")] == [text]
+
+
+def test_a_built_card_canceled_with_its_branch_deleted_that_no_replan_saw_is_left_out_by_the_next_resume():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
+
+    def dropped() -> None:
+        branch_deleted(w, "a2")
+        marked(w, "a2", "canceled")
+
+    playing(w, calls={("b1", "implement"): dropped})
+
+    first = run_milestone(w)
+    report = resume_milestone(w)
+
+    way = lost_branch(w, "a2", "when `origin` does not hold it either, leave it canceled")
+    assert (first["phase"], first["detail"].endswith(f"; {way}")) == ("integrate", True), first
+    assert (report["done"], len(left_out_warnings(report))) == (True, 1)
+
+
+@pytest.mark.parametrize("follow, twice", [
+    pytest.param("todo", 2, id="built again"), pytest.param("canceled", 1, id="canceled"),
+])
+def test_a_built_card_whose_branch_is_gone_ends_the_run_with_the_ways_out(follow, twice):
+    w = a_red_join(a_story("A", "a1", "a2"))
+    branch_deleted(w, "a2")
+
+    refused = resume_milestone(w)
+    marked(w, "a2", follow)
+    report = resume_milestone(w)
+
+    assert (refused["phase"], refused["story"], refused["detail"]) == (
+        "integrate", w.ids["A"],
+        f"cannot integrate into {INTEGRATED_BRANCH}: story tip {branch(w, 'a2')} does not exist in {REPO}; "
+        f"{lost_branch(w, 'a2')}",
+    )
+    assert (report.get("done"), phases(w).count(("a2", "implement"))) == (True, twice), report
+
+
+def built_once_more(w: Wired) -> None:
+    marked(w, "a1", "todo")
+
+
+def gone_on_without(w: Wired) -> None:
+    marked(w, "a1", "canceled")
+    rechained(w, "a2")
+
+
+@pytest.mark.parametrize("status, leave", [
+    pytest.param("done", "cancel it and block the next card by the one before it instead", id="done"),
+    pytest.param("canceled", "block the next card by the one before it instead", id="canceled"),
+])
+@pytest.mark.parametrize("follow, held", [
+    pytest.param(built_once_more, ["a1", "a2"], id="built again"), pytest.param(gone_on_without, ["a2"], id="left out"),
+])
+def test_a_new_card_after_a_built_card_whose_branch_is_gone_ends_the_run_with_the_ways_out(status, leave, follow, held):
+    w = a_red_join(a_story("A", "a1"))
+    branch_deleted(w, "a1")
+    marked(w, "a1", status)
+    joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+
+    refused = resume_milestone(w)
+    follow(w)
+    report = resume_milestone(w)
+
+    assert (refused["escalated"], refused["subtask"], refused["failed_phase"]) == (True, w.ids["a2"], "worktree")
+    assert refused["detail"].endswith(f"; {lost_branch(w, 'a1', leave)}")
+    assert (report.get("done"), all(held_by_the_integration([branch(w, title) for title in held]))) == (True, True), report
+    assert phases(w).count(("a1", "implement")) == len(held)
+
+
 def escalated_again(w: Wired) -> Steering:
     playing(w, {"review": [BLOCKED]})
     return Steering(w)

@@ -4,7 +4,8 @@ import pytest
 
 from tests.modules.runs.builders import a_card, a_phase_run, a_plan_id, a_run, a_story_run, a_subtask_run
 from unlit.kernel.logic.short_id import short_id
-from unlit.modules.runs.application.logic.recorded_work import has_begun, recorded_work
+from unlit.modules.runs.application.logic.built_tree import built_tree
+from unlit.modules.runs.application.logic.recorded_work import has_begun, last_kept, recorded_work, without_kept
 from unlit.modules.runs.domain.bases import BASES_STORY_ID
 from unlit.modules.runs.domain.census import RecordedWork
 from unlit.modules.runs.domain.integration import CHECK_CARD_ID, INTEGRATE_STORY_ID
@@ -259,3 +260,22 @@ def test_a_canceled_built_card_that_left_its_story_is_not_kept():
     run = a_run([rows(1, a_row(11)), rows(2, a_row(21))])
 
     assert recorded_work(run, a_tree((1, {}), (2, {21: "done", 11: "canceled"}))).kept == ids(21)
+
+
+@pytest.mark.parametrize("statuses, lost, last", [
+    pytest.param(("done", "canceled", "Archived"), (), (13,), id="the last of two out of play"),
+    pytest.param(("done", "canceled", "archived"), (13,), (12,), id="the one before it once that one is out"),
+    pytest.param(("done", "canceled", "todo"), (), (), id="a card in play after it"),
+    pytest.param(("done", "done", "done"), (), (), id="every card in play"),
+])
+def test_last_kept_names_the_out_of_play_cards_nothing_in_play_stands_after(statuses, lost, last):
+    story = a_card(a_plan_id(1), "in_progress", [
+        a_card(a_plan_id(n), status).model_copy(update={"blocked_by": [a_plan_id(n - 1)]})
+        for n, status in zip((11, 12, 13), statuses)
+    ])
+    root = a_card("m", "in_progress", [story])
+    recorded = without_kept(
+        RecordedWork(branches=branches(11, 12, 13), kept=ids(11, 12, 13), stories=ids(1)), ids(*lost),
+    )
+
+    assert last_kept(built_tree(root, recorded), root, recorded) == branches(*last)

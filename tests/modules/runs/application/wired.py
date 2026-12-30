@@ -46,6 +46,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
     IntegrationFactory,
@@ -70,6 +71,7 @@ from unlit.modules.runs.application.services.story_recorder_service import Story
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.subtask_drive_service import SubtaskDriveService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
+from unlit.modules.runs.application.services.taken_out_service import TakenOutService
 from unlit.modules.runs.application.services.task_resume_service import TaskResumeService
 from unlit.modules.runs.domain.claims import LeaseHolder
 from unlit.modules.runs.domain.models import Run
@@ -242,6 +244,7 @@ class Wired:
         return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
             StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
@@ -252,6 +255,8 @@ class Wired:
         return IntegrationService(
             ports.steps, ports.walker(run), ports.records,
             LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+            TakenOutService(ports.steps, self.fakes.clock),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     def preflights(self) -> StoryPreflightService:

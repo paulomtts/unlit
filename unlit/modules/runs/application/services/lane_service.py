@@ -25,6 +25,7 @@ from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -58,7 +59,8 @@ class LaneService:
     not handed on when it was saved for another title or description of the subtask's card than the board shows: that
     subtask's walk starts afresh, and one `warning` notice `stale_checkpoint_dropped` naming the checkpoint's `seq`, the
     card and the differing `fields` is recorded at the card first. The lane is synchronous and takes no concurrency slot:
-    the caller holds one around `run` when the lane runs work. Construction does nothing.
+    the caller holds one around `run` when the lane runs work. With `lost` given, a subtask whose branch cannot be cut
+    because the branch of the card before it is gone is not started. Construction does nothing.
     """
 
     def __init__(
@@ -71,6 +73,7 @@ class LaneService:
         recorders: RecorderFactory,
         comments: RunCommentService,
         marks: MarkRepairService,
+        lost: LostBranchService | None = None,
     ) -> None:
         self._records = records
         self._board = board
@@ -80,6 +83,7 @@ class LaneService:
         self._recorders = recorders
         self._comments = comments
         self._marks = marks
+        self._lost = lost
 
     def run(
         self,
@@ -126,7 +130,9 @@ class LaneService:
         first), and it is driven with `stop` as it is.
         The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is
         the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a turn, else
-        `None`. The drive's warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the
+        `None`. A subtask `lost` says cannot be cut from its row's base is not recorded `started` nor driven: the lane
+        ends as for an `escalated` drive at the phase `worktree` with that text, its row left as planned.
+        The drive's warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the
         phase it names, the stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was,
         records it `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its
         phase the drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the
@@ -292,6 +298,7 @@ class LaneService:
             raise LaneStopped(recorder.yielded(subtask.id))
         card = self._board.show(subtask.id, repo_dir=repo_dir)
         parent = self._board.show(story_id, repo_dir=repo_dir)
+        self._refuse_uncut(recorder, story_id, subtask, plan, repo_dir)
         row = recorder.started(subtask_id=subtask.id, first=first)
         chosen = plan.checkpoints.get(subtask.id) if plan.resuming else self._open_checkpoint(subtask.id, task_digest)
         checkpoint = self._unless_stale(chosen, card, story_id)
@@ -317,6 +324,20 @@ class LaneService:
             resumed_at=result.resumed_at,
         )
         return (done, *review)
+
+    def _refuse_uncut(
+        self, recorder: StoryRecorderService, story_id: str, subtask: SubtaskPlan, plan: SupervisorPlan, repo_dir: Path,
+    ) -> None:
+        row = plan.rows[story_id][1][subtask.id]
+        detail = None if self._lost is None else self._lost.cannot_cut(repo_dir, row.branch, row.base_branch)
+        if detail is None:
+            return
+        outcome = recorder.escalated(subtask.id, "worktree", detail)
+        comment = compose_escalated(
+            run_id=self._comments.run_id, card_id=subtask.id, token=self._comments.token, failed_phase="worktree",
+            detail=detail, reason=None,
+        )
+        raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
 
     def _read_again(
         self, recorder: StoryRecorderService, story_id: str, before: Card, branch: str, repo_dir: Path,

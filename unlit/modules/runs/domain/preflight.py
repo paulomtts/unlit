@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,9 +18,10 @@ class MilestonePreflight:
     `resumed` is the recorded run as it was loaded, unchanged, and `None` on a fresh run; on a resume `base_branch`,
     `branch_prefix` and `max_concurrent` are the recorded run's. `plan` is the run's census, `levels` its pending waves,
     `tips` its stories' tip branches and `keys` the claim keys the run holds. `run_record` is the run row the recorded
-    stage writes, and `run_id` its id. `warnings` holds what the preflight let pass but warns of, in order, each text
-    starting with `on the board since the run started: `; it is `()` unless the preflight was given the tree of the
-    run's start. Equal by value.
+    stage writes, and `run_id` its id. `warnings` holds what the preflight let pass but warns of, in order, each card
+    left out of its stack for a lost branch, then, when the preflight was given the tree of the run's start, texts that
+    start with `on the board since the run started: `. `rebuilt` maps each card built a second time under cards of other
+    stories to the text that says so; it is empty but for a milestone run read with its rows. Equal by value.
     """
 
     root: Path
@@ -35,6 +37,7 @@ class MilestonePreflight:
     run_id: str
     run_record: Run
     warnings: tuple[str, ...] = ()
+    rebuilt: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
