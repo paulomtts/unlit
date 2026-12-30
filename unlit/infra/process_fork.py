@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
-from unlit.infra.sql.client import close_every_connection
+from unlit.infra.sql.client import close_for_fork
 
 _GO = b"g"
 _open_write_ends: set[int] = set()
@@ -21,13 +21,14 @@ def fork_session(body: Callable[[], None], log: Path) -> tuple[int, Callable[[],
     `os._exit`: 0 when `body` ran and returned, 1 otherwise; it never returns into the caller. `go` and `abort` each
     close the pipe; the caller calls exactly one of them, once. A child holds no pipe end of any other child, so a
     child whose parent end is dropped sees it close however many others are alive. `go` raises `BrokenPipeError` when the child is already
-    gone. When the fork fails, no pipe end stays open and the `OSError` raises. The calling process closes the
-    connections of every `SqliteClient`, on every thread, before it forks: the child inherits no open database, and
-    the caller's next use of each client opens a new connection.
+    gone. When the fork fails, no pipe end stays open and the `OSError` raises. Before it forks, the calling process
+    closes its own connection and those of ended threads of every `SqliteClient`: the child inherits no open database,
+    and the caller's next use of each client opens a new connection. When another live thread holds a connection of
+    any client, it raises `ForkWithLiveConnectionsError` before the pipe is made and before the fork.
     """
     sys.stdout.flush()
     sys.stderr.flush()
-    close_every_connection()
+    close_for_fork()
     read_fd, write_fd = os.pipe()
     try:
         pid = os.fork()
