@@ -870,7 +870,7 @@ board.
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
-| Set a built card back to `todo` | Built again when no built or started card stands after it; else refused. |
+| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story: pause it first. |
 
 When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. In a
 paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again
@@ -887,6 +887,7 @@ cards it did not build, `card shape:` about the chain.
 | `card X, which this run built under story S, is now under story T` (or `under another milestone`) | X's work would leave S's stack | Move X back, or cancel it. Canceled away from S its work is left out, unless the text names a card that stands on it: then the work stays, and only a revert in a later card drops it |
 | `card X, which this run already started on branch B, was cut from C and the board now puts it after card Y` | X would not hold Y's work | Do what the text offers: move Y after X, or put the cards back, or cancel X and add it again as a new card in the same place, which is then built on Y |
 | `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
+| `card X is open and card Y of story T, which this run already built, stands on it` | X was built and is open again, and Y holds its first build, so both versions would be joined | Set X `done`, and put the change in a new card after Y. When Y is only started, you can cancel Y and add it again instead: X is built again first |
 | `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
 | `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
 | `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |

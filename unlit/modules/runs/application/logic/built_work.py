@@ -1,5 +1,6 @@
 from collections.abc import Collection
 from dataclasses import dataclass
+from datetime import datetime
 
 from unlit.kernel.logic.short_id import short_id
 from unlit.modules.runs.application.logic.card_status import is_finished, is_out_of_play
@@ -77,6 +78,41 @@ def built_work_problems(census: Census, run: Run, elsewhere: Collection[str]) ->
         for row in built:
             problems.extend(_judged(row, story_id, elsewhere, places, claims))
     return problems
+
+
+def built_again_problems(census: Census, run: Run) -> list[str]:
+    """One text for each built card of `run` that `census` would build again under a card of another story, so that both
+    builds would be joined.
+
+    Such a card is open in `census`, its row is `done`, and no card the run built or began stands after it in its story
+    (`built_work_problems` names those). It is judged against the first begun card of `census` that holds it and whose
+    story waits for its story, over any number of `blocked_by` steps. A card cut from the merged base of a story holds
+    each card of the stories that one waits for that was built before the first card on that base started:
+
+    `card <id> is open and card <that id> of story <its story id>, which this run already built, stands on it; set card
+    <id> done again to keep its work, and put what is to change in a new card after card <that id>`; when that card is not
+    built, `which this run already started on branch <its branch>`, and the end is `; set card <id> done again to keep its
+    work, or, to build it again, cancel card <that id> and add it again`.
+
+    Texts follow `census`; `[]` when there is none. No argument is changed.
+    """
+    places = _places(census, run)
+    built = {row.card_id: row for row in places.begun if row.status == "done"}
+    waits = {story.id: _waits_for(story.id, census) for story in census.stories}
+    followed = {open_id for row in places.begun for open_id in places.opens.get(row.card_id, ())}
+    texts: list[str] = []
+    for story in census.stories:
+        for card in story.subtasks:
+            if not _is_open(card) or card.id not in built or card.id in followed:
+                continue
+            above = next((
+                row for row in places.begun
+                if row.card_id in places.cards and story.id in waits[places.story_of[row.card_id]]
+                and (_holds(row, card.id, places) or _on_a_base_over(row, built[card.id], story.id, waits, places))
+            ), None)
+            if above is not None:
+                texts.append(_stood_on(card.id, above, places.story_of[above.card_id]))
+    return texts
 
 
 def _places(census: Census, run: Run) -> _Places:
@@ -209,3 +245,46 @@ def _begun(row: SubtaskRun, prefix: str, places: _Places) -> list[str]:
             f"{row.branch}; set it done again to keep its work, or, to build it again, {again}"
         ]
     return []
+
+
+def _stood_on(card: str, above: SubtaskRun, story_id: str) -> str:
+    if above.status == "done":
+        did = "built"
+        out = f", and put what is to change in a new card after card {above.card_id}"
+    else:
+        did = f"started on branch {above.branch}"
+        out = f", or, to build it again, cancel card {above.card_id} and add it again"
+    return (
+        f"card {card} is open and card {above.card_id} of story {story_id}, which this run already {did}, stands on it; "
+        f"set card {card} done again to keep its work{out}"
+    )
+
+
+def _waits_for(story_id: str, census: Census) -> set[str]:
+    blockers = {story.id: story.blocked_by for story in census.stories}
+    found: set[str] = set()
+    waiting = [story_id]
+    while waiting:
+        new = [each for each in blockers.get(waiting.pop(), ()) if each not in found]
+        found.update(new)
+        waiting.extend(new)
+    return found
+
+
+def _on_a_base_over(
+    row: SubtaskRun, card: SubtaskRun, story_id: str, waits: dict[str, set[str]], places: _Places,
+) -> bool:
+    by_branch = {each.branch[-8:]: each for each in places.begun}
+    bottom, seen = row, {row.card_id}
+    while (under := by_branch.get(bottom.base_branch[-8:])) is not None and under.card_id not in seen:
+        bottom = under
+        seen.add(under.card_id)
+    over = next((
+        waited for story, waited in waits.items() if bottom.base_branch.endswith(f"/base-{short_id(story)}")
+    ), set())
+    ended, began = max(_starts(card), default=None), min(_starts(bottom), default=None)
+    return story_id in over and (ended is None or began is None or ended <= began)
+
+
+def _starts(row: SubtaskRun) -> list[datetime]:
+    return [phase.started_at for phase in row.phases if phase.started_at is not None]

@@ -865,7 +865,8 @@ def a_red_join(*stories: Sequence[CardSeed]) -> Wired:
     then on."""
     w = a_board(*stories)
     walks = sum(len(seeds) - 1 for seeds in stories)
-    verifying(w, *[GREEN_SUITE] * (walks + len(stories) - 1), RED_SUITE, GREEN_SUITE)
+    resolved = sum(not seeds[0].blocked_by for seeds in stories) - 1
+    verifying(w, *[GREEN_SUITE] * (walks + resolved), RED_SUITE, GREEN_SUITE)
     report = run_milestone(w)
     assert (report["phase"], report["story"]) == ("integrate", None), report
     return w
@@ -939,6 +940,24 @@ def test_a_commit_made_by_hand_on_the_joined_branch_is_not_dropped_with_the_work
     )
     assert (report["done"], held_by_the_integration([branch(w, "a1"), branch(w, "b1")])) == (True, [True, False])
     assert (INTEGRATED_WORKTREE / "fix.txt").exists()
+
+
+def test_a_built_card_set_back_to_todo_under_a_built_card_of_another_story_refuses_the_resume():
+    w = a_red_join(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    retitled(w, "a1", "a1 told otherwise")
+    marked(w, "a1", "todo")
+    before = len(phases(w))
+
+    with pytest.raises(CardShapeError) as raised:
+        resume_milestone(w)
+
+    assert str(raised.value) == (
+        f"built work: card {w.ids['a1']} is open and card {w.ids['b1']} of story {w.ids['B']}, which this run already built,"
+        f" stands on it; set card {w.ids['a1']} done again to keep its work, and put what is to change in a new card after"
+        f" card {w.ids['b1']}"
+    )
+    marked(w, "a1", "done")
+    assert (resume_milestone(w)["done"], len(phases(w))) == (True, before)
 
 
 def escalated_again(w: Wired) -> Steering:

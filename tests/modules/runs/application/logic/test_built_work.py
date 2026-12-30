@@ -1,10 +1,12 @@
 from copy import deepcopy
+from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 
 from tests.modules.runs.builders import a_phase_run, a_plan_id, a_plan_story, a_plan_subtask, a_run, a_story_run, a_subtask_run
 from unlit.kernel.logic.short_id import short_id
-from unlit.modules.runs.application.logic.built_work import built_work_problems
+from unlit.modules.runs.application.logic.built_work import built_again_problems, built_work_problems
 from unlit.modules.runs.domain.census import Census, StoryPlan
 from unlit.modules.runs.domain.integration import CHECK_CARD_ID, INTEGRATE_STORY_ID
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
@@ -80,6 +82,32 @@ def open_under(open_card: int, card: int) -> str:
     return (f"card {a_plan_id(open_card)} is open and stands before card {a_plan_id(card)}, which this run already started on "
             f"branch {on(card)}; set it done again to keep its work, or, to build it again, "
             f"cancel card {a_plan_id(card)} and add it again")
+
+
+def stood_on(open_card: int, card: int, story: int, how: str, out: str) -> str:
+    return (f"card {a_plan_id(open_card)} is open and card {a_plan_id(card)} of story {a_plan_id(story)}, which this run "
+            f"already {how}, stands on it; set card {a_plan_id(open_card)} done again to keep its work, {out}")
+
+
+def under_built(open_card: int, card: int, story: int) -> str:
+    return stood_on(open_card, card, story, "built", f"and put what is to change in a new card after card {a_plan_id(card)}")
+
+
+def under_started(open_card: int, card: int, story: int) -> str:
+    return stood_on(open_card, card, story, f"started on branch {on(card)}",
+                    f"or, to build it again, cancel card {a_plan_id(card)} and add it again")
+
+
+def waiting(n: int, blockers: tuple[int, ...], *subtasks: tuple[int, str]) -> StoryPlan:
+    return replace(story(n, *subtasks), blocked_by=[a_plan_id(each) for each in blockers])
+
+
+def at(minute: int, row: SubtaskRun) -> SubtaskRun:
+    started = datetime(2026, 1, 1, 0, minute, tzinfo=UTC)
+    return row.model_copy(update={"phases": [a_phase_run("explore").model_copy(update={"started_at": started})]})
+
+
+BASE_3 = f"m1/base-{short_id(a_plan_id(3))}"
 
 
 def built_again(n: int, base: str) -> SubtaskRun:
@@ -388,3 +416,60 @@ def test_built_work_problems_names_built_cards_the_plan_would_lose(census, stori
 
     assert result == expected
     assert (census, run, elsewhere) == before
+
+
+@pytest.mark.parametrize("census, stories, expected", [
+    pytest.param(
+        a_census(story(1, (11, "todo")), waiting(2, (1,), (21, "done"), (22, "done"))),
+        [rows(1, a_row(11)), rows(2, a_row(21, on(11)), a_row(22, on(21)))],
+        [under_built(11, 21, 2)],
+        id="an_open_card_under_a_built_one_of_another_story",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "todo")), waiting(2, (1,), (21, "in_progress"))),
+        [rows(1, a_row(11)), rows(2, a_row(21, on(11), "stopped"))],
+        [under_started(11, 21, 2)],
+        id="an_open_card_under_a_started_one_of_another_story",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "todo"), (12, "done")), waiting(2, (1,), (21, "done"))),
+        [rows(1, a_row(11), a_row(12, on(11))), rows(2, a_row(21, on(12)))],
+        [],
+        id="an_open_card_its_own_story_refuses",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "todo")), waiting(2, (1,), (22, "todo"))),
+        [rows(1, a_row(11)), rows(2, a_row(21, on(11)))],
+        [],
+        id="the_built_card_of_the_other_story_left_the_plan",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "todo")), story(2, (21, "done"))),
+        [rows(1, a_row(11)), rows(2, a_row(21, on(11)))],
+        [],
+        id="the_other_story_waits_for_it_no_more",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "todo")), story(2, (21, "done")), waiting(3, (1, 2), (31, "done")), waiting(4, (3,), (41, "done"))),
+        [rows(1, a_row(11)), rows(2, a_row(21)), rows(3, a_row(31, BASE_3)), rows(4, a_row(41, on(31)))],
+        [under_built(11, 31, 3)],
+        id="an_open_card_in_a_merged_base",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (12, "todo")), story(2, (21, "done")), waiting(3, (1, 2), (31, "done"))),
+        [rows(1, a_row(11), at(9, a_row(12, on(11)))), rows(2, a_row(21)), rows(3, at(5, a_row(31, BASE_3)))],
+        [],
+        id="a_card_built_after_the_merged_base",
+    ),
+    pytest.param(
+        a_census(story(1, (11, "done"), (12, "todo")), story(2, (21, "done")), waiting(3, (1, 2), (31, "done"))),
+        [rows(1, a_row(11)), rows(2, a_row(21)), rows(3, a_row(31, BASE_3))],
+        [],
+        id="a_new_card_after_the_merged_base",
+    ),
+])
+def test_built_again_problems_names_a_built_card_opened_under_a_card_of_another_story(census, stories, expected):
+    run = a_run(stories)
+    before = deepcopy((census, run))
+
+    assert (built_again_problems(census, run), (census, run)) == (expected, before)
