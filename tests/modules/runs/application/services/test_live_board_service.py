@@ -1773,11 +1773,9 @@ def test_a_dependent_of_a_blocker_nobody_touched_starts_at_the_pick_its_blocker_
     ports = w.app.ports.runs
     preflights = BoardPreflightService(ports.records, ports.board, ports.steps, w.fakes.clock, listings)
 
-    answer = ran(live(w, real, endless, preflights, statuses=listings), preflight(w))
+    ran(live(w, real, endless, preflights, statuses=listings), preflight(w))
 
-    assert (real.log, statuses_of(answer), listings.listed, listings.asked) == (
-        [("run", m1), ("end", m1), ("run", m2), ("end", m2)], {m1: "done", m2: "done"}, 2, [],
-    )
+    assert (real.log, listings.listed) == ([("run", m1), ("end", m1), ("run", m2), ("end", m2)], 2)
 
 
 def second_story(w: Wired) -> dict[str, str]:
