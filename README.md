@@ -873,8 +873,8 @@ board.
 
 When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. A run
 that ends `done` writes the mark itself before Integrate, for each card it built that the board still shows
-`in_progress`, and tries once more to post those cards' comments. In a paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again
-while the card's story's lane runs.
+`in_progress`, and tries once more to post those cards' comments. In a paused run, a card you set to `todo` after
+the run finished it is left as you set it; a live run writes `done` again while the card's story's lane runs.
 
 Each refusal is a `CardShapeError`. `built work:` is about cards this run built or started, `stack:` about finished
 cards it did not build, `card shape:` about the chain.
