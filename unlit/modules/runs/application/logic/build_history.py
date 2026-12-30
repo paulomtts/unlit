@@ -27,8 +27,10 @@ def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: 
     `log` has one line a commit: its sha and its parents', a tab, what it holds, a tab, its subject. `plans` has the commits
     that added a file to the plans' folder: a line with a tab and the sha, then the files. A build is the commit of a card's
     branch, of a stale ref that keeps one, what a merge took in from a card's branch, as its subject says, or the commit
-    that added the plan of the card and of no other, for a card any of the others tells of; not one that builds of other
-    cards alone hold. A branch still at the merge its story's base ends on holds no build yet."""
+    that added the plan of the card and of no other, for a card any of the others tells of. A plan written again is none: one
+    no build of the card holds that has an earlier one, or a build, of the card below it, or that lies between the plan and
+    the end of another card. A line that is no commit's is skipped. A branch still at the merge its story's base ends on holds
+    no build yet."""
     commits: dict[str, tuple[str, ...]] = {}
     found: list[tuple[str, Build]] = []
     content: dict[str, str] = {}
@@ -48,12 +50,20 @@ def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: 
     known = [*(build for _, build in found), *stale, *(Build(name, sha) for name, sha in heads.items())]
     names = {build.name[-8:]: build.name for build in known}
     history = BuildHistory(heads=heads, stale=tuple(stale), found=(), commits=commits, content=content)
-    reached = [(build.name[-8:], history.reach([build.sha])) for build in known]
+    built = [(build.name[-8:], build.sha, history.reach([build.sha])) for build in known]
+    written: list[tuple[str, str]] = []
     for added in plans.split("\t")[1:]:
         sha, *files = added.split("\n")
         cards = {plan[1] for file in files if (plan := _PLAN.fullmatch(file)) is not None}
-        within = {card for card, commits_of in reached if sha in commits_of}
-        found.extend((sha, Build(names[card], sha)) for card in cards & {*names} if len(cards) == 1 and (card in within or not within))
+        written.extend((card, sha) for card in cards if len(cards) == 1)
+    for card, sha in written:
+        below = history.reach([sha]) - {sha}
+        within = {each for each, _, held in built if sha in held}
+        again = {each for each, plan in written if plan in below} | ({card} if any(
+            each == card and top in below for each, top, _ in built
+        ) else set())
+        if card in names and (card in within or not again & (within | {card})):
+            found.append((sha, Build(names[card], sha)))
     return replace(history, found=tuple(found))
 
 

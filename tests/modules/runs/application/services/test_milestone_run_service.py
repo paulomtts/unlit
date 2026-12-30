@@ -1386,6 +1386,29 @@ def test_a_join_is_judged_whatever_the_owner_of_the_repository_has_git_print(tmp
     ), report
 
 
+@pytest.mark.parametrize("take_out", ["renamed by hand", "deleted"])
+@pytest.mark.parametrize("dependents", [pytest.param(False, id="under one story"), pytest.param(True, id="through a merged base")])
+def test_a_first_build_that_only_its_plan_commit_tells_of_is_told_under_the_card_that_stands_on_it(take_out, dependents):
+    stories = [a_story("A", "a1"), a_story("B", "b1", blocked_by=[] if dependents else ["A"])]
+    w = a_board(*stories, *([a_story("C", "c1", blocked_by=["A", "B"])] if dependents else []))
+    red_at_the_join(w)
+    assert run_milestone(w)["phase"] == "integrate"
+    name = branch(w, "a1")
+    first = commit_of(name)
+    git(REPO, "worktree", "remove", "--force", str(worktree_for(REPO, name)))
+    git(REPO, "branch", *(["-D", name] if take_out == "deleted" else ["-m", name, "a1-by-hand"]))
+    git(REPO, "worktree", "remove", "--force", str(INTEGRATED_WORKTREE))
+    git(REPO, "branch", "-D", INTEGRATED_BRANCH)
+    retitled(w, "a1", "a1 told otherwise")
+    w.fakes.commands.directories.add(str(worktree_for(REPO, named(w, "a1", "a1 told otherwise"))))
+    reopened(w, "a1", "A", "M")
+
+    report = run_milestone(w)
+
+    assert (report.get("done"), first in held_commits()) == (True, True), report
+    assert [text for text in report["warnings"] if f"card {w.ids['a1']} was built again" in text] != []
+
+
 def moved_to_a_milestone_of_its_own(w: Wired, title: str) -> None:
     """The story `title` moved under the new milestone `N`."""
     joined(w, CardSeed("N"))

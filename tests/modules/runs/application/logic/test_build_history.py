@@ -48,7 +48,7 @@ def test_a_history_reads_the_builds_that_refs_merges_and_plans_name_and_no_other
     history = build_history(refs, log, plans, "m1")
 
     assert (dict(history.heads), history.stale, history.found) == (
-        {A: "a"}, (Build(C, "c"),), (("m2", Build(B, "b")), ("a", Build(A, "a"))),
+        {A: "a"}, (Build(C, "c"),), (("m2", Build(B, "b")), ("a", Build(A, "a")), ("b", Build(A, "b"))),
     )
     assert (history.commits["m2"], history.commits["c"]) == (("m1", "b"), ())
 
@@ -68,13 +68,21 @@ def told_by_plans(refs: dict[str, str], log: str, *commits: str) -> list[str]:
 @pytest.mark.parametrize("refs, told", [
     pytest.param({f"refs/heads/{A}": "a2", f"refs/heads/{B}": "b"}, ["a1"], id="its own first commit and not one of a card on top"),
     pytest.param({f"refs/unlit/stale/{A}/x": "a2", f"refs/heads/{B}": "b"}, ["a1"], id="the same with a retired build"),
-    pytest.param({f"refs/heads/{A}": "c", f"refs/heads/{B}": "b"}, [], id="none of commits that another card's branch alone holds"),
-    pytest.param({f"refs/heads/{A}": "c"}, ["a1", "b"], id="commits that no branch holds"),
+    pytest.param({f"refs/heads/{A}": "c", f"refs/heads/{B}": "b"}, ["a1"], id="a first build under another card, its branch cut again"),
+    pytest.param({f"refs/heads/{A}": "c"}, ["a1"], id="the first of two that no branch holds"),
 ])
 def test_a_plan_written_again_in_the_build_of_another_card_is_no_build(refs, told):
     log = "b a2\tt4 1\tb\na2 a1\tt2 1\ta\na1 base\tt1 1\ta\nc base\tt3 1\tc\n"
 
     assert told_by_plans(refs, log, "a1", "b") == told
+
+
+def test_a_plan_written_between_the_plan_and_the_end_of_another_card_is_part_of_that_card():
+    refs = {f"refs/heads/{A}": "c", f"refs/heads/{B}": "b3"}
+    log = "b3 b2\tt3 1\tb\nb2 b1\tt2 1\tb\nb1 base\tt1 1\tb\nc base\tt4 1\tc\n"
+    plans = f"\tb2\n\ndocs/superpowers/plans/part2-{A[-8:]}.md\n\tb1\n\ndocs/superpowers/plans/b-{B[-8:]}.md\n"
+
+    assert build_history(refs, log, plans, "m1").found == (("b1", Build(B, "b1")),)
 
 
 def test_lines_git_says_beside_a_commit_are_no_commits():
