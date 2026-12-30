@@ -182,18 +182,24 @@ def test_a_block_nested_in_one_whose_connection_was_closed_leaves_no_transaction
     assert left_open == [False]
 
 
-def test_a_block_after_one_whose_connections_were_closed_inside_it_ends_its_own_transaction(client: SqliteClient):
+def test_a_block_after_a_nested_one_that_lost_its_connection_ends_its_own_transaction(client: SqliteClient):
+    left_open: list[bool] = []
+
     def interrupted() -> None:
         with client.connect():
-            with client.connect():
-                answered(client.close_all)
+            try:
+                with client.connect():
+                    answered(client.close_all)
+            except sqlite3.ProgrammingError:
+                pass
+            with client.connect() as fresh:
+                fresh.execute("BEGIN IMMEDIATE")
+            left_open.append(fresh.in_transaction)
 
     with pytest.raises(sqlite3.ProgrammingError):
         interrupted()
-    with client.connect() as connection:
-        connection.execute("BEGIN IMMEDIATE")
 
-    assert connection.in_transaction is False
+    assert left_open == [False]
 
 
 def test_a_thread_that_opens_while_another_looks_for_ended_ones_keeps_its_connection(
