@@ -4,7 +4,7 @@ import fcntl
 import shlex
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from functools import partial
 from typing import Any, Literal
 
@@ -71,6 +71,7 @@ from tests.modules.runs.application.wired import (
     moved,
     rechained,
     retitled,
+    unscripted,
     wired,
 )
 from tests.modules.runs.graph_works import Killed
@@ -91,6 +92,7 @@ from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import CardShapeError, CheckpointMismatchError, WorkflowStepError
 from unlit.modules.runs.domain.models import Run
+from unlit.modules.runs.domain.preflight import MilestonePreflight
 
 EDITS = {"name": "task", "remove": ["validate_plan"]}
 
@@ -937,13 +939,14 @@ def test_resuming_a_story_run_finishes_only_that_story(arrange, status, by_hand,
     assert ("integrated" in report, merged_into_the_integration(w), stored(w, story).status) == (False, [], "done")
 
 
-REPLAN_WRITES = ("the claim swap", "the preparation", "the refusal comment")
+REPLAN_WRITES = ("the claim swap", "the preparation", "the notice", "the refusal comment")
 
 
 def held_in_a_replan(w: Wired, where: str, monkeypatch: pytest.MonkeyPatch) -> Held:
     """A `Held` on the write `where` names of the replan that `a3`, joining `A` while `a1` is implemented, causes:
     `the claim swap`, the program's `records.reclaim` once `a3` joined; `the preparation`, the program's
-    `board.write_lock` call once a `records.reclaim` returned after `a3` joined; `the refusal comment`, the program's
+    `board.write_lock` call once a `records.reclaim` returned after `a3` joined; `the notice`, the program's
+    `records.record_notice` of the `board_replan` notice; `the refusal comment`, the program's
     `board.comment_add` on `M` once `a3`, joined with no blocker, has the replan's read refused."""
     chained = [] if where == "the refusal comment" else ["a1"]
     playing(w, calls={("a1", "implement"): lambda: joined(w, CardSeed("a3", parent="A", blocked_by=chained))})
@@ -966,6 +969,10 @@ def held_in_a_replan(w: Wired, where: str, monkeypatch: pytest.MonkeyPatch) -> H
         held = Held(lambda *_: swapped.is_set())
         monkeypatch.setattr(board, "write_lock", held.before(board.write_lock))
         return held
+    if where == "the notice":
+        held = Held(lambda _kind, payload, *_: payload.get("code") == "board_replan")
+        monkeypatch.setattr(records, "record_notice", held.before(records.record_notice))
+        return held
     held = Held(lambda card, *_: card == w.ids["M"] and "a3" in w.ids)
     monkeypatch.setattr(board, "comment_add", held.before(board.comment_add))
     return held
@@ -974,7 +981,7 @@ def held_in_a_replan(w: Wired, where: str, monkeypatch: pytest.MonkeyPatch) -> H
 def a_board_held_in(where: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Wired, Held]:
     """A board of `M` whose run is held in `where`: at `git fetch origin`; at the reading of the clock made while the
     board call `where` names is under way (`the start flush`, `the re-roll`, `the run-end comment`); or, for
-    `the claim swap`, `the preparation` and `the refusal comment`, in that write of the replan the join of `a3` causes
+    `the claim swap`, `the preparation`, `the notice` and `the refusal comment`, in that write of the replan the join of `a3` causes
     (`held_in_a_replan`)."""
     if where == "the re-roll":
         w = a_board(a_story("A", "a1", "a2", done=["a1", "a2"]))
@@ -1040,12 +1047,61 @@ def test_a_cancel_during_a_call_under_the_hold_waits_for_it_before_the_hold_is_r
     assert (waiting, held.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], rows)
 
 
-@pytest.mark.parametrize("where", [pytest.param(where, id=where) for where in REPLAN_WRITES])
-def test_a_cancel_during_a_write_of_a_replan_waits_for_it_before_the_hold_is_released(where, monkeypatch):
+class EndsNoted(ReplanService):
+    """The replan `w.replans()` builds, adding `("the replan", held.returned)` to `ends` when a `replan` ends, however it
+    ends, and each watch it made to `watches`."""
+
+    def __init__(self, w: Wired, held: Held, ends: list[tuple[str, bool]]) -> None:
+        ports = w.app.ports.runs
+        super().__init__(
+            w.milestone_preflights(), ports.board, ports.records, unscripted(w), PlanWatchService, w.fakes.clock,
+        )
+        self.held, self.ends = held, ends
+        self.watches: list[PlanWatchService] = []
+
+    def watch(self, pre: MilestonePreflight) -> PlanWatchService:
+        self.watches.append(super().watch(pre))
+        return self.watches[-1]
+
+    async def replan(self, *args: Any, **given: Any) -> Any:
+        try:
+            return await super().replan(*args, **given)
+        finally:
+            self.ends.append(("the replan", self.held.returned.is_set()))
+
+
+def noting_the_release(w: Wired, held: Held, ends: list[tuple[str, bool]], monkeypatch: pytest.MonkeyPatch) -> None:
+    """From now on `("the hold", held.returned)` is added to `ends` whenever a hold of `w`'s records was released."""
+    records = w.app.ports.runs.records
+    real = records.hold
+
+    @contextlib.contextmanager
+    def hold(*args: Any) -> Iterator[str]:
+        try:
+            with real(*args) as token:
+                yield token
+        finally:
+            ends.append(("the hold", held.returned.is_set()))
+
+    monkeypatch.setattr(records, "hold", hold)
+
+
+@pytest.mark.parametrize("where, codes", [
+    pytest.param("the claim swap", [], id="the claim swap"),
+    pytest.param("the preparation", [], id="the preparation"),
+    pytest.param("the notice", ["board_replan"], id="the notice"),
+    pytest.param("the refusal comment", ["board_change_refused"], id="the refusal comment"),
+])
+def test_a_cancel_during_a_write_of_a_replan_waits_for_it_before_the_hold_is_released(where, codes, monkeypatch):
+    """A cancel reaches the replan on the loop alone, no thread between, so a replan that does not wait ends within the
+    loop turns made here, while its write is still held."""
     w, held = a_board_held_in(where, monkeypatch)
+    ends: list[tuple[str, bool]] = []
+    replans = EndsNoted(w, held, ends)
+    noting_the_release(w, held, ends, monkeypatch)
 
     async def cancelled() -> tuple[bool, int]:
-        task = asyncio.create_task(w.milestone_runs().run_async(**run_of_m(w)))
+        task = asyncio.create_task(w.milestone_runs(replans=replans).run_async(**run_of_m(w)))
         assert await asyncio.to_thread(held.entered.wait, HANG_GUARD)
         task.cancel()
         for _ in range(100):
@@ -1058,7 +1114,11 @@ def test_a_cancel_during_a_write_of_a_replan_waits_for_it_before_the_hold_is_rel
 
     waiting = asyncio.run(cancelled())
 
+    assert ends == [("the replan", True), ("the hold", True)]
     assert (waiting, held.released, lease_rows(w), run_rows(w)) == ((False, 1), [True], [], ["started"])
+    assert ([payload["code"] for payload in written(w, "warning")], [watch.asked for watch in replans.watches]) == (
+        codes, [True],
+    )
 
 
 def one_run_with_one_replan(
