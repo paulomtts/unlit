@@ -13,9 +13,9 @@ def unusable_blockers(
     worded to follow `milestone <id> is blocked by milestone <id>, `.
 
     Only a milestone that is `is_closed_unlanded`, or is in `finished` (its run ended `done` in this board run) and not
-    landed, and has an own run, none of them live, is judged, by its newest one; when
-    that is the run `waited` maps it to, a board run waited for it and holds its dependents by how it ended, and it is
-    left out:
+    landed, and has an own run, none of them live, is judged, by its newest one. When
+    that is the run `waited` maps it to and it is `failed` or `abandoned`, the milestone is left out: a board run waited
+    for it and holds its dependents by how it ended. The others read:
     `whose run <run id> recorded no end and is not live: ...` when that run is `abandoned`, and `which is <status> over open
     cards (<ids>) while its last run <run id> ended <status>: ...` when it recorded its end, `done` included, and a card
     in play under the milestone is not finished. `whose run <run id> ended <status> after this board run had built it: ...`
@@ -25,7 +25,9 @@ def unusable_blockers(
     unusable: dict[str, str] = {}
     for card in roots:
         newest = own.newest(card.id)
-        if newest is None or newest.id == waited.get(card.id) or card.id in live:
+        if newest is None or card.id in live:
+            continue
+        if newest.id == waited.get(card.id) and (newest.failed or newest.abandoned):
             continue
         if is_landed(card.status) or not (is_closed_unlanded(card) or card.id in finished):
             continue

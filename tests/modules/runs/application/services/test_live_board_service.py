@@ -190,7 +190,8 @@ class OwnRun:
 
     `went_live` adds `seeds` to the board, noting each title's id in `ids`, and has that run hold `card:<its id>` under
     a live lease of this process, handed off, its row recorded `started`. `ended` notes `log` as it is in `seen`, sets
-    the card's status to `card` when one is given, records the run as `status` under that very lease and releases it,
+    the card's status to `card` when one is given, and its story and subtask to `done` when `status` and `card` are,
+    records the run as `status` under that very lease and releases it,
     then ends every `waits` pause."""
 
     def __init__(
@@ -224,6 +225,10 @@ class OwnRun:
         self.seen = list(self._log)
         if self._card is not None:
             set_status(self._w, self.card_id, self._card)
+        if (self._status, self._card) == ("done", "done"):
+            n = self._title.removeprefix("Milestone ")
+            for title in (f"Story {n} subtask 1", f"Story {n}"):
+                set_status(self._w, self.ids[title], "done")
         records = self._w.app.ports.runs.records
         with records.adopt(self.run_id, self._token):
             records.record_run(a_run(self.run_id, self.card_id, self._status))
@@ -1848,3 +1853,39 @@ def test_a_card_finished_outside_the_run_of_a_blocker_this_board_built_sets_its_
     assert (real.log, statuses_of(answer), "of its finished card" in answer["entries"][m2]["reason"]) == (
         [("run", m1), ("end", m1)], {m1: "done", m2: "blocked"}, True,
     )
+
+
+def finished_by_hand(w: Wired) -> None:
+    """`Story 1b` is added to `Milestone 1`, its card's branch cut with a commit no other branch holds, both `done`."""
+    ids = second_story(w)
+    git(REPO, "branch", f"p{milestone(w, 1)[:8]}/task-story-1b-subtask-1-{ids['Story 1b subtask 1'][:8]}", a_tip("elsewhere"))
+    for title in ("Story 1b subtask 1", "Story 1b"):
+        set_status(w, ids[title], "done")
+
+
+@pytest.mark.parametrize("change, said", [
+    pytest.param(second_story, "over open cards", id="left_open"),
+    pytest.param(finished_by_hand, "of its finished card", id="finished_by_hand"),
+])
+def test_a_story_added_to_an_adopted_blocker_after_its_run_ended_holds_its_dependent(change, said):
+    hold = Hold()
+    w = a_held_board(hold, (1, ()), (2, (1,)))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    by_hand = threading.Thread(target=own_run, args=(w, 1))
+    by_hand.start()
+    assert hold.inside.wait(HANG_GUARD)
+    real = Real(w)
+
+    def ended() -> None:
+        hold.release.set()
+        by_hand.join(HANG_GUARD)
+        change(w)
+        set_status(w, m1, "done")
+
+    async def waits(_seconds: float) -> None:
+        await asyncio.to_thread(ended)
+
+    answer = ran(live(w, real, endless, waits=waits), preflight(w))
+
+    assert (real.log, shown(answer)[m1], statuses_of(answer)[m2]) == ([], adopted_done(m1), "blocked")
+    assert said in answer["entries"][m2]["reason"]
