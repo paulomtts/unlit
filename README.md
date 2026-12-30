@@ -758,6 +758,8 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   a re-read only the dependent is set aside. Mark the blocker `merged` if its work has landed. When the branches of its
   cards still exist, `unlit run --milestone M --branch-prefix <its prefix>` joins them again; when they are gone too, that
   run ends `escalated` every time, and only `merged` helps. A blocker finished with no run of its own and no integrate branch counts as landed.
+- **A squashed or rebased integrate branch is a refusal too.** Git can no longer see the cards' branches in it, so a board
+  run takes their work as missing. Mark the milestone `merged` once its work has landed.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
   and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the
