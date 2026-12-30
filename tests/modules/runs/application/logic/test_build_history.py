@@ -85,6 +85,14 @@ def test_a_plan_written_between_the_plan_and_the_end_of_another_card_is_part_of_
     assert build_history(refs, log, plans, "m1").found == (("b1", Build(B, "b1")),)
 
 
+def test_an_empty_commit_on_top_is_not_the_commit_below_it():
+    log = "b a\tt1 1\tagain\na base\tt1 1\tfirst\n"
+
+    history = build_history({}, log, "", "m1")
+
+    assert (history.covered(["a"]), history.covered(["b"])) == ({"a"}, {"a", "b"})
+
+
 def test_lines_git_says_beside_a_commit_are_no_commits():
     log = "Good \"git\" signature for a@b with ED25519 key\na base\tt 1\tone\nNo principal matched.\n"
 

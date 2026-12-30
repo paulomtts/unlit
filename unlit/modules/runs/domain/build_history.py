@@ -16,7 +16,8 @@ class BuildHistory:
 
     `heads` maps the cards' branches to their commits, newest first. `stale` are the builds kept when a branch was cut
     again. `found` pairs a commit that tells of a build, a merge or the one that added a card's plan, with that build.
-    `commits` maps each commit to its parents and `content` to what it holds: its files and its author's date.
+    `commits` maps each commit to its parents and `content` to what it holds: its files, those
+    before it and its author's date.
     """
 
     heads: Mapping[str, str]
@@ -37,7 +38,8 @@ class BuildHistory:
         return found
 
     def covered(self, shas: Iterable[str]) -> set[str]:
-        """The `reach` of `shas` with each commit that was written anew in it, its files and its author's date the same."""
+        """The `reach` of `shas` with each commit that was written anew in it, its files, those before it and its
+        author's date the same."""
         found = self.reach(shas)
         content = {self.content.get(sha, sha) for sha in found}
         return {sha for sha in self.commits if self.content.get(sha, sha) in content}

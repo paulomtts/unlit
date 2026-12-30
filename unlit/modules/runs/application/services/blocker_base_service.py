@@ -128,7 +128,8 @@ class BlockerBaseService(BuildReaderService):
 
 
 def _lacking(card: CardNode, history: BuildHistory, held: set[str], prefix: str) -> str | None:
-    unheld = {name for name, sha in history.heads.items() if sha in history.commits and sha not in held}
+    joined = history.covered(held)
+    unheld = {name for name, sha in history.heads.items() if sha in history.commits and sha not in joined}
     renamed = {
         each.id: name for story in card.children for each in story.children
         if is_finished(each.status) and out_of_play((story, each)) is None

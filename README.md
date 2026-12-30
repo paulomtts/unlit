@@ -966,8 +966,8 @@ changes a branch or a card for it.
 - The build a card **goes by** is on the branch the run's plan names, else on the branch of the card's title, else on its
   newest branch.
 - What the base branch holds already is not judged.
-- A build that was written anew counts as the same build when its files and its author's date are the same, as when a run
-  stamps commits you made by hand. When you rebase a stack yourself, use `git rebase --update-refs`, or move the branches of
+- A build that was written anew counts as the same build when its files, those before it and its author's date are the
+  same, as when a run stamps commits you made by hand. When you rebase a stack yourself, use `git rebase --update-refs`, or move the branches of
   the cards below to their new commits: else each of them still names the old build.
 
 **The rule.** The result should hold, for each finished card in play, the build the card goes by, and no other work of a

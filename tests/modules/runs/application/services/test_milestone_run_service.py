@@ -1409,6 +1409,23 @@ def test_a_first_build_that_only_its_plan_commit_tells_of_is_told_under_the_card
     assert [text for text in report["warnings"] if f"card {w.ids['a1']} was built again" in text] != []
 
 
+def test_a_message_amended_in_the_middle_of_a_stack_is_no_missing_work():
+    w = a_red_join(a_story("A", "a1", "a2"))
+    folder = worktree_for(REPO, branch(w, "a2"))
+    below, tip = commit_of(branch(w, "a1")), commit_of(branch(w, "a2"))
+    git(REPO, "worktree", "remove", "--force", str(INTEGRATED_WORKTREE))
+    git(REPO, "branch", "-D", INTEGRATED_BRANCH)
+    git(folder, "checkout", "-q", "--detach", below)
+    git(folder, "commit", "-q", "--amend", "--allow-empty", "-m", "another message")
+    git(folder, "cherry-pick", f"{below}..{tip}")
+    amended = git(folder, "rev-parse", "HEAD").strip()
+    git(folder, "checkout", "-q", "-B", branch(w, "a2"), amended)
+
+    report = resume_milestone(w)
+
+    assert (report.get("done"), report["warnings"], below in held_commits()) == (True, [], False), report
+
+
 def moved_to_a_milestone_of_its_own(w: Wired, title: str) -> None:
     """The story `title` moved under the new milestone `N`."""
     joined(w, CardSeed("N"))

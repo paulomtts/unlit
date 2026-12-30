@@ -30,7 +30,8 @@ def missing_work(
     or without that its `current_branch`, is not held: `missing` when `run` finished a card of its story, else a warning.
     A branch that is gone, or whose commit a base holds, is no evidence.
     """
-    unheld = {name for name, sha in history.heads.items() if sha in history.commits and sha not in held}
+    joined = history.covered(held)
+    unheld = {name for name, sha in history.heads.items() if sha in history.commits and sha not in joined}
     places = {card.id: (story, card) for story in root.children for card in story.children}
     rows = [
         (story.card_id, row) for story in run.stories if story.card_id not in (INTEGRATE_STORY_ID, BASES_STORY_ID)

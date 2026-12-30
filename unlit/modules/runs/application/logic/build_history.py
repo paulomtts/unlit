@@ -42,6 +42,8 @@ def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: 
         name = rest.partition("'")[0]
         if start == "Merge branch " and is_card_branch(name, branch_prefix):
             found.extend((sha, Build(name, parent)) for parent in parents[1:])
+    trees = {sha: made.partition(" ")[0] for sha, made in content.items()}
+    content = {sha: " ".join([made, *(trees.get(each, "") for each in commits[sha])]) for sha, made in content.items()}
     bases = {sha for ref, sha in refs.items() if ref.startswith(f"{HEADS}{branch_prefix}/base-") and len(commits.get(sha, ())) > 1}
     heads = {ref.removeprefix(HEADS): sha for ref, sha in refs.items() if ref.startswith(HEADS) and sha not in bases}
     heads = {name: sha for name, sha in heads.items() if is_card_branch(name, branch_prefix)}
