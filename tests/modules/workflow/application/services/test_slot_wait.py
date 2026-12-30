@@ -406,3 +406,81 @@ def test_a_line_fault_shows_in_the_waiting_text():
     assert told[0].startswith("waiting for a gate slot: 1 running, limit 1 (limit; line fault: ")
     assert told[0].endswith(")")
     assert (told[1], ran, sleeper.sleeps) == (None, [True], [5.0])
+
+
+Outcome = tuple[Callable[[str | None], None], BaseException]
+Setup = Callable[[App, ActingSleeper, pytest.MonkeyPatch], Outcome]
+
+
+def raising(failure: BaseException) -> Callable[..., None]:
+    """A callable that raises `failure` whatever it is given."""
+
+    def act(*args: object, **kwargs: object) -> None:
+        raise failure
+
+    return act
+
+
+def ignore(detail: str | None) -> None:
+    """A `waiting` callback that records nothing."""
+
+
+def waiting_raises(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
+    failure = RuntimeError("the run lost its lease")
+
+    def waiting(detail: str | None) -> None:
+        if detail == WITHHELD:
+            raise failure
+
+    return waiting, failure
+
+
+def sleeper_interrupts(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
+    failure = KeyboardInterrupt()
+    sleeper.actions[0] = raising(failure)
+    return ignore, failure
+
+
+def notice_raises(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
+    failure = RuntimeError("the journal lost its lease")
+    monkeypatch.setattr(app.ports.workflow.journal, "record_notice", raising(failure))
+    return ignore, failure
+
+
+def later_claim_refused(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
+    failure = SlotsRefused("the machine file broke a rule")
+    slots = app.ports.workflow.slots
+    claim = slots.claim
+    calls: list[int | None] = []
+
+    def claimed(kind: str, ceiling: int | None, place: int | None = None):
+        calls.append(place)
+        if len(calls) > 1:
+            raise failure
+        return claim(kind, ceiling, place)
+
+    monkeypatch.setattr(slots, "claim", claimed)
+    return ignore, failure
+
+
+@pytest.mark.parametrize("config, setup", [
+    pytest.param(fixed(2, 1), waiting_raises, id="the waiting callback raises"),
+    pytest.param(fixed(2, 1), sleeper_interrupts, id="the sleeper raises an interrupt"),
+    pytest.param(adaptive(), notice_raises, id="a limit notice of a withheld claim raises"),
+    pytest.param(fixed(2, 1), later_claim_refused, id="a later claim is refused"),
+])
+def test_an_error_while_waiting_gives_the_place_up(config: str, setup: Setup, monkeypatch: pytest.MonkeyPatch):
+    fakes, app, sleeper = acting(config)
+    other, hold = busy_gate(fakes)
+    waiting, failure = setup(app, sleeper, monkeypatch)
+    ran: list[bool] = []
+
+    with (
+        pytest.raises(type(failure)) as raised,
+        service(app, fakes).holding("gate", SEAT, ceiling=None, stop=None, waiting=waiting),
+    ):
+        ran.append(True)
+
+    assert raised.value is failure
+    other.ports.workflow.slots.release(hold)
+    assert (ran, free_ask(other)) == ([], None)
