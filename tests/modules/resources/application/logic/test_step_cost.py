@@ -1,5 +1,5 @@
-"""Unit: the memory one step needs, and the cost of a class as the 90th percentile of its measured steps."""
-from unlit.modules.resources.application.logic.step_cost import class_cost, need_mb
+"""Unit: the memory one step needs, and the cost of a class as the 90th percentile of its newest steps and the 95th of its long window."""
+from unlit.modules.resources.application.logic.step_cost import class_cost, need_mb, settled_cost
 from unlit.modules.resources.domain.limits import StepUse
 
 
@@ -34,3 +34,21 @@ def test_five_give_the_largest():
 
 def test_fifty_give_the_forty_fifth_smallest():
     assert class_cost(uses_of(*range(500, 0, -10)), 1024) == 450
+
+
+def test_twenty_give_the_nineteenth_smallest():
+    needs = (700, 1500, 100, 1900, 400, 1200, 900, 200, 1600, 600, 2000, 300, 1100, 800, 1800, 500, 1300, 1000, 1700, 1400)
+
+    assert settled_cost(uses_of(*needs), 1024) == 1900
+
+
+def test_five_hundred_give_the_four_hundred_and_seventy_fifth_smallest():
+    assert settled_cost(uses_of(*range(500, 0, -1)), 1024) == 475
+
+
+def test_fewer_than_the_minimum_give_the_default_for_the_long_window_too():
+    assert settled_cost(uses_of(100, 200, 300, 400), 1024) == 1024
+
+
+def test_five_give_the_largest_for_the_long_window_too():
+    assert settled_cost(uses_of(300, 500, 100, 400, 200), 1024) == 500

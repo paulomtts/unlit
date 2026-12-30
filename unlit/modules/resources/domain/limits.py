@@ -53,6 +53,12 @@ DEFAULT_COST_MB: Mapping[SlotKind, int] = {"agent": 1024, "gate": 2048}
 COST_WINDOW = 50
 """How many of the newest measured steps of a class its cost is judged on."""
 
+COST_LONG_WINDOW = 500
+"""How many of the newest measured steps of a class the long window of its cost holds."""
+
+COST_LONG_PERCENT = 95
+"""The percentile of the long window a class's cost is held at."""
+
 COST_MINIMUM = 5
 """The fewest measured steps of a class that replace its default cost."""
 
