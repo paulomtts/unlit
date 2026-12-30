@@ -63,13 +63,15 @@ class BasesService:
         `tips` empty, or `repo_dir` relative, raises `ValueError` before any step. A tip that does not exist fails the
         base (`BaseFailed`, every missing tip named) before anything is cut. An existing branch or worktree is reused, unless
         the branch holds a build of a card that no tip holds: that fails the base with the text of `left_out`, when given,
+        before the resolver goes on and again once it has,
         and a tip already inside the base is reported `already_merged`, so a relaunch re-merges nothing. A conflicting
         tip is walked through the `integrate` resolver under the story `bases` (recorded once per build, before the
         first walk) and the subtask `base-<story_id>` (recorded before every walk); without a resolver it fails the base
         with the merge left in progress for a person. A resolver that does not finish fails the base; one stopped
         parks it (`BaseFailed` with `stopped` true). An earlier unfinished merge fails the base. `resume_from`
         continues the resolver from that checkpoint first, before any tip is merged; its tip is the one `MERGE_HEAD`
-        names, which counts as `merged` and `resolved`. A suite that is missing or fails fails the base; `stop` is asked
+        names, which counts as `merged` and `resolved`; of a base that does not exist any more it is not read. A suite that
+        is missing or fails fails the base; `stop` is asked
         while the suite waits for a slot, and a stop there parks the base (`BaseFailed` with `stopped` true), nothing run. Any other
         error a step raises propagates untouched. Nothing is pushed; every git write is `ensure_worktree`'s or
         `merge_tip`'s.
@@ -83,9 +85,9 @@ class BasesService:
         missing = [tip for tip in tips if not self._steps.ref_exists(repo_dir, tip)]
         if missing:
             raise BaseFailed(missing_tips_detail(branch, missing, repo_dir))
-        leftover = None if self._left_out is None or resume_from is not None else self._left_out.leftover(repo_dir, branch, tips)
-        if leftover is not None:
-            raise BaseFailed(leftover)
+        if resume_from is not None and not self._steps.ref_exists(repo_dir, f"refs/heads/{branch}"):
+            resume_from = None
+        self._refuse_leftover(repo_dir, branch, tips)
         self._steps.ensure_worktree(branch, tips[0], worktree, repo_dir)
         resolver = self._resolver(story_id)
         resolve = partial(
@@ -106,6 +108,7 @@ class BasesService:
             resolve(resolver, tip=RESUMED_LABEL if resumed is None else resumed, files=(), resume_from=resume_from)
             if resumed is not None:
                 resolved.append(resumed)
+            self._refuse_leftover(repo_dir, branch, tips)
         for tip in tips[1:]:
             try:
                 merge = self._steps.merge_tip(repo_dir, worktree, branch, tips[0], tip)
@@ -125,6 +128,11 @@ class BasesService:
         if failure is not None:
             raise failure
         return BaseResult(branch, tuple(merged), tuple(already_merged), tuple(resolved))
+
+    def _refuse_leftover(self, repo_dir: Path, branch: str, tips: Sequence[str]) -> None:
+        leftover = None if self._left_out is None else self._left_out.leftover(repo_dir, branch, tips)
+        if leftover is not None:
+            raise BaseFailed(leftover)
 
     def _resolver(self, story_id: str | None) -> Resolver | None:
         if self._walker is None or self._records is None or story_id is None:

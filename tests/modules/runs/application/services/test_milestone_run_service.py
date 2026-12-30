@@ -895,12 +895,12 @@ def holds_taken_out(w: Wired, *held: str, run: str | None = None, old: str = OLD
     git_in = f"git -C {REPO}"
     return (
         f"Nothing is lost, and nothing was changed on {INTEGRATED_BRANCH}. The run stopped because {INTEGRATED_BRANCH}, the"
-        f" branch the stories are joined on, still holds {' and '.join(held)}, so the result would hold it too. To join the"
-        f" stories again without it, do these steps in order. 1. If the folder {INTEGRATED_WORKTREE} exists: `{git_in} worktree"
-        f" move {INTEGRATED_WORKTREE} {worktree_for(REPO, old)}`. When git refuses, for a locked worktree or one with a submodule,"
-        f" stop here and read \"When git does not move the worktree\" in the README. 2. `{git_in} branch -m {INTEGRATED_BRANCH} {old}`."
-        f" 3. `unlit resume {run_id(w) if run is None else run}`, or run the milestone again. What was done by hand on the old"
-        f" branch stays on {old}."
+        f" branch the stories are joined on, still holds {' and '.join(held)}, so the result would hold it too. When git refuses"
+        " step 1 below, for a locked worktree or one with a submodule, do not do step 2: read \"When git does not move the"
+        f" worktree\" in the README. To join the stories again without it, do these steps in order. 1. If the folder"
+        f" {INTEGRATED_WORKTREE} exists: `{git_in} worktree move {INTEGRATED_WORKTREE} {worktree_for(REPO, old)}`. 2. `{git_in}"
+        f" branch -m {INTEGRATED_BRANCH} {old}`. 3. `unlit resume {run_id(w) if run is None else run}`, or run the milestone"
+        f" again. What was done by hand on the old branch stays on {old}."
     ) + ("" if keep is None else kept(f"story {w.ids[keep]}"))
 
 
@@ -1368,9 +1368,28 @@ def test_two_milestones_under_one_prefix_are_joined_one_after_the_other_with_a_w
     ]), report
 
 
-def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_again_until_it_is_set_aside():
-    w = two_stories_and_their_dependent()
+def red_on_the_base(w: Wired) -> None:
+    """The suite is red once on the merged base, its conflict resolved and that verified."""
     verifying(w, *[GREEN_SUITE] * 4, RED_SUITE, GREEN_SUITE)
+
+
+def red_for_the_resolver(w: Wired) -> None:
+    """The suite is red once in the resolver's walk, after it finished the merge."""
+    verifying(w, *[GREEN_SUITE] * 3, RED_SUITE, GREEN_SUITE)
+
+
+def resolver_that_leaves_the_merge(w: Wired) -> None:
+    """The resolver answers nothing it should, and leaves the merge of the second blocker in progress."""
+    playing(w, {"resolve": [Garbles("not json"), Garbles("not json"), Passes()]})
+
+
+@pytest.mark.parametrize("arrange", [
+    pytest.param(red_on_the_base, id="its suite was red"), pytest.param(red_for_the_resolver, id="its resolver is to go on"),
+    pytest.param(resolver_that_leaves_the_merge, id="its merge is in progress"),
+])
+def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_again_until_it_is_set_aside(arrange):
+    w = two_stories_and_their_dependent()
+    arrange(w)
     red = run_milestone(w)
     first = commit_of(branch(w, "b1"))
     leftover = commit_of(base(w, "C"))
@@ -1383,7 +1402,8 @@ def test_a_merged_base_of_an_earlier_try_that_holds_another_build_is_not_used_ag
         git(REPO, *command[3:])
     report = resume_milestone(w)
 
-    assert (red["failed_phase"], refused["failed_phase"], refused["story"], left) == ("base", "base", w.ids["C"], leftover)
+    assert (red["failed_phase"], refused["failed_phase"], refused["story"]) == ("base", "base", w.ids["C"])
+    assert (left == leftover) is (arrange is not resolver_that_leaves_the_merge)
     assert f"still holds a build of card {w.ids['b1'][:8]} (commit {first[:8]})" in refused["detail"]
     assert (report.get("done"), [text for text in report["warnings"] if "still holds" in text]) == (True, []), report
     assert (first in held_commits(), held_by_the_joined(branch(w, "b1"))) == (False, True)
