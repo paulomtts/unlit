@@ -1636,3 +1636,62 @@ def test_a_built_card_set_back_to_todo_opens_its_done_story_again():
     assert (wave_ids(pre.levels), census_of(pre)[w.ids["Story 1 subtask 1"]]) == (
         [[w.ids["Story 1"]]], ("todo", branch_of(w, "Story 1 subtask 1")),
     )
+
+
+def foreign_cut(card: str, branch: str, recorded: str, planned: str) -> str:
+    return (
+        f"card {card}, which this run already built on branch {branch}, is open again; its branch was cut from {recorded}"
+        f" and the board now puts it on {planned}, which does not hold {recorded}; set it done again to keep its work and"
+        " add a new card after it for the change, or put the cards and blockers before it back as they were"
+    )
+
+
+def built_on_story_1(*, story_run: bool = False) -> Wired:
+    """`Story 1` with `Story 1 subtask 1` done, `Story 2` unblocked with `Story 2 subtask 1` open, and a run, of `Story 2`
+    when `story_run`, whose rows record both done, `Story 2 subtask 1` on the branch of `Story 1 subtask 1`."""
+    w = a_board(story(1, first_status="done"), story(2))
+    with_rows(
+        w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")),
+        story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", branch_of(w, "Story 1 subtask 1"))),
+        **({"story_id": w.ids["Story 2"]} if story_run else {}),
+    )
+    return w
+
+
+def test_a_built_card_built_again_on_a_base_that_does_not_hold_its_branch_s_refuses_the_resume():
+    w = built_on_story_1()
+    held(w, card_claim(w.ids["Story 2 subtask 1"]))
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == "built work: " + foreign_cut(
+        w.ids["Story 2 subtask 1"], branch_of(w, "Story 2 subtask 1"), branch_of(w, "Story 1 subtask 1"), "main",
+    )
+
+
+def test_built_work_texts_come_alone():
+    w = a_board(story(1, subtasks=2, first_status="done"), story(2))
+    marked(w, "Story 1 subtask 2", "done")
+    with_rows(
+        w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main"), subtask_row(w, "Story 1 subtask 2", "main")),
+        story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", branch_of(w, "Story 1 subtask 2"))),
+    )
+
+    error = refused(w, CardShapeError, resumed)
+
+    assert str(error) == named(
+        "built work: card <Story 1 subtask 2> and card <Story 1 subtask 1>, which the board now puts before it, were built"
+        " side by side: neither holds the other's work; cancel card <Story 1 subtask 1>, which leaves its work out, and"
+        " add it again after card <Story 1 subtask 2>",
+        w.ids,
+    )
+
+
+def test_a_fresh_run_and_a_resumed_story_run_make_no_such_check():
+    started = refreshed(built_on_story_1())
+    fresh_sandbox()
+    w = built_on_story_1(story_run=True)
+
+    pre = accepted(w)
+
+    assert [census_of(each)[w.ids["Story 2 subtask 1"]][0] for each in (started, pre)] == ["todo", "todo"]
