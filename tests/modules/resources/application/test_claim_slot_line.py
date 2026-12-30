@@ -115,6 +115,76 @@ def b_refused_for_the_line_the_limit_and_the_line() -> Apps:
     return apps
 
 
+def a_capped_ahead_and_b_refused_twice() -> Apps:
+    """With a limit of 2, A holds one `gate` slot and waits with its place 1, refused for its project ceiling of 1; B
+    asked for a new place and once more with its place 1, refused for the line both times."""
+    a = controller(governed=True)
+    assert a.claim(gate()) == SlotGranted(1)
+    assert a.claim(gate(NEW_PLACE, ceiling=1)) == SlotWithheld(2, 1, "project ceiling", (), 1)
+    b = controller(governed=True)
+    assert b.claim(gate(NEW_PLACE)) == SlotWithheld(2, 1, "line", (), 1)
+    assert b.claim(gate(1)) == SlotWithheld(2, 1, "line", (), 1)
+    return {"A": a, "B": b}
+
+
+def one_run_waits_twice_and_releases() -> Apps:
+    """With a limit of 2, X holds one `gate` slot and two of its asks wait under its project ceiling of 1, with its
+    places 1 and 2; then X gave the slot back."""
+    x = controller(governed=True)
+    assert x.claim(gate()) == SlotGranted(1)
+    assert x.claim(gate(NEW_PLACE, ceiling=1)) == SlotWithheld(2, 1, "project ceiling", (), 1)
+    assert x.claim(gate(NEW_PLACE, ceiling=1)) == SlotWithheld(2, 1, "project ceiling", (), 2)
+    assert x.release(ReleaseSlot(1)) == SlotReleased()
+    return {"X": x}
+
+
+def one_run_waits_twice_and_the_earlier_is_granted() -> Apps:
+    """X's two asks waited under its project ceiling of 1 and X gave its slot back; then its place 1 took the slot."""
+    apps = one_run_waits_twice_and_releases()
+    assert apps["X"].claim(gate(1, ceiling=1)) == SlotGranted(2)
+    return apps
+
+
+def a_lower_limit_ahead_and_b_refused_twice() -> Apps:
+    """A read a machine file of one `gate` slot and holds it; the machine file then says 2. A waits with its place 1,
+    refused for its limit of 1; B, which read the limit of 2, asked for a new place and once more with its place 1,
+    refused for the line both times."""
+    a = controller(governed=True)
+    assert a.claim(gate()) == SlotGranted(1)
+    write_config(fixed(2, 2))
+    assert a.claim(gate(NEW_PLACE)) == SlotWithheld(1, 1, "limit", (), 1)
+    b = controller(governed=True)
+    assert b.claim(gate(NEW_PLACE)) == SlotWithheld(2, 1, "line", (), 1)
+    assert b.claim(gate(1)) == SlotWithheld(2, 1, "line", (), 1)
+    return {"A": a, "B": b}
+
+
+def b_refused_for_the_line_then_busy() -> Apps:
+    """A and B waited behind X, X gave the slot back; B was refused for the line, then answered busy while the gate
+    lock was held elsewhere."""
+    apps = a_and_b_wait_and_x_releases()
+    assert apps["B"].claim(gate(1)) == SlotWithheld(1, 0, "line", (), 1)
+    with gate_lock_held_elsewhere():
+        assert apps["B"].claim(gate(1)) == SlotWithheld(1, -1, "busy", (), 1)
+    return apps
+
+
+def b_refused_for_the_line_busy_and_the_line() -> Apps:
+    """B was refused for the line, answered busy, and refused for the line again."""
+    apps = b_refused_for_the_line_then_busy()
+    assert apps["B"].claim(gate(1)) == SlotWithheld(1, 0, "line", (), 1)
+    return apps
+
+
+def a_waits_and_b_asks_first_while_busy() -> Apps:
+    """A waits with its place 1 and the slot is free; B's first ask, for a new place, was answered busy while the gate
+    lock was held elsewhere."""
+    apps = a_waits_and_x_releases()
+    with gate_lock_held_elsewhere():
+        assert apps["B"].claim(gate(NEW_PLACE)) == SlotWithheld(1, -1, "busy", (), NEW_PLACE)
+    return apps
+
+
 @pytest.mark.parametrize("given, when, then", [
     pytest.param({"config": fixed(2, 1), "seed": x_holds}, ("A", gate(NEW_PLACE)), SlotWithheld(1, 1, "limit", (), 1),
                  id="a first refused ask takes a place"),
@@ -142,6 +212,29 @@ def b_refused_for_the_line_the_limit_and_the_line() -> Apps:
     pytest.param({"config": fixed(2, 1), "seed": a_waits_and_x_releases}, ("B", gate(NEW_PLACE, ceiling=0)),
                  SlotWithheld(1, 0, "project ceiling", (), 1),
                  id="the project ceiling is named before the line"),
+    pytest.param({"config": fixed(2, 2), "seed": a_capped_ahead_and_b_refused_twice}, ("B", gate(1)), SlotGranted(1),
+                 id="a first in line at its project ceiling: another run's step yields after two asks"),
+    pytest.param({"config": fixed(2, 2), "seed": one_run_waits_twice_and_releases}, ("X", gate(2, ceiling=1)),
+                 SlotWithheld(2, 0, "line", (), 2),
+                 id="inside one run the earlier step gets the run's free slot"),
+    pytest.param({"config": fixed(2, 2), "seed": one_run_waits_twice_and_the_earlier_is_granted},
+                 ("X", gate(2, ceiling=1)), SlotWithheld(2, 1, "project ceiling", (), 2),
+                 id="inside one run the later step reads the project ceiling once the earlier holds the slot"),
+    pytest.param({"config": fixed(2, 1), "seed": a_lower_limit_ahead_and_b_refused_twice}, ("B", gate(1)),
+                 SlotGranted(1),
+                 id="a first in line with a lower limit: the step behind yields after two asks"),
+    pytest.param({"config": fixed(2, 1), "seed": b_refused_for_the_line_then_busy}, ("B", gate(1)),
+                 SlotWithheld(1, 0, "line", (), 1),
+                 id="a busy gate lock keeps the place and counts nothing"),
+    pytest.param({"config": fixed(2, 1), "seed": b_refused_for_the_line_busy_and_the_line}, ("B", gate(1)),
+                 SlotGranted(1),
+                 id="after a busy ask the line still yields after two line refusals"),
+    pytest.param({"config": fixed(2, 1), "seed": a_waits_and_b_asks_first_while_busy}, ("B", gate(NEW_PLACE)),
+                 SlotWithheld(1, 0, "line", (), 1),
+                 id="a busy first ask takes no place"),
+    pytest.param({"config": fixed(2, 1), "seed": a_waits_and_x_releases}, ("B", gate(5)),
+                 SlotWithheld(1, 0, "line", (), 1),
+                 id="a place this process never had is a new place"),
 ])
 def test_claim_slot_in_line(given, when, then):
     write_config(given["config"])
