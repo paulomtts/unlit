@@ -381,6 +381,9 @@ load stays at 1. A cut to half takes effect for the next start.
 - **Slow start.** Without it a fresh ring would need nine minutes to reach four agents, every morning.
 - **No queue.** A waiting step polls; whoever polls first after a slot is free takes it. A fairness line across
   processes needs shared state, which the design avoids (open question 9).
+  **Reversed by the owner on 2026-12-29:** the step that has waited longest gets the next free slot. Steps were
+  overtaken in practice: all five waits of 20 minutes or more that morning. See
+  `2026-12-29-slot-line-design.md`.
 
 ## 9. The governor: slots, events and status
 
@@ -556,7 +559,7 @@ its watchers are, until they are upgraded.
 | 6 | A broken machine file fails the first step of the run. Should `unlit run` and `unlit resume` refuse it before they start? | Not in this milestone: it needs a path from the command line to the new module in two commands. The step's failure names the file and the key. |
 | 7 | Are the profile's `[resources]` keys recorded in the run? | No: read live. Recording them means one more value through every preflight and run service (about ten signatures). |
 | 8 | Does a project ceiling count the run's own slots, or the machine's? | The run's own. Two runs of the same repository each get the ceiling; the machine-wide limit still bounds the sum. |
-| 9 | Is a fairness line between waiting runs needed? | No. Waiters poll every 5 s and the first to ask after a slot is free gets it. Revisit if one run starves another in practice. |
+| 9 | Is a fairness line between waiting runs needed? | No. Waiters poll every 5 s and the first to ask after a slot is free gets it. Revisit if one run starves another in practice. **Revisited: the owner decided for a line on 2026-12-29**, see `2026-12-29-slot-line-design.md`. |
 | 10 | The thresholds, the windows (4, 12, 20 records), the caps of `auto` (8 and 4), the default costs. | As in section 8, as constants; first values, to be revised after a few runs. None is a setting yet. |
 | 11 | No background sampler (8.4): acceptable? | Yes. If a continuous hour of samples is wanted even while no step starts or waits, add a fire-only edge `Pulse` and a thread per controller: two more cards and one more edge in the profile. |
 | 12 | Do the checker's commands (`check.commands`) hold a `gate` slot, or run under `nice`? | Neither: they are linters, not suites, and they keep running as they do today. |
