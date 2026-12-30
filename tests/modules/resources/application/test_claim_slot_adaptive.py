@@ -1,4 +1,5 @@
 """Use case: claim a slot in adaptive mode, the limit sampled at the gate and replayed from the ring."""
+import shutil
 from collections.abc import Mapping
 
 from tests.fakes.edges import DATA, NOW, FakeEdges, fake_edges, wired_app
@@ -6,7 +7,16 @@ from tests.modules.resources.application.host_files import BROKEN, HOST, fixed, 
 from unlit.modules.resources.application.controller import ResourcesController
 from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RECORDS, offset_of, read_ring
 from unlit.modules.resources.application.services.sampler_service import SAMPLE_SECONDS
-from unlit.modules.resources.contract import ClaimSlot, LimitChanged, ReleaseSlot, SlotGranted, SlotReleased, SlotUnknown, SlotWithheld
+from unlit.modules.resources.contract import (
+    NEW_PLACE,
+    ClaimSlot,
+    LimitChanged,
+    ReleaseSlot,
+    SlotGranted,
+    SlotReleased,
+    SlotUnknown,
+    SlotWithheld,
+)
 from unlit.modules.resources.domain.sample import Sample
 
 GOVERNOR = DATA / "unlit" / "governor"
@@ -235,3 +245,71 @@ def test_a_ring_that_cannot_be_opened_counts_in_this_process_under_the_project_c
     assert [change.reason.startswith("locks unavailable: ") for change in granted.changes] == [True]
     assert resources.claim(ClaimSlot("agent", ceiling=1)) == SlotWithheld(4, 1, "project ceiling")
     assert resources.release(ReleaseSlot(-2)) == SlotReleased()
+
+
+def gate(place: int | None = None) -> ClaimSlot:
+    return ClaimSlot("gate", None, place)
+
+
+def test_low_memory_with_nothing_running_starts_the_first_in_line_only():
+    fakes, a = governed()
+    first = a.claim(gate())
+    asks = []
+    for _ in range(3):
+        fakes.clock.advance(SAMPLE_SECONDS)
+        asks.append(a.claim(gate()))
+    assert isinstance(first, SlotGranted)
+    assert [(ask.reason, ask.limit) for ask in asks[:2]] == [("limit", 1), ("limit", 1)]
+    assert isinstance(asks[2], SlotGranted)
+    b = wired_app(fakes, governed=True).resources
+    c = wired_app(fakes, governed=True).resources
+    waiting = [b.claim(gate(NEW_PLACE)), c.claim(gate(NEW_PLACE))]
+    assert [(ask.reason, ask.limit, ask.running) for ask in waiting] == [("limit", 2, 2), ("limit", 2, 2)]
+    assert [ask.place is None for ask in waiting] == [False, False]
+    b_place, c_place = waiting[0].place, waiting[1].place
+    write_host(HOST, LOW_MEMORY)
+    fakes.clock.advance(SAMPLE_SECONDS)
+    short = b.claim(gate(b_place))
+    assert (short.reason, short.limit, short.place) == ("limit", 2, b_place)
+    assert len(samples()) == 5
+    assert [a.release(ReleaseSlot(hold)) for hold in (first.hold, asks[2].hold)] == [SlotReleased(), SlotReleased()]
+    assert len(samples()) == 5
+    behind = c.claim(gate(c_place))
+    assert (behind.reason, behind.limit, behind.running) == ("line", 2, 0)
+    assert isinstance(b.claim(gate(b_place)), SlotGranted)
+    after = c.claim(gate(c_place))
+    assert (after.reason, after.limit, after.running) == ("memory", 2, 1)
+
+
+def test_a_line_that_cannot_be_read_keeps_the_machine_wide_limit():
+    GOVERNOR.mkdir(parents=True)
+    (GOVERNOR / "line").write_text("", encoding="utf-8")
+    fakes, a = governed()
+    held = a.claim(AGENT)
+    b = wired_app(fakes, governed=True).resources
+    faulted = b.claim(ClaimSlot("agent", place=NEW_PLACE))
+    assert isinstance(held, SlotGranted)
+    reasons = [change.reason for result in (held, faulted) for change in result.changes]
+    assert [reason for reason in reasons if reason.startswith("locks unavailable")] == []
+    assert (faulted.limit, faulted.running) == (1, 1)
+    assert faulted.reason.startswith("limit; line fault: ")
+    assert faulted.place is not None
+
+
+def test_a_folder_that_cannot_be_locked_ignores_the_line_and_a_grant_leaves_the_place():
+    fakes, a = governed()
+    held = a.claim(AGENT)
+    b = wired_app(fakes, governed=True).resources
+    waiting = b.claim(ClaimSlot("agent", place=NEW_PLACE))
+    assert isinstance(held, SlotGranted)
+    assert (waiting.reason, waiting.place is None) == ("limit", False)
+    place = waiting.place
+    shutil.rmtree(SLOTS)
+    SLOTS.write_text("", encoding="utf-8")
+    capped = b.claim(ClaimSlot("agent", ceiling=0, place=place))
+    assert (capped.reason, capped.place, capped.running) == ("project ceiling", place, 0)
+    assert [change.reason.startswith("locks unavailable: ") for change in capped.changes] == [True]
+    assert b.claim(ClaimSlot("agent", place=place)) == SlotGranted(-2)
+    SLOTS.unlink()
+    c = wired_app(fakes, governed=True).resources
+    assert isinstance(c.claim(ClaimSlot("agent", place=NEW_PLACE)), SlotGranted)
