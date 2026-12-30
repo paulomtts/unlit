@@ -7,7 +7,7 @@ You write the work as cards on a local board. `unlit` then drives Claude Code ag
 own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
 with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
 
-Status: 0.5.0, early. The board and the run engine work; commands and formats may still change between releases.
+Status: 0.5.1, early. The board and the run engine work; commands and formats may still change between releases.
 
 > **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
 > without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
@@ -713,6 +713,68 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   its own card is `done`: it is adopted and waited for, and its dependents stack on its integrate branch and wait
   until that run ends `done`. A `merged`, `canceled` or `archived` milestone stays closed whatever runs. The preview
   (`--dry-run`) lists it the same way; `unlit check` does not look at runs.
+- **A blocker whose last run failed is run again.** When every card of a milestone is `done` but its own newest
+  run is over and did not end `done` (its final suite was red, a merge conflict stayed open, it was stopped, canceled
+  or reset) and an open milestone waits for it, directly or through other such milestones, `unlit run --board` counts the
+  milestone as open. It runs it again, which goes straight to the joining step, and its dependents wait until that run
+  ends `done`. When nothing waits for it, it stays closed. Mark the milestone `merged` when its work has landed: a
+  `merged`, `canceled` or `archived` milestone is never run again. One board run starts a milestone at most once.
+- **A blocker that is no base is a refusal.** The board does not run these blockers again and does not build on them; it
+  refuses the milestone that waits for one, with `MilestoneBlockersError`:
+  - a finished blocker whose newest own run recorded no end and is not live: its process was killed, or its heartbeat is
+    more than 30 seconds old. `unlit resume` that run. When it was killed inside a merge, the resume ends `escalated` and
+    names the worktree: finish the merge there and resume again. Earlier versions went on and built on the blocker's
+    integrate branch, which may hold only a part of its work; such a board now stops here.
+  - a blocker that is `done` over open cards and has a run of its own that recorded its end, `done` included: you set it
+    `done` by hand, or you added a story after it was built. The board does not build those cards, and the blocker's
+    branch does not hold them: build them with `unlit run --milestone M --branch-prefix <its prefix>`, or cancel them.
+    With no run of its own, a `done` blocker counts as finished whatever its cards say.
+
+  For both, mark the blocker `merged` instead when its work has landed. At launch and in the preview the board is refused;
+  at a re-read only the dependent is set aside. A blocker no open milestone waits for refuses nothing, and neither does
+  one whose dependent already has a live run.
+- **A blocker you run again while the board runs.** Before a board run starts a milestone, it reads how the newest own run
+  of each blocker stands, even of a blocker that already ended `done` in this board run. When you started that blocker
+  again by hand and it still runs, the board waits for that run, reports the blocker `"adopted": true`, and builds the
+  dependent on the new work. When that run failed or recorded no end, or the blocker has open cards again, only its
+  dependents are set aside, with the blocker, the run and the way out named.
+- **A blocker whose branch misses finished work is a refusal.** Before a milestone is built on a finished blocker that has
+  a run of its own, the board asks git which branches under the blocker's prefix its integrate branch does not hold. When
+  the branch of a finished card is among them (you finished an added story with `unlit run --story`, or built a card by
+  hand on its branch), the dependent is refused, or set aside at a re-read, with the card, its branch and the way out
+  named: `unlit run --milestone M --branch-prefix <its prefix>` joins the work. The branch of a card is the one its title
+  gives under that prefix, or, when there is no such branch, the newest one the card was built on; for a card renamed
+  since, the text first says to give it its earlier title. Work under another prefix is not seen, nor is a branch that is
+  gone. A blocker with no run of its own is not asked about.
+- **A blocker that holds work you took out is a refusal.** You canceled, archived, deleted or moved a story or a card of a
+  finished blocker, or built a card again, after its run joined it. The board judges the blocker's branch by
+  [the rule a run judges its own result by](#what-a-joined-result-holds-and-what-a-run-says-about-it). When joining the
+  blocker afresh would drop that work, the dependent is refused, or set aside at a re-read, with the card and three steps:
+  set the old branch and its folder aside, then run the blocker again. To keep the work instead, set the card or story
+  `done` again. When a card in play stands on the work, it stays, and the dependent goes on with one `warning` in the
+  report's `changes`; the preview does not show it. The same holds for a card you canceled or archived before the
+  blocker's newest run ended `done`, when that run built it and kept it. When you canceled it after that end, the
+  dependent is refused. When no card of the blocker is left in play, cancel the blocker.
+- **A blocker built without its own blocker is a refusal.** With M1 <- M2 <- M3, M3 is not built on M2 while M2's
+  integrate branch does not hold M1's, however far down the chain that is: M2 was built from the base branch, or M1 was
+  joined again after M2 was cut. The text names both and the steps: run M1 again when it did not end `done`, set M2's
+  branch aside, and run M2 with `--base-branch <M1's prefix>-integrate`. Mark M1 `merged` when its work has landed. Only
+  milestones with a run of their own and an integrate branch are compared.
+- **The branch prefix a board run uses.** A finished milestone keeps the prefix its newest own run recorded: its
+  dependents stack on `<that prefix>-integrate`, and a board run that runs it again does so under that prefix, whatever
+  `--branch-prefix` the board has now. An open milestone gets the prefix of the board, even when a run of its own
+  already built some of its cards under another one: that run ends `escalated`, because the built branches are not
+  there. Go on with `unlit run --milestone M --branch-prefix <its prefix>`, the prefix of the run that built the cards.
+  The same command repairs a milestone that has already failed under a second prefix. Resuming the earlier run does not:
+  the failed run stays the newest one, and every board run goes by the newest.
+- **A built blocker whose branch is gone is a refusal.** When a blocker is finished, not marked `merged`, was built by a
+  run of its own that did not fail, and its integrate branch does not exist, the board does not guess that it landed. At
+  launch and in the preview the board is refused (`MilestoneBlockersError`), with the milestone and the branch named; at
+  a re-read only the dependent is set aside. Mark the blocker `merged` if its work has landed. When the branches of its
+  cards still exist, `unlit run --milestone M --branch-prefix <its prefix>` joins them again; when they are gone too, that
+  run ends `escalated` every time, and only `merged` helps. A blocker finished with no run of its own and no integrate branch counts as landed.
+- **A squashed or rebased integrate branch is a refusal too.** Git can no longer see the cards' branches in it, so a board
+  run takes their work as missing. Mark the milestone `merged` once its work has landed.
 - **A resume can change the bounds.** `unlit resume RUN_ID --max-concurrent N` sets how many stories run at once from
   there on, for a milestone run; `--max-limit-wait HOURS` sets the usage-limit cap. Each replaces the recorded value
   and is recorded; without it, the run keeps the value it started with. `unlit run --max-concurrent` defaults to the
@@ -769,15 +831,15 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Edit the title or description of an unstarted card | Nothing happens now. The card is built from the new text. |
 | Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. (A run killed in the instant after a card ended can lose the card's comments.) |
 | Cancel the card being built | It goes on and ends. The card stays `canceled`; its work stays in its story's stack and is integrated. A comment names the branch. Leave its `blocked_by` edges as they are; to drop the work, revert its commits in a later card. |
-| Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays. The report warns `the work of card X is left out: ...`. |
-| Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. |
+| Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays, and the report warns that `<prefix>-integrate still holds its work`. For the rest it warns `the work of card X is left out: ...`. |
+| Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. Work a card in play stands on stays, and the warning is `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`. |
 | Set an unstarted card `done` by hand | **Refused** unless its branch exists and holds the card before it. To skip a card, cancel it. |
 | Set a story `done` by hand while it has open cards | Its cards are built all the same, and the story is opened again. To skip the story, cancel it. |
 | Delete a built card | The run plans again without it. Its work is left out and the report warns `the work of card X is left out: ...`; when a built card stands on it, its work stays. When an unstarted card stands after it, block that card by the one before, or the plan is refused. |
 | Move a built card to another milestone | **Refused**: `card X, which this run built under story S, is now under another milestone`. The run waits. Move the card back, or cancel it to leave its work out. |
 | Swap two built cards, or move a built card to another story | **Refused** at the next replan, by the built rules of [Changing the board of a paused run](#changing-the-board-of-a-paused-run), and by `unlit resume` with the same text. When nothing else changes, the run does not plan again and integrates the card where it was built. |
 | Chain cards not started yet into another shape that reads in the same order, or move one before the card being built | When nothing else changes, the run does not plan again and finishes in the order it had. An `unlit resume` can refuse such a board, and says why. |
-| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it, else the plan is **refused**. To be sure: `unlit pause`, set it, `unlit resume`. |
+| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it in its story, else the plan is **refused**. When cards of other stories stand on its earlier build, the joined result holds both builds, and a warning `card_built_again` names them. To have only the new build, pause, cancel their stories, add their cards again as new stories blocked by this card's story, and resume. To be sure: `unlit pause`, set it, `unlit resume`. |
 | Block a started story by another story | The run plans again. The story's unstarted cards wait for the new blocker: after it ended when it is open, not at all when it escalates. The story's stack does not move. |
 | Edit one story while another story has an old fault (a finished card of an earlier run whose branch is gone, a `done` story with a forgotten open card) | The run plans again for your edit. The old fault is a warning `board_fault_known`, and the `done` story stays closed. A resume after a kill judges everything in full and can refuse it. |
 | Add a card to a `done` story that also holds a forgotten open card | The story is opened again and both cards are built: the story gained an open card. |
@@ -786,7 +848,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Start `unlit run --card` or `--story` on a card the run plans | Refused with `ClaimedError`, also for a card the run took in a replan. |
 | Add a card to the milestone while a `--card` run builds it | The milestone run waits while that run is live. When it has ended the card is `done`, and it is taken as built only if its branch holds the card before it. |
 | Cancel or archive a card an earlier run finished | The run plans again without it. When a card stands after it, block that card by the one before, or the plan is refused. |
-| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. Before an `unlit resume`, give a card this run did not build its old title back, or the resume is refused: its branch is looked for by its title. |
+| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. Built again under the new title, it is taken on its new branch at the next replan. Before an `unlit resume`, give a card this run did not build its old title back, because its branch is looked for by its title: else the resume is refused, or, when no open card stands after it, ends `escalated` at `integrate` with `story tip ... does not exist`. |
 | Change the board after one story escalated | The other stories finish what they planned and stop only before a card that is now out of play or finished, or whose story is out of play. The `unlit resume` that follows plans from the board. |
 | Change anything after Integrate started | Not seen. The run ends; the next run takes the change. |
 | `unlit pause` or `unlit cancel` | As at any time. While the run waits for the board, it takes up to a minute. |
@@ -815,6 +877,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | `board_replan` | `added`, `removed` | none |
 | `board_change_refused` | none | on the milestone card, once for each distinct refusal |
 | `board_fault_known` | none | none; the text is in the report's `warnings`, once |
+| `card_built_again` | none | none; the text is in the report's `warnings`, once for each card |
 | `card_edited_while_running` | `fields` | on the card: `unlit: review needed, this card was edited while it was built`, with the changed fields |
 | `card_canceled_while_running` | `status`, `branch` | on the card: its branch, that its work stays in its story's stack, to leave its `blocked_by` edges as they are, and to revert its commits in a later card to drop the work |
 
@@ -865,11 +928,12 @@ board.
 | Rename a built card | Nothing changes: it keeps its branch, and the cards after it stack on that branch. |
 | Cancel an unstarted card | Never built. Block the next card by the one before it, or the resume is refused. |
 | Cancel a started card | Not continued; its branch is kept and not integrated. Block the next card by the one before it. |
-| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. |
+| Cancel a story with built cards | Its work is left out, with a warning. When it was already joined, the run stops and says how to join afresh. When a card in play stands on that work, for example in a story blocked by it, **the work stays**, and the report warns `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`. Only a revert in a later card drops it. |
+| Cancel a built card | **Its work stays**: the card stays `canceled`, its branch stays in the stack and is integrated. Leave the `blocked_by` edges as they are. To drop the work, revert its commits in a later card. The report warns of it when a card in play stands on it. When its branch is deleted and no card in play is blocked by it, it drops out of the stack, with the warning `card X is out of its story's stack: ...`; a card built on it may still hold its work; when it was already joined, the run stops as for a canceled story. |
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
-| Set a built card back to `todo` | Built again when no built or started card stands after it; else refused. |
+| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story and warns of the others (`card_built_again`): pause it first. When the stories were already joined, for example because the joined tests were red, expect one more step after the card is built: see [the note below](#what-a-joined-result-holds-and-what-a-run-says-about-it). |
 
 When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. In a
 paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again
@@ -886,25 +950,100 @@ cards it did not build, `card shape:` about the chain.
 | `card X, which this run built under story S, is now under story T` (or `under another milestone`) | X's work would leave S's stack | Move X back, or cancel it. Canceled away from S its work is left out, unless the text names a card that stands on it: then the work stays, and only a revert in a later card drops it |
 | `card X, which this run already started on branch B, was cut from C and the board now puts it after card Y` | X would not hold Y's work | Do what the text offers: move Y after X, or put the cards back, or cancel X and add it again as a new card in the same place, which is then built on Y |
 | `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
+| `card X is open and card Y of story T, which this run already built, stands on it` | X was built and is open again, and Y holds its first build, so both versions would be joined | Set X `done`, and put the change in a new card after Y. When Y is only started, you can cancel Y and add it again instead: X is built again first |
 | `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
 | `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
 | `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |
 | `subtasks "X" and "Y" ... can run at the same time` | The chain is broken; X may be a canceled card this run built | Block the later one by the earlier one |
 
-**What the run checks before it ends.** Once every story's tip is merged, and before the check and the final
-verification, a milestone run asks git which branches its integration branch does not hold. A card the run finished
-that is among them is never passed over in silence:
+#### What a joined result holds, and what a run says about it
 
-- When the card is in play, the run ends `escalated` at `integrate`: `card X is finished and <prefix>-integrate does not
-  hold its branch B, because T, the tip of its story, does not; ...`. Merge B into T in T's worktree, or cancel X to
-  leave its work out, then `unlit resume`.
-- When the card or its story is `canceled` or `archived`, or the card is gone, the run goes on, and its report has the
-  warning `the work of card X is left out: ...`.
-- This holds for a run that was never resumed too. A relaunch after the board lost its marks builds each card again; the
-  cards after it still stand on the earlier build, so the run ends `escalated` and names the branch to merge.
+A run compares the builds of the cards with the board twice: before it joins the stories into `<prefix>-integrate`, and
+after the last merge, before the check and the final verification. It only reads git and the board, and tells. It never
+changes a branch or a card for it.
 
-A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
-them this way.
+- A **build** of a card is known by the card's branch, by a stale ref that keeps an earlier branch, by a merge of such a
+  branch, or by the commit that added the card's plan to `docs/superpowers/plans`. A card without such a commit is known by
+  the others. A commit that adds the plans of several cards tells of none of them.
+- The build a card **goes by** is on the branch the run's plan names, else on the branch of the card's title, else on its
+  newest branch.
+- What the base branch holds already is not judged.
+- A build that was written anew counts as the same build when its files, those before it and its author's date are the
+  same, as when a run stamps commits you made by hand. When you rebase a stack yourself, use `git rebase --update-refs`, or move the branches of
+  the cards below to their new commits: else each of them still names the old build.
+
+**The rule.** The result should hold, for each finished card in play, the build the card goes by, and no other work of a
+card.
+
+| The result | The run |
+|---|---|
+| lacks the build a finished card in play goes by | ends `escalated`: `card X is finished and <prefix>-integrate does not hold its branch B, because T, the tip of its story, does not; ...`. Merge B into T in T's worktree, or cancel X, then resume. In a story the run built nothing of, it is a warning |
+| lacks a card the run finished that is `canceled`, `archived` or gone now | warns `the work of card X is left out: ...` |
+| would hold work of a card that is out of play, moved to another milestone or gone, or another build of a card, and joining afresh would drop it | stops before it joins, changes nothing, and gives the steps below. For a card on another milestone it stops only when a run of this milestone built it, else it warns |
+| holds such work because a card in play stands on it | warns `... still holds its work, because card Y stands on it; only a later card that reverts its commits drops that work` |
+| holds a build of a card that is open again | warns `card X is open again, ...` |
+
+Two cases need no word: a canceled card that is the last of its story in the run that built it, because it stays in its
+story's stack, and a new build that stands on the first one, as it does when the text of the card did not change.
+
+**A card built again, or canceled, after the stories were joined.** `<prefix>-integrate` stays from one run to the next. When
+the joined tests are red and you set a card back to `todo`, or cancel a story, that branch still holds the first build of the
+card, or the work of the story. So the run builds what is to be built, and then ends `escalated` at `integrate` before it
+joins anything. Nothing is lost and the branch is as it was. The text gives these steps with the names and paths filled in:
+
+```bash
+git -C REPO worktree move REPO/.claude/worktrees/<prefix>-integrate REPO/.claude/worktrees/<prefix>-integrate-old   # 1. when the folder exists
+git -C REPO branch -m <prefix>-integrate <prefix>-integrate-old                                                     # 2.
+unlit resume RUN_ID                                                                                                 # 3. or run the milestone again
+```
+
+The stories are then joined again from the base, and the new branch is checked afresh. What you did by hand on the old
+branch, a settled conflict, a commit or an edit not committed, stays on `<prefix>-integrate-old` and in its folder; take over
+what you need. When a branch or a folder `-old` exists, the text gives a free name. When step 1 fails, do not go on
+to step 2: the next run would join into the old folder.
+
+**When git does not move the worktree.** Git refuses to move a locked worktree: run `git worktree unlock` on it, then step 1
+again. It refuses one with a submodule too: finish or copy what is in it, then run `git worktree remove --force` on it in
+place of step 1. Then go on with step 2.
+
+A story blocked by two or more stories starts from a merged base, `<prefix>/base-<id>`. When one of an earlier try is left
+and holds a build its stories have no more, the run stops at `base` with the same steps for that branch.
+
+**A canceled built card: a resume keeps it, a relaunch does not.** `unlit resume` of the run that built the card knows that
+it built it: the card stays in its story's stack and its work stays joined. `unlit run --milestone` starts a new run, which
+reads only the board: the canceled card is out of the stack, and when its work was joined the run stops as above. To keep
+the work, set the card, or its canceled story, `done` again and resume; the text says so when that is all it takes.
+
+**A built card whose branch is gone.** A run stacks the next card on that branch, or merges it as the tip of its story, so
+it ends `escalated`: `cannot integrate into <prefix>-integrate: story tip B does not exist ...`, or at `worktree`
+`cannot cut <branch>: B does not exist ...`. Both go on with what to do: bring the branch back, set X to `todo` to
+build it again, or cancel X to go on without it, then `unlit resume`. When a card stands
+after X, also block that one by the card before X instead. A resume leaves a canceled X out by itself. When
+X was already joined, the run stops once more before it joins, with the steps above.
+
+A card that is the last of its story and was renamed after it was built looks the same to a relaunch, because a new run
+finds a branch by the title. The text then names the branch that holds the work: give the card the title it had then, or
+set it to `todo` to build it again under its new title.
+
+**What nobody tells you.** A milestone that is already built on another one, or on its finished work, keeps what you cancel
+there afterwards. A milestone built on M does not get what M gains, or joins afresh, later: run M again before you run what
+depends on it. A board run tells it only when a further milestone is to be built on that one. A story run and a card run have no integration branch, so nothing
+is compared there.
+
+**What a run can miss, or stop at without need.** Each needs a rare mix of edits.
+
+- **A built card's branch deleted by hand.** When you then delete or move the card, or move it behind other cards and
+  build it again, its earlier work can stay in the result, with no word of it. Keep the branches of built cards until
+  their milestone has landed.
+- **A canceled last card whose work its own run kept.** The next milestone goes on with a warning. It is refused after all
+  when you edit the card later or delete its branch. A card before it that you cancel after the run has ended is only
+  warned of. To go on, mark the milestone `merged` once its work has landed, or follow the steps in the text.
+- **The last card of a story canceled between two tries of a merged base.** The run can stop at `base` though the card's
+  work may stay. Follow the steps in the text.
+- **The only card of a story canceled while it is built.** The story stays open and holds the next milestone back: cancel
+  the story too.
+- **A canceled card imported with a time that has no time zone,** or that is no time: a board run ends with a Python error.
+  Edit the card once, for example its title: that writes the time anew.
 
 ### A board run follows the board
 
@@ -920,7 +1059,8 @@ them this way.
   [A running milestone follows its board](#a-running-milestone-follows-its-board).
 - **One bad milestone is set aside alone.** A milestone that fails one check of its own is set aside: a misshapen
   milestone, a story held back by an open card outside the milestone, a blank or clashing prefix (its own or a
-  blocker's), two blockers to stack on, or a claim held by another live run. The other milestones go on, and a
+  blocker's), two blockers to stack on, a blocker that is no base, a built blocker whose branch is gone, or a claim
+  held by another live run. The other milestones go on, and a
   milestone that waits on it keeps waiting. It is judged again at every pick, so a milestone you repair joins at the
   next pick. The reason is recorded once for each distinct text.
 - **A re-read that raises freezes the board.** The causes are an unreadable board, a cycle between milestones and a
@@ -934,7 +1074,7 @@ them this way.
   started is `blocked`, with `blocked_by` (its unmet blockers), or with `reason` when it is set aside or the board is
   frozen.
 - **Records.** The report gets `changes`: a list of `{"change", "milestone_id", "detail"}`. `change` is one of
-  `joined`, `dropped`, `edges`, `base`, `set_aside` and `frozen`; `milestone_id` is `""` for `frozen`. A milestone
+  `joined`, `dropped`, `edges`, `base`, `set_aside`, `warning` and `frozen`; `milestone_id` is `""` for `frozen`. A milestone
   the re-read sets aside leaves the plan, so it is listed as `dropped` and also as `set_aside`; once you repair it, it
   is `joined` again. A `joined`,
   `base` or `set_aside` change also adds one comment by `unlit` on the milestone card, so `unlit show <milestone>`

@@ -1,4 +1,5 @@
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime
 
 from unlit.kernel.logic.short_id import short_id
@@ -47,6 +48,22 @@ def recorded_work(run: Run, root: CardNode) -> RecordedWork:
         unmarked=frozenset(row.card_id for row in rows if row.status == "done" and _unmarked(row, cards.get(row.card_id))),
         completed=frozenset(row.card_id for row in rows if row.status != "done" and _completed(row)),
     )
+
+
+def last_kept(planned: CardNode, root: CardNode, recorded: RecordedWork) -> dict[str, str]:
+    """The branch of each card of `recorded.kept` that is out of play in `root` and the last of its story in play in
+    `planned`, the tree `built_tree` made of `root`, by card id. A card is the last when none in play is blocked by it."""
+    out = {card.id for story in root.children for card in story.children if is_out_of_play(card.status)} & recorded.kept
+    return {
+        card.id: recorded.branches[card.id]
+        for story in planned.children for card in story.children
+        if card.id in out and not any(card.id in each.blocked_by and not is_out_of_play(each.status) for each in story.children)
+    }
+
+
+def without_kept(recorded: RecordedWork, cards: Collection[str]) -> RecordedWork:
+    """`recorded` with the ids `cards` no longer in `kept`."""
+    return replace(recorded, kept=recorded.kept - set(cards))
 
 
 def has_begun(row: SubtaskRun) -> bool:

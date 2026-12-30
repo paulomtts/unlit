@@ -661,7 +661,7 @@ def a_live_milestone_run(w: Wired, n: int) -> tuple[str, str]:
 
 def ended(w: Wired, n: int, run_id: str, token: str, status: str, card: str = "done") -> None:
     """The live run `run_id` of `Milestone <n>` ends as `status`: its lease `token` released, its row then recorded with
-    that status and its card marked `card`."""
+    that status and its card marked `card`, its story and subtask `done` when both are `done`."""
     records = w.app.ports.runs.records
     records.release_handed_off(run_id, token)
     run = w.run(run_id)
@@ -669,6 +669,9 @@ def ended(w: Wired, n: int, run_id: str, token: str, status: str, card: str = "d
     with records.hold(run_id, ()):
         records.record_run(run.model_copy(update={"status": status}))
     marked(w, f"Milestone {n}", card)
+    if (status, card) == ("done", "done"):
+        for title in (f"Story {n} subtask 1", f"Story {n}"):
+            marked(w, title, "done")
 
 
 def ending(

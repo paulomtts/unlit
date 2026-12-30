@@ -2,17 +2,28 @@
 controller, one command per call. `card_status` sends one `ReadCard(root, milestone_id)` and nothing to `runstore`: a
 `CardRead` answers the card's status unchanged, a `BoardRefused` raises `BoardError` with the board's message and its
 `error_type` (`None` kept `None`), a `StepRefused` raises `BoardError` with the workflow's message and no `error_type`.
-Each of the five listing methods sends one `ListRuns(root, all_projects=False, limit=None, before=None)` and nothing to
+Each of the six listing methods sends one `ListRuns(root, all_projects=False, limit=None, before=None)` and nothing to
 `workflow`, reads the listing newest first, counts a lease live only when its `live` is `True`, and turns a `RunsRefused`
-into `RecordsRefusedError` with its kind and message."""
+into `RecordsRefusedError` with its kind and message. `run_ended_at` sends one `ShowEvents` for the run's last event."""
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from unlit.modules.runs.adapters.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
 from unlit.modules.runs.domain.errors import BoardError, RecordsRefusedError
-from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsResult, RunsShown
+from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
+from unlit.modules.runstore.contract import (
+    EventsRefused,
+    EventsResult,
+    EventsShown,
+    ListRuns,
+    RunsRefused,
+    RunsResult,
+    RunsShown,
+    ShowEvents,
+)
 from unlit.modules.workflow.contract import BoardRefused, Card, CardRead, ReadCard, ReadCardResult, StepRefused
 
 ROOT = Path("/w/repo")
@@ -55,6 +66,19 @@ class _Runstore:
     def runs(self, cmd: ListRuns) -> RunsResult:
         self.asked.append(cmd)
         return self.answer
+
+
+class _Events(_Runstore):
+    """Answers `events` with `events`; keeps each command sent, in order."""
+
+    def __init__(self, events: EventsResult) -> None:
+        super().__init__(RunsRefused("NotAsked", "not asked"))
+        self.answered = events
+        self.windows: list[ShowEvents] = []
+
+    def events(self, cmd: ShowEvents) -> EventsResult:
+        self.windows.append(cmd)
+        return self.answered
 
 
 def _unused_workflow() -> _Workflow:
@@ -180,7 +204,10 @@ def test_a_truthy_live_that_is_not_true_is_not_live():
     lambda s: s.run_status("r-m1", ROOT),
     lambda s: s.runs_milestone("r-m1", "m1", ROOT),
     lambda s: s.live_milestone_runs(ROOT),
-], ids=["latest_run_status", "run_is_live", "run_status", "runs_milestone", "live_milestone_runs"])
+    lambda s: s.own_milestone_runs(ROOT),
+], ids=[
+    "latest_run_status", "run_is_live", "run_status", "runs_milestone", "live_milestone_runs", "own_milestone_runs",
+])
 def test_a_refused_listing_raises_records_refused_error(ask: Callable[[BoardRunstoreMilestoneStatuses], object]):
     workflow = _unused_workflow()
     runstore = _Runstore(RunsRefused("StoreBusyError", "busy"))
@@ -191,3 +218,40 @@ def test_a_refused_listing_raises_records_refused_error(ask: Callable[[BoardRuns
     error = raised.value
     assert (error.kind, error.message, str(error)) == ("StoreBusyError", "busy", "StoreBusyError: busy")
     assert (workflow.asked, runstore.asked) == ([], [LISTED])
+
+
+def test_own_milestone_runs_lists_each_run_of_a_milestone_itself_newest_first():
+    workflow = _unused_workflow()
+    runstore = _listing([{**each, "branch_prefix": f"p-{each['id']}", "base_branch": f"b-{each['id']}"} for each in RUNS])
+
+    own = BoardRunstoreMilestoneStatuses(workflow, runstore).own_milestone_runs(ROOT)
+
+    assert (own, workflow.asked, runstore.asked) == (
+        OwnRuns((
+            OwnRun("r-m1", "m1", "p-r-m1", "running", live=True, base_branch="b-r-m1"),
+            OwnRun("r-m2", "m2", "p-r-m2", "paused", live=False, base_branch="b-r-m2"),
+            OwnRun("r-m1-old", "m1", "p-r-m1-old", "done", live=False, base_branch="b-r-m1-old"),
+        )),
+        [], [LISTED],
+    )
+
+
+ENDED = "2026-12-30T10:00:00+00:00"
+
+
+@pytest.mark.parametrize("answer, expected", [
+    pytest.param(EventsShown({"events": [{"ts": ENDED}], "head": 7}), datetime.fromisoformat(ENDED), id="the last event"),
+    pytest.param(EventsShown({"events": [], "head": 7}), None, id="a run with no event"),
+    pytest.param(EventsRefused("UnknownRunError", "no run r"), None, id="a run nobody recorded"),
+])
+def test_run_ended_at_is_the_time_of_the_last_event(answer, expected):
+    runstore = _Events(answer)
+
+    ended = BoardRunstoreMilestoneStatuses(_unused_workflow(), runstore).run_ended_at("r")
+
+    assert (ended, runstore.windows) == (expected, [ShowEvents("r", False, None, None, None, tail=1, before_seq=None)])
+
+
+def test_run_ended_at_of_a_store_that_refuses_raises_records_refused_error():
+    with pytest.raises(RecordsRefusedError, match="busy"):
+        BoardRunstoreMilestoneStatuses(_unused_workflow(), _Events(EventsRefused("StoreBusyError", "busy"))).run_ended_at("r")
