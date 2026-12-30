@@ -141,13 +141,14 @@ class LaneService:
         its work is kept on branch <branch>`, its `status` the board's as printed and its `branch` the started row's.
         Then its done comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only
         when the walk continued from a checkpoint) and, after it and in this order, the review comment naming the
-        changed fields when the card's text changed, the canceled comment naming its status, its branch and how to
-        drop its work when the card is out of play, and the story-canceled comment naming the story and the branch,
-        with no notice, when its story's card is `canceled` or `archived`, each comment's warnings kept for every later
-        outcome. A `BoardError` of either read is one warning `could not read <card id> again after its walk:
-        <message>`, nothing compared, recorded or posted for it beyond the done comment. The card stays `done` in every
-        case, the run never writes over a `canceled` or `archived` status, and the lane goes on. A board refusal of any
-        comment is one more warning, nothing else changed. The story card gets no comment when the lane ends `done`.
+        changed fields when the card's text changed, the canceled comment naming its status, its branch and how to drop
+        its work when the card is out of play, and the story-canceled comment naming the story and the branch, with no
+        notice, when its story's card is `canceled` or `archived`. All of them are queued before the first is posted, so
+        a run killed in between posts the rest when it is resumed; their warnings are kept for every later outcome. A
+        `BoardError` of either read is one warning `could not read <card id> again after its walk: <message>`, nothing
+        compared, recorded or posted for it beyond the done comment. The card stays `done` in every case, the run never
+        writes over a `canceled` or `archived` status, and the lane goes on. A board refusal of any comment is one more
+        warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
         story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
@@ -201,8 +202,7 @@ class LaneService:
                         allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop, watch=watch,
                     )
                     current = None
-                    for comment in comments:
-                        recorder.add_warnings(self._comments.post(comment, repo_dir))
+                    recorder.add_warnings(self._comments.post_together(comments, repo_dir))
                 repaired = True
                 recorder.add_warnings(self._repair(story.id, ids, repo_dir))
                 outcome = recorder.done()

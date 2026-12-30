@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+import pytest
+
 from tests.fakes.edges import NOW, REPO
 from tests.modules.runs.application.wired import CardSeed, RunSeed, Wired, a_repository, wired
 from tests.modules.runs.builders import a_card_uuid, a_run
@@ -104,3 +106,29 @@ def test_a_leftover_row_of_an_earlier_run_on_the_same_card_is_posted_by_the_same
     warnings = posted(w, comment(w.ids[CARD]))
 
     assert (warnings, w.posts()[CARD], pending(w)) == ([], ["left over", body(w.ids[CARD])], [])
+
+
+def test_comments_posted_together_are_all_queued_before_the_first_is_posted(monkeypatch):
+    w = a_board()
+    board = w.app.ports.runs.board
+    first, second = comment(w.ids[CARD]), comment(w.ids[OTHER_CARD])
+
+    def dying(*_args: object, **_given: object) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(board, "comment_add", dying)
+    with w.app.ports.runs.records.hold(RUN_ID, ()) as token, pytest.raises(KeyboardInterrupt):
+        a_poster(w, token).post_together([first, second], REPO)
+
+    assert ([row.key for row in pending(w)], w.posts()) == ([first.key, second.key], {CARD: [], OTHER_CARD: []})
+
+
+def test_comments_posted_together_are_posted_in_order_and_none_is_no_work():
+    w = a_board()
+    first, second = comment(w.ids[CARD]), comment(w.ids[OTHER_CARD])
+
+    with w.app.ports.runs.records.hold(RUN_ID, ()) as token:
+        poster = a_poster(w, token)
+        answers = (poster.post_together([], REPO), poster.post_together([first, second], REPO))
+
+    assert (answers, pending(w), w.posts()) == (([], []), [], {CARD: [first.body], OTHER_CARD: [second.body]})

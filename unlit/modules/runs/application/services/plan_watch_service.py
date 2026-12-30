@@ -64,10 +64,11 @@ class PlanWatchService:
         When the watch is settled: `None` answers `True` and reads nothing. Any other id reads the held node's tree once
         from the board at the watch's root and looks for the card of that id anywhere in it, the root included. It
         answers `False` when no card has that id, or when that card's own status is out of play (`canceled`,
-        `archived`) or finished (`done`, `merged`), in any case; such a `False` is not remembered: nothing is taken,
+        `archived`) or finished (`done`, `merged`), or the status of a card it is below, the held node left out, is out of
+        play, in any case; such a `False` is not remembered: nothing is taken,
         nothing stops being remaining, and the next pick is judged on its own. Any other status answers `True`, taking
         the id and ending it as still remaining. Drift, cards at the wrong depth, whether the tree can be ordered, and
-        the status of any other card are never looked at, and `asked` stays false. A `BoardError` of the read
+        the status of any card beside it are never looked at, and `asked` stays false. A `BoardError` of the read
         propagates unchanged, leaving `taken` as it was.
 
         When it is not settled: true when the board read now has not drifted from the held node. When `asked` is true
@@ -101,8 +102,8 @@ class PlanWatchService:
     def _settled_pick(self, subtask_id: str | None) -> bool:
         if subtask_id is None:
             return True
-        card = _found(self._board.tree(self._milestone.id, repo_dir=self._root), subtask_id)
-        if card is None or is_out_of_play(card.status) or is_finished(card.status):
+        path = _path_to(self._board.tree(self._milestone.id, repo_dir=self._root), subtask_id)
+        if not path or is_finished(path[-1].status) or any(is_out_of_play(card.status) for card in path[1:] or path):
             return False
         self._taken.add(subtask_id)
         self._remaining = self._remaining - {subtask_id}
@@ -132,11 +133,7 @@ class PlanWatchService:
             self._asked = False
 
 
-def _found(node: CardNode, card_id: str) -> CardNode | None:
+def _path_to(node: CardNode, card_id: str) -> tuple[CardNode, ...]:
     if node.id == card_id:
-        return node
-    for child in node.children:
-        card = _found(child, card_id)
-        if card is not None:
-            return card
-    return None
+        return (node,)
+    return next(((node, *path) for child in node.children if (path := _path_to(child, card_id))), ())

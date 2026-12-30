@@ -761,9 +761,9 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Add a subtask, chained after the last one | The cards in hand finish. Then the run plans again and builds the new card in its place. `unlit watch` shows one `board_replan` warning. |
 | Add a subtask and do not chain it | No new card starts: the run waits (below). The milestone card gets a comment with the shape problem. Chain the card and the run goes on within a minute. |
 | Put a new card before the card being built, or before a built card | **Refused** when the card in hand has ended: `card X is open and stands before card Y, which this run already built`. Move the new card after the built cards. |
-| Add a story with subtasks | As for a new subtask. The story runs in the level its `blocked_by` edges give. |
+| Add a story with subtasks | As for a new subtask. The story runs in the level its `blocked_by` edges give. When the run looks before the story has its first card, it waits and goes on within a minute after you add it. |
 | Add a subtask under a `done` story | It is built. The story turns `in_progress` when the run plans, then `done` again. |
-| Cancel an unstarted card that is the last of its chain | It is never built. |
+| Cancel an unstarted card that is the last of its chain | It is never built. When it is the only card of its story, cancel the story instead: a story with no card in play is refused, and the run waits. |
 | Cancel an unstarted card in the middle of a chain | The plan is refused until the next card is blocked by the one before the canceled card. The run waits, then builds the next card on the card before. |
 | Reorder unstarted cards | They are built in the new order, each stacked on the one before. |
 | Edit the title or description of an unstarted card | Nothing happens now. The card is built from the new text. |
@@ -786,7 +786,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Add a card to the milestone while a `--card` run builds it | The milestone run waits while that run is live. When it has ended the card is `done`, and it is taken as built only if its branch holds the card before it. |
 | Cancel or archive a card an earlier run finished | The run plans again without it. When a card stands after it, block that card by the one before, or the plan is refused. |
 | Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. |
-| Change the board after one story escalated | The other stories finish what they planned and stop only before a card that is now out of play or finished. The `unlit resume` that follows plans from the board. |
+| Change the board after one story escalated | The other stories finish what they planned and stop only before a card that is now out of play or finished, or whose story is out of play. The `unlit resume` that follows plans from the board. |
 | Change anything after Integrate started | Not seen. The run ends; the next run takes the change. |
 | `unlit pause` or `unlit cancel` | As at any time. While the run waits for the board, it takes up to a minute. |
 | Change the board under `unlit run --story` or `unlit run --card` | The run builds what it planned. A story run reads each card's text when it starts it, and flags a card edited or canceled while it was built. |

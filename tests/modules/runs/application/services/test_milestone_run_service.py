@@ -82,6 +82,7 @@ from unlit.modules.runs.application.logic.in_hand_comments import (
 )
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.replan_service import BOARD_WAIT_POLLS, ReplanService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
@@ -1595,6 +1596,48 @@ def test_a_run_killed_while_it_waits_for_the_board_resumes_from_the_board():
     assert [notice["text"] for notice in noticed(w, "board_change_refused")] == [refusal]
     assert git(REPO, "merge-base", "--is-ancestor", branch(w, "a2"), INTEGRATED_BRANCH) == ""
     assert report["integrated"]["merged"] == [w.ids["A"]]
+
+
+def test_a_run_killed_as_it_posts_the_comments_of_an_edited_card_posts_the_rest_when_it_is_resumed(monkeypatch):
+    w = a_board(a_story("A", "a1", "a2"))
+    board = w.app.ports.runs.board
+    real = board.comment_add
+    playing(w, calls={("a1", "implement"): lambda: retitled(w, "a1", "a1 with another title")})
+
+    def dying(*_args: object, **_given: object) -> str:
+        raise Killed()
+
+    monkeypatch.setattr(board, "comment_add", dying)
+    with pytest.raises(Killed):
+        run_milestone(w)
+    monkeypatch.setattr(board, "comment_add", real)
+
+    report = resume_milestone(w)
+
+    assert report["done"] is True
+    assert len(comments_on(w, "a1", "unlit: review needed, this card was edited while it was built")) == 1
+
+
+def test_after_an_escalation_no_card_of_a_story_canceled_since_is_built(monkeypatch):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2"))
+    escalated = threading.Event()
+
+    def canceled_after_the_escalation() -> None:
+        assert escalated.wait(HANG_GUARD)
+        marked(w, "B", "canceled")
+
+    playing(w, {"review": [BLOCKED, Passes()]}, {("b1", "implement"): canceled_after_the_escalation})
+    settle = PlanWatchService.settle
+
+    def settling(watch: PlanWatchService) -> None:
+        settle(watch)
+        escalated.set()
+
+    monkeypatch.setattr(PlanWatchService, "settle", settling)
+
+    report = run_milestone(w, max_concurrent=2)
+
+    assert (report["escalated"], sorted(launched(w)), w.statuses()["b1"]) == (True, ["a1", "b1"], "done")
 
 
 def test_a_run_killed_right_after_a_replan_recorded_its_plan_resumes_and_builds_the_added_card():

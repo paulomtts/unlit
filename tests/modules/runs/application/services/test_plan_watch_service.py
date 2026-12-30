@@ -398,13 +398,24 @@ def test_settled_a_stopped_pick_does_not_stop_the_next_one() -> None:
     assert watch.taken == ids(w, "a1", "a2", "b1")
 
 
+@pytest.mark.parametrize("status", ["canceled", "archived"])
+def test_settled_no_card_of_a_story_now_out_of_play_starts(status: str) -> None:
+    w = two_stories()
+    watch = watching(w)
+    watch.settle()
+    marked(w, "A", status)
+
+    assert [watch.pick(w.ids[title]) for title in ("a1", "a2", "b1")] == [False, False, True]
+    assert (watch.asked, watch.taken) == (False, ids(w, "b1"))
+
+
 def test_settled_only_the_named_card_counts() -> None:
     w = two_stories()
     watch = watching(w)
     watch.settle()
     w = replace(w, ids={**w.ids, **added(w, [CardSeed("N")])})
     moved(w, "b1", "N")
-    marked(w, "A", "canceled")
+    marked(w, "a2", "canceled")
 
     assert watch.pick("not-a-card") is False
     assert watch.pick(w.ids["b1"]) is False
