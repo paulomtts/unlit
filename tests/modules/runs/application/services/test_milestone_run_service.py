@@ -92,7 +92,7 @@ from unlit.modules.runs.application.services.supervise_service import SuperviseS
 from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import BoardError, CardShapeError, CheckpointMismatchError, WorkflowStepError
+from unlit.modules.runs.domain.errors import CardShapeError, CheckpointMismatchError, WorkflowStepError
 from unlit.modules.runs.domain.models import Run
 from unlit.modules.runs.domain.preflight import MilestonePreflight
 
@@ -1779,6 +1779,23 @@ def test_a_finished_card_renamed_and_built_again_elsewhere_is_taken_on_its_new_b
     assert held_by_the_integration([names[0], branch(w, "b2")]) == [True, True]
 
 
+def test_a_finished_card_whose_wrong_title_is_put_right_during_the_run_is_taken_on_the_branch_it_has():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+    retitled(w, "b1", "a wrong title")
+
+    def put_right() -> None:
+        retitled(w, "b1", "b1")
+        joined(w, CardSeed("b3", parent="B", blocked_by=["b2"]))
+
+    playing(w, calls={("a1", "implement"): put_right})
+
+    report = run_milestone(w)
+
+    assert (report["done"], launched(w), noticed(w, "board_change_refused")) == (True, ["a1", "b2", "b3"], [])
+    assert ("b2", branch(w, "b1")) in driven(w)
+
+
 @pytest.mark.parametrize("new_title", [
     pytest.param("b1 with another title", id="renamed"), pytest.param("b1", id="under-its-old-title"),
 ])
@@ -1849,16 +1866,16 @@ def test_a_mark_repaired_before_the_board_refused_the_next_story_is_warned_of(mo
         marked(w, "c1", "in_progress")
         joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
 
-        def refusing_c1(card_id: str, **given: Any) -> Any:
+        def without_its_cards_at_c1(card_id: str, **given: Any) -> Any:
             if card_id == w.ids["c1"] and not refused_once:
                 refused_once.append(card_id)
-                raise BoardError("the board is away")
+                on_the_board("ALTER TABLE cards RENAME TO cards_away")
             return real(card_id, **given)
 
-        monkeypatch.setattr(board, "show", refusing_c1)
+        monkeypatch.setattr(board, "show", without_its_cards_at_c1)
 
     async def pause(_seconds: float) -> None:
-        return None
+        on_the_board("ALTER TABLE cards_away RENAME TO cards")
 
     playing(w, calls={("b1", "implement"): set_back_and_added})
 
@@ -1866,6 +1883,7 @@ def test_a_mark_repaired_before_the_board_refused_the_next_story_is_warned_of(mo
 
     repaired = [f"re-applied the mark 'done' on {w.ids[title]}: the board said 'in_progress'" for title in ("a1", "c1")]
     assert (report["done"], refused_once) == (True, [w.ids["c1"]])
+    assert ["no such table: cards" in notice["text"] for notice in noticed(w, "board_change_refused")] == [True]
     assert [text for text in report["warnings"] if text.startswith("re-applied")] == repaired
 
 
