@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -58,12 +59,18 @@ class LiveBoardService:
         is a milestone of the plan, and otherwise unless `milestones.landed(blocker, plan.root)` answers true; `landed`
         is awaited at most once per distinct such blocker per pick, only for blockers of milestones not started, and a
         read that fails answers false. A milestone's id is noted as started before its dispatch or its adopted wait, so
-        each one is started at most once per call; a dispatched one gets the plan of its pick, its base and prefix
+        each one is dispatched at most once per call; a dispatched one gets the plan of its pick, its base and prefix
         included, `given` and the one semaphore of `pre.max_concurrent` made for the call. The first pick is at launch.
         While a milestone runs, the next pick comes when a run ends or `pause(BLOCKER_POLL_SECONDS)` ends, whichever
         comes first: every run that ended gives its entry and a pause still pending is cancelled and awaited before it.
         The loop ends at the first pick after which nothing runs. A started milestone the board drops is not
         interrupted.
+
+        Each re-read is given the ids whose entry was ever `done` as the plan's `finished`. A milestone with a `done` entry
+        that the re-read finds live again (`again`: a person ran it once more) loses that entry before anything is
+        started and is waited for with `milestones.adopted`, like any adopted run: until that run ends it is running, its
+        dependents wait, and its entry is then the one of that wait. One whose newest run did not end well makes the
+        re-read set its dependents aside.
 
         When the re-read raises an `Exception`, the board is frozen for that pick: `{"change": "frozen", "milestone_id":
         "", "detail": "<type name>: <message>"}` is appended when that detail was not appended before in this call, the
@@ -110,6 +117,10 @@ class LiveBoardService:
                     changes.extend(picked)
                     plan, set_aside = reread.plan, reread.set_aside
                     await self._comment(picked, plan.root)
+                    for card_id, run_id in reread.again.items():
+                        if entries.get(card_id, {}).get("status") == "done":
+                            del entries[card_id]
+                            running[asyncio.create_task(self._milestones.adopted(card_id, run_id, plan.root))] = card_id
                     held = _held(plan, set_aside, started, entries)
                     held |= await self._unlanded(plan, held, started, entries)
                     unmet = {card.id: _waits_on(card, held, entries) for card in plan.milestones if card.id not in started}
@@ -130,6 +141,8 @@ class LiveBoardService:
                 for task in [task for task in running if task.done()]:
                     entries[running[task]] = task.result()
                     del running[task]
+                ended = {card_id for card_id, entry in entries.items() if entry["status"] == "done"}
+                plan = replace(plan, finished=plan.finished | ended)
         except BaseException:
             for task in running:
                 task.cancel()

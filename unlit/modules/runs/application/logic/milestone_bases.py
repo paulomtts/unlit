@@ -47,12 +47,13 @@ def milestone_bases(
     its `<prefix>-integrate`; landed, ignored; unlanded, a candidate only when its `<prefix>-integrate` is in `local_branches`.
 
     An unlanded blocker whose id is in `built` (its own run left an integrate branch) and whose branch is not in
-    `local_branches` is `MilestoneBlockersError` for the first such milestone in input order, before its candidates are
-    counted: `milestone <id> is blocked by milestone <blocker id>, which was built and is not marked merged, and its
-    branch <branch> does not exist: mark <blocker id> merged if its work has landed, or, when the branches of its cards
-    still exist, join them again with `unlit run --milestone <blocker id> --branch-prefix <its prefix>``. One that is a key
-    of `unusable` is that error too, whether or not its branch exists: `milestone <id> is blocked by milestone <blocker
-    id>, <its text>`. A milestone in `running` already has its base, so neither refuses it.
+    `local_branches` is `MilestoneBlockersError` for the first such milestone in input order, before its candidates
+    are counted: `milestone <id> is blocked by milestone <blocker id>, which was built and is not marked merged, and
+    its branch <branch> does not exist: mark <blocker id> merged if its work has landed, or, when the branches of its
+    cards still exist, join them again with `unlit run --milestone <blocker id> --branch-prefix <its prefix>``. A
+    blocker that is not landed and is a key of `unusable` is that error too, open or not, whether or not its branch
+    exists: `milestone <id> is blocked by milestone <blocker id>, <its text>`. A milestone in `running` already has
+    its base, so neither refuses it.
 
     No candidate stacks on `base_branch`, one on its branch. Two or more raise `MilestoneBlockersError` for the first such
     milestone in input order: `milestone <id> is blocked by <n> milestones that are not landed (<ids>); a milestone
@@ -67,12 +68,12 @@ def milestone_bases(
         unlanded: list[str] = []
         for blocker in blockers:
             branch = _blocker_branch(card.id, blocker.id, prefixes)
-            if milestone_is_open(blocker, also_open):
-                candidates.append((blocker.id, branch))
-            elif card.id not in running and blocker.id in (unusable or {}):
+            if card.id not in running and blocker.id in (unusable or {}):
                 raise MilestoneBlockersError(
                     f"milestone {card.id} is blocked by milestone {blocker.id}, {(unusable or {})[blocker.id]}"
                 )
+            if milestone_is_open(blocker, also_open):
+                candidates.append((blocker.id, branch))
             elif branch in local_branches:
                 candidates.append((blocker.id, branch))
                 unlanded.append(blocker.id)

@@ -733,6 +733,11 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   For both, mark the blocker `merged` instead when its work has landed. At launch and in the preview the board is refused;
   at a re-read only the dependent is set aside. A blocker no open milestone waits for refuses nothing, and neither does
   one whose dependent already has a live run.
+- **A blocker you run again while the board runs.** Before a board run starts a milestone, it reads how the newest own run
+  of each blocker stands, even of a blocker that already ended `done` in this board run. When you started that blocker
+  again by hand and it still runs, the board waits for that run, reports the blocker `"adopted": true`, and builds the
+  dependent on the new work. When that run failed or recorded no end, or the blocker has open cards again, only its
+  dependents are set aside, with the blocker, the run and the way out named.
 - **The branch prefix a board run uses.** A finished milestone keeps the prefix its newest own run recorded: its
   dependents stack on `<that prefix>-integrate`, and a board run that runs it again does so under that prefix, whatever
   `--branch-prefix` the board has now. An open milestone gets the prefix of the board, even when a run of its own

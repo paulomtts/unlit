@@ -38,3 +38,23 @@ def test_a_milestone_whose_newest_run_was_waited_for_is_left_out(run, expected):
     root = a_milestone_root("a", status="done", children=[a_card("a1", "done")])
 
     assert unusable_blockers([root], OwnRuns((a_run("r2", "started"), a_run("r1", "done"))), {"a": run}) == expected
+
+
+@pytest.mark.parametrize("status, child, run_status, expected", [
+    pytest.param("done", "done", "escalated", (
+        "whose run r1 ended escalated after this board run had built it: run it again with `unlit run --milestone a"
+        " --branch-prefix p`, or mark a merged if its work has landed"
+    ), id="its newest run failed"),
+    pytest.param("todo", "todo", "done", (
+        "which is todo over open cards (a1) while its last run r1 ended done: build them with `unlit run --milestone a"
+        " --branch-prefix p`, or cancel them, or mark a merged if its work has landed"
+    ), id="open again by its cards"),
+    pytest.param("done", "done", "done", None, id="untouched"),
+    pytest.param("merged", "todo", "escalated", None, id="merged"),
+])
+def test_a_milestone_this_board_run_finished_is_judged_open_or_not(status, child, run_status, expected):
+    root = a_milestone_root("a", status=status, children=[a_card("a1", child)])
+
+    unusable = unusable_blockers([root], OwnRuns((a_run("r1", run_status),)), {}, {"a"})
+
+    assert unusable == ({} if expected is None else {"a": expected})
