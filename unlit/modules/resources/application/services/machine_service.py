@@ -1,11 +1,11 @@
 from unlit.modules.resources.application.logic.host_text import is_rotational, on_tmpfs, read_facts, read_load
 from unlit.modules.resources.application.logic.machine_config import read_machine_config
-from unlit.modules.resources.application.logic.step_cost import class_cost
+from unlit.modules.resources.application.logic.step_cost import class_cost, settled_cost
 from unlit.modules.resources.application.ports.host_reader import HostReader
 from unlit.modules.resources.application.ports.machine_file import MachineFile
 from unlit.modules.resources.application.ports.step_costs import StepCosts
 from unlit.modules.resources.domain.host import HostFacts, HostLoad
-from unlit.modules.resources.domain.limits import DEFAULT_COST_MB, Costs, MachineConfig
+from unlit.modules.resources.domain.limits import DEFAULT_COST_MB, Costs, MachineConfig, SlotKind
 
 CPU_LIST = "/sys/devices/system/cpu/online"
 MEMINFO = "/proc/meminfo"
@@ -62,10 +62,11 @@ class MachineService:
         return read_load(read(LOADAVG), read(f"{PRESSURE}/cpu"), read(f"{PRESSURE}/memory"), read(f"{PRESSURE}/io"), read(MEMINFO))
 
     def costs(self) -> Costs:
-        """The cost in MiB of one step of each class: `class_cost` of the class's `recent` measured steps with its
-        `DEFAULT_COST_MB` as the default, read at every call; a refusing store gives the defaults."""
-        recent = self._step_costs.recent
-        return Costs(
-            agent_mb=class_cost(recent("agent"), DEFAULT_COST_MB["agent"]),
-            gate_mb=class_cost(recent("gate"), DEFAULT_COST_MB["gate"]),
-        )
+        """The cost in MiB of one step of each class: the larger of `class_cost` of the class's `recent` measured steps
+        and `settled_cost` of its `settled` measured steps, its `DEFAULT_COST_MB` the default of both, read at every
+        call; a refusing store gives the defaults."""
+        return Costs(agent_mb=self._cost("agent"), gate_mb=self._cost("gate"))
+
+    def _cost(self, kind: SlotKind) -> int:
+        default = DEFAULT_COST_MB[kind]
+        return max(class_cost(self._step_costs.recent(kind), default), settled_cost(self._step_costs.settled(kind), default))

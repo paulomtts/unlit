@@ -1430,7 +1430,8 @@ With the governor off it is `{"mode": "off"}`; when the view cannot be built it 
 The key is absent for a run that is not live. `unlit status` takes no slot and writes no sample.
 
 **Costs.** Each agent attempt and each suite records a `step_cost` event; the governor keeps memory free for one more
-step at the measured cost.
+step at the measured cost. The cost of a class is the larger of the 90th percentile of its newest 50 steps and the 95th
+of its newest 500, so it rises at once and falls slowly.
 
 **Nice.** A command of a suite step runs under `nice -n <gate_nice>` when `nice` is on the `PATH`. The verification of
 a merged base or of the integrated branch runs at the priority of `unlit` itself, whatever `gate_nice` says.
