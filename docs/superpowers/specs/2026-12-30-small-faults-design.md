@@ -597,14 +597,16 @@ names each test and what it proves.
 
 No existing test changes its expected answer.
 
-## 10. Open questions for the owner
+## 10. Questions, answered for now
 
-Two are left. Neither blocks a card.
+The managing session answered both on 2026-12-30 while the owner slept; both are reversible, and the owner has not
+confirmed them yet.
 
-1. **Fault 1, refuse or rebuild (3.4).** A built card that is open again and cannot be built on the plan's base is
-   refused, with the advice to set it `done` and add a new card. The README promised "built again". The
-   alternative, building it from scratch under a new branch name, is a repair.
-2. **Fault 5.** Is a day and a half of a full machine enough, or should the measurement itself be changed first?
+1. **Fault 1, refuse or rebuild (3.4).** Refuse, with a text that names the card and the two things a person can do.
+2. **Fault 5.** The small fix first; the measurement itself may be changed later.
+
+The reopening of the SQL client (cards 4.1a and 4.1b) is not built. It is looked at again when a log of 0.4.0 or later
+shows `its -wal or -shm file was removed or replaced`.
 
 ## 11. Who decided what
 
