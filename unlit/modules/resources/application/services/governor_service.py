@@ -71,7 +71,10 @@ class GovernorService:
         in-process holds of the class are fewer than its ceiling and than `cmd.ceiling`, else `SlotWithheld(ceiling,
         in-process holds, "limit" | "project ceiling", place=cmd.place)`; the first such claim of this service carries
         one `"locks unavailable: <error>"` change to the ceiling. In `fixed` mode `SlotLocksUnavailable` is raised when
-        the slots cannot be locked."""
+        the slots cannot be locked. No error of the line is raised: a line that cannot be used decides the claim as
+        without it, and the reason of a withheld claim that names a place, while the line of its class has a fault,
+        ends in `"; line fault: <error>"` (the line counts the plain reason). When the slots raise after the line gave
+        the claim a new place, that place is given up, `cmd.place` is kept, and the error propagates."""
         if not self._governed:
             return SlotGranted(NO_SLOT)
         config = self._machine.config()
@@ -144,14 +147,21 @@ class GovernorService:
                 seen.append((reason, self._line.refused(cmd.kind, cmd.place, reason)))
             return reason is None
 
-        hold, running = self._slots.claim(cmd.kind, limit, decide)
+        try:
+            hold, running = self._slots.claim(cmd.kind, limit, decide)
+        except BaseException:
+            for _, place in seen:
+                if place != cmd.place:
+                    self._line.leave(place)
+            raise
         if hold is not None:
             self._line.leave(cmd.place)
             return SlotGranted(hold, changes)
         if running is None:
             return SlotWithheld(limit, UNCOUNTED, "busy", changes, cmd.place)
         reason, place = seen[0]
-        return SlotWithheld(limit, running, reason, changes, place)
+        fault = None if cmd.place is None else self._line.fault(cmd.kind)
+        return SlotWithheld(limit, running, reason if fault is None else f"{reason}; line fault: {fault}", changes, place)
 
     def _in_process(self, cmd: ClaimSlot, top: int, changes: tuple[LimitChanged, ...]) -> SlotGranted | SlotWithheld:
         hold: int | None = None

@@ -8,7 +8,8 @@ import pytest
 
 from tests.fakes.edges import DATA
 from tests.modules.resources.application.host_files import fixed, write_config
-from tests.modules.resources.application.wired import controller
+from tests.modules.resources.application.wired import controller, wired
+from unlit.bootstrap.app import App
 from unlit.modules.resources.application.controller import ResourcesController
 from unlit.modules.resources.contract import NEW_PLACE, ClaimSlot, ReleaseSlot, SlotGranted, SlotReleased, SlotWithheld
 
@@ -177,3 +178,70 @@ def test_a_busy_ask_keeps_the_place_it_named():
         named, new = apps["A"].claim(gate(1)), apps["A"].claim(gate(NEW_PLACE))
 
     assert (named, new) == (SlotWithheld(1, -1, "busy", (), 1), SlotWithheld(1, -1, "busy", (), NEW_PLACE))
+
+
+class SlotsBroke(Exception):
+    """An error of the test's own, raised by the slots after they decided a claim."""
+
+
+def slots_that_break_after_deciding(app: App, monkeypatch: pytest.MonkeyPatch) -> SlotsBroke:
+    """Make the slots port of `app` decide each claim as it does and then raise the error answered."""
+    broken = SlotsBroke("the slots broke after deciding")
+    slots = app.ports.resources.slots
+    claim = slots.claim
+
+    def decided_then_broke(kind, span, decide):
+        claim(kind, span, decide)
+        raise broken
+
+    monkeypatch.setattr(slots, "claim", decided_then_broke)
+    return broken
+
+
+def test_a_line_that_cannot_be_read_decides_as_without_a_line_and_says_so():
+    write_config(fixed(2, 1))
+    GOVERNOR.mkdir(parents=True)
+    LINE.write_text("not a folder", encoding="utf-8")
+    x, a = controller(governed=True), controller(governed=True)
+    assert x.claim(gate(NEW_PLACE)) == SlotGranted(1)
+
+    withheld = a.claim(gate(NEW_PLACE))
+    unnamed = a.claim(gate())
+    assert x.release(ReleaseSlot(1)) == SlotReleased()
+    granted = a.claim(gate(withheld.place))
+
+    assert isinstance(withheld, SlotWithheld)
+    assert (withheld.limit, withheld.running, withheld.place) == (1, 1, 1)
+    assert withheld.reason.startswith("limit; line fault: ")
+    assert unnamed == SlotWithheld(1, 1, "limit")
+    assert granted == SlotGranted(1)
+
+
+def test_a_claim_that_fails_after_its_refusal_leaves_no_place_behind(monkeypatch):
+    write_config(fixed(2, 1))
+    x, a = wired(governed=True), wired(governed=True)
+    assert x.resources.claim(gate()) == SlotGranted(1)
+    broken = slots_that_break_after_deciding(a, monkeypatch)
+
+    with pytest.raises(SlotsBroke) as raised:
+        a.resources.claim(gate(NEW_PLACE))
+    assert x.resources.release(ReleaseSlot(1)) == SlotReleased()
+    after = controller(governed=True).claim(gate(NEW_PLACE))
+
+    assert raised.value is broken
+    assert after == SlotGranted(1)
+
+
+def test_a_claim_that_fails_keeps_the_place_it_named(monkeypatch):
+    write_config(fixed(2, 1))
+    x, a = wired(governed=True), wired(governed=True)
+    assert x.resources.claim(gate()) == SlotGranted(1)
+    assert a.resources.claim(gate(NEW_PLACE)) == SlotWithheld(1, 1, "limit", (), 1)
+    slots_that_break_after_deciding(a, monkeypatch)
+
+    with pytest.raises(SlotsBroke):
+        a.resources.claim(gate(1))
+    assert x.resources.release(ReleaseSlot(1)) == SlotReleased()
+    after = controller(governed=True).claim(gate(NEW_PLACE))
+
+    assert after == SlotWithheld(1, 0, "line", (), 1)
