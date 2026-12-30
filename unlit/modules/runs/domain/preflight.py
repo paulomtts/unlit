@@ -143,12 +143,15 @@ class BoardReread:
     `plan` is the new board plan, as `BoardPreflight` holds one; a milestone the board run has started keeps in it the
     prefix and base it started with. `set_aside` maps each open milestone the board run has not started and that is
     not in `plan.milestones` to `"<error type name>: <message>"`, the refusal that left it out of this round. `again`
-    maps each milestone of the given plan's `finished` that has a live run of its own to that run's id. Equal by value.
+    maps each milestone of the given plan's `finished` that has a live run of its own to that run's id.
+    `warnings` maps each milestone of the plan the board run has not started to what is to be told of a blocker it is built
+    on. Equal by value.
     """
 
     plan: BoardPreflight
     set_aside: dict[str, str]
     again: dict[str, str] = field(default_factory=dict)
+    warnings: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -199,15 +199,15 @@ def test_a_refused_listing_raises_records_refused_error(ask: Callable[[BoardRuns
 
 def test_own_milestone_runs_lists_each_run_of_a_milestone_itself_newest_first():
     workflow = _unused_workflow()
-    runstore = _listing([{**each, "branch_prefix": f"p-{each['id']}"} for each in RUNS])
+    runstore = _listing([{**each, "branch_prefix": f"p-{each['id']}", "base_branch": f"b-{each['id']}"} for each in RUNS])
 
     own = BoardRunstoreMilestoneStatuses(workflow, runstore).own_milestone_runs(ROOT)
 
     assert (own, workflow.asked, runstore.asked) == (
         OwnRuns((
-            OwnRun("r-m1", "m1", "p-r-m1", "running", live=True),
-            OwnRun("r-m2", "m2", "p-r-m2", "paused", live=False),
-            OwnRun("r-m1-old", "m1", "p-r-m1-old", "done", live=False),
+            OwnRun("r-m1", "m1", "p-r-m1", "running", live=True, base_branch="b-r-m1"),
+            OwnRun("r-m2", "m2", "p-r-m2", "paused", live=False, base_branch="b-r-m2"),
+            OwnRun("r-m1-old", "m1", "p-r-m1-old", "done", live=False, base_branch="b-r-m1-old"),
         )),
         [], [LISTED],
     )

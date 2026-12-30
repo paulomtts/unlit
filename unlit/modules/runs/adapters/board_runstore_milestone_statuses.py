@@ -85,4 +85,5 @@ def _own_run(entry: dict[str, object]) -> OwnRun:
         branch_prefix=str(entry["branch_prefix"]),
         status=str(entry["status"]),
         live=lease is not None and lease["live"] is True,
+        base_branch=str(entry["base_branch"]),
     )

@@ -122,6 +122,7 @@ from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.blocker_base_service import BlockerBaseService
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
@@ -819,7 +820,10 @@ def _runs(
         ReplanService(milestone_preflights, ports.board, ports.records, asyncio.sleep, PlanWatchService, clock),
     )
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
-    board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock, ports.statuses)
+    board_preflights = BoardPreflightService(
+        ports.records, ports.board, ports.steps, clock, ports.statuses,
+        BlockerBaseService(ports.steps, ports.records, ports.board),
+    )
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)

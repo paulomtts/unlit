@@ -9,20 +9,20 @@ from unlit.modules.runs.application.logic.blocker_prefixes import recorded_prefi
 from unlit.modules.runs.application.logic.board_claims import board_claims
 from unlit.modules.runs.application.logic.board_levels import board_levels
 from unlit.modules.runs.application.logic.board_prefixes import board_prefixes, prefix_cards
-from unlit.modules.runs.application.logic.card_status import is_landed
+from unlit.modules.runs.application.logic.card_status import is_landed, is_out_of_play
 from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.failed_milestones import failed_milestones
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.milestone_bases import bases_lookups, closed_blockers, milestone_bases
-from unlit.modules.runs.application.logic.milestone_is_open import is_closed_unlanded
+from unlit.modules.runs.application.logic.milestone_is_open import is_closed_unlanded, milestone_is_open
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
-from unlit.modules.runs.application.logic.unjoined_work import unjoined_work
 from unlit.modules.runs.application.logic.unusable_blockers import unusable_blockers
 from unlit.modules.runs.application.ports.milestone_statuses import MilestoneStatuses
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
+from unlit.modules.runs.application.services.blocker_base_service import BlockerBaseService
 from unlit.modules.runs.domain.errors import CardShapeError, CensusOrderError, ClaimedError, MilestoneBlockersError, StoryBlockedError
 from unlit.modules.runs.domain.own_runs import OwnRuns
 from unlit.modules.runs.domain.preflight import BoardPreflight, BoardReread
@@ -38,17 +38,17 @@ class BoardPreflightService:
     port.
 
     The live read, `own_milestone_runs`, is made once per call, right after the board, and only when the board holds a
-    root that `is_closed_unlanded` or a re-read is given a plan with `finished` milestones; it may read the store's
-    clock to judge the leases. Every decision of these calls on whether a milestone is open (its levels, its blockers'
-    bases, the claim check and the adoption) takes `milestone_is_open` with `also_open` the milestones that read shows
-    live and those of `failed_milestones`, none when it is not made: a milestone with a live run of its own is open
-    unless it is `merged`, `canceled` or `archived`, even with every card finished, and so is one with every card
-    finished whose newest own run ended other than `done`, while an open milestone waits for it. A closed blocker of
-    `unusable_blockers` refuses its dependent with `MilestoneBlockersError`. So does one whose newest own run did not
-    fail and whose integrate branch exists and does not hold a finished card (`unjoined_work`): one `git for-each-ref`
-    per such blocker and call lists the branches under its prefix that it does not hold, and none runs for a blocker
-    no open milestone needs. Nothing about a blocker's own runs refuses a milestone that has a live run of its own,
-    and a blocker no open milestone names refuses nothing.
+    root that `is_closed_unlanded`, a blocker of an open one that is neither open nor landed, or a re-read is given a
+    plan with `finished` milestones; it may read the store's clock to judge the leases. Every decision of these calls
+    on whether a milestone is open (its levels, its blockers' bases, the claim check and the adoption) takes
+    `milestone_is_open` with `also_open` the milestones that read shows live and those of `failed_milestones`, none
+    when it is not made: a milestone with a live run of its own is open unless it is `merged`, `canceled` or
+    `archived`, even with every card finished, and so is one with every card finished whose newest own run ended other
+    than `done`, while an open milestone waits for it. A closed blocker of `unusable_blockers` refuses its dependent
+    with `MilestoneBlockersError`. So does one with an own run whose integrate branch exists and is no base by
+    `BlockerBaseService.base`, asked once per such blocker and call, and never for a blocker no open milestone needs
+    or one with cards in play whose run failed. Nothing about a blocker's own runs refuses a milestone that has a live
+    run of its own, and a blocker no open milestone names refuses nothing.
 
     An open milestone's prefix is the one `branch_prefix_of` gives it, except that a milestone open only because its last
     run failed has the prefix that run recorded, `branch_prefix_of` not being asked for it. A direct blocker that is
@@ -59,12 +59,14 @@ class BoardPreflightService:
 
     def __init__(
         self, records: RunRecords, board: RunsBoard, steps: WorkflowSteps, clock: Clock, statuses: MilestoneStatuses,
+        bases: BlockerBaseService,
     ) -> None:
         self._records = records
         self._board = board
         self._steps = steps
         self._clock = clock
         self._statuses = statuses
+        self._bases = bases
 
     def preflight(
         self,
@@ -161,7 +163,7 @@ class BoardPreflightService:
         dependent keeps its `blocked_by` and stacks on `<its prefix>-integrate`; a dependent of a card whose prefix is
         refused is set aside. Nothing is written through any port, the clock is read only as the live read and the claim
         check read it, and no git runs but one lookup of each integrate branch of an unlanded, not open blocker a fresh
-        milestone needs, and the one listing the class names.
+        milestone needs, and what `BlockerBaseService.base` runs. What it warns of is in `warnings`.
         """
         kept = {card_id for card_id in started if card_id in pre.prefixes}
         roots = self._board.roots(repo_dir=pre.root)
@@ -192,7 +194,8 @@ class BoardPreflightService:
             blocker for card_id, judged in alone.items() if card_id not in reasons
             for blocker in closed_blockers(judged, also_open=also_open, running=live) if blocker.id not in unusable
         ]
-        unusable |= self._unjoined(pre.root, needed, prefixes, own, local)
+        refused, warned = self._judged(pre.root, needed, roots, prefixes, own, local, also_open)
+        unusable |= refused
         bases = {card.id: pre.bases.get(card.id, pre.base_branch) for card in milestones if card.id in kept}
         for card in milestones:
             if card.id not in alone or card.id in reasons:
@@ -233,6 +236,10 @@ class BoardPreflightService:
         return BoardReread(
             plan=plan, set_aside=set_aside,
             again={card_id: run_id for card_id, run_id in live.items() if card_id in pre.finished and card_id not in landed},
+            warnings={
+                card.id: "; ".join(dict.fromkeys(warned[each] for each in card.blocked_by if each in warned))
+                for card in plan_milestones if card.id in alone and card.id not in live and any(each in warned for each in card.blocked_by)
+            },
         )
 
     def _adopted(self, milestones: Sequence[CardNode], prefixes: Mapping[str, str], live: Mapping[str, str]) -> dict[str, str]:
@@ -277,31 +284,33 @@ class BoardPreflightService:
         return _with_live(milestones, adopted, live, claimed), claimed
 
     def _own_runs(self, roots: list[CardNode], root: Path, finished: Collection[str] = ()) -> OwnRuns:
-        if not finished and not any(is_closed_unlanded(card) for card in roots):
+        needed = {blocker for card in roots if milestone_is_open(card) for blocker in card.blocked_by}
+        empty = any(card.id in needed and not is_landed(card.status) and not milestone_is_open(card) for card in roots)
+        if not finished and not empty and not any(is_closed_unlanded(card) for card in roots):
             return OwnRuns()
         return self._statuses.own_milestone_runs(root)
 
     def _local(self, root: Path, branches: Sequence[str]) -> set[str]:
         return {branch for branch in dict.fromkeys(branches) if self._steps.ref_exists(root, f"refs/heads/{branch}")}
 
-    def _unjoined(
-        self, root: Path, blockers: Sequence[CardNode], prefixes: Mapping[str, str], own: OwnRuns, local: Collection[str],
-    ) -> dict[str, str]:
-        unjoined: dict[str, str] = {}
+    def _judged(
+        self, root: Path, blockers: Sequence[CardNode], roots: Sequence[CardNode], prefixes: Mapping[str, str], own: OwnRuns,
+        local: Collection[str], also_open: Collection[str],
+    ) -> tuple[dict[str, str], dict[str, str]]:
+        refused: dict[str, str] = {}
+        warned: dict[str, str] = {}
         for card in {blocker.id: blocker for blocker in blockers}.values():
-            prefix = prefixes[card.id]
-            branch = integration_branch(prefix)
             newest = own.newest(card.id)
-            if newest is None or newest.failed or branch not in local:
+            if newest is None or integration_branch(prefixes[card.id]) not in local:
                 continue
-            listing = self._steps.run_git(root, (
-                "for-each-ref", "--format=%(refname)", "--no-merged", f"refs/heads/{branch}", f"refs/heads/{prefix}/",
-            ))
-            unheld = None if listing is None else {line.removeprefix("refs/heads/") for line in listing.splitlines()}
-            reason = unjoined_work(card, unheld, prefix)
+            if newest.failed and is_closed_unlanded(card) and any(not is_out_of_play(each.status) for each in card.children):
+                continue
+            reason, warning = self._bases.base(root, card, roots, own, prefixes[card.id], also_open=also_open)
             if reason is not None:
-                unjoined[card.id] = reason
-        return unjoined
+                refused[card.id] = reason
+            elif warning is not None:
+                warned[card.id] = warning
+        return refused, warned
 
     def _runs_milestone(self, run_id: str, milestone_id: str) -> bool:
         run = self._records.load_run(run_id)
@@ -317,7 +326,8 @@ class BoardPreflightService:
     ) -> BoardPreflight:
         """Everything `preflight` reads, refuses and answers, in the same order, except the claim check.
 
-        `RunRecords` and the given `Clock` are never read, and nothing is written through any port: the board is read once,
+        The given `Clock` is never read, `RunRecords` only as `BlockerBaseService.base` reads it, and nothing is
+        written through any port: the board is read once,
         then the own milestone runs when the class says, a failure of that read raising as it is, and each unlanded, not
         open direct blocker's integrate branches are looked up once each, as `ref_exists(root, "refs/heads/<branch>")`. The
         refusals are `preflight`'s up to `StoryBlockedError`, with the same texts, and the answer is the
@@ -350,7 +360,8 @@ class BoardPreflightService:
         prefixes = standing_prefixes(derived, recorded, own, local)
         unusable = unusable_blockers(all_roots, own, {})
         needed = closed_blockers(all_roots, also_open=also_open, running=own.live())
-        unusable |= self._unjoined(root, [card for card in needed if card.id not in unusable], prefixes, own, local)
+        needed = [card for card in needed if card.id not in unusable]
+        unusable |= self._judged(root, needed, all_roots, prefixes, own, local, also_open)[0]
         bases = milestone_bases(
             all_roots, prefixes, local, base_branch, also_open=also_open, built=own.built({}),
             unusable=unusable, running=own.live(),
