@@ -6,6 +6,7 @@ from unlit.kernel.time import Clock
 from unlit.modules.resources.application.logic.ceilings import ceilings
 from unlit.modules.resources.application.logic.control_law import read_limits, reserve
 from unlit.modules.resources.application.logic.resources_view import resources_view
+from unlit.modules.resources.application.logic.slot_grant import slot_verdict
 from unlit.modules.resources.application.ports.slot_files import SlotFiles
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
@@ -119,16 +120,19 @@ class GovernorService:
             return self._in_process(cmd, tops.of(cmd.kind), changes)
 
     def _take(self, cmd: ClaimSlot, limit: int, short: bool, changes: tuple[LimitChanged, ...]) -> SlotGranted | SlotWithheld:
+        verdicts: list[str | None] = []
+
         def decide(running: int) -> bool:
-            return running < limit and not (short and running >= 1) and (cmd.ceiling is None or self._slots.held(cmd.kind) < cmd.ceiling)
+            verdict = slot_verdict(running=running, limit=limit, short=short, held=self._slots.held(cmd.kind), ceiling=cmd.ceiling)
+            verdicts.append(verdict)
+            return verdict is None
 
         hold, running = self._slots.claim(cmd.kind, limit, decide)
         if hold is not None:
             return SlotGranted(hold, changes)
         if running is None:
             return SlotWithheld(limit, UNCOUNTED, "busy", changes)
-        reason = "limit" if running >= limit else "memory" if short and running >= 1 else "project ceiling"
-        return SlotWithheld(limit, running, reason, changes)
+        return SlotWithheld(limit, running, next(reversed(verdicts), None) or "project ceiling", changes)
 
     def _in_process(self, cmd: ClaimSlot, top: int, changes: tuple[LimitChanged, ...]) -> SlotGranted | SlotWithheld:
         with self._lock:
