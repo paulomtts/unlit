@@ -16,10 +16,13 @@ class ShowResources:
 @dataclass(frozen=True)
 class ClaimSlot:
     """Ask for a slot of the class `kind` for one step; `ceiling` is the most slots of the class this process may hold
-    at once, `None` for no such ceiling."""
+    at once, `None` for no such ceiling. `place` is the ask's place in the line of its class: `None` for none (the
+    claim is decided without the line), `NEW_PLACE` for a place to be given when the claim is refused, or the place an
+    earlier `SlotWithheld` of this process answered."""
 
     kind: SlotKind
     ceiling: int | None = None
+    place: int | None = None
 
 
 @dataclass(frozen=True)

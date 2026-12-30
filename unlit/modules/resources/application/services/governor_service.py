@@ -8,6 +8,7 @@ from unlit.modules.resources.application.logic.control_law import read_limits, r
 from unlit.modules.resources.application.logic.resources_view import resources_view
 from unlit.modules.resources.application.logic.slot_grant import slot_verdict
 from unlit.modules.resources.application.ports.slot_files import SlotFiles
+from unlit.modules.resources.application.services.line_service import LineService
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.resources.contract import ClaimSlot, LimitChanged, ReleaseSlot, SlotGranted, SlotReleased, SlotUnknown, SlotWithheld
@@ -28,12 +29,16 @@ such hold is one lower."""
 
 
 class GovernorService:
-    def __init__(self, machine: MachineService, slots: SlotFiles, sampler: SamplerService, clock: Clock, governed: bool) -> None:
+    def __init__(
+        self, machine: MachineService, slots: SlotFiles, sampler: SamplerService, clock: Clock, governed: bool,
+        line: LineService,
+    ) -> None:
         self._machine = machine
         self._slots = slots
         self._sampler = sampler
         self._clock = clock
         self._governed = governed
+        self._line = line
         self._lock = threading.Lock()
         self._reported = 0
         self._told: set[str] = set()
@@ -41,23 +46,32 @@ class GovernorService:
         self._next_local = FIRST_LOCAL_HOLD
 
     def claim(self, cmd: ClaimSlot) -> SlotGranted | SlotWithheld:
-        """`SlotGranted(0)` when the governor is off, reading and locking nothing. Otherwise raises the
-        `MachineConfigError` of `machine.config()` before any file is touched. The limit is the class's ceiling in
-        `fixed` mode; in `adaptive` mode the machine is first sampled (`SamplerService.refresh`) and the limit is
-        `read_limits` of the ring at the clock's now, or the ceiling when no sample counts and the load cannot be read.
-        A slot is kept when, under the class's gate lock, fewer slots than the limit are held machine-wide, the
-        admission check passes (none held, or the newest counted sample's available memory unknown or at least
-        `reserve(facts)` plus the class's cost) and this process holds fewer than `cmd.ceiling` (any number for `None`):
-        `SlotGranted(hold)`. Else `SlotWithheld(limit, running, reason)`, the reason the first that holds of `"busy"`
-        (the gate lock held elsewhere; `running` -1), `"limit"`, `"memory"`, `"project ceiling"`. A limit below the
+        """`SlotGranted(0)` when the governor is off, reading and locking nothing and touching no file of the line.
+        Otherwise raises the `MachineConfigError` of `machine.config()` before any file is touched. The limit is the
+        class's ceiling in `fixed` mode; in `adaptive` mode the machine is first sampled (`SamplerService.refresh`) and
+        the limit is `read_limits` of the ring at the clock's now, or the ceiling when no sample counts and the load
+        cannot be read. `cmd.place` is the claim's place in the line of its class: `None` for none (the line is neither
+        read nor written), `NEW_PLACE` for a place to be given when the claim is refused, or a place an earlier
+        `SlotWithheld` of this service answered (a number this service does not hold is taken as `NEW_PLACE`). A slot
+        is kept when, under the class's gate lock, fewer slots than the limit are held machine-wide, the admission
+        check passes (none held, or the newest counted sample's available memory unknown or at least `reserve(facts)`
+        plus the class's cost), this process holds fewer than `cmd.ceiling` (any number for `None`) and the line lets
+        the claim pass: `SlotGranted(hold)`, the place given up once the slot is held. The line holds a claim back
+        while live places of its class stand ahead of its place, for at most `min(LINE_PATIENCE * ahead,
+        LINE_PATIENCE_MAX)` asks in a row; the count starts again from 0 when the claim is refused for another reason
+        or when the number ahead falls. Else `SlotWithheld(limit, running, reason, changes, place)`, the reason the
+        first that holds of `"busy"` (the gate lock held elsewhere; `running` -1), `"limit"`, `"memory"`, `"project
+        ceiling"`, `"line"`, and `place` the place to name at the next ask: the place the line gave or kept,
+        `cmd.place` unchanged on `"busy"`, `None` when the claim named none or the line gave it up. A limit below the
         steps running withholds new claims only. In `adaptive` mode `changes` hold, in the ring's order, each change of
         the replay with a `seq` above the highest this service reported (from the start again when the ring's highest
         `seq` is below it), then, once per service, a `"no load reading"` change to the ceiling; `fixed` gives none.
         When a lock of the slots or the ring cannot be taken in `adaptive` mode the claim is decided in this process,
-        raising nothing: granted with a negative hold while this service's in-process holds of the class are fewer than
-        its ceiling and than `cmd.ceiling`, else `SlotWithheld(ceiling, in-process holds, "limit" | "project ceiling")`;
-        the first such claim of this service carries one `"locks unavailable: <error>"` change to the ceiling. In
-        `fixed` mode `SlotLocksUnavailable` is raised when the slots cannot be locked."""
+        without the line and raising nothing: granted with a negative hold, the place given up, while this service's
+        in-process holds of the class are fewer than its ceiling and than `cmd.ceiling`, else `SlotWithheld(ceiling,
+        in-process holds, "limit" | "project ceiling", place=cmd.place)`; the first such claim of this service carries
+        one `"locks unavailable: <error>"` change to the ceiling. In `fixed` mode `SlotLocksUnavailable` is raised when
+        the slots cannot be locked."""
         if not self._governed:
             return SlotGranted(NO_SLOT)
         config = self._machine.config()
@@ -120,29 +134,37 @@ class GovernorService:
             return self._in_process(cmd, tops.of(cmd.kind), changes)
 
     def _take(self, cmd: ClaimSlot, limit: int, short: bool, changes: tuple[LimitChanged, ...]) -> SlotGranted | SlotWithheld:
-        verdicts: list[str | None] = []
+        seen: list[tuple[str, int | None]] = []
 
         def decide(running: int) -> bool:
-            verdict = slot_verdict(running=running, limit=limit, short=short, held=self._slots.held(cmd.kind), ceiling=cmd.ceiling)
-            verdicts.append(verdict)
-            return verdict is None
+            ahead, passes = self._line.standing(cmd.kind, cmd.place)
+            reason = slot_verdict(running=running, limit=limit, short=short, held=self._slots.held(cmd.kind),
+                                  ceiling=cmd.ceiling, ahead=ahead, passes=passes)
+            if reason is not None:
+                seen.append((reason, self._line.refused(cmd.kind, cmd.place, reason)))
+            return reason is None
 
         hold, running = self._slots.claim(cmd.kind, limit, decide)
         if hold is not None:
+            self._line.leave(cmd.place)
             return SlotGranted(hold, changes)
         if running is None:
-            return SlotWithheld(limit, UNCOUNTED, "busy", changes)
-        return SlotWithheld(limit, running, next(reversed(verdicts), None) or "project ceiling", changes)
+            return SlotWithheld(limit, UNCOUNTED, "busy", changes, cmd.place)
+        reason, place = seen[0]
+        return SlotWithheld(limit, running, reason, changes, place)
 
     def _in_process(self, cmd: ClaimSlot, top: int, changes: tuple[LimitChanged, ...]) -> SlotGranted | SlotWithheld:
+        hold: int | None = None
         with self._lock:
             count = sum(1 for kind in self._local.values() if kind == cmd.kind)
             if count < top and (cmd.ceiling is None or count < cmd.ceiling):
                 hold = self._next_local
                 self._next_local -= 1
                 self._local[hold] = cmd.kind
-                return SlotGranted(hold, changes)
-        return SlotWithheld(top, count, "limit" if count >= top else "project ceiling", changes)
+        if hold is not None:
+            self._line.leave(cmd.place)
+            return SlotGranted(hold, changes)
+        return SlotWithheld(top, count, "limit" if count >= top else "project ceiling", changes, cmd.place)
 
     def _news(self, ring: RingRead, reading: Reading, facts: HostFacts, tops: Ceilings, costs: Costs) -> tuple[LimitChanged, ...]:
         top = ring.samples[-1].seq if ring.samples else 0

@@ -107,6 +107,7 @@ from unlit.modules.resources.adapters.toml_machine_file import TomlMachineFile
 from unlit.modules.resources.application.controller import ResourcesController
 from unlit.modules.resources.application.logic.ring_codec import RECORD, RING_RECORDS
 from unlit.modules.resources.application.services.governor_service import GovernorService
+from unlit.modules.resources.application.services.line_service import LineService
 from unlit.modules.resources.application.services.machine_service import MachineService
 from unlit.modules.resources.application.services.sampler_service import SamplerService
 from unlit.modules.runs.adapters.board_runstore_milestone_statuses import BoardRunstoreMilestoneStatuses
@@ -369,7 +370,10 @@ def _resources(
     )
     ring = partial(FlockSampleRing, settings.data_dir / "governor" / "samples.ring", FlockFiles(), RING_RECORDS * RECORD.size)
     sampler = SamplerService(ring, machine_service, ports.slots, clock)
-    governor_service = GovernorService(machine_service, ports.slots, sampler, clock, governed=settings.resources)
+    line_service = LineService(ports.line)
+    governor_service = GovernorService(
+        machine_service, ports.slots, sampler, clock, governed=settings.resources, line=line_service
+    )
 
     return ports, ResourcesController(machine_service, governor_service)
 
