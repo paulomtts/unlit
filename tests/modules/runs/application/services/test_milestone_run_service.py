@@ -964,6 +964,35 @@ def test_the_first_build_of_a_card_built_again_stops_the_resume_until_the_old_re
     assert (report["done"], commit_of(branch(w, "a1")) in held, first in held) == (True, True, False)
 
 
+def stays_joined(w: Wired, title: str, reason: str, above: str) -> str:
+    """The warning that the joined result still holds the work of `title`, because the card `above` stands on it."""
+    return (
+        f"card {w.ids[title]} is out of the milestone ({reason}), but {INTEGRATED_BRANCH} still holds its work, because card"
+        f" {w.ids[above]} stands on it; only a later card that reverts its commits drops that work"
+    )
+
+
+@pytest.mark.parametrize("take_out, reason", [
+    pytest.param("A", "its story {A} is canceled", id="its story canceled"),
+    pytest.param("a2", "it is canceled", id="the card canceled"),
+])
+@pytest.mark.parametrize("live", [pytest.param(False, id="on a resume"), pytest.param(True, id="while the run is live")])
+def test_work_taken_out_that_a_card_in_play_stands_on_stays_joined_with_a_warning(take_out, reason, live):
+    stories = (a_story("A", "a1", "a2"), a_story("B", "b1", blocked_by=["A"]))
+    if live:
+        w = a_board(*stories)
+        playing(w, calls={("b1", "implement"): lambda: marked(w, take_out, "canceled")})
+        report = run_milestone(w)
+    else:
+        w = a_red_join(*stories)
+        marked(w, take_out, "canceled")
+        report = resume_milestone(w)
+
+    said = reason.format(A=w.ids["A"])
+    assert (report["done"], held_by_the_integration([branch(w, title) for title in ("a1", "a2", "b1")])) == (True, [True] * 3)
+    assert report["warnings"] == [stays_joined(w, title, said, "b1") for title in (("a1", "a2") if take_out == "A" else ("a2",))]
+
+
 def test_a_card_built_again_on_top_of_its_first_build_joins_without_a_word():
     w = a_red_join(a_story("A", "a1"))
     first = commit_of(branch(w, "a1"))
