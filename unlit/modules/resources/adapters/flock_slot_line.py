@@ -16,8 +16,9 @@ _TICKET_NAME = re.compile(r"[1-9][0-9]*\.lock")
 class FlockSlotLine(SlotLine):
     """The line of each class as ticket files `<folder>/<kind>/<n>.lock`, `n` a positive decimal number without leading
     zeros, each held with an exclusive `flock` through a descriptor closed on `exec`; the kernel drops a ticket's lock
-    when its holder dies. Every other name in a class folder is not a ticket, and no file is ever removed. Its methods
-    may be called from several threads at once."""
+    when its holder dies. Every other name in a class folder is not a ticket and is never removed; a ticket file is
+    removed only by `ahead`, below the asker's number, once its lock was obtained (dead). Its methods may be called
+    from several threads at once."""
 
     def __init__(self, folder: Path, flocks: FlockFiles) -> None:
         """Takes no lock, opens nothing and creates no folder."""
@@ -51,6 +52,26 @@ class FlockSlotLine(SlotLine):
             self._tickets[(kind, ticket)] = fd
             return ticket
 
+    def ahead(self, kind: SlotKind, ticket: int | None) -> int:
+        """Count the ticket names of `<folder>/<kind>/` whose number is below `ticket` (every one for `None`) and that
+        are alive: one of `kind` this instance holds, with no probe, or one whose file, opened read-only and closed on
+        `exec`, is locked by another descriptor. A ticket whose lock the probe obtains is dead: not counted, and its
+        file unlinked, ignoring an `OSError`; a file gone before its open is not counted. Names at or above `ticket`
+        and names that are not tickets are never opened. 0, creating nothing, for a missing folder. Raises
+        `SlotLineUnavailable` with `str(error)` for an `OSError` of the listing, of an open or of a probe; every
+        probe's descriptor is closed."""
+        folder = self._folder / kind
+        with self._lock:
+            try:
+                names = os.listdir(folder)
+            except FileNotFoundError:
+                return 0
+            except OSError as error:
+                raise SlotLineUnavailable(str(error)) from error
+            numbers = (int(name[: -len(".lock")]) for name in names if _TICKET_NAME.fullmatch(name))
+            below = (n for n in numbers if ticket is None or n < ticket)
+            return sum(1 for n in below if (kind, n) in self._tickets or self._alive(folder / f"{n}.lock"))
+
     def drop(self, kind: SlotKind, ticket: int) -> bool:
         """Close the descriptor of the ticket, never unlocking it and ignoring an `OSError`, and forget it: `True`.
         `False`, closing nothing, for a ticket of `kind` this instance does not hold. The file stays."""
@@ -65,6 +86,24 @@ class FlockSlotLine(SlotLine):
         held = (n for held_kind, n in self._tickets if held_kind == kind)
         named = (int(name[: -len(".lock")]) for name in os.listdir(folder) if _TICKET_NAME.fullmatch(name))
         return 1 + max(itertools.chain(held, named), default=0)
+
+    def _alive(self, path: Path) -> bool:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+        except FileNotFoundError:
+            return False
+        except OSError as error:
+            raise SlotLineUnavailable(str(error)) from error
+        try:
+            taken = self._flocks.try_lock(fd)
+            if taken:
+                with contextlib.suppress(OSError):
+                    os.unlink(path)
+        except OSError as error:
+            raise SlotLineUnavailable(str(error)) from error
+        finally:
+            _close(self._flocks, fd)
+        return not taken
 
 
 def _close(flocks: FlockFiles, fd: int) -> None:

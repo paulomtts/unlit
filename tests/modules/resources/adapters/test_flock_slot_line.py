@@ -162,3 +162,151 @@ def test_threads_taking_tickets_at_once_get_distinct_numbers(tmp_path):
         thread.join()
 
     assert sorted(n for mine in taken for n in mine) == list(range(1, 41))
+
+
+def test_nobody_is_ahead_in_a_missing_folder_and_none_is_made(tmp_path):
+    line = _line(tmp_path)
+
+    assert (line.ahead("agent", None), line.ahead("agent", 5)) == (0, 0)
+    assert not (tmp_path / "line").exists()
+
+
+def test_a_newcomer_has_every_live_ticket_ahead(tmp_path):
+    first = _line(tmp_path)
+    for _ in range(3):
+        first.take("agent")
+
+    assert _line(tmp_path).ahead("agent", None) == 3
+
+
+def test_a_ticket_counts_only_the_lower_numbers(tmp_path):
+    first = _line(tmp_path)
+    for _ in range(3):
+        first.take("agent")
+    other = _line(tmp_path)
+
+    assert [other.ahead("agent", n) for n in (1, 2, 3, 9)] == [0, 1, 2, 3]
+
+
+def test_a_ticket_of_this_instance_ahead_is_counted(tmp_path):
+    line = _line(tmp_path)
+    line.take("agent")
+    line.take("agent")
+    agent = tmp_path / "line" / "agent"
+
+    assert (line.ahead("agent", 2), line.ahead("agent", None)) == (1, 2)
+    assert (_is_held(agent / "1.lock"), _is_held(agent / "2.lock")) == (True, True)
+
+
+def test_a_dropped_ticket_is_removed_by_the_next_count(tmp_path):
+    first = _line(tmp_path)
+    first.take("agent")
+    first.take("agent")
+    first.drop("agent", 1)
+    agent = tmp_path / "line" / "agent"
+
+    assert _line(tmp_path).ahead("agent", None) == 1
+    assert ((agent / "1.lock").exists(), (agent / "2.lock").exists(), _is_held(agent / "2.lock")) == (False, True, True)
+
+
+def test_a_dead_ticket_at_or_above_the_asker_is_left_alone(tmp_path):
+    first = _line(tmp_path)
+    for _ in range(3):
+        first.take("agent")
+    first.drop("agent", 2)
+    first.drop("agent", 3)
+    agent = tmp_path / "line" / "agent"
+
+    assert _line(tmp_path).ahead("agent", 2) == 1
+    assert ((agent / "2.lock").exists(), (agent / "3.lock").exists()) == (True, True)
+
+
+def test_a_live_ticket_is_never_removed(tmp_path):
+    first = _line(tmp_path)
+    first.take("agent")
+    path = tmp_path / "line" / "agent" / "1.lock"
+
+    assert _line(tmp_path).ahead("agent", None) == 1
+    assert (path.exists(), _is_held(path)) == (True, True)
+    assert first.ahead("agent", None) == 1
+
+
+def test_a_number_is_used_again_once_its_file_is_gone(tmp_path):
+    first = _line(tmp_path)
+    first.take("agent")
+    first.take("agent")
+    first.drop("agent", 1)
+    first.drop("agent", 2)
+    other = _line(tmp_path)
+
+    assert other.ahead("agent", None) == 0
+    assert other.take("agent") == 1
+
+
+def test_the_two_classes_are_counted_apart(tmp_path):
+    first = _line(tmp_path)
+    first.take("agent")
+    first.take("agent")
+    first.take("gate")
+    first.drop("agent", 1)
+    other = _line(tmp_path)
+
+    assert other.ahead("gate", None) == 1
+    assert (tmp_path / "line" / "agent" / "1.lock").exists()
+    assert other.ahead("agent", None) == 1
+
+
+def test_names_that_are_not_tickets_are_never_counted_or_removed(tmp_path):
+    agent = tmp_path / "line" / "agent"
+    agent.mkdir(parents=True)
+    names = ["0.lock", "07.lock", "5.lock.tmp", "gate.lock", "x.lock"]
+    for name in names:
+        (agent / name).touch()
+
+    assert _line(tmp_path).ahead("agent", None) == 0
+    assert sorted(os.listdir(agent)) == names
+
+
+def test_a_folder_that_cannot_be_listed_raises_slot_line_unavailable(tmp_path):
+    (tmp_path / "line").mkdir()
+    (tmp_path / "line" / "agent").write_text("")
+
+    with pytest.raises(SlotLineUnavailable) as raised:
+        _line(tmp_path).ahead("agent", None)
+
+    assert isinstance(raised.value.__cause__, OSError)
+    assert raised.value.text == str(raised.value.__cause__)
+    assert str(tmp_path / "line" / "agent") in raised.value.text
+    assert os.listdir(tmp_path / "line") == ["agent"]
+
+
+def test_a_dead_ticket_that_cannot_be_removed_is_not_counted(tmp_path):
+    agent = tmp_path / "line" / "agent"
+    (agent / "1.lock").mkdir(parents=True)
+    first = _line(tmp_path)
+    assert first.take("agent") == 2
+    other = _line(tmp_path)
+
+    assert (other.ahead("agent", None), other.ahead("agent", None)) == (1, 1)
+    assert ((agent / "1.lock").is_dir(), _is_held(agent / "2.lock")) == (True, True)
+
+
+class _ProbeFails(FlockFiles):
+    """Opens and closes as `FlockFiles` does; every probe of a lock fails with `OSError("probe")`."""
+
+    def try_lock(self, fd: int) -> bool:
+        raise OSError("probe")
+
+
+def test_a_probe_that_fails_raises_and_leaves_no_descriptor_open(tmp_path):
+    first = _line(tmp_path)
+    first.take("agent")
+    other = FlockSlotLine(tmp_path / "line", _ProbeFails())
+    before = _open_descriptors()
+
+    with pytest.raises(SlotLineUnavailable) as raised:
+        other.ahead("agent", None)
+
+    assert (raised.value.text, _open_descriptors()) == ("probe", before)
+    path = tmp_path / "line" / "agent" / "1.lock"
+    assert (path.exists(), _is_held(path)) == (True, True)
