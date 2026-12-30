@@ -1525,6 +1525,26 @@ def test_a_canceled_last_card_its_run_keeps_does_not_stop_a_merged_base_and_is_t
     assert (stays_joined(w, card, "it is canceled", "c1") in report["warnings"], held_by_the_joined(branch(w, card))) == (True, True)
 
 
+@pytest.mark.parametrize("card", ["a2", "b1"])
+def test_a_canceled_last_card_in_a_merged_base_stops_a_new_run_which_plans_without_it(card):
+    w = two_stories_and_their_dependent()
+    red_for_the_resolver(w)
+    red = run_milestone(w)
+    built = commit_of(branch(w, card))
+    marked(w, card, "canceled")
+    w.fakes.clock.advance(60)
+
+    refused = run_milestone(w)
+    for command in [shlex.split(each) for each in refused["detail"].split("`") if each.startswith("git ")]:
+        git(REPO, *command[3:])
+    w.fakes.clock.advance(60)
+    report = run_milestone(w)
+
+    assert (red["failed_phase"], refused["failed_phase"]) == ("base", "base")
+    assert f"still holds a build of card {w.ids[card][:8]} (commit {built[:8]})" in refused["detail"]
+    assert (report.get("done"), built in held_commits()) == (True, False), report
+
+
 def test_a_merged_base_of_an_earlier_try_takes_in_the_card_its_first_blocker_gained():
     w = two_stories_and_their_dependent()
     red_on_the_base(w)

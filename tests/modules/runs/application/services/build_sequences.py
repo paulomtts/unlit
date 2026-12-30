@@ -137,7 +137,8 @@ class World:
     holds, `whole` to the markers of every card that build holds; `building` while an agent builds
     one; `by_agents` are the cards an agent built, `left` the
     merged bases there were before the run that is driven, with their markers. `gone` are the cards whose newest build a person
-    deleted the branch of: nothing need tell of it."""
+    deleted the branch of: nothing need tell of it. `known` are the cards that were in play when the run that is driven, or a
+    resume of it, started."""
 
     w: Wired
     number: int = 0
@@ -150,6 +151,7 @@ class World:
     ended: Counter[str] = field(default_factory=Counter)
     pending: list[tuple[int, str, int]] = field(default_factory=list)
     gone: set[str] = field(default_factory=set)
+    known: set[str] = field(default_factory=set)
     left: dict[str, set[str]] = field(default_factory=dict)
     misused: list[str] = field(default_factory=list)
     red: bool = False
@@ -450,12 +452,12 @@ class World:
         return {each for name in self.newest if name in silent or right(self, name) for each in self.whole[name]}
 
     def kept(self) -> set[str]:
-        """The markers that the builds of the finished cards in play hold, and of the canceled cards, whose work a resume of the
-        run that built them keeps in their story's stack. A merged base may hold them as the joined result may: merging it
-        afresh, or a card in play that stands on it already, would hold them all the same."""
+        """The markers that the builds of the finished cards in play hold, and of the canceled cards the run started with, whose
+        work it and its resumes keep in their story's stack; a new run plans without them. A merged base may hold them as the
+        joined result may: merging it afresh, or a card in play that stands on it already, would hold them all the same."""
         stay = {
             name for name, (card, story, milestone) in self.tree().items()
-            if milestone == "M" and card.status in OUT and story.status not in OUT
+            if name in self.known and milestone == "M" and card.status in OUT and story.status not in OUT
         }
         return {each for name in self.newest if name in stay or right(self, name) for each in self.whole[name]}
 
@@ -504,9 +506,16 @@ def ran(world: World, step: Step, run: str | None) -> dict[str, Any]:
     world.builds, world.red, world.red_base = 0, step.red, step.red_base
     world.pending = sorted(step.during)
     runs = world.w.milestone_runs(replans=world.w.replans(pause))
+    known = world.known
+    in_play = {
+        name for name, (card, story, milestone) in world.tree().items()
+        if milestone == "M" and card.status not in OUT and story.status not in OUT
+    }
     if run is not None and step.resumes:
+        world.known = known | in_play
         with contextlib.suppress(NotResumableError):
             return runs.run(None, root=REPO, commands=["true"], resume_run_id=run)
+    world.known = in_play
     return runs.run(world.w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
 
 
@@ -562,13 +571,14 @@ def _driven(sequence: Sequence_, ended: Counter[str]) -> list[str]:
             break
         for edit, n in step.edits:
             world.edit(edit, n)
-        before, world.left, world.misused = world.held(), world.bases(), []
+        before, world.left, world.misused, known = world.held(), world.bases(), [], world.known
         try:
             report = ran(world, step, run)
             detail = str(report.get("detail", ""))
             run = report["run_id"]
             world.log.append(f"run {'done' if report.get('done') else 'escalated: ' + detail[:260]} | {report['warnings']}")
         except (CardShapeError, StoryBlockedError) as error:
+            world.known = known
             report, detail = {}, f"{type(error).__name__}: {error}"
             world.log.append(f"  refused: {detail[:260]}")
         except Exception as error:
