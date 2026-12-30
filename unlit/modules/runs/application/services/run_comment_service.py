@@ -38,8 +38,8 @@ class RunCommentService:
 
     def post_together(self, comments: Sequence[Comment], repo_dir: Path) -> list[str]:
         """Queue every one of `comments`, in order, before the first is posted, so a run killed while they are posted
-        leaves none of them unknown: its resume posts the rest. Then post and answer as `post` does, once for all their
-        cards. With no comment, nothing is read or written and the answer is `[]`."""
+        leaves none of them unknown: its resume posts the rest of the cards its plan holds. Then
+        post and answer as `post` does, once for all their cards. With no comment, nothing is read or written and the answer is `[]`."""
         if not comments:
             return []
         now = self._clock.now()

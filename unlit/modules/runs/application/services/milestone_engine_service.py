@@ -270,8 +270,9 @@ class MilestoneEngineService:
         every report carries `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the
         hold displaced a lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is
         one list: the recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of
-        its marks and story writes, of its re-roll and its new fault texts, then the lanes' in wave order, then
-        Integrate's, then the engine's comments'. An exception of the supervisor, the lanes, a replan, a watch, a
+        its marks and story writes the list does not hold yet, of its re-roll and its new fault texts,
+        then the lanes' in wave order, then Integrate's, then the engine's comments'.
+        An exception of the supervisor, the lanes, a replan, a watch, a
         replan's mark, story write, re-roll, plan record or notice other than the four refusals the replan waits for,
         the integration factory or Integrate propagates unchanged, with no final run row and no run-end comment; one
         of a record or of a flush that is not a board refusal propagates unchanged. A cancellation that arrives while
