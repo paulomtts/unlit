@@ -134,6 +134,8 @@ def test_a_mistake_in_dropping_a_ticket_is_no_error_of_leave(monkeypatch):
     monkeypatch.setattr(wired, "drop", raising)
 
     assert places.leave(place) is False
+
+    monkeypatch.undo()
     assert places.leave(place) is False
 
 
