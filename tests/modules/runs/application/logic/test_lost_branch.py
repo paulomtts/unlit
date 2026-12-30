@@ -31,7 +31,7 @@ def text(n: int, leave: str) -> str:
                  id="a card only a canceled one is blocked by"),
     pytest.param([a_card(1, "canceled")],
                  text(1, ", or when `origin` does not hold it either, leave it canceled to go on without it"), id="a canceled card"),
-    pytest.param([a_card(1, "todo")], None, id="an open card, never built"),
+    pytest.param([a_card(1, "todo")], None, id="an open card of an open story"),
     pytest.param([a_card(2, "done")], None, id="no card of the milestone"),
 ])
 def test_lost_branch_text(cards, expected):
@@ -56,3 +56,13 @@ def test_a_renamed_card_is_named_with_the_branch_that_holds_its_work(others, ren
         f"card {a_plan_id(1)} was renamed after it was built, and its work is on branch {renamed}: give the card the title it"
         " had then, or set it to `todo` to build it again under its new title, then `unlit resume r1`"
     ))
+
+
+def test_an_open_card_of_a_done_story_is_told_with_its_story():
+    story = CardNode(id=a_plan_id(9), title="story", status="done", children=[a_card(1, "todo")])
+    root = CardNode(id=a_plan_id(8), title="milestone", status="in_progress", children=[story])
+
+    assert lost_branch_text(root, "m1/task-x-00000001", "r1") == (
+        f"card {a_plan_id(1)} is open and was never built, because its story {a_plan_id(9)} is done: set the story to `todo`, then"
+        " `unlit resume r1`"
+    )

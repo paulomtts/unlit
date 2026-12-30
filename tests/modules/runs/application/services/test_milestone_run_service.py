@@ -1239,6 +1239,25 @@ def test_the_last_card_of_a_story_only_renamed_is_named_with_its_old_branch_and_
     assert (report["done"], held_by_the_joined(branch(w, "a1")), phases(w).count(("a1", "implement"))) == (True, True, 1)
 
 
+@pytest.mark.parametrize("dependent", [pytest.param(True, id="under another story"), pytest.param(False, id="as a tip")])
+def test_an_open_card_forgotten_under_a_done_story_ends_the_run_with_the_way_out(dependent):
+    w = a_board(a_story("A", "a1"), *([a_story("B", "b1", blocked_by=["A"])] if dependent else []))
+    finished(w, "a1")
+    joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+    marked(w, "a1", "done")
+    marked(w, "A", "done")
+
+    refused = run_milestone(w)
+    marked(w, "A", "todo")
+    report = resume_milestone(w)
+
+    assert refused["detail"].endswith(
+        f"; card {w.ids['a2']} is open and was never built, because its story {w.ids['A']} is done: set the story to `todo`,"
+        f" then `unlit resume {run_id(w)}`"
+    )
+    assert (report.get("done"), held_by_the_integration([branch(w, "a2")])) == (True, [True]), report
+
+
 @pytest.mark.parametrize("name", [f"{PREFIX}/task-hotfix-readme", f"{PREFIX}/task-a1-backup", f"{PREFIX}/task-a1-0000000g"])
 def test_a_branch_that_only_looks_like_the_one_of_a_card_never_stops_a_run(name):
     w = a_red_join(a_story("A", "a1"), a_story("B", "b1"))
