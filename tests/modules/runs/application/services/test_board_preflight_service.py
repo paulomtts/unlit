@@ -1255,3 +1255,117 @@ def test_a_closed_blocker_root_without_a_prefix_sets_aside_only_the_dependents_t
         {m2: f"ValueError: milestone {m2}'s blocker {m1} has no branch prefix (got None)"}, [m4], {m4: "main"}, [m2, m4],
         [m2, m4, m1, m3],
     )
+
+
+def an_own_run(w: Wired, n: int, prefix: str, status: str = "done", minutes: int = 0) -> str:
+    """The id of a run of `Milestone <n>` itself that recorded `prefix`, started `minutes` after `NOW`, ended `status`
+    and gave its lease back."""
+    run_id = f"20260930T08{minutes:02d}00Z-{n:08x}"
+    records = w.app.ports.runs.records
+    with records.hold(run_id, ()):
+        records.record_run(Run(
+            id=run_id, workflow="milestone", repo_dir=REPO, base_branch="main", branch_prefix=prefix, status=status,
+            started_at=NOW + timedelta(minutes=minutes), milestone_id=milestone(w, n),
+        ))
+    return run_id
+
+
+def gone(w: Wired, n: int, blocker: int, prefix: str) -> str:
+    """The refusal of `Milestone <n>` for its built blocker `Milestone <blocker>`, whose branch under `prefix` is gone."""
+    first = milestone(w, blocker)
+    return (
+        f"milestone {milestone(w, n)} is blocked by milestone {first}, which was built and is not marked merged, and its"
+        f" branch {prefix}-integrate does not exist: mark {first} merged if its work has landed, or run it again"
+    )
+
+
+@pytest.mark.parametrize("status", ["in_progress", "done"])
+@pytest.mark.parametrize("ended", ["escalated", "stopped", "canceled", "started"])
+def test_a_finished_milestone_whose_last_run_failed_is_planned_again_under_the_prefix_of_that_run(status, ended):
+    w = a_board(a_milestone(1, status=status), a_milestone(2, ["Milestone 1"]))
+    m1, m2 = milestone(w, 1), milestone(w, 2)
+    an_own_run(w, 1, "mine", ended)
+
+    pre, preview, again = preflight(w), read(w), reread(w, preflight(w)).plan
+
+    assert (pre.levels_payload, pre.prefixes, pre.bases, pre.adopted) == (
+        [{"level": 0, "milestones": [m1]}, {"level": 1, "milestones": [m2]}],
+        {m1: "mine", m2: f"p{m2[:8]}"}, {m1: "main", m2: "mine-integrate"}, {},
+    )
+    assert (preview, again) == (pre, pre)
+
+
+@pytest.mark.parametrize("status", ["merged", "canceled", "archived"])
+def test_a_landed_milestone_whose_last_run_failed_stays_closed(status):
+    w = a_board(a_milestone(1, status=status), a_milestone(2, ["Milestone 1"]), a_milestone(3, status="done"))
+    m2 = milestone(w, 2)
+    an_own_run(w, 1, "mine", "escalated")
+
+    pre = preflight(w)
+
+    assert (ids(pre.milestones), pre.bases) == ([m2], {m2: "main"})
+
+
+def test_a_board_under_another_prefix_still_stacks_on_the_branch_its_blocker_was_built_on():
+    w = a_done_blocker_root()
+    m2 = milestone(w, 2)
+    an_own_run(w, 1, a_prefix := f"p{milestone(w, 1)[:8]}")
+    branched(w, 1)
+
+    pre = preflight(w, branch_prefix_of=lambda card: f"other-{a_board_prefix(card)}")
+
+    assert (pre.prefixes, pre.bases) == ({m2: f"other-p{m2[:8]}", milestone(w, 1): a_prefix}, {m2: f"{a_prefix}-integrate"})
+
+
+def test_a_built_blocker_whose_branch_is_gone_refuses_the_launch_and_the_preview():
+    w = a_done_blocker_root()
+    an_own_run(w, 1, "mine")
+
+    errors = [refused(w, MilestoneBlockersError, call, clock_reads=LIVE_READ) for call in (preflight, read)]
+
+    assert [str(error) for error in errors] == [gone(w, 2, 1, "mine")] * 2
+
+
+def test_a_branch_an_older_run_left_is_not_taken_for_the_branch_of_the_newest_run():
+    w = a_done_blocker_root()
+    an_own_run(w, 1, f"p{milestone(w, 1)[:8]}", "escalated")
+    an_own_run(w, 1, "mine", minutes=1)
+    branched(w, 1)
+
+    assert str(refused(w, MilestoneBlockersError, clock_reads=LIVE_READ)) == gone(w, 2, 1, "mine")
+
+
+def test_a_reread_sets_aside_only_the_dependent_of_a_built_blocker_whose_branch_is_gone():
+    w = a_board(a_milestone(1, status="done"), a_milestone(2, ["Milestone 1"]), a_milestone(3))
+    an_own_run(w, 1, "mine")
+    git(REPO, "branch", "mine-integrate", "main")
+    pre = preflight(w)
+    git(REPO, "branch", "-D", "mine-integrate")
+
+    again = reread(w, pre)
+
+    marked(w, "Milestone 1", "merged")
+    landed = reread(w, again.plan)
+    m2, m3 = milestone(w, 2), milestone(w, 3)
+    assert (pre.bases[m2], again.set_aside, ids(again.plan.milestones)) == (
+        "mine-integrate", {m2: f"MilestoneBlockersError: {gone(w, 2, 1, 'mine')}"}, [m3],
+    )
+    assert (landed.set_aside, landed.plan.bases) == ({}, {m2: "main", m3: "main"})
+
+
+def test_two_waited_for_blockers_that_ran_under_one_prefix_clash_with_no_other_milestone():
+    w = a_board(
+        a_milestone(1, status="done"), a_milestone(2, status="done"), a_milestone(3, ["Milestone 1"]),
+        a_milestone(4, ["Milestone 2"]),
+    )
+    m1, m2, m3, m4 = (milestone(w, n) for n in (1, 2, 3, 4))
+    runs = {m1: an_own_run(w, 1, "mine"), m2: an_own_run(w, 2, "mine", minutes=1)}
+    git(REPO, "branch", "mine-integrate", "main")
+    pre = replace(preflight(w), adopted=runs)
+
+    first = reread(w, pre, started={m1, m2})
+    second = reread(w, first.plan, started={m1, m2})
+
+    assert [(each.set_aside, each.plan.bases, each.plan.adopted) for each in (first, second)] == [
+        ({}, {m3: "mine-integrate", m4: "mine-integrate"}, runs),
+    ] * 2
