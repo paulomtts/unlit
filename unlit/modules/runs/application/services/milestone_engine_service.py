@@ -207,8 +207,10 @@ class MilestoneEngineService:
     ) -> dict[str, Any]:
         """Drive the milestone run `pre`, recorded as `recorded` and called inside `recorded`'s block, to its report.
 
-        In order: the milestone's pending comments are posted (a board refusal is a warning and the run goes on); the
-        stale stories are re-rolled; one comment poster is bound to the run and the lease token; the supervisor is
+        In order: the pending comments are posted in one flush (a board refusal is a warning and the run goes on) of
+        the milestone card, the plan's stories and their subtasks, and on a resume the cards of the recorded run's
+        story and subtask rows but `integrate` and `bases`; the stale stories are re-rolled; one comment poster is
+        bound to the run and the lease token; the supervisor is
         built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
         reaching every lane through one stop, with `commands` as a tuple, the `task` digest for the cap (`check_cap`)
         and the task edits of `pre.run_record`, and the slots `slots` when given; edits the workflow refuses raise
@@ -289,7 +291,7 @@ class MilestoneEngineService:
         the thread returns, then propagates, its result dropped, no final row written and no cancel or run-end comment
         posted.
         """
-        cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
+        cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories, pre.resumed)
         warnings = list(recorded.warnings)
         warnings.extend(await _to_completion(partial(self._comments.flush, pre.root, card_ids=cards)))
         warnings.extend(await _to_completion(partial(self._upkeep.reroll_stale_stories, pre.plan.stories, pre.root)))
