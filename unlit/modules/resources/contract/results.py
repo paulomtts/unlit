@@ -72,6 +72,13 @@ class SlotUnknown:
     hold: int
 
 
+@dataclass(frozen=True)
+class LineLeft:
+    """The place is given up, or there was none."""
+
+
 ClaimSlotResult = SlotGranted | SlotWithheld | SlotRefused
 
 ReleaseSlotResult = SlotReleased | SlotUnknown
+
+LeaveLineResult = LineLeft

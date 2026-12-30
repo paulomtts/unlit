@@ -375,7 +375,7 @@ def _resources(
         machine_service, ports.slots, sampler, clock, governed=settings.resources, line=line_service
     )
 
-    return ports, ResourcesController(machine_service, governor_service)
+    return ports, ResourcesController(machine_service, governor_service, line_service)
 
 
 def _board(

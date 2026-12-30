@@ -30,3 +30,10 @@ class ReleaseSlot:
     """Give back the slot of `hold`, the hold a `SlotGranted` answered."""
 
     hold: int
+
+
+@dataclass(frozen=True)
+class LeaveLine:
+    """Give up `place`, the place a `SlotWithheld` of this process answered, in the line of its class."""
+
+    place: int
