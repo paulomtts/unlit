@@ -81,6 +81,7 @@ from unlit.modules.runs.application.logic.in_hand_comments import (
     compose_canceled_while_running,
     compose_edited_while_running,
 )
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
 from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
@@ -89,6 +90,7 @@ from unlit.modules.runs.application.services.run_comment_service import RunComme
 from unlit.modules.runs.application.services.story_run_service import StoryRunService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.contract import CancelRun, ControlRequested, PauseRun
+from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
 from unlit.modules.runs.domain.errors import BoardError, CardShapeError, CheckpointMismatchError, WorkflowStepError
 from unlit.modules.runs.domain.models import Run
@@ -1697,6 +1699,33 @@ def test_a_story_whose_last_open_card_is_canceled_after_a_replan_is_recorded_don
 
     assert (report["done"], launched(w), len(noticed(w, "board_replan"))) == (True, ["a1", "b1"], 2)
     assert {story.title: story.status for story in stored(w).stories if story.title in ("A", "B")} == {"A": "done", "B": "done"}
+
+
+def test_the_report_names_the_card_of_a_story_that_did_not_start_again_after_a_replan():
+    w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1", "b2"))
+    playing(w, calls={
+        ("a1", "implement"): lambda: rechained(w, "A", "B"), ("b1", "implement"): lambda: marked(w, "a2", "canceled"),
+    })
+
+    report = run_milestone(w)
+
+    assert (report["done"], sorted(report["completed"])) == (True, sorted(w.ids[title] for title in ("a1", "b1", "b2")))
+
+
+def test_an_open_card_renamed_and_then_built_by_hand_is_taken_on_the_branch_of_its_new_title():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2", "b3", blocked_by=["A"], done=["b1"]))
+    finished(w, "b1")
+
+    def renamed_and_built() -> None:
+        retitled(w, "b2", "b2 with another title")
+        git(REPO, "branch", subtask_branch(PREFIX, SubtaskPlan(w.ids["b2"], "b2 with another title", "done")), branch(w, "b1"))
+        marked(w, "b2", "done")
+
+    playing(w, calls={("a1", "implement"): renamed_and_built})
+
+    report = run_milestone(w)
+
+    assert (report["done"], sorted(launched(w)), noticed(w, "board_change_refused")) == (True, ["a1", "b3"], [])
 
 
 def test_a_card_an_earlier_run_finished_keeps_its_branch_when_it_is_renamed_during_the_run():

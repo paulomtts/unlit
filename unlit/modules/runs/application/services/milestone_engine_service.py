@@ -191,10 +191,10 @@ class MilestoneEngineService:
 
     def _board_caught_up(self, pre: MilestonePreflight, warnings: list[str]) -> None:
         """Write the marks and the open stories the board missed, adding to `warnings` those of each story as its writes
-        return, so an error at a later story loses none."""
+        return, so an error at a later story loses none. A text `warnings` holds already is not added again."""
         for story_id, cards in missed_marks(pre.milestone_card, pre.plan):
-            warnings.extend(self._marks.repair(story_id, cards, pre.root, run_id=pre.run_id))
-        warnings.extend(self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root))
+            _add_new(warnings, self._marks.repair(story_id, cards, pre.root, run_id=pre.run_id))
+        _add_new(warnings, self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root))
 
     async def run(
         self,
@@ -349,8 +349,8 @@ class MilestoneEngineService:
 
     def _ended(self, pre: MilestonePreflight, rows: _Rows, outcomes: Sequence[LaneOutcome], status: str) -> None:
         """Write the run row of `pre` with only its status changed to `status`. For a milestone run of an engine with
-        `replans`, the run is loaded first and each story row of the board it left `started`, or `pending` though complete, is written with
-        the status `left_started` gives over `outcomes` and the stories of `pre`'s plan, in its order: the row of
+        `replans`, the run is loaded first and each story row `left_started` names, over `outcomes` and the stories of
+        `pre`'s plan, is written with the status it gives, in its order: the row of
         `rows` when it holds the story, else the stored row's card id, title, level and tip branch. A run the store
         does not hold has no story row written. An exception of the load or of a write propagates unchanged, and the
         rows after it, the run row among them, are not written."""
@@ -474,6 +474,10 @@ def _unspent(
         if outcome.base is not None and outcome.story is not None
     )
     return {card: checkpoint for card, checkpoint in recorded.items() if card not in spent}
+
+
+def _add_new(warnings: list[str], texts: Sequence[str]) -> None:
+    warnings.extend(text for text in dict.fromkeys(texts) if text not in warnings)
 
 
 def _tell_known(records: RunRecords, faults: Sequence[str]) -> None:

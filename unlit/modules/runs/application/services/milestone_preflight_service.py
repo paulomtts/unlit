@@ -119,9 +119,9 @@ class MilestonePreflightService:
         included. A fresh run and a resumed story run read the board as it is.
         `milestone_card` is the milestone as the tree read gave it, for every run.
 
-        `branches` maps subtask ids to the branches the plan in force of a live run has them on; only a resumed run without
-        a story reads it, for the cards finished outside the run: a card named in it stays on that branch, whatever its
-        title is now.
+        `branches` maps the subtasks the plan in force of a live run holds finished to the branches it has them on; only a
+        resumed run without a story reads it, for the cards finished outside the run: a card named in it stays on that
+        branch, whatever its title is now.
 
         `accepted` is the milestone's tree as the run's first, fresh preflight read it; only a resumed run without a story
         reads it, a fresh run and a resumed story run behaving as without it, whatever it holds. With it, a cycle in it

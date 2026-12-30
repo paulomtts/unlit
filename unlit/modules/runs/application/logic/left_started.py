@@ -7,17 +7,19 @@ from unlit.modules.runs.domain.integration import INTEGRATE_STORY_ID
 from unlit.modules.runs.domain.lane import LaneOutcome
 from unlit.modules.runs.domain.models import Run, StoryRun
 
+_LEFT_BEHIND = ("pending", "stopped", "escalated")
+
 
 def left_started(run: Run, outcomes: Sequence[LaneOutcome], stories: Sequence[StoryPlan]) -> list[tuple[str, str]]:
-    """One pair `(story id, status)` for each story row of `run` whose status is `started`, and for each one that is
-    `pending` though its story is complete, in the order of `run.stories`; the rows of the stories `integrate` and
-    `bases` never give a pair.
+    """One pair `(story id, status)` for each story row of `run` to close at its end, in the order of `run.stories`; the
+    rows of the stories `integrate` and `bases` never give a pair.
 
-    A `pending` row, which a replan writes for a story that already built cards too, gives a pair only when that status
-    is `done` and the row holds a `done` subtask. The status is `done` when the first outcome of `outcomes` whose
-    `story` is the row's story has kind `done`, or when no outcome has that story and `stories` holds a story of that id
-    with no remaining subtask; else `stopped`. An outcome with no story matches no row. Nothing given is changed and
-    nothing is raised. """
+    The status is `done` when the first outcome of `outcomes` whose `story` is the row's story has kind `done`, or when
+    no outcome has that story and `stories` holds a story of that id with no remaining subtask; else `stopped`. An
+    outcome with no story matches no row. A row whose status is `started` always gives its pair. One that a replan left
+    `pending`, or an earlier life of the run `stopped` or `escalated`, gives it only when the status is `done` and the
+    row holds a `done` subtask. Nothing given is changed and nothing is raised.
+    """
     kinds: dict[str, str] = {}
     for outcome in outcomes:
         if outcome.story is not None:
@@ -29,7 +31,7 @@ def left_started(run: Run, outcomes: Sequence[LaneOutcome], stories: Sequence[St
     ]
     return [
         (row.card_id, status) for row, status in closed
-        if row.status == "started" or (row.status == "pending" and status == "done" and _has_built(row))
+        if row.status == "started" or (row.status in _LEFT_BEHIND and status == "done" and _has_built(row))
     ]
 
 

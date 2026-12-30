@@ -55,6 +55,8 @@ COMPLETE = [a_story_plan("s1", subtasks=[a_subtask_plan("t1", "done"), a_subtask
     pytest.param([a_built("pending")], [], COMPLETE, [("s1", "done")],
                  id="a_built_story_a_replan_left_pending_is_done_with_nothing_left"),
     pytest.param([a_built("pending")], [a_lane_outcome("stopped", "s1")], OPEN, [], id="a_built_pending_story_with_cards_left_stays"),
+    pytest.param([a_built("stopped")], [], COMPLETE, [("s1", "done")], id="a_built_story_an_earlier_life_stopped_is_done_when_complete"),
+    pytest.param([a_built("escalated")], [], OPEN, [], id="a_built_escalated_story_with_cards_left_stays"),
     pytest.param([a_row("s1", "pending")], [], COMPLETE, [], id="a_pending_story_the_run_built_nothing_of_stays"),
     pytest.param(
         [a_row("s2"), a_row("s3", "done"), a_row("s1")], [a_lane_outcome("done", "s1")], OPEN,

@@ -72,8 +72,8 @@ class BoardModuleBoard(BoardPort):
     """The `board` module's board, called in-process, with the `harness` module's project lock `board` as its write
     lock. `repo_dir` is made real at each call, the working directory when it is `None`; a failure carries the message
     and error type the `unlit` command line gives for the same answer. `lock_timeout` is the wait for the write lock, in
-    seconds; `None` is the harness's default wait. A database that another process keeps locked, or that cannot be used, is a
-    `BoardError` too, of the type `OperationalError`."""
+    seconds; `None` is the harness's default wait. An `OperationalError` of the board's database, as when another
+    process keeps it locked, is a `BoardError` too, of the type `OperationalError`."""
 
     def __init__(self, board: _Board, harness: _Harness, paths: _Paths, lock_timeout: float | None = None) -> None:
         self._board = board

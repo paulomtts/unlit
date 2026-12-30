@@ -151,3 +151,17 @@ def test_an_earlier_escalation_and_a_story_with_work_left_are_kept_unchanged():
     answer = carried_outcomes(earlier, latest, [a_story_plan("a", subtasks=[a_subtask_plan("a1", "done"), a_subtask_plan("a2")])])
 
     assert answer == [*latest, *earlier]
+
+
+def test_a_story_not_started_in_the_last_round_keeps_the_cards_it_completed_before():
+    base = RootPlan("base", "p/base-a", ())
+    earlier = [a_lane_outcome("pending", "a", completed=("a1",), warnings=("w1",), base=base)]
+    latest = [a_lane_outcome("done", "b", completed=("b1",))]
+    done = a_story_plan("a", subtasks=[a_subtask_plan("a1", "done")])
+    still_open = a_story_plan("a", subtasks=[a_subtask_plan("a1", "done"), a_subtask_plan("a2")])
+
+    assert carried_outcomes(earlier, latest, [done]) == [
+        latest[0], a_lane_outcome("done", "a", completed=("a1",), warnings=("w1",), base=base),
+    ]
+    assert carried_outcomes(earlier, latest, [still_open]) == [latest[0], earlier[0]]
+    assert carried_outcomes([a_lane_outcome("pending", "a")], latest, [still_open]) == latest

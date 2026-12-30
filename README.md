@@ -767,7 +767,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Cancel an unstarted card in the middle of a chain | The plan is refused until the next card is blocked by the one before the canceled card. The run waits, then builds the next card on the card before. |
 | Reorder unstarted cards | They are built in the new order, each stacked on the one before. |
 | Edit the title or description of an unstarted card | Nothing happens now. The card is built from the new text. |
-| Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. (A run killed in the instant after the card ended can lose it.) |
+| Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. (A run killed in the instant after a card ended can lose the card's comments.) |
 | Cancel the card being built | It goes on and ends. The card stays `canceled`; its work stays in its story's stack and is integrated. A comment names the branch. Leave its `blocked_by` edges as they are; to drop the work, revert its commits in a later card. |
 | Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays. The report warns `the work of card X is left out: ...`. |
 | Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. |
@@ -785,7 +785,7 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Start `unlit run --card` or `--story` on a card the run plans | Refused with `ClaimedError`, also for a card the run took in a replan. |
 | Add a card to the milestone while a `--card` run builds it | The milestone run waits while that run is live. When it has ended the card is `done`, and it is taken as built only if its branch holds the card before it. |
 | Cancel or archive a card an earlier run finished | The run plans again without it. When a card stands after it, block that card by the one before, or the plan is refused. |
-| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. |
+| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. Before an `unlit resume`, give a card this run did not build its old title back, or the resume is refused: its branch is looked for by its title. |
 | Change the board after one story escalated | The other stories finish what they planned and stop only before a card that is now out of play or finished, or whose story is out of play. The `unlit resume` that follows plans from the board. |
 | Change anything after Integrate started | Not seen. The run ends; the next run takes the change. |
 | `unlit pause` or `unlit cancel` | As at any time. While the run waits for the board, it takes up to a minute. |

@@ -23,10 +23,11 @@ def carried_outcomes(
        each card id once at its first place; whose `warnings` are the earlier followed by the latest, none removed;
        whose `base` is the latest `base`, or the earlier one when the latest is `None`; every other field the latest's.
     2. Then each outcome of `earlier` whose story `latest` does not hold, in `earlier`'s order, by the first rule that
-       applies: `story` `None`: kept; `pending`: dropped; `done`: kept; its story not in `stories` and nothing
-       completed: dropped; `stopped` with its story in `stories` and nothing left to do (`remaining_subtasks` empty), or
-       with its story not in `stories`: a copy with `kind` `done`, `subtask` and `before_phase` `None`, every other
-       field kept; anything else (an `escalated` outcome, a `stopped` one whose story has work left): kept.
+       applies: `story` `None`: kept; `done`: kept; `pending` and nothing completed: dropped; its story not in
+       `stories` and nothing completed: dropped; `stopped`, or `pending` with cards completed, with its story in
+       `stories` and nothing left to do (`remaining_subtasks` empty), or with its story not in `stories`: a copy with
+       `kind` `done`, `subtask` and `before_phase` `None`, every other field kept; anything else (an
+       `escalated` outcome, one of a story that has work left): kept.
 
     Kept outcomes are the very objects given. The inputs are not changed, and nothing is raised.
     """
@@ -59,11 +60,11 @@ def _merged(prior: LaneOutcome | None, outcome: LaneOutcome) -> LaneOutcome:
 def _carried(outcome: LaneOutcome, planned: Mapping[str, StoryPlan]) -> LaneOutcome | None:
     if outcome.story is None or outcome.kind == "done":
         return outcome
-    if outcome.kind == "pending":
+    if outcome.kind == "pending" and not outcome.completed:
         return None
     story = planned.get(outcome.story)
     if story is None and not outcome.completed:
         return None
-    if outcome.kind == "stopped" and (story is None or not remaining_subtasks(story)):
+    if outcome.kind in ("stopped", "pending") and (story is None or not remaining_subtasks(story)):
         return replace(outcome, kind="done", subtask=None, before_phase=None)
     return outcome

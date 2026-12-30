@@ -8,6 +8,7 @@ from typing import Any
 from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.built_tree import missed_marks
+from unlit.modules.runs.application.logic.card_status import is_finished
 from unlit.modules.runs.application.logic.claim_keys import card_claim
 from unlit.modules.runs.application.logic.pending_work import plan_changes
 from unlit.modules.runs.application.logic.refusal_text import refusal_text
@@ -202,7 +203,10 @@ class ReplanService:
             root=pre.root,
             resume_run_id=pre.run_id,
             accepted=accepted,
-            branches={each.id: subtask_branch(pre.branch_prefix, each) for story in pre.plan.stories for each in story.subtasks},
+            branches={
+                each.id: subtask_branch(pre.branch_prefix, each)
+                for story in pre.plan.stories for each in story.subtasks if is_finished(each.status)
+            },
             commands=commands,
             allow_no_verification=allow_no_verification,
         )
