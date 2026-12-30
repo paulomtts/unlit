@@ -1030,6 +1030,21 @@ there afterwards. A milestone built on M does not get what M gains, or joins afr
 depends on it. A board run tells it only when a further milestone is to be built on that one. A story run and a card run have no integration branch, so nothing
 is compared there.
 
+**What a run can miss, or stop at without need.** Each needs a rare mix of edits.
+
+- **A built card's branch deleted by hand.** When you then delete or move the card, or move it behind other cards and
+  build it again, its earlier work can stay in the result, with no word of it. Keep the branches of built cards until
+  their milestone has landed.
+- **A canceled last card whose work its own run kept.** The next milestone goes on with a warning. It is refused after all
+  when you edit the card later or delete its branch. A card before it that you cancel after the run has ended is only
+  warned of. To go on, mark the milestone `merged` once its work has landed, or follow the steps in the text.
+- **The last card of a story canceled between two tries of a merged base.** The run can stop at `base` though the card's
+  work may stay. Follow the steps in the text.
+- **The only card of a story canceled while it is built.** The story stays open and holds the next milestone back: cancel
+  the story too.
+- **A canceled card imported with a time that has no time zone,** or that is no time: a board run ends with a Python error.
+  Edit the card once, for example its title: that writes the time anew.
+
 ### A board run follows the board
 
 `unlit run --board` reads the board again at each **pick**, and each pick decides what starts next.
