@@ -66,6 +66,27 @@ class Worker(threading.Thread):
         return self.answer
 
 
+def answered(work: Callable[[], object]) -> object:
+    """What `work` answers or raises on a thread of its own."""
+    thread = Worker(work)
+    thread.start()
+    return thread.ended()
+
+
+def closing_all_as_it_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another thread closes every connection of the client right after the next one was registered, once."""
+    real = SqliteClient._side_file_ids
+    closed: list[bool] = []
+
+    def closing_once(self: SqliteClient) -> tuple[tuple[int, int] | None, ...]:
+        if not closed:
+            closed.append(True)
+            answered(self.close_all)
+        return real(self)
+
+    monkeypatch.setattr(SqliteClient, "_side_file_ids", closing_once)
+
+
 def after_some_ended(client: SqliteClient) -> list[int]:
     """The idents of five threads that each opened a connection of `client` and have ended, all alive at one time.
 
@@ -135,23 +156,80 @@ def test_a_new_thread_with_the_ident_of_an_ended_one_keeps_its_connection(client
 
 
 def test_a_thread_whose_connection_is_closed_as_it_opens_opens_a_fresh_one_next(client: SqliteClient, monkeypatch: pytest.MonkeyPatch):
-    real = SqliteClient._side_file_ids
-    closed: list[bool] = []
-
-    def closing_once(self: SqliteClient) -> tuple[tuple[int, int] | None, ...]:
-        if not closed:
-            closed.append(True)
-            closer = Worker(self.close_all)
-            closer.start()
-            closer.ended()
-        return real(self)
-
-    monkeypatch.setattr(SqliteClient, "_side_file_ids", closing_once)
+    closing_all_as_it_opens(monkeypatch)
 
     with pytest.raises(sqlite3.ProgrammingError):
         marks(client)
 
     assert marks(client) == 0
+
+
+def test_a_block_nested_in_one_whose_connection_was_closed_leaves_no_transaction_open(
+    client: SqliteClient, monkeypatch: pytest.MonkeyPatch,
+):
+    closing_all_as_it_opens(monkeypatch)
+    left_open: list[bool] = []
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        with client.connect():
+            with client.connect() as inner:
+                inner.execute("BEGIN IMMEDIATE")
+            left_open.append(inner.in_transaction)
+
+    assert left_open == [False]
+
+
+def test_a_thread_that_opens_while_another_looks_for_ended_ones_keeps_its_connection(
+    client: SqliteClient, monkeypatch: pytest.MonkeyPatch,
+):
+    real = threading.enumerate
+    opened, last = threading.Event(), threading.Event()
+    started: list[Worker] = []
+
+    def work() -> int:
+        marks(client)
+        opened.set()
+        assert last.wait(HANG_GUARD)
+        return marks(client)
+
+    def looking() -> list[threading.Thread]:
+        seen = real()
+        if not started:
+            started.append(Worker(work))
+            started[0].start()
+            opened.wait(1)
+        return seen
+
+    monkeypatch.setattr(threading, "enumerate", looking)
+
+    mine = marks(client)
+    assert opened.wait(HANG_GUARD)
+    last.set()
+
+    assert (mine, started[0].ended()) == (0, 0)
+
+
+def test_a_connection_of_an_ended_thread_that_cannot_be_closed_is_logged_and_the_new_thread_works(
+    client: SqliteClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+):
+    after_some_ended(client)
+
+    def refusing(_connection: Watched) -> None:
+        raise sqlite3.OperationalError("no close today")
+
+    monkeypatch.setattr(Watched, "closing", staticmethod(refusing))
+
+    assert (answered(lambda: marks(client)), "closing a connection failed" in caplog.text) == (0, True)
+
+
+def test_every_connection_of_an_ended_thread_is_closed_the_one_under_the_new_threads_ident_too(
+    client: SqliteClient, monkeypatch: pytest.MonkeyPatch,
+):
+    after_some_ended(client)
+    closed: list[Watched] = []
+    monkeypatch.setattr(Watched, "closing", staticmethod(closed.append))
+
+    assert (answered(lambda: marks(client)), len(closed)) == (0, 5)
 
 
 def in_a_child(work: Callable[[], bytes]) -> bytes:
