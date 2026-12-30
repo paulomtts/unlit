@@ -11,6 +11,7 @@ from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
 from unlit.modules.runs.application.logic.find_run_milestone import find_run_milestone
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
+from unlit.modules.runs.application.logic.foreign_cuts import foreign_cut_text, foreign_cuts
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride, with_harness_override
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.logic.plan_levels import plan_levels
@@ -97,7 +98,10 @@ class MilestonePreflightService:
         its milestone is open, as `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a
         blocker reopened since; for a resumed milestone run, `CardShapeError` whose text is `built work: ` and the texts
         of `built_work_problems` joined by `; `, given the ids of the board's cards in play outside the milestone, when a card it
-        built, or began, has moved, a fresh run and a resumed story run making no such check; for a resumed milestone run,
+        built, or began, has moved, then, when that names nothing, `CardShapeError` whose text is `built work: ` and the
+        `foreign_cut_text` of each of `foreign_cuts` joined by `; `, given the same ids, for a card the run built that the
+        plan would build again on a base that does not hold the one its branch was cut from, a fresh run and a resumed
+        story run making no such check; for a resumed milestone run,
         `CardShapeError` whose text is `stack: ` and the texts of `StoryCensusService.unlinked` joined by `; `, for the
         links `links_to_check` gives of the finished cards this run did not build, after read-only git (each such
         card's branch, and the branches before it, looked up on `origin` and locally, and ancestry checks), a
@@ -244,9 +248,13 @@ class MilestonePreflightService:
             assert_no_open_outside_blockers(roots, planned, plan.stories)
             warnings: tuple[str, ...] = ()
             if resumed is not None and recorded is not None:
-                problems = built_work_problems(plan, resumed, _outside(roots, tree))
+                outside = _outside(roots, tree)
+                problems = built_work_problems(plan, resumed, outside)
                 if problems:
                     raise CardShapeError("built work: " + "; ".join(problems))
+                cuts = foreign_cuts(plan, resumed, outside)
+                if cuts:
+                    raise CardShapeError("built work: " + "; ".join(foreign_cut_text(cut) for cut in cuts))
                 warnings = self._stack_warnings(root, plan, recorded, touched, branch_prefix=branch_prefix)
             tips = story_tips(plan.stories, branch_prefix=branch_prefix, base_branch=base_branch)
             return plan, levels, tips, milestone_claims(tree.id, plan.stories, branch_prefix), warnings
