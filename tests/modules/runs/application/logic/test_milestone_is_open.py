@@ -1,7 +1,7 @@
 import pytest
 
 from tests.modules.runs.builders import a_card, a_milestone_root
-from unlit.modules.runs.application.logic.milestone_is_open import milestone_is_open
+from unlit.modules.runs.application.logic.milestone_is_open import is_closed_unlanded, milestone_is_open
 
 
 @pytest.mark.parametrize("root, is_open", [
@@ -44,3 +44,17 @@ def test_a_root_with_a_live_run_and_every_card_finished_is_open_unless_landed(st
     root = a_milestone_root("a", status=status, children=[a_card("a1", "done", [a_card("a1x", "done")])])
 
     assert (milestone_is_open(root, {"a"}), milestone_is_open(root, {"b"})) == (is_open, False)
+
+
+@pytest.mark.parametrize("status, child, closed", [
+    pytest.param("done", "done", True, id="done with every card done"),
+    pytest.param("done", "todo", True, id="done over an open card"),
+    pytest.param("in_progress", "done", True, id="in progress with every card done"),
+    pytest.param("in_progress", "todo", False, id="open"),
+    pytest.param("in_progress", "canceled", False, id="nothing in play under it"),
+    pytest.param("merged", "done", False, id="merged"),
+    pytest.param("canceled", "done", False, id="canceled"),
+    pytest.param("archived", "done", False, id="archived"),
+])
+def test_is_closed_unlanded(status, child, closed):
+    assert is_closed_unlanded(a_milestone_root("a", status=status, children=[a_card("a1", child)])) is closed

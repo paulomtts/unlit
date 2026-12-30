@@ -360,3 +360,27 @@ def test_a_merged_blocker_named_also_open_stays_landed():
         bases_lookups(milestones, prefixes, also_open=live),
         milestone_bases(milestones, prefixes, {"p1-integrate"}, "main", also_open=live),
     ) == ([], {blocked.id: "main"})
+
+
+def test_a_built_blocker_without_its_branch_refuses_its_dependent():
+    blocker = a_board_milestone(1, status="done", done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+
+    with pytest.raises(MilestoneBlockersError) as caught:
+        milestone_bases([blocker, blocked], prefixes_of(1, 2), set(), "main", built={blocker.id})
+
+    assert str(caught.value) == (
+        f"milestone {blocked.id} is blocked by milestone {blocker.id}, which was built and is not marked merged, and its"
+        f" branch p1-integrate does not exist: mark {blocker.id} merged if its work has landed, or run it again"
+    )
+
+
+@pytest.mark.parametrize("status, local, base", [
+    pytest.param("done", {"p1-integrate"}, "p1-integrate", id="its branch exists"),
+    pytest.param("merged", set(), "main", id="it is merged"),
+])
+def test_a_built_blocker_with_its_branch_or_landed_refuses_nothing(status, local, base):
+    blocker = a_board_milestone(1, status=status, done_children=True)
+    blocked = a_board_milestone(2, blocked_by=(1,))
+
+    assert milestone_bases([blocker, blocked], prefixes_of(1, 2), local, "main", built={blocker.id}) == {blocked.id: base}
