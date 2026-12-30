@@ -116,7 +116,7 @@ class ReplanService:
         preflight's `keys` in their order, then `card_claim` of each id of `watch.taken`, read after the preflight
         answered, in sorted order, each key once, a key already listed keeping its first place; so a card the run took
         keeps its claim when it is finished. Then the answer is built: `pre` with `milestone_card`, `plan`, `levels`,
-        `tips` and `warnings` of the new preflight, `keys` the swapped `keys`, every other field `pre`'s. Then, in
+        `tips`, `warnings` and `rebuilt` of the new preflight, `keys` the swapped `keys`, every other field `pre`'s. Then, in
         exactly one `waited` call, `board.write_lock(pre.root)` is entered and `prepare(answer)` is called inside it,
         so the lock is taken and every write of `prepare` is made on one worker thread. Only once that call returned
         is exactly one notice recorded through `waited`, by `record_notice("warning", payload)` with no story id and no
@@ -256,7 +256,7 @@ class ReplanService:
 def _answer(pre: MilestonePreflight, new: MilestonePreflight, keys: list[str]) -> MilestonePreflight:
     return dataclasses.replace(
         pre, milestone_card=new.milestone_card, plan=new.plan, levels=new.levels, tips=new.tips, keys=keys,
-        warnings=new.warnings,
+        warnings=new.warnings, rebuilt=new.rebuilt,
     )
 
 

@@ -29,6 +29,18 @@ def bases_lookups(
     return list(dict.fromkeys(lookups))
 
 
+def closed_blockers(
+    milestones: Sequence[CardNode], *, also_open: Collection[str] = (), running: Collection[str] = (),
+) -> list[CardNode]:
+    """The cards of `milestones` that are neither open nor landed and that an open one not in `running` names in its
+    `blocked_by`, each once, the open ones read in input order as `bases_lookups` reads them. No input is changed."""
+    found = {
+        blocker.id: blocker for card, blockers in _needed_blockers(milestones, also_open) if card.id not in running
+        for blocker in blockers if not milestone_is_open(blocker, also_open)
+    }
+    return list(found.values())
+
+
 def milestone_bases(
     milestones: Sequence[CardNode],
     prefixes: Mapping[str, str],
@@ -36,12 +48,24 @@ def milestone_bases(
     base_branch: str,
     *,
     also_open: Collection[str] = (),
+    built: Collection[str] = (),
+    unusable: Mapping[str, str] | None = None,
+    running: Collection[str] = (),
 ) -> dict[str, str]:
     """The branch each open milestone of `milestones` stacks on, keyed by card id, in input order.
 
     Only the cards `milestone_is_open(card, also_open)` accepts get a key, a card given twice keyed once. Their blockers
     are read as `bases_lookups` reads them, with the same `also_open`, and each is exactly one of: open, a candidate on
     its `<prefix>-integrate`; landed, ignored; unlanded, a candidate only when its `<prefix>-integrate` is in `local_branches`.
+
+    An unlanded blocker whose id is in `built` (its own run left an integrate branch) and whose branch is not in
+    `local_branches` is `MilestoneBlockersError` for the first such milestone in input order, before its candidates
+    are counted: `milestone <id> is blocked by milestone <blocker id>, which was built and is not marked merged, and
+    its branch <branch> does not exist: mark <blocker id> merged if its work has landed, or, when the branches of its
+    cards still exist, join them again with `unlit run --milestone <blocker id> --branch-prefix <its prefix>``. A
+    blocker that is not landed and is a key of `unusable` is that error too, open or not, whether or not its branch
+    exists: `milestone <id> is blocked by milestone <blocker id>, <its text>`. A milestone in `running` already has
+    its base, so neither refuses it.
 
     No candidate stacks on `base_branch`, one on its branch. Two or more raise `MilestoneBlockersError` for the first such
     milestone in input order: `milestone <id> is blocked by <n> milestones that are not landed (<ids>); a milestone
@@ -56,11 +80,22 @@ def milestone_bases(
         unlanded: list[str] = []
         for blocker in blockers:
             branch = _blocker_branch(card.id, blocker.id, prefixes)
+            if card.id not in running and blocker.id in (unusable or {}):
+                raise MilestoneBlockersError(
+                    f"milestone {card.id} is blocked by milestone {blocker.id}, {(unusable or {})[blocker.id]}"
+                )
             if milestone_is_open(blocker, also_open):
                 candidates.append((blocker.id, branch))
             elif branch in local_branches:
                 candidates.append((blocker.id, branch))
                 unlanded.append(blocker.id)
+            elif card.id not in running and blocker.id in built:
+                raise MilestoneBlockersError(
+                    f"milestone {card.id} is blocked by milestone {blocker.id}, which was built and is not marked merged,"
+                    f" and its branch {branch} does not exist: mark {blocker.id} merged if its work has landed, or,"
+                    f" when the branches of its cards still exist, join them again with `unlit run --milestone {blocker.id}"
+                    f" --branch-prefix {prefixes[blocker.id]}`"
+                )
         if len(candidates) > 1:
             listed = ", ".join(blocker_id for blocker_id, _ in candidates)
             message = (

@@ -127,7 +127,8 @@ class MilestoneEngineService:
         `integrate` for a resolver `base-<story>`, raises `CheckpointMismatchError` (the first in card order); each
         with nothing held, refreshed or written. A milestone run (its row names no story) with a checker then reads, the
         same way, the resume point of the card `check` under `repair`, the repair walk of the integrated branch's
-        check, against the `repair` digest of the same answer; a run with no checker and a story run read none. Then
+        check, against the `repair` digest of the same answer; a run with no checker, one whose row of the card `check` is
+        `canceled` and a story run read none. Then
         the hold is taken: a lease another live process holds is
         `RunIsLiveError` and a key another run took since the preflight is `ClaimedError`, each raised on entry from
         the records' refusal and chained from it, before git and with nothing written.
@@ -142,8 +143,9 @@ class MilestoneEngineService:
         `harness_error` and every open row of it `started` again. On a fresh run git is not
         refreshed: `pre.run_record` is recorded, then every planned story and its remaining subtasks `pending`. The
         yielded value carries the lease token, the plan rows, the checkpoints read (`None` on a fresh run), the
-        displaced lease (`None` on a fresh run, or when the lease was free), the repair walk's resume point and the
-        warnings of those marks, then of the story write (empty on a fresh run and on a story run). On
+        displaced lease (`None` on a fresh run, or when the lease was free), the repair walk's resume point and, on a
+        resumed milestone run, the warnings of `pre` and its `rebuilt` texts, then those of the marks, then of the
+        story write (empty on a fresh run and on a story run). On
         every exit, an exception or a `BaseException` raised in the block included, the hold is released and the
         exception propagates unchanged; the recorded rows stay.
         """
@@ -156,7 +158,8 @@ class MilestoneEngineService:
             digests = _run_digests(self._workflow_digests, pre.run_record)
             relaunch = relaunch_command(pre.run_record)
             checkpoints = self._resume.resume_checkpoints(pre.run_id, cards, digests, relaunch)
-            if check_cap(pre.run_record.config) is not None and pre.run_record.config.story_id is None:
+            closed = any(row.card_id == CHECK_CARD_ID and row.status == "canceled" for story in resumed.stories for row in story.subtasks)
+            if check_cap(pre.run_record.config) is not None and pre.run_record.config.story_id is None and not closed:
                 repair_from = self._resume.resume_point(
                     pre.run_id, CHECK_CARD_ID, REPAIR_WORKFLOW, digests[REPAIR_WORKFLOW], relaunch,
                 )
@@ -178,7 +181,7 @@ class MilestoneEngineService:
             self._records.record_run(pre.run_record)
             warnings: tuple[str, ...] = ()
             if resumed is not None and pre.run_record.config.story_id is None:
-                caught_up: list[str] = []
+                caught_up = [*pre.warnings, *pre.rebuilt.values()]
                 self._board_caught_up(pre, caught_up)
                 warnings = tuple(caught_up)
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)
@@ -230,7 +233,9 @@ class MilestoneEngineService:
         gained an open card written `in_progress`, as `recorded` writes them on a resume; its plan recorded (story and
         subtask rows only); its stale stories re-rolled; and each text of its `warnings` the run has not met before
         recorded as one `warning` notice `{"code": "board_fault_known", "text": <text>}` with no story id and no card
-        id, so each text is one notice and one warning per run however many replans meet it. A `BoardLockError`,
+        id, so each text is one notice and one warning per run however many replans meet it; then each text of its
+        `rebuilt` whose card the run has not told of, a resume's `pre` included, as one `warning` notice
+        `{"code": "card_built_again", "text": <text>}` at the card, one notice and one warning a card. A `BoardLockError`,
         `BoardError`, `RecordsRefusedError` or `WorkflowStepError` of taking the lock or of any of these steps is a
         refused read the replan waits for, and the plan it then prepares and answers is the newest the board gives; a
         step made again writes what it wrote before and answers no new warning, and the warnings of the steps a refused
@@ -384,7 +389,8 @@ class MilestoneEngineService:
         accepted = pre.milestone_card if pre.resumed is None else None
         outcomes: list[LaneOutcome] = []
         warnings: list[str] = []
-        known: set[str] = set()
+        known: set[str] = set() if pre.resumed is None else set(pre.warnings)
+        told: set[str] = set() if pre.resumed is None else set(pre.rebuilt)
         prepared: list[_Rows] = []
 
         def prepare(new: MilestonePreflight) -> None:
@@ -395,6 +401,11 @@ class MilestoneEngineService:
             _tell_known(self._records, faults)
             known.update(faults)
             warnings.extend(faults)
+            for card_id, text in new.rebuilt.items():
+                if card_id not in told:
+                    self._records.record_notice("warning", {"code": "card_built_again", "text": text}, card_id=card_id)
+                    told.add(card_id)
+                    warnings.append(text)
 
         carried: Sequence[Sequence[PlannedStory]] = pre.levels
         while True:

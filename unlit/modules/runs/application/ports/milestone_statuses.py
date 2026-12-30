@@ -1,10 +1,13 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol
+
+from unlit.modules.runs.domain.own_runs import OwnRuns
 
 
 class MilestoneStatuses(Protocol):
     """Where a board run re-reads a milestone's real status, which another process may have changed: its card on the
-    board, its newest run in the records, the milestones whose own run is live, and a given run by its id, whether live,
+    board, its newest run in the records, the milestones' own runs, and a given run by its id, whether live,
     its status or whose run it is. Each call reads afresh and caches nothing; a failure raises whatever the reader
     raises."""
 
@@ -33,8 +36,17 @@ class MilestoneStatuses(Protocol):
         `milestone_id` itself: its milestone is that id and it has no story. `False` when they hold no such run."""
         ...
 
+    def run_ended_at(self, run_id: str) -> datetime | None:
+        """When the last thing the run `run_id` recorded was written, or `None` when no records hold it."""
+        ...
+
     def live_milestone_runs(self, root: Path) -> dict[str, str]:
         """Each milestone with a run of its own (its milestone is that id and it has no story) whose lease is live at
         the time of the read in the records of the repository at `root`, mapped to the id of the newest such run; empty
         when there is none."""
+        ...
+
+    def own_milestone_runs(self, root: Path) -> OwnRuns:
+        """Every run of a milestone itself (it has a milestone and no story) in the records of the repository at `root`,
+        newest first, each lease judged live at the time of the one read."""
         ...
