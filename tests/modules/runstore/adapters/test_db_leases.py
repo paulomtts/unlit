@@ -672,3 +672,113 @@ def test_each_reader_reads_through_a_given_connection(tmp_path: Path, read, expe
         found = read(DbLeases(_client(tmp_path / "a" / "runs.db")), given)
         after = (given.in_transaction, given.execute("SELECT 1").fetchone()[0])
     assert (found, after, (tmp_path / "a").exists()) == (expected, (False, 1), False)
+
+
+def _all_claims(connection: sqlite3.Connection) -> list[tuple]:
+    return [tuple(row) for row in connection.execute("SELECT * FROM run_claims ORDER BY project_id, key")]
+
+
+def _replace(
+    leases: DbLeases,
+    claims: Iterable[str],
+    *,
+    token: str = "t1",
+    project_id: int = P,
+    now: datetime = LATER,
+    is_live: Callable[[LeaseRow], bool] = lambda row: True,
+) -> None:
+    leases.replace_claims(RUN, project_id=project_id, token=token, now=now, is_live=is_live, claims=claims)
+
+
+def test_replace_claims_drops_the_keys_left_out_and_adds_the_new_ones(tmp_path: Path):
+    store = _client(tmp_path / "runs.db")
+    leases = DbLeases(store)
+    with store.connect() as connection:
+        _projects(connection)
+        _seed_claim(connection, "k1", RUN, "t1")
+        _seed_claim(connection, "k2", RUN, "t1")
+        _seed_claim(connection, "k1", RUN, "t1", project_id=Q)
+        _replace(leases, (key for key in ["k2", "k3", "k3"]))
+        open_after = connection.in_transaction
+        held = leases.held_claims(RUN, "t1")
+        k1_rows = _claim_rows(connection, "k1")
+    assert open_after is True
+    assert held == [
+        ClaimRow(key="k1", run_id=RUN, token="t1", claimed_at=NOW),
+        ClaimRow(key="k2", run_id=RUN, token="t1", claimed_at=NOW),
+        ClaimRow(key="k3", run_id=RUN, token="t1", claimed_at=LATER),
+    ]
+    assert k1_rows == [(Q, RUN)]
+
+
+def test_a_key_another_live_run_holds_refuses_and_changes_nothing(tmp_path: Path):
+    store = _client(tmp_path / "runs.db")
+    leases = DbLeases(store)
+    with store.connect() as connection:
+        _projects(connection)
+        _seed_lease(connection, OTHER, token="o1")
+        _seed_claim(connection, "k2", OTHER, "o1")
+        _seed_lease(connection, THIRD, token="c1")
+        _seed_claim(connection, "k4", THIRD, "c1")
+        _seed_claim(connection, "k1", RUN, "t1")
+        before = _all_claims(connection)
+        with pytest.raises(ClaimHeldError) as raised:
+            _replace(leases, ["k0", "k2", "k4"])
+        after = _all_claims(connection)
+    assert (raised.value.key, raised.value.holder.run_id, raised.value.holder.token) == ("k2", OTHER, "o1")
+    assert after == before
+    assert [(row[1], row[2]) for row in after] == [("k1", RUN), ("k2", OTHER), ("k4", THIRD)]
+
+
+def test_a_key_of_a_run_whose_lease_is_not_live_is_taken_over(tmp_path: Path):
+    store = _client(tmp_path / "runs.db")
+    leases = DbLeases(store)
+    with store.connect() as connection:
+        _projects(connection)
+        _seed_lease(connection, OTHER, token="o1")
+        _seed_claim(connection, "k1", OTHER, "o1")
+        _seed_lease(connection, RUN, token="t1")
+        _seed_claim(connection, "k2", RUN, "t0")
+        _seed_claim(connection, "k3", THIRD, "c1")
+        _replace(leases, ["k1", "k2", "k3"], is_live=lambda row: False)
+        found = [leases.held_claims(run_id, token) for run_id, token in ((RUN, "t0"), (OTHER, "o1"), (THIRD, "c1"))]
+        held = leases.held_claims(RUN, "t1")
+    assert found == [[], [], []]
+    assert held == [ClaimRow(key=key, run_id=RUN, token="t1", claimed_at=LATER) for key in ("k1", "k2", "k3")]
+
+
+def test_the_same_keys_again_change_nothing(tmp_path: Path):
+    store = _client(tmp_path / "runs.db")
+    leases = DbLeases(store)
+    with store.connect() as connection:
+        _projects(connection)
+        _replace(leases, ["k1", "k2"], now=NOW)
+        first = _all_claims(connection)
+        _replace(leases, ["k2", "k1"], now=LATER)
+        second = _all_claims(connection)
+    assert second == first
+    assert [(row[1], row[4]) for row in second] == [("k1", TS), ("k2", TS)]
+
+
+def test_no_claims_release_every_claim_of_the_token_in_the_project(tmp_path: Path):
+    store = _client(tmp_path / "runs.db")
+    leases = DbLeases(store)
+    with store.connect() as connection:
+        _projects(connection)
+        _seed_claim(connection, "k1", RUN, "t1")
+        _seed_claim(connection, "k2", RUN, "t1")
+        _seed_claim(connection, "k3", RUN, "t0")
+        _seed_claim(connection, "k1", RUN, "t1", project_id=Q)
+        _seed_claim(connection, "k4", OTHER, "t1")
+        _replace(leases, [])
+        rows = [(row[0], row[1], row[2], row[3]) for row in _all_claims(connection)]
+    assert rows == [(P, "k3", RUN, "t0"), (P, "k4", OTHER, "t1"), (Q, "k1", RUN, "t1")]
+
+
+def test_replace_claims_refuses_a_project_with_no_row(tmp_path: Path):
+    store = _client(tmp_path / "runs.db")
+    leases = DbLeases(store)
+    with store.connect() as connection:
+        _projects(connection)
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY constraint failed"):
+            _replace(leases, ["k1"], project_id=999)

@@ -10,6 +10,8 @@ from unlit.kernel.stop import StopSignal
 from unlit.kernel.time import Clock
 from unlit.modules.runs.application.logic.bases_payload import bases_payload, with_bases
 from unlit.modules.runs.application.logic.built_tree import missed_marks, reopened_stories
+from unlit.modules.runs.application.logic.carried_levels import carried_levels
+from unlit.modules.runs.application.logic.carried_outcomes import carried_outcomes
 from unlit.modules.runs.application.logic.check_cap import check_cap
 from unlit.modules.runs.application.logic.comments import compose_canceled, compose_run_end
 from unlit.modules.runs.application.logic.controlled_payload import controlled_payload
@@ -17,12 +19,15 @@ from unlit.modules.runs.application.logic.done_payload import done_payload
 from unlit.modules.runs.application.logic.escalated_payload import escalated_payload
 from unlit.modules.runs.application.logic.integrate_escalated_payload import integrate_escalated_payload
 from unlit.modules.runs.application.logic.integrated_payload import integrated_payload
+from unlit.modules.runs.application.logic.left_started import left_started
+from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.milestone_card_ids import milestone_card_ids
 from unlit.modules.runs.application.logic.open_cards import open_cards
 from unlit.modules.runs.application.logic.relaunch_command import flow_name, relaunch_command, with_run_flags
 from unlit.modules.runs.application.logic.resumable_run import resumable_run
 from unlit.modules.runs.application.logic.resume_refusals import unresolved_workflow
 from unlit.modules.runs.application.logic.resume_report import with_resume
+from unlit.modules.runs.application.logic.run_total import run_total
 from unlit.modules.runs.application.logic.supervisor_plan import supervisor_plan
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.services.comment_outbox_service import CommentOutboxService
@@ -30,6 +35,8 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
@@ -42,9 +49,10 @@ from unlit.modules.runs.domain.errors import (
 )
 from unlit.modules.runs.domain.integration import CHECK_CARD_ID, IntegrateEscalation
 from unlit.modules.runs.domain.lane import LaneOutcome
-from unlit.modules.runs.domain.models import Run
-from unlit.modules.runs.domain.preflight import MilestonePreflight, RecordedMilestoneRun
+from unlit.modules.runs.domain.models import Run, StoryRun, SubtaskRun
+from unlit.modules.runs.domain.preflight import MilestonePreflight, PlanRefused, RecordedMilestoneRun
 from unlit.modules.runs.domain.resume import CARD_WORKFLOW, RunCheckpoint
+from unlit.modules.runs.domain.supervisor_plan import PlannedStory
 
 SuperviseFactory = Callable[[Run, RunCommentService], SuperviseService]
 """Builds the lanes' supervisor bound to the run `run`: its lanes write through the run's records, post their comments
@@ -60,6 +68,8 @@ timeouts."""
 
 _WORKFLOWS = (CARD_WORKFLOW, "integrate")
 
+_Rows = dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
+
 REPAIR_WORKFLOW = "repair"
 """The workflow the repair walk of the integrated branch's check is saved under."""
 
@@ -71,7 +81,8 @@ class MilestoneEngineService:
     `workflow_digests` answers, for a cap (`None` for a run with no checker) and a run's task edits (`None` for a run
     with no declaration), each workflow's digest by name, and raises `InvalidWorkflowError` for edits the workflow
     refuses. Construction asks it once, with `(None, None)`, and that answer must name `task` and `integrate`: the
-    first missing raises `ValueError` naming it. Construction does nothing else."""
+    first missing raises `ValueError` naming it. `replans`, when given, plans a milestone run again between rounds of
+    its lanes (see `run`). Construction does nothing else."""
 
     def __init__(
         self,
@@ -86,6 +97,7 @@ class MilestoneEngineService:
         integrations: IntegrationFactory,
         clock: Clock,
         workflow_digests: Callable[[int | None, Mapping[str, object] | None], Mapping[str, str]],
+        replans: ReplanService | None = None,
     ) -> None:
         unchecked = workflow_digests(None, None)
         for workflow in _WORKFLOWS:
@@ -102,6 +114,7 @@ class MilestoneEngineService:
         self._integrations = integrations
         self._clock = clock
         self._workflow_digests = workflow_digests
+        self._replans = replans
 
     @contextmanager
     def recorded(self, pre: MilestonePreflight) -> Iterator[RecordedMilestoneRun]:
@@ -165,7 +178,9 @@ class MilestoneEngineService:
             self._records.record_run(pre.run_record)
             warnings: tuple[str, ...] = ()
             if resumed is not None and pre.run_record.config.story_id is None:
-                warnings = tuple(self._board_caught_up(pre))
+                caught_up: list[str] = []
+                self._board_caught_up(pre, caught_up)
+                warnings = tuple(caught_up)
             rows = self._plans.record_plan(pre.levels, root=pre.root, branch_prefix=pre.branch_prefix)
             if resumed is not None:
                 self._resume.reopen_rows(resumed, reopened)
@@ -174,12 +189,12 @@ class MilestoneEngineService:
                 repair_from=repair_from, warnings=warnings,
             )
 
-    def _board_caught_up(self, pre: MilestonePreflight) -> list[str]:
-        warnings: list[str] = []
+    def _board_caught_up(self, pre: MilestonePreflight, warnings: list[str]) -> None:
+        """Write the marks and the open stories the board missed, adding to `warnings` those of each story as its writes
+        return, so an error at a later story loses none. A text `warnings` holds already is not added again."""
         for story_id, cards in missed_marks(pre.milestone_card, pre.plan):
-            warnings.extend(self._marks.repair(story_id, cards, pre.root, run_id=pre.run_id))
-        warnings.extend(self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root))
-        return warnings
+            _add_new(warnings, self._marks.repair(story_id, cards, pre.root, run_id=pre.run_id))
+        _add_new(warnings, self._upkeep.reopen_stories(reopened_stories(pre.milestone_card, pre.plan), pre.root))
 
     async def run(
         self,
@@ -197,33 +212,72 @@ class MilestoneEngineService:
         built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
         reaching every lane through one stop, with `commands` as a tuple, the `task` digest for the cap (`check_cap`)
         and the task edits of `pre.run_record`, and the slots `slots` when given; edits the workflow refuses raise
-        `CheckpointMismatchError` as in `recorded`, before any lane is driven. The run row then ends with only its
-        status changed, the first match winning: `canceled` on a cancel (one cancel comment on each subtask a lane
-        parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or `unlit run --story <story
-        id>` for a story run), `escalated` when a lane escalated (`control: pause`
-        added on a pause), `stopped` on a pause. Otherwise a story run (its row names a story) ends `done` with no
-        Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story of the
-        plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
-        `recorded.repair_from`, even when
-        no lane had anything to drive, on a worker thread: an Integrate escalation ends the run
-        `escalated`, a success `done`. One run-end comment is then posted on the milestone. Every comment goes through
-        the poster; a comment the board refuses is one more warning.
+        `CheckpointMismatchError` as in `recorded`, before any lane is driven.
+
+        Without `replans`, or for a story run, the lanes are supervised once and handed no watch. With `replans`, a
+        milestone run's lanes are supervised in rounds, all inside one control window, by the one supervisor, under the
+        one stop, poster and lease token: one watch is made from `pre` before the first round and handed to every
+        round's lanes, and the milestone node of `pre` is the accepted node of every replan of a fresh run (none on a
+        resume). Each round supervises the levels of the preflight in force with its rows and carries the outcomes of
+        the rounds before it (`carried_outcomes`). On a resume every round's plan is `resuming`, with the recorded
+        checkpoints less every card any pick of the watch took and less the resolver card `base-<story>` of every merged
+        base an outcome carries, so a checkpoint is continued at most once; on a fresh run no round's plan is
+        `resuming`. After a round the loop ends when a pause or a cancel was requested or an outcome escalated;
+        otherwise `replans.replan` reads the board again with `commands` and `allow_no_verification`, and the loop ends
+        when it answers the preflight in force, `None` or `PlanRefused`, and then nothing more is written for that
+        replan. A new preflight is prepared inside the replan, by the preparation the engine hands it, on one worker
+        thread under the board's write lock, in this order: the marks the board missed written and the stories that
+        gained an open card written `in_progress`, as `recorded` writes them on a resume; its plan recorded (story and
+        subtask rows only); its stale stories re-rolled; and each text of its `warnings` the run has not met before
+        recorded as one `warning` notice `{"code": "board_fault_known", "text": <text>}` with no story id and no card
+        id, so each text is one notice and one warning per run however many replans meet it. A `BoardLockError`,
+        `BoardError`, `RecordsRefusedError` or `WorkflowStepError` of taking the lock or of any of these steps is a
+        refused read the replan waits for, and the plan it then prepares and answers is the newest the board gives; a
+        step made again writes what it wrote before and answers no new warning, and the warnings of the steps a refused
+        attempt finished stay. Then it is in force for the next round. The rows in force are then the earlier rows
+        with the rows of the answered plan's preparation over them: a story the new plan records has its new story row
+        and the earlier subtask rows with the new ones over them, subtask by subtask; a story it does not record keeps
+        its rows. The merge is in memory only. No lease is taken or released between rounds; the run row is written
+        `started` once, by `recorded`, and its end once, after the loop.
+        Everything below reads the last preflight and rows; Integrate runs once, after the loop, over the last plan's
+        stories, unless the loop ended on a `PlanRefused`, which ends the run with no Integrate.
+
+        The run row then ends with only its status changed, the first match winning: `canceled` on a cancel (one cancel
+        comment on each subtask a lane parked, naming its recorded branch and `unlit run --milestone <milestone id>`, or
+        `unlit run --story <story id>` for a story run), `escalated` when a lane escalated (`control: pause` added on a
+        pause), `stopped` on a pause, then `escalated` when a replan answered `PlanRefused`, with no integration built
+        and no Integrate. A replan that answers `None` because a stop was asked while it waited ends the run on that
+        stop, and a pause or a cancel the control window applies after the work returned is on the stop when these
+        ends are looked at, so it wins over a `PlanRefused`. Otherwise a story run (its row names a story) ends `done`
+        with no Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story
+        of the plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
+        `recorded.repair_from`, even when no lane had anything to drive, on a worker thread: an Integrate escalation
+        ends the run `escalated`, a success `done`. For a milestone run with `replans`, at every end that writes the run
+        row's end, each story row of the board the store still shows `started` is written first, `done` or `stopped`
+        (`left_started`), the rows `integrate` and `bases` left as they are. One run-end comment is then posted on the
+        milestone, its total the number of distinct subtasks of the last plan's stories and of the completed cards
+        (`run_total`). Every comment goes through the poster; a comment the board refuses is one more warning.
 
         Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
         on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
 
         The report is `controlled_payload`'s on a cancel or pause, `escalated_payload`'s on a lane escalation,
-        `integrate_escalated_payload`'s on an Integrate escalation, else `done_payload`'s, with `integrated` as its
-        last key on a milestone run; `bases` is added when a lane built a merged base. On a resume every report carries
-        `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the hold displaced a
-        lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is one list: the
-        recorded stage's, the start flush's, the re-roll's, the lanes' in wave order, then Integrate's, then the engine's
-        comments'. An exception of the
-        supervisor, the lanes, the integration factory or Integrate propagates unchanged, with no final run row and no
-        run-end comment; one of a record or of a flush that is not a board refusal propagates unchanged. A cancellation
-        that arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held
-        until the thread returns, then propagates, its result dropped, no final row written and no cancel or run-end
-        comment posted.
+        `integrate_escalated_payload`'s on an Integrate escalation, on a refused board `integrate_escalated_payload`'s
+        with phase `replan`, story `None`, no files and the refusal's text as `detail`, `completed` added just before
+        `warnings` and no `failed_phase`, else `done_payload`'s over the levels carried over
+        every round (`carried_levels`), so a story finished in a round before a replan is still listed, with
+        `integrated` as its last key on a milestone run; `bases` is added when a lane built a merged base. On a resume
+        every report carries `resumed: true`, and `took_over` (the displaced lease's pid, host and heartbeat) when the
+        hold displaced a lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is
+        one list: the recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of
+        its marks and story writes the list does not hold yet, of its re-roll and its new fault texts,
+        then the lanes' in wave order, then Integrate's, then the engine's comments'.
+        An exception of the supervisor, the lanes, a replan, a watch, a
+        replan's mark, story write, re-roll, plan record or notice other than the four refusals the replan waits for,
+        the integration factory or Integrate propagates unchanged, with no final run row and no run-end comment; one
+        of a record or of a flush that is not a board refusal propagates unchanged. A cancellation that arrives while
+        Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held until the thread
+        returns, then propagates, its result dropped, no final row written and no cancel or run-end comment posted.
         """
         cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
         warnings = list(recorded.warnings)
@@ -232,32 +286,29 @@ class MilestoneEngineService:
         poster = self._posters(pre.run_id, recorded.token)
         stop = StopSignal()
         supervise = self._supervisors(pre.run_record, poster)
-        plan = supervisor_plan(
-            pre.plan.stories, pre.levels, recorded.rows, branch_prefix=pre.branch_prefix,
-            base_branch=pre.base_branch, checkpoints=recorded.checkpoints,
-        )
         task_digest = _run_digests(self._workflow_digests, pre.run_record)[CARD_WORKFLOW]
-        outcomes = await self._records.controlled_async(
-            supervise.supervise(
-                plan, repo_dir=pre.root, commands=tuple(commands), allow_no_verification=allow_no_verification,
-                task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots,
+        outcomes, pre, rows, rounds, levels, refused = await self._records.controlled_async(
+            self._supervised(
+                pre, recorded.rows, recorded.checkpoints, supervise, stop, poster, commands=tuple(commands),
+                allow_no_verification=allow_no_verification, task_digest=task_digest, slots=slots,
             ),
             token=recorded.token,
             stop=stop,
         )
+        warnings.extend(rounds)
         completed: list[str] = []
         for outcome in outcomes:
             completed.extend(outcome.completed)
             warnings.extend(outcome.warnings)
         built = bases_payload(outcomes)
-        total = sum(len(story.subtasks) for story in pre.plan.stories)
+        total = run_total(pre.plan.stories, completed)
         if stop.requested == "cancel":
-            self._records.record_run(pre.run_record.model_copy(update={"status": CANCELED}))
+            self._ended(pre, rows, outcomes, CANCELED)
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "cancel", outcomes, warnings), built)
-            await _to_completion(partial(_comment_cancels, pre, poster, recorded, outcomes, payload))
+            await _to_completion(partial(_comment_cancels, pre, poster, rows, outcomes, payload))
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if any(outcome.kind == "escalated" for outcome in outcomes):
-            self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
+            self._ended(pre, rows, outcomes, "escalated")
             primary = next((outcome.story for outcome in outcomes if outcome.primary), None)
             payload = escalated_payload(pre.run_id, primary, outcomes, warnings)
             if stop.requested == "pause":
@@ -266,12 +317,16 @@ class MilestoneEngineService:
                 _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
             ))
         if stop.requested == "pause":
-            self._records.record_run(pre.run_record.model_copy(update={"status": "stopped"}))
+            self._ended(pre, rows, outcomes, "stopped")
             payload = _report(pre, recorded, controlled_payload(pre.run_id, "pause", outcomes, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
+        if refused is not None:
+            self._ended(pre, rows, outcomes, "escalated")
+            payload = _report(pre, recorded, _refused_payload(pre.run_id, refused, completed, warnings), built)
+            return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         if pre.run_record.config.story_id is not None:
-            self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
-            payload = _report(pre, recorded, done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings), built)
+            self._ended(pre, rows, outcomes, "done")
+            payload = _report(pre, recorded, done_payload(pre.run_id, levels, completed, pre.tips, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
         integration = self._integrations(pre.run_record)
         result = await _to_completion(partial(
@@ -281,17 +336,92 @@ class MilestoneEngineService:
             warnings=warnings,
         ), stop)
         if isinstance(result, IntegrateEscalation):
-            self._records.record_run(pre.run_record.model_copy(update={"status": "escalated"}))
+            self._ended(pre, rows, outcomes, "escalated")
             payload = integrate_escalated_payload(pre.run_id, result, warnings)
         else:
-            self._records.record_run(pre.run_record.model_copy(update={"status": "done"}))
+            self._ended(pre, rows, outcomes, "done")
             payload = {
-                **done_payload(pre.run_id, pre.levels, completed, pre.tips, warnings),
+                **done_payload(pre.run_id, levels, completed, pre.tips, warnings),
                 "integrated": integrated_payload(result),
             }
         return await _to_completion(partial(
             _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
         ))
+
+    def _ended(self, pre: MilestonePreflight, rows: _Rows, outcomes: Sequence[LaneOutcome], status: str) -> None:
+        """Write the run row of `pre` with only its status changed to `status`. For a milestone run of an engine with
+        `replans`, the run is loaded first and each story row `left_started` names, over `outcomes` and the stories of
+        `pre`'s plan, is written with the status it gives, in its order: the row of
+        `rows` when it holds the story, else the stored row's card id, title, level and tip branch. A run the store
+        does not hold has no story row written. An exception of the load or of a write propagates unchanged, and the
+        rows after it, the run row among them, are not written."""
+        if self._replans is not None and pre.run_record.config.story_id is None:
+            loaded = self._records.load_run(pre.run_id)
+            if loaded is not None:
+                for story_id, closed in left_started(loaded, outcomes, pre.plan.stories):
+                    self._records.record_story(_in_force(rows, loaded, story_id).model_copy(update={"status": closed}))
+        self._records.record_run(pre.run_record.model_copy(update={"status": status}))
+
+    async def _supervised(
+        self,
+        pre: MilestonePreflight,
+        rows: _Rows,
+        recorded_checkpoints: dict[str, RunCheckpoint] | None,
+        supervise: SuperviseService,
+        stop: StopSignal,
+        poster: RunCommentService,
+        *,
+        commands: tuple[str, ...],
+        allow_no_verification: bool,
+        task_digest: str,
+        slots: asyncio.Semaphore | None,
+    ) -> tuple[
+        list[LaneOutcome], MilestonePreflight, _Rows, list[str], Sequence[Sequence[PlannedStory]], PlanRefused | None,
+    ]:
+        replans = self._replans if pre.run_record.config.story_id is None else None
+        watch = None if replans is None else replans.watch(pre)
+        watched = {} if watch is None else {"watch": watch}
+        accepted = pre.milestone_card if pre.resumed is None else None
+        outcomes: list[LaneOutcome] = []
+        warnings: list[str] = []
+        known: set[str] = set()
+        prepared: list[_Rows] = []
+
+        def prepare(new: MilestonePreflight) -> None:
+            self._board_caught_up(new, warnings)
+            prepared[:] = [self._plans.record_plan(new.levels, root=new.root, branch_prefix=new.branch_prefix)]
+            warnings.extend(self._upkeep.reroll_stale_stories(new.plan.stories, new.root))
+            faults = [text for text in dict.fromkeys(new.warnings) if text not in known]
+            _tell_known(self._records, faults)
+            known.update(faults)
+            warnings.extend(faults)
+
+        carried: Sequence[Sequence[PlannedStory]] = pre.levels
+        while True:
+            plan = supervisor_plan(
+                pre.plan.stories, pre.levels, rows, branch_prefix=pre.branch_prefix,
+                base_branch=pre.base_branch, checkpoints=_unspent(recorded_checkpoints, watch, outcomes),
+            )
+            latest = await supervise.supervise(
+                plan, repo_dir=pre.root, commands=commands, allow_no_verification=allow_no_verification,
+                task_digest=task_digest, max_concurrent=pre.max_concurrent, stop=stop, slots=slots, **watched,
+            )
+            outcomes = carried_outcomes(outcomes, latest, pre.plan.stories)
+            if replans is None or watch is None or stop.requested is not None:
+                return outcomes, pre, rows, warnings, carried, None
+            if any(outcome.kind == "escalated" for outcome in outcomes):
+                return outcomes, pre, rows, warnings, carried, None
+            new = await replans.replan(
+                pre, watch, stop, poster, accepted=accepted, prepare=prepare, waited=_to_completion,
+                commands=commands, allow_no_verification=allow_no_verification,
+            )
+            if isinstance(new, PlanRefused):
+                return outcomes, pre, rows, warnings, carried, new
+            if not isinstance(new, MilestonePreflight) or new is pre:
+                return outcomes, pre, rows, warnings, carried, None
+            rows = _rows_over(rows, prepared[-1])
+            carried = carried_levels(carried, new.levels)
+            pre = new
 
 
 def _run_digests(
@@ -303,10 +433,63 @@ def _run_digests(
         raise unresolved_workflow(run, error) from error
 
 
+def _in_force(rows: _Rows, run: Run, story_id: str) -> StoryRun:
+    """The story row of `story_id` in `rows` when `rows` holds it, else a row with the card id, title, level and tip
+    branch of `run`'s row of `story_id`, which `run` must hold."""
+    if story_id in rows:
+        return rows[story_id][0]
+    row = next(story for story in run.stories if story.card_id == story_id)
+    return StoryRun(card_id=row.card_id, title=row.title, level=row.level, tip_branch=row.tip_branch)
+
+
+def _refused_payload(
+    run_id: str, refused: PlanRefused, completed: list[str], warnings: list[str],
+) -> dict[str, Any]:
+    escalation = IntegrateEscalation(None, (), refused.detail, phase="replan")
+    payload = integrate_escalated_payload(run_id, escalation, warnings)
+    del payload["warnings"]
+    payload["completed"] = completed
+    payload["warnings"] = warnings
+    return payload
+
+
+def _rows_over(earlier: _Rows, new: _Rows) -> _Rows:
+    merged = dict(earlier)
+    for story_id, (story_row, subtasks) in new.items():
+        kept = earlier[story_id][1] if story_id in earlier else {}
+        merged[story_id] = (story_row, {**kept, **subtasks})
+    return merged
+
+
+def _unspent(
+    recorded: Mapping[str, RunCheckpoint] | None, watch: PlanWatchService | None, outcomes: Sequence[LaneOutcome],
+) -> dict[str, RunCheckpoint] | None:
+    """The checkpoints of `recorded` whose card no pick of `watch` took and that resolve no base an outcome of
+    `outcomes` carries; `None` for `None`. A new dict; `recorded` is not changed."""
+    if recorded is None:
+        return None
+    spent = set() if watch is None else set(watch.taken)
+    spent.update(
+        resolver_card_id(outcome.story)
+        for outcome in outcomes
+        if outcome.base is not None and outcome.story is not None
+    )
+    return {card: checkpoint for card, checkpoint in recorded.items() if card not in spent}
+
+
+def _add_new(warnings: list[str], texts: Sequence[str]) -> None:
+    warnings.extend(text for text in dict.fromkeys(texts) if text not in warnings)
+
+
+def _tell_known(records: RunRecords, faults: Sequence[str]) -> None:
+    for text in faults:
+        records.record_notice("warning", {"code": "board_fault_known", "text": text})
+
+
 def _comment_cancels(
     pre: MilestonePreflight,
     poster: RunCommentService,
-    recorded: RecordedMilestoneRun,
+    rows: _Rows,
     outcomes: Sequence[LaneOutcome],
     payload: dict[str, Any],
 ) -> None:
@@ -317,7 +500,7 @@ def _comment_cancels(
             run_id=pre.run_id,
             card_id=outcome.subtask,
             before_phase=outcome.before_phase,
-            branch=recorded.rows[outcome.story][1][outcome.subtask].branch,
+            branch=rows[outcome.story][1][outcome.subtask].branch,
             relaunch=with_run_flags(
                 f"{relaunch_command(pre.run_record)} {pre.run_record.config.story_id or pre.milestone_card.id}",
                 pre.branch_prefix, pre.base_branch, flow_name(pre.run_record.config.task_edits),

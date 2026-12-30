@@ -4,6 +4,7 @@ from pathlib import Path
 
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.builds_a_base_alone import builds_a_base_alone
+from unlit.modules.runs.application.logic.card_status import is_out_of_play
 from unlit.modules.runs.application.logic.comments import (
     agent_reason,
     compose_base_failed,
@@ -11,6 +12,12 @@ from unlit.modules.runs.application.logic.comments import (
     compose_escalated,
 )
 from unlit.modules.runs.application.logic.continuable_checkpoint import is_continuable, stale_fields
+from unlit.modules.runs.application.logic.in_hand_comments import (
+    changed_fields,
+    compose_canceled_while_running,
+    compose_edited_while_running,
+    compose_story_canceled_while_running,
+)
 from unlit.modules.runs.application.logic.merged_base import resolver_card_id
 from unlit.modules.runs.application.logic.story_doneness import remaining_subtasks
 from unlit.modules.runs.application.ports.run_records import RunRecords
@@ -19,11 +26,12 @@ from unlit.modules.runs.application.ports.subtask_driver import SubtaskDriver
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
 from unlit.modules.runs.application.services.story_recorder_service import StoryRecorderService
 from unlit.modules.runs.domain.census import StoryPlan, SubtaskPlan
 from unlit.modules.runs.domain.comment import Comment
-from unlit.modules.runs.domain.errors import BaseFailed
+from unlit.modules.runs.domain.errors import BaseFailed, BoardError
 from unlit.modules.runs.domain.lane import LaneEscalated, LaneOutcome, LaneStopped
 from unlit.modules.runs.domain.models import StoryRun, SubtaskRun
 from unlit.modules.runs.domain.published import Card
@@ -38,7 +46,8 @@ does."""
 
 class LaneService:
     """One story's lane: it drives the story's remaining subtasks in order through `driver`, building the story's merged
-    base through `bases` first when its root is `merged`, and answers the story's tip.
+    base through `bases` before its first subtask, when that one is still to be driven and its root is `merged`, and
+    answers the story's tip.
 
     A story the plan holds no pending entry for runs no lane of its own: it answers its tip, or, when it must still
     build its merged base alone, is handed to `base_only`. Every row the lane writes and every outcome it builds go
@@ -83,6 +92,7 @@ class LaneService:
         task_digest: str,
         stop: StopSignal,
         finished: dict[str, LaneOutcome],
+        watch: PlanWatchService | None = None,
     ) -> str:
         """Run the lane of `story` under `plan` and answer the branch its stack ends on.
 
@@ -92,27 +102,53 @@ class LaneService:
         `base_only` runs it, and its answer and its exceptions are this call's. Otherwise `plan.rows[story.id]` is read,
         a missing entry raising `KeyError`, and `commands` reaches every callee as a tuple.
 
-        On a merged root the base is built from the blockers' tips before the first subtask, its resolver continuing
-        from `plan.checkpoints[base-<story id>]` when the plan holds one; once built, every outcome carries the root as
-        its base. A failed base leaves the stop as it was, records the story `escalated`, posts the base-failed comment
-        on the story card (the base's branch and the failure's detail), then raises `LaneEscalated` with no subtask,
-        `failed_phase="base"`, the failure's detail and the comment's warnings after the recorder's. A base
-        whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it was and no comment posted.
+        On a merged root the base is built from the blockers' tips before the first subtask, and only when the first
+        remaining subtask is the story's first subtask, with or without a `watch`; its resolver continues from
+        `plan.checkpoints[base-<story id>]` when the plan holds one, and once built, every outcome carries the root as
+        its base. Otherwise no base is built and no outcome carries one, and the first remaining subtask is cut from
+        the branch its planned row names. A failed base leaves the stop as it was, records the story `escalated`,
+        posts the base-failed comment on the story card (the base's branch and the failure's detail), then raises
+        `LaneEscalated` with no subtask, `failed_phase="base"`, the failure's detail and the comment's warnings after
+        the recorder's. A base whose resolver a stop parked raises `LaneStopped` with no subtask, the stop left as it
+        was and no comment posted.
 
         Before the base and before each subtask, a stop already triggered raises `LaneStopped` at that subtask (the
-        first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. For
-        each remaining subtask in order, its card and its story's card are read from `board`, the subtask is recorded
-        `started` (the story too, on the first), and it is driven with `stop` as it is. The checkpoint handed on is
-        `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is the subtask's newest open
-        `task` checkpoint when it was saved under `task_digest` and still holds a turn, else `None`. The drive's
-        warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the phase it names, the
-        stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was, records it
-        `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its phase the
-        drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the drive's
-        phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its done
-        comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only when the walk
-        continued from a checkpoint), the comment's warnings kept for every later outcome. A board refusal of any
-        comment is one more warning, nothing else changed. The story card gets no comment when the lane ends `done`.
+        first remaining one, for the base), nothing more built, read or driven and the stop not triggered again. Then,
+        before the base, a given `watch` is asked `pick(None)`: a `False` raises `LaneStopped` at the first remaining
+        subtask with the outcome `yielded` answers, nothing built, read, recorded, driven or posted and the stop not
+        triggered; a `BoardError` of that pick is handled as any other error before a subtask is in hand. Before each
+        subtask and before any card is read, a given `watch` is asked `pick` with the subtask's id; a lane given no
+        `watch` reads nothing more, a subtask once driven is never shown to it, and a story whose merged base is built
+        alone by `base_only` asks no watch. A `False` raises `LaneStopped` at that subtask with the outcome `yielded`
+        answers, no phase, nothing read, recorded, driven or posted for it and the stop not triggered; a `BoardError`
+        of the pick is handled as any other error in hand at that subtask. For each remaining subtask in order, its
+        card and its story's card are read from `board`, the subtask is recorded `started` (the story too, on the
+        first), and it is driven with `stop` as it is.
+        The checkpoint handed on is `plan.checkpoints[subtask id]` on a resume (`plan.resuming`); on any other run it is
+        the subtask's newest open `task` checkpoint when it was saved under `task_digest` and still holds a turn, else
+        `None`. The drive's warnings are kept whatever its status. A `stopped` drive raises `LaneStopped` before the
+        phase it names, the stop left as it was, no comment posted. An `escalated` drive leaves the stop as it was,
+        records it `escalated`, posts the escalation comment on the subtask card (keyed by the poster's lease token, its
+        phase the drive's `failed_phase` or `""`, its detail and the agent's reason), then raises `LaneEscalated` at the
+        drive's phase with its detail and the comment's warnings appended. A `done` drive is recorded `done`, then its
+        card and its story's card are read from `board` once more, with or without a `watch` alike and without asking
+        it; `escalated` and `stopped` drives read nothing again. When the card's title or description differs from the
+        read before the drive, one `warning` notice `card_edited_while_running` is recorded at the card, its `text`
+        `card <card id> was edited while it was built: its <fields joined with ' and '> changed; it needs review` and
+        its `fields` those that differ, title before description, a missing description reading as `""`. When the card
+        read again is `canceled` or `archived`, in any case, one `warning` notice `card_canceled_while_running` is
+        recorded at the card after it, its `text` `card <card id> went <status> while it was built: it was finished and
+        its work is kept on branch <branch>`, its `status` the board's as printed and its `branch` the started row's.
+        Then its done comment is posted on the subtask card (its branch the started row's, `(resumed at <phase>)` only
+        when the walk continued from a checkpoint) and, after it and in this order, the review comment naming the
+        changed fields when the card's text changed, the canceled comment naming its status, its branch and how to drop
+        its work when the card is out of play, and the story-canceled comment naming the story and the branch, with no
+        notice, when its story's card is `canceled` or `archived`. All of them are queued before the first is posted, so
+        a run killed in between posts the rest when it is resumed; their warnings are kept for every later outcome. A
+        `BoardError` of either read is one warning `could not read <card id> again after its walk: <message>`, nothing
+        compared, recorded or posted for it beyond the done comment. The card stays `done` in every case, the run never
+        writes over a `canceled` or `archived` status, and the lane goes on. A board refusal of any comment is one more
+        warning, nothing else changed. The story card gets no comment when the lane ends `done`.
 
         Any other `Exception`, a comment's flush failing other than on the board included, triggers the stop for the
         story, then raises `LaneEscalated` with no phase and the detail `<type name>: <message>`, writing the planned
@@ -154,19 +190,19 @@ class LaneService:
         repaired = False
         try:
             try:
-                if root_plan.kind == "merged":
+                if root_plan.kind == "merged" and remaining and remaining[0].id == planned.story.subtasks[0].id:
                     self._build_base(
                         recorder, story.id, root_plan, tips, remaining, plan=plan, repo_dir=repo_dir, commands=suite,
-                        allow_no_verification=allow_no_verification, stop=stop,
+                        allow_no_verification=allow_no_verification, stop=stop, watch=watch,
                     )
                 for position, subtask in enumerate(remaining):
                     current = subtask
-                    done = self._run_subtask(
+                    comments = self._run_subtask(
                         recorder, story.id, subtask, position == 0, plan=plan, repo_dir=repo_dir, commands=suite,
-                        allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop,
+                        allow_no_verification=allow_no_verification, task_digest=task_digest, stop=stop, watch=watch,
                     )
                     current = None
-                    recorder.add_warnings(self._comments.post(done, repo_dir))
+                    recorder.add_warnings(self._comments.post_together(comments, repo_dir))
                 repaired = True
                 recorder.add_warnings(self._repair(story.id, ids, repo_dir))
                 outcome = recorder.done()
@@ -208,9 +244,12 @@ class LaneService:
         commands: tuple[str, ...],
         allow_no_verification: bool,
         stop: StopSignal,
+        watch: PlanWatchService | None,
     ) -> None:
         if stop.triggered:
             raise LaneStopped(recorder.stopped(remaining[0].id, None))
+        if watch is not None and not watch.pick(None):
+            raise LaneStopped(recorder.yielded(remaining[0].id))
         try:
             self._bases.build(
                 root_plan,
@@ -245,9 +284,12 @@ class LaneService:
         allow_no_verification: bool,
         task_digest: str,
         stop: StopSignal,
-    ) -> Comment:
+        watch: PlanWatchService | None,
+    ) -> tuple[Comment, ...]:
         if stop.triggered:
             raise LaneStopped(recorder.stopped(subtask.id, None))
+        if watch is not None and not watch.pick(subtask.id):
+            raise LaneStopped(recorder.yielded(subtask.id))
         card = self._board.show(subtask.id, repo_dir=repo_dir)
         parent = self._board.show(story_id, repo_dir=repo_dir)
         row = recorder.started(subtask_id=subtask.id, first=first)
@@ -269,9 +311,58 @@ class LaneService:
             )
             raise LaneEscalated(_warned(outcome, self._comments.post(comment, repo_dir)))
         recorder.subtask_done(subtask.id, row.branch)
-        return compose_done(
+        review = self._read_again(recorder, story_id, card, row.branch, repo_dir)
+        done = compose_done(
             run_id=self._comments.run_id, card_id=subtask.id, results=result.results, branch=row.branch,
             resumed_at=result.resumed_at,
+        )
+        return (done, *review)
+
+    def _read_again(
+        self, recorder: StoryRecorderService, story_id: str, before: Card, branch: str, repo_dir: Path,
+    ) -> tuple[Comment, ...]:
+        try:
+            now = self._board.show(before.id, repo_dir=repo_dir)
+            story = self._board.show(story_id, repo_dir=repo_dir)
+        except BoardError as error:
+            recorder.add_warnings([f"could not read {before.id} again after its walk: {error}"])
+            return ()
+        run_id = self._comments.run_id
+        comments: list[Comment] = []
+        fields = changed_fields(before, now)
+        if fields:
+            named = " and ".join(fields)
+            self._warn(
+                story_id, before.id, "card_edited_while_running",
+                f"card {before.id} was edited while it was built: its {named} changed; it needs review",
+                fields=list(fields),
+            )
+            comments.append(
+                compose_edited_while_running(
+                    run_id=run_id, card_id=before.id, fields=fields, title=now.title, description=now.description,
+                ),
+            )
+        if is_out_of_play(now.status):
+            self._warn(
+                story_id, before.id, "card_canceled_while_running",
+                f"card {before.id} went {now.status} while it was built: it was finished and its work is kept on branch"
+                f" {branch}",
+                status=now.status, branch=branch,
+            )
+            comments.append(
+                compose_canceled_while_running(run_id=run_id, card_id=before.id, status=now.status, branch=branch),
+            )
+        if is_out_of_play(story.status):
+            comments.append(
+                compose_story_canceled_while_running(
+                    run_id=run_id, card_id=before.id, story_id=story_id, branch=branch,
+                ),
+            )
+        return tuple(comments)
+
+    def _warn(self, story_id: str, card_id: str, code: str, text: str, **extra: object) -> None:
+        self._records.record_notice(
+            "warning", {"code": code, "text": text, **extra}, story_id=story_id, card_id=card_id,
         )
 
     def _open_checkpoint(self, card_id: str, task_digest: str) -> RunCheckpoint | None:

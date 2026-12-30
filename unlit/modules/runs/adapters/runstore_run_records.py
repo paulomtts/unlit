@@ -19,6 +19,7 @@ from unlit.modules.runstore.contract import (
     CheckpointShown,
     ClaimFound,
     ClaimHeld,
+    ClaimsSwapped,
     ControlRecorded,
     ControlRequestRefused,
     ControlsApplied,
@@ -65,6 +66,8 @@ from unlit.modules.runstore.contract import (
     ShowRunCheckpoint,
     ShowRunCheckpointResult,
     ShowTakeover,
+    SwapClaims,
+    SwapClaimsResult,
     TakeoverShown,
 )
 
@@ -81,6 +84,8 @@ class _Runstore(Protocol):
     def release_run(self, cmd: ReleaseRun) -> Applied: ...
 
     def hand_off_run(self, cmd: HandOffRun) -> Applied: ...
+
+    def swap_claims(self, cmd: SwapClaims) -> SwapClaimsResult: ...
 
     def show_takeover(self, cmd: ShowTakeover) -> TakeoverShown: ...
 
@@ -159,6 +164,15 @@ class RunstoreRunRecords:
 
     def hand_off(self, token: str) -> None:
         self._runstore.hand_off_run(HandOffRun(token))
+
+    def reclaim(self, token: str, claims: Sequence[str]) -> None:
+        match self._runstore.swap_claims(SwapClaims(token, tuple(claims))):
+            case ClaimsSwapped():
+                return
+            case ClaimHeld(claim):
+                raise ClaimHeldError(_claim(claim.key, claim.holder))
+            case HoldRefused(kind, message):
+                raise RecordsRefusedError(kind, message)
 
     def adopt(self, run_id: str, token: str) -> AbstractContextManager[None]:
         return self._adopted(run_id, token)

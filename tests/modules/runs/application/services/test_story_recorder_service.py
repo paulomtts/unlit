@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -287,3 +288,27 @@ def test_a_subtask_it_cannot_find_raises_and_writes_nothing(held, call):
 
     unchanged = rows_since(held, since) == []
     assert (unchanged, recorder.done().completed) == (True, (FIRST,))
+
+
+def test_yielded_writes_nothing_and_keeps_what_was_completed(held):
+    recorder, _, _, _ = a_recorder(held)
+    recorder.started(subtask_id=FIRST, first=True)
+    recorder.subtask_done(FIRST, "m3/t1")
+    recorder.add_warnings(["w1"])
+    since = mark(held)
+
+    outcome = recorder.yielded(SECOND)
+    unknown = recorder.yielded(UNPLANNED)
+
+    assert rows_since(held, since) == []
+    assert outcome == LaneOutcome(
+        kind="stopped", story=STORY, level=LEVEL, subtask=SECOND, failed_phase=None, detail=None, before_phase=None,
+        completed=(FIRST,), warnings=("w1",), primary=False,
+    )
+    assert unknown == replace(outcome, subtask=UNPLANNED)
+    with held.app.run_store.connect() as connection:
+        statuses = [
+            json.loads(row["payload"])["status"]
+            for row in connection.execute("SELECT payload FROM events WHERE kind = 'story_upsert' ORDER BY seq")
+        ]
+    assert statuses[-1] == "started"

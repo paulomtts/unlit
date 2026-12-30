@@ -917,3 +917,24 @@ NO_REVIEW_LINES = [
 ])
 def test_a_done_comment_names_the_note_after_the_commits(results, lines):
     assert done(results=results).body == "\n".join(lines)
+
+
+def test_a_board_that_could_not_be_planned():
+    payload = {
+        "escalated": True,
+        "phase": "replan",
+        "story": None,
+        "files": [],
+        "detail": "StoryBlockedError: story s2 is blocked by [[s1]]",
+        "run_id": RUN,
+        "completed": ["sub-1", "sub-2"],
+        "total": 5,
+        "warnings": [],
+    }
+    assert run_end(payload).body == "\n".join([
+        "unlit · escalated · run r1",
+        "done: 2 of 5",
+        "the board could not be planned: StoryBlockedError: story s2 is blocked by [ [s1]]",
+        "next: `unlit resume r1`",
+        RUN_END_KEY,
+    ])

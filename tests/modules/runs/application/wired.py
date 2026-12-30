@@ -13,7 +13,7 @@ from datetime import datetime
 from functools import partial
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from typer.testing import CliRunner
@@ -56,6 +56,8 @@ from unlit.modules.runs.application.services.milestone_preflight_service import 
 from unlit.modules.runs.application.services.milestone_resume_service import MilestoneResumeService
 from unlit.modules.runs.application.services.milestone_run_service import MilestoneRunService
 from unlit.modules.runs.application.services.plan_record_service import PlanRecordService
+from unlit.modules.runs.application.services.plan_watch_service import PlanWatchService
+from unlit.modules.runs.application.services.replan_service import ReplanService
 from unlit.modules.runs.application.services.repository_upkeep_service import RepositoryUpkeepService
 from unlit.modules.runs.application.services.resume_service import ResumeService
 from unlit.modules.runs.application.services.run_comment_service import RunCommentService
@@ -266,6 +268,16 @@ class Wired:
             RepositoryUpkeepService(ports.steps), StoryCensusService(ports.steps),
         )
 
+    def replans(self, pause: Pause | None = None) -> ReplanService:
+        """A replan over `milestone_preflights()`, the program's board, the program's records, `pause`, the real watch
+        and the fake clock, as `bootstrap/` builds it. With no `pause` it pauses with `unscripted(self)`, so a replan
+        that waits for its board in a test that scripted no wait fails that test instead of hanging the suite."""
+        ports = self.app.ports.runs
+        return ReplanService(
+            self.milestone_preflights(), ports.board, ports.records, unscripted(self) if pause is None else pause,
+            PlanWatchService, self.fakes.clock,
+        )
+
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
         return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock, ports.statuses)
@@ -284,11 +296,13 @@ class Wired:
 
     def engine(
         self, supervisors: SuperviseFactory | None = None, workflow_digests: WorkflowDigests | None = None,
-        integrations: IntegrationFactory | None = None,
+        integrations: IntegrationFactory | None = None, replans: ReplanService | None | Literal["wired"] = "wired",
     ) -> MilestoneEngineService:
         """An engine as `bootstrap/` builds it, its lanes' supervisor made by `supervisors` (`self.supervisors` when none is
-        given), its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given) and its
-        integration made by `integrations` (`self.integrations` when none is given)."""
+        given), its workflows' digests answered by `workflow_digests` (the workflow steps' when none is given), its
+        integration made by `integrations` (`self.integrations` when none is given) and its replan `replans`:
+        `self.replans()`, the replan `bootstrap/` builds, for `"wired"`, the default; the given replan; or, for `None`,
+        no replan, so a milestone run plans once."""
         ports = self.app.ports.runs
         comments = self._comments()
         return MilestoneEngineService(
@@ -298,22 +312,31 @@ class Wired:
             self.supervisors if supervisors is None else supervisors,
             self.integrations if integrations is None else integrations, self.fakes.clock,
             ports.steps.workflow_digests if workflow_digests is None else workflow_digests,
+            self.replans() if replans == "wired" else replans,
         )
 
     def story_runs(self) -> StoryRunService:
         """A story run over `preflights()` and `engine()`, as `bootstrap/` builds it."""
         return StoryRunService(self.preflights(), self.engine())
 
-    def milestone_runs(self, supervisors: SuperviseFactory | None = None) -> MilestoneRunService:
-        """A milestone run over `milestone_preflights()` and `engine(supervisors)`."""
-        return MilestoneRunService(self.milestone_preflights(), self.engine(supervisors))
+    def milestone_runs(
+        self, supervisors: SuperviseFactory | None = None, replans: ReplanService | None | Literal["wired"] = "wired",
+    ) -> MilestoneRunService:
+        """A milestone run over `milestone_preflights()` and `engine(supervisors, replans=replans)`: with the replan
+        `bootstrap/` builds by default, with the given replan, or with no replan for `None`."""
+        return MilestoneRunService(self.milestone_preflights(), self.engine(supervisors, replans=replans))
 
-    def board_runs(self, statuses: MilestoneStatuses | None = None, pause: Pause | None = None) -> BoardRunService:
-        """A board run over `board_preflights()` and `milestone_runs()`, re-reading blockers through `statuses` (the
-        program's own when `None`) and pausing with `pause` (`endless` when `None`); its live engine is a
-        `LiveBoardService` over `board_preflights()`, that same milestone run, the program's board and that pause."""
+    def board_runs(
+        self, statuses: MilestoneStatuses | None = None, pause: Pause | None = None,
+        replans: ReplanService | None | Literal["wired"] = "wired",
+    ) -> BoardRunService:
+        """A board run over `board_preflights()` and `milestone_runs(replans=replans)` (each milestone with the replan
+        `bootstrap/` builds by default, with the given replan, or with no replan for `None`), re-reading blockers
+        through `statuses` (the program's own when `None`) and pausing with `pause` (`endless` when `None`); its live
+        engine is a `LiveBoardService` over `board_preflights()`, that same milestone run, the program's board and that
+        pause."""
         milestones = BoardMilestoneService(
-            self.milestone_runs().run_async, statuses or self.app.ports.runs.statuses, pause or endless,
+            self.milestone_runs(replans=replans).run_async, statuses or self.app.ports.runs.statuses, pause or endless,
         )
         return BoardRunService(
             self.board_preflights(),
@@ -506,6 +529,30 @@ def events(w: Wired) -> list[tuple[str, str]]:
             return []
         rows = connection.execute("SELECT run_id, kind FROM events ORDER BY seq").fetchall()
     return [(row["run_id"], row["kind"]) for row in rows]
+
+
+def unscripted(w: Wired) -> Pause:
+    """A replan's pause for a test that scripted none: awaited, it raises `AssertionError` whose message names the
+    `text` of the last event of `w`'s store, of any run and any kind, whose payload has `code` `board_change_refused`,
+    or says that there is no `board_change_refused` notice yet."""
+
+    async def pause(_seconds: float) -> None:
+        texts = [payload.get("text") for payload in _payloads(w) if payload.get("code") == "board_change_refused"]
+        seen = (
+            f"the last board_change_refused notice says {texts[-1]!r}" if texts
+            else "there is no board_change_refused notice yet"
+        )
+        raise AssertionError(f"a replan waited for its board and the test scripted no pause: {seen}")
+
+    return pause
+
+
+def _payloads(w: Wired) -> list[dict[str, Any]]:
+    with w.app.run_store.connect() as connection:
+        if connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone() is None:
+            return []
+        rows = connection.execute("SELECT payload FROM events ORDER BY seq").fetchall()
+    return [payload for payload in (json.loads(row["payload"]) for row in rows) if isinstance(payload, dict)]
 
 
 def blocked_into_a_cycle(w: Wired, title: str, blocker: str) -> None:

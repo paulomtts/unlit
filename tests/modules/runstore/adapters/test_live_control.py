@@ -687,6 +687,53 @@ def test_an_adopting_lease_refuses_a_token_that_no_longer_holds_the_run(tmp_path
     assert (_all_claims(tmp_path), _heartbeat_threads()) == ([("card:a", RUN_A, "someone-else")], [])
 
 
+def test_reclaim_swaps_the_claims_under_the_same_token(tmp_path):
+    store = _store(tmp_path)
+    try:
+        with _lease(store, claims=["card:a", "card:b"], clock=_clock(step=1), heartbeat=ALWAYS) as lease:
+            before = _read_lease(tmp_path)
+            lease.reclaim(["card:b", "card:c"])
+            after = _read_lease(tmp_path)
+            rows = _with_leases(tmp_path, lambda leases: leases.held_claims(RUN_A, lease.token))
+            threads, displaced = len(_heartbeat_threads()), lease.displaced
+        released = (_all_claims(tmp_path), _read_lease(tmp_path), _heartbeat_threads())
+    finally:
+        store.close()
+
+    assert before is not None and after is not None
+    assert (after.token, after.acquired_at, after.pid, after.host) == (before.token, before.acquired_at, before.pid, before.host)
+    assert (after.token, after.acquired_at, after.pid, after.host) == (lease.token, _at(0), 4242, "build-box")
+    assert [(row.key, row.token, row.claimed_at) for row in rows] == [
+        ("card:b", lease.token, _at(0)),
+        ("card:c", lease.token, _at(1)),
+    ]
+    assert (threads, displaced) == (1, None)
+    assert released == ([], None, [])
+
+
+def test_an_adopted_lease_reclaims_under_the_token_it_adopted(tmp_path):
+    store = _store(tmp_path)
+    try:
+        with _lease(store, claims=["card:a"]) as first:
+            token = first.hand_off()
+    finally:
+        store.close()
+    child = _store(tmp_path)
+    try:
+        with _lease(child, adopt=token, clock=_clock(100)) as adopted:
+            adopted.reclaim(["card:b"])
+            seen = (adopted.token, len(_heartbeat_threads()))
+            row, held = _read_lease(tmp_path), _held(tmp_path, token)
+        after = (_read_lease(tmp_path), _all_claims(tmp_path), _heartbeat_threads())
+    finally:
+        child.close()
+
+    assert seen == (token, 1)
+    assert row is not None and row.token == token
+    assert held == ["card:b"]
+    assert after == (None, [], [])
+
+
 def test_an_adopting_lease_whose_first_beat_is_busy_unbinds_the_store_and_keeps_the_handed_off_lease(tmp_path):
     store = _store(tmp_path)
     try:

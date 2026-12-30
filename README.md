@@ -7,7 +7,7 @@ You write the work as cards on a local board. `unlit` then drives Claude Code ag
 own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
 with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
 
-Status: 0.4.0, early. The board and the run engine work; commands and formats may still change between releases.
+Status: 0.5.0, early. The board and the run engine work; commands and formats may still change between releases.
 
 > **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
 > without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
@@ -685,6 +685,9 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   was started from a desktop session, unless `loginctl enable-linger` is on for the user. A run
   started from an SSH or console login stays in the login's scope, which outlives the login, except on a machine whose
   `logind.conf` sets `KillUserProcesses=yes`: there it ends at logout, and no warning says so.
+- **The temp folder.** A suite writes to the `TMPDIR` the run was started with. The run does not record it: give it again
+  at every resume. On a disk, a suite that makes many small synced writes (SQLite, git) can be far slower: `unlit`'s own
+  took 26 to 32 minutes on a busy machine, and about 3 with a `TMPDIR` in memory.
 - **Usage limits.** By default, a phase that hits a usage limit of its harness waits up to 5 hours: to the reset the
   limit states, plus a minute, else an hour at a time, at most 5 waits. Then it escalates. `--max-limit-wait HOURS`
   sets the cap; `0` never waits. A wait does not use up an attempt and holds no [resource slot](#resources). The run
@@ -723,23 +726,120 @@ with `ClaimedError` (exit code 3) before it writes anything. A claim ends with i
 |---|---|
 | `unlit run --card C` | `card:C` |
 | `unlit run --story S` | `card:S`, and the card and branch of every remaining subtask of `S`; not the milestone, no integrate branch |
-| `unlit run --milestone M` | `card:M`, every story the run plans, every remaining subtask, and `branch:<prefix>-integrate` |
+| `unlit run --milestone M` | `card:M`, every story the run plans, every remaining subtask, and `branch:<prefix>-integrate`; at every replan the claims follow the new plan |
 | `unlit run --board` | the claims of `--milestone` for each milestone it runs |
 | `unlit resume RUN_ID` | the same set as the run's kind, worked out again from the board, so with the cards and stories added since |
 
 So two story runs of one milestone run side by side, while a milestone run refuses, and is refused by, a story run of
-any story it plans. A subtask already `done`, and every subtask of a closed story, adds no claim. Two stories are not
+any story it plans. A subtask already `done`, and every subtask of a closed story, adds no claim. One story is not
 claimed by a milestone run:
 
 - a `canceled` or `archived` story, which the run does not plan. A story run of it plans nothing and drives nothing.
-- a story added after the milestone run started: its claims are fixed when it starts. A story run of the new story
-  can run beside it, and the running milestone run does not integrate that story. A resume of the milestone run takes
-  the new story in.
+
+A story added while the milestone runs is taken, with its claims, when the run plans again. While a story run of that
+story is live, the milestone run waits for it: the claim refuses the plan.
+
+### A running milestone follows its board
+
+A milestone run reads its board while it runs, and plans again when the work left to do has changed. Every
+milestone run does this: `unlit run --milestone`, each milestone of `unlit run --board`, a run started with
+`--detach`, and `unlit resume` of a milestone run, attached or with `--detach`. `unlit run --story` and
+`unlit run --card` plan once, when they start. A story run still reads each card's text when it starts the card, and
+flags a card that was edited or canceled while it was built, as a milestone run does.
+
+- **When the run looks.** The run reads the board right before a card starts. It plans again only when the work left
+  to do changed: a card added, removed, canceled, finished, reordered or moved, an open card put below a subtask, a
+  story whose cards cannot be put in one order, or a built card that is no longer on the milestone. A new title, a new description, a story's status and a move between
+  `todo` and `in_progress` never make it plan again. An edit you undo before the next read is no change.
+- **The cards in hand finish.** When the board changed, no new card starts. The cards being built go on to their
+  end. Then the run plans again from the board.
+- **An accepted plan.** The run records one `warning` `board_replan`, with the lists `added` and `removed`, and posts
+  no comment. The run's claims become those of the new plan in one step.
+
+| You do | The run does |
+|---|---|
+| Add a subtask, chained after the last one | The cards in hand finish. Then the run plans again and builds the new card in its place. `unlit watch` shows one `board_replan` warning. |
+| Add a subtask and do not chain it | No new card starts: the run waits (below). The milestone card gets a comment with the shape problem. Chain the card and the run goes on within a minute. |
+| Put a new card before the card being built, or before a built card | **Refused** when the card in hand has ended: `card X is open and stands before card Y, which this run already built`. Move the new card after the built cards. |
+| Add a story with subtasks | As for a new subtask. The story runs in the level its `blocked_by` edges give. When the run looks before the story has its first card, it waits and goes on within a minute after you add it. |
+| Add a subtask under a `done` story | It is built. The story turns `in_progress` when the run plans, then `done` again. |
+| Cancel an unstarted card that is the last of its chain | It is never built. When it is the only card of its story, cancel the story instead: a story with no card in play is refused, and the run waits. |
+| Cancel an unstarted card in the middle of a chain | The plan is refused until the next card is blocked by the one before the canceled card. The run waits, then builds the next card on the card before. |
+| Reorder unstarted cards | They are built in the new order, each stacked on the one before. |
+| Edit the title or description of an unstarted card | Nothing happens now. The card is built from the new text. |
+| Edit the title or description of the card being built | It goes on with the text it started with and ends `done`. It gets the comment `unlit: review needed, this card was edited while it was built`. (A run killed in the instant after a card ended can lose the card's comments.) |
+| Cancel the card being built | It goes on and ends. The card stays `canceled`; its work stays in its story's stack and is integrated. A comment names the branch. Leave its `blocked_by` edges as they are; to drop the work, revert its commits in a later card. |
+| Cancel the story of the card being built | That card ends as planned and gets a comment. No other card of the story starts, and the run does not merge the story's tip. Work another story already stands on stays. The report warns `the work of card X is left out: ...`. |
+| Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. |
+| Set an unstarted card `done` by hand | **Refused** unless its branch exists and holds the card before it. To skip a card, cancel it. |
+| Set a story `done` by hand while it has open cards | Its cards are built all the same, and the story is opened again. To skip the story, cancel it. |
+| Delete a built card | The run plans again without it. Its work is left out and the report warns `the work of card X is left out: ...`; when a built card stands on it, its work stays. When an unstarted card stands after it, block that card by the one before, or the plan is refused. |
+| Move a built card to another milestone | **Refused**: `card X, which this run built under story S, is now under another milestone`. The run waits. Move the card back, or cancel it to leave its work out. |
+| Swap two built cards, or move a built card to another story | **Refused** at the next replan, by the built rules of [Changing the board of a paused run](#changing-the-board-of-a-paused-run), and by `unlit resume` with the same text. When nothing else changes, the run does not plan again and integrates the card where it was built. |
+| Chain cards not started yet into another shape that reads in the same order, or move one before the card being built | When nothing else changes, the run does not plan again and finishes in the order it had. An `unlit resume` can refuse such a board, and says why. |
+| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it, else the plan is **refused**. To be sure: `unlit pause`, set it, `unlit resume`. |
+| Block a started story by another story | The run plans again. The story's unstarted cards wait for the new blocker: after it ended when it is open, not at all when it escalates. The story's stack does not move. |
+| Edit one story while another story has an old fault (a finished card of an earlier run whose branch is gone, a `done` story with a forgotten open card) | The run plans again for your edit. The old fault is a warning `board_fault_known`, and the `done` story stays closed. A resume after a kill judges everything in full and can refuse it. |
+| Add a card to a `done` story that also holds a forgotten open card | The story is opened again and both cards are built: the story gained an open card. |
+| Add an open card below a subtask | **Refused**: the shape check names the card. Move it under its story. |
+| Move an unstarted card to another milestone that also runs | The run it left drops it at its next replan and frees it. The run that gets it waits until the card is free; after 30 minutes it ends `escalated`. |
+| Start `unlit run --card` or `--story` on a card the run plans | Refused with `ClaimedError`, also for a card the run took in a replan. |
+| Add a card to the milestone while a `--card` run builds it | The milestone run waits while that run is live. When it has ended the card is `done`, and it is taken as built only if its branch holds the card before it. |
+| Cancel or archive a card an earlier run finished | The run plans again without it. When a card stands after it, block that card by the one before, or the plan is refused. |
+| Rename a finished card | Nothing changes: the cards after it keep stacking on its branch. Before an `unlit resume`, give a card this run did not build its old title back, or the resume is refused: its branch is looked for by its title. |
+| Change the board after one story escalated | The other stories finish what they planned and stop only before a card that is now out of play or finished, or whose story is out of play. The `unlit resume` that follows plans from the board. |
+| Change anything after Integrate started | Not seen. The run ends; the next run takes the change. |
+| `unlit pause` or `unlit cancel` | As at any time. While the run waits for the board, it takes up to a minute. |
+| Change the board under `unlit run --story` or `unlit run --card` | The run builds what it planned. A story run reads each card's text when it starts it, and flags a card edited or canceled while it was built. |
+
+**When the board cannot be planned, the run waits.** A refused plan does not end the run at once:
+
+- No new card starts. The cards in hand finish.
+- For each distinct refusal, the run records one `warning` `board_change_refused` and posts one comment on the
+  milestone card. The comment quotes the refusal, says that the board is read again every minute and that after 30
+  reads with this refusal (30 minutes) the run ends escalated, and names `unlit resume RUN_ID` for when the board
+  is fixed.
+- The run reads the board again every minute (`BLOCKER_POLL_SECONDS`, 60). When the board can be planned, the run
+  goes on by itself.
+- After 30 refused reads in a row with the same refusal (`BOARD_WAIT_POLLS`), or after 240 refused reads in all,
+  whatever the refusals (`BOARD_WAIT_LIMIT`), the run ends `escalated`, with no integrate branch. Fix the board, then
+  run `unlit resume RUN_ID`. A resume of the same board is refused with the same text.
+- A card another live run holds (`ClaimedError`) and a story blocked by an open card outside the milestone are
+  refusals too. The whole run waits, not only that story.
+- `unlit pause` and `unlit cancel` work while the run waits. They take up to a minute.
+
+**What shows.** Each notice is a `warning` event with a `code` and a `text`; `unlit watch` shows it.
+
+| Code | Extra keys | Comment |
+|---|---|---|
+| `board_replan` | `added`, `removed` | none |
+| `board_change_refused` | none | on the milestone card, once for each distinct refusal |
+| `board_fault_known` | none | none; the text is in the report's `warnings`, once |
+| `card_edited_while_running` | `fields` | on the card: `unlit: review needed, this card was edited while it was built`, with the changed fields |
+| `card_canceled_while_running` | `status`, `branch` | on the card: its branch, that its work stays in its story's stack, to leave its `blocked_by` edges as they are, and to revert its commits in a later card to drop the work |
+
+A card that was built again and edited again gets its own review comment. A card whose story was canceled while the
+card was built gets a comment and no notice.
+
+**What was on the board when the run started.** An edit does not stop or widen a fresh run because of something that
+was on the board when the run started and that the edit did not touch. A story is **touched** when the run's first
+plan did not hold it, or when its live subtasks differ from that plan's: their ids, their order, or, for a card this
+run neither built nor began, whether it is finished. A touched story is judged in full, as a resume judges it. An
+untouched story is judged as the start judged it: its old faults are `board_fault_known` warnings, never a refusal.
+A story that was `done` at the start and is `done` now stays closed, unless it gained an open card: a new open card,
+or a card this run built or began that is set back to `todo`. Some checks hold for every story, touched or not: the
+shape, the outside blockers, this run's own work and the claims. A resume after a kill judges every story in full, so
+it can refuse what the fresh run let pass.
+
+**A new `blocked_by` edge onto a started story.** Its cards that have not started wait for the blocker, and its stack
+does not move: its cards do not see the blocker's work, and Integrate merges both stories.
 
 ### Changing the board of a paused run
 
-A milestone run plans once, when it starts or is resumed. It does not notice a board edit by itself. To change the
-plan of a running milestone:
+A running milestone reads its board and plans again by itself; see
+[A running milestone follows its board](#a-running-milestone-follows-its-board). Pause it first for the two edits a
+live run does not reliably act on: a built card set back to `todo`, and a started card that is to be built again from
+another text. To do that:
 
 1. `unlit pause RUN_ID`, and wait until `unlit status RUN_ID` shows it `stopped`. An escalated or killed run is ready
    as it is.
@@ -752,7 +852,8 @@ This holds for a milestone run only. A resume of a story run reads the board as 
 and a resume of a card run continues its card and reads no chain.
 
 A card is **built** when the run finished it, **started** when the run worked on it and did not finish, and
-**unstarted** otherwise.
+**unstarted** otherwise. The two tables below are also the rules by which a replan of a running milestone refuses a
+board.
 
 | Edit | On resume |
 |---|---|
@@ -770,8 +871,9 @@ A card is **built** when the run finished it, **started** when the run worked on
 | Move a built card to another story or milestone | Refused. |
 | Set a built card back to `todo` | Built again when no built or started card stands after it; else refused. |
 
-When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`; a
-card you set to `todo` after the run finished it is left as you set it.
+When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. In a
+paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again
+while the card's story's lane runs.
 
 Each refusal is a `CardShapeError`. `built work:` is about cards this run built or started, `stack:` about finished
 cards it did not build, `card shape:` about the chain.
@@ -813,8 +915,9 @@ them this way.
 - **What it takes.** A new open milestone that passes every launch check joins, and starts once its blockers are met.
   A milestone that is canceled, archived or no longer open, and was not started, drops out with its edges. A
   `blocked_by` change on a milestone not started takes effect at the next pick. When a blocker is marked `merged`, a
-  dependent not started moves to the base branch. A started milestone is never changed or interrupted: it keeps the
-  prefix and the base it started with, and runs to its end whatever the board says.
+  dependent not started moves to the base branch. A started milestone keeps the prefix and the base it started with.
+  Inside it, the cards follow the board; see
+  [A running milestone follows its board](#a-running-milestone-follows-its-board).
 - **One bad milestone is set aside alone.** A milestone that fails one check of its own is set aside: a misshapen
   milestone, a story held back by an open card outside the milestone, a blank or clashing prefix (its own or a
   blocker's), two blockers to stack on, or a claim held by another live run. The other milestones go on, and a
@@ -869,6 +972,11 @@ A run reads a card's title and description as they are now, not as they were whe
   note, so a note an earlier attempt left cannot pass for this attempt's. A card with commits is judged as any card. The done comment of a card that declares a note names it
   on the line `note: <absolute path>`, the worktree joined with the declared path. The note stays in the card's
   worktree: the run does not commit or copy it.
+- **A card edited while it is built keeps its text.** The card goes on with the title and description it started
+  with and ends `done`. The run records a `warning` `card_edited_while_running` that names the changed fields, and
+  posts the comment `unlit: review needed, this card was edited while it was built` on the card. A card not yet
+  started is built from the text it has when it starts; see
+  [A running milestone follows its board](#a-running-milestone-follows-its-board).
 
 ### The shape a run accepts
 
@@ -975,8 +1083,11 @@ unlit run --milestone "<M>" --branch-prefix <p> --dry-run           # see the pl
 
 - *can run at the same time*: `unlit block` the later subtask by the earlier one; the order a run takes is the order
   the edges give. After canceling a subtask in the middle of a chain, block the next one by the one before the
-  canceled card.
-- To insert a subtask in the middle of a chain: add it with `unlit add --title <title> --parent <story> --blocked-by <card before>`, then run `unlit block <card after> --by <new card>`, and only then `unlit check` (between the two steps the story is a fork and the check refuses it).
+  canceled card. Until then, a running milestone waits for the fix: no new card starts.
+- To insert a subtask in the middle of a chain: add it with
+  `unlit add --title <title> --parent <story> --blocked-by <card before>`, then run
+  `unlit block <card after> --by <new card>`, and only then `unlit check` (between the two steps the story is a fork
+  and the check refuses it). Between the two steps, a running milestone waits for the fix too: no new card starts.
 - *has no subtask*: add a subtask under the story; or, when the "story" is really a subtask put under the milestone,
   move it under its story with `unlit update <card-id> --parent <story-id>` and chain it there; or cancel it.
 - *sits under subtask*, from any run, `run --card` included: move the card up to its story with `unlit update

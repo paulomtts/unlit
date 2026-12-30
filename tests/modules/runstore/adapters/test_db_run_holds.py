@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 import sqlite3
 import threading
 from collections.abc import Awaitable, Callable
@@ -183,6 +184,59 @@ def test_set_holder_records_the_pid_on_the_handed_off_lease(world: World) -> Non
     lease = world.leases.read_lease(RUN)
     world.holds.release_handed_off(world.repo, RUN, token)
     assert lease is not None and lease.pid == 4242
+
+
+def keys_of(world: World, run_id: str, token: str) -> list[str]:
+    return [row.key for row in world.leases.held_claims(run_id, token)]
+
+
+def test_reclaim_goes_into_the_hold_the_token_names(world: World) -> None:
+    first = world.holds.hold(world.repo, RUN, ("card:c1",))
+    second = world.holds.hold(world.repo, OTHER, ("card:c2",))
+    world.holds.reclaim(first, ("card:c1", "card:c3"))
+    swapped = (keys_of(world, RUN, first), keys_of(world, OTHER, second), world.leases.read_lease(RUN))
+    contextvars.Context().run(world.holds.reclaim, second, ("card:c4",))
+    from_nowhere = (keys_of(world, RUN, first), keys_of(world, OTHER, second), world.leases.read_lease(OTHER))
+    world.holds.release(second, failed=False)
+    world.holds.release(first, failed=False)
+
+    assert swapped[:2] == (["card:c1", "card:c3"], ["card:c2"])
+    assert swapped[2] is not None and swapped[2].token == first
+    assert from_nowhere[:2] == (["card:c1", "card:c3"], ["card:c4"])
+    assert from_nowhere[2] is not None and from_nowhere[2].token == second
+    assert (keys_of(world, RUN, first), keys_of(world, OTHER, second)) == ([], [])
+
+
+def test_reclaim_of_a_token_no_hold_has_is_refused(world: World) -> None:
+    mine = world.holds.hold(world.repo, RUN, ("card:c1",))
+    gone = world.holds.hold(world.repo, OTHER, ("card:c2",))
+    world.holds.release(gone, failed=False)
+    with pytest.raises(NoRunOpenError):
+        world.holds.reclaim("not-a-token", ("card:c1",))
+    with pytest.raises(NoRunOpenError):
+        world.holds.reclaim(gone, ("card:c9",))
+    kept = (keys_of(world, RUN, mine), keys_of(world, OTHER, gone), world.leases.read_lease(OTHER))
+    world.holds.release(mine, failed=False)
+
+    assert kept == (["card:c1"], [], None)
+
+
+def test_a_refused_reclaim_keeps_the_holds_claims(world: World) -> None:
+    mine = world.holds.hold(world.repo, RUN, ("card:c1",))
+    theirs = world.holds.hold(world.repo, OTHER, ("card:c2",))
+    with pytest.raises(ClaimHeldError) as refused:
+        world.holds.reclaim(mine, ("card:c1", "card:c2"))
+    kept = (keys_of(world, RUN, mine), keys_of(world, OTHER, theirs))
+    world.holds.reclaim(mine, ("card:c5",))
+    followed = keys_of(world, RUN, mine)
+    world.holds.release(mine, failed=False)
+    after = (keys_of(world, RUN, mine), world.leases.read_lease(RUN))
+    world.holds.release(theirs, failed=False)
+
+    assert (refused.value.key, refused.value.holder.run_id) == ("card:c2", OTHER)
+    assert kept == (["card:c1"], ["card:c2"])
+    assert followed == ["card:c5"]
+    assert after == ([], None)
 
 
 def a_pause_for(world: World) -> None:

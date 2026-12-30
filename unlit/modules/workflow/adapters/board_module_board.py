@@ -1,4 +1,5 @@
-from collections.abc import Iterator
+import sqlite3
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol
@@ -71,7 +72,8 @@ class BoardModuleBoard(BoardPort):
     """The `board` module's board, called in-process, with the `harness` module's project lock `board` as its write
     lock. `repo_dir` is made real at each call, the working directory when it is `None`; a failure carries the message
     and error type the `unlit` command line gives for the same answer. `lock_timeout` is the wait for the write lock, in
-    seconds; `None` is the harness's default wait."""
+    seconds; `None` is the harness's default wait. An `OperationalError` of the board's database, as when another
+    process keeps it locked, is a `BoardError` too, of the type `OperationalError`."""
 
     def __init__(self, board: _Board, harness: _Harness, paths: _Paths, lock_timeout: float | None = None) -> None:
         self._board = board
@@ -80,7 +82,7 @@ class BoardModuleBoard(BoardPort):
         self._lock_timeout = lock_timeout
 
     def show(self, card_id: str, *, repo_dir: Path | None = None) -> Card:
-        match self._board.show(ShowCard(self._paths.real_path(_spelled(repo_dir)), card_id)):
+        match _asked(self._board.show, ShowCard(self._paths.real_path(_spelled(repo_dir)), card_id)):
             case Shown(detail):
                 return _card(detail)
             case Viewed() | Displayed():
@@ -93,7 +95,7 @@ class BoardModuleBoard(BoardPort):
                 raise BoardError(f"{path} is outside the project root {root}", error_type="PathOutsideProjectError")
 
     def tree(self, card_id: str, *, repo_dir: Path | None = None) -> CardNode:
-        match self._board.tree(ShowTree(self._paths.real_path(_spelled(repo_dir)), card_id)):
+        match _asked(self._board.tree, ShowTree(self._paths.real_path(_spelled(repo_dir)), card_id)):
             case Grown((tree,)):
                 return _node(tree)
             case Grown(trees):
@@ -106,7 +108,7 @@ class BoardModuleBoard(BoardPort):
                 raise _foreign("card", foreign_id, owner)
 
     def roots(self, *, repo_dir: Path | None = None) -> list[CardNode]:
-        match self._board.tree(ShowTree(self._paths.real_path(_spelled(repo_dir)), None)):
+        match _asked(self._board.tree, ShowTree(self._paths.real_path(_spelled(repo_dir)), None)):
             case Grown(trees):
                 return [_node(tree) for tree in trees]
             case Outside(start):
@@ -119,7 +121,7 @@ class BoardModuleBoard(BoardPort):
     def set_status(self, card_id: str, status: str, *, repo_dir: Path | None = None) -> Card:
         where = self._paths.real_path(_spelled(repo_dir))
         with self._locked(where):
-            answer = self._board.update(UpdateCard(where, card_id, None, None, status, None, False))
+            answer = _asked(self._board.update, UpdateCard(where, card_id, None, None, status, None, False))
         match answer:
             case Updated(detail):
                 return _card(detail)
@@ -137,7 +139,7 @@ class BoardModuleBoard(BoardPort):
                 raise BoardError(f"setting {child_id}'s parent to {parent_id} would create a cycle", error_type="CycleError")
 
     def comment_add(self, card_id: str, body: str, *, author: str = "unlit", repo_dir: Path | None = None) -> str:
-        match self._board.add_comment(AddComment(self._paths.real_path(_spelled(repo_dir)), card_id, body, author)):
+        match _asked(self._board.add_comment, AddComment(self._paths.real_path(_spelled(repo_dir)), card_id, body, author)):
             case Commented(comment):
                 return comment.id
             case Outside(start):
@@ -154,7 +156,7 @@ class BoardModuleBoard(BoardPort):
                 raise BoardError("comment body is empty", error_type="EmptyCommentError")
 
     def comment_list(self, card_id: str, *, repo_dir: Path | None = None) -> list[BoardComment]:
-        match self._board.list_comments(ListComments(self._paths.real_path(_spelled(repo_dir)), card_id)):
+        match _asked(self._board.list_comments, ListComments(self._paths.real_path(_spelled(repo_dir)), card_id)):
             case Thread(comments):
                 return [BoardComment(id=each.id, body=each.body, author=each.author) for each in comments]
             case Outside(start):
@@ -179,6 +181,13 @@ class BoardModuleBoard(BoardPort):
                 raise BoardLockError(f"timed out after {timeout}s waiting for the lock {path}", kind="LockTimeoutError")
             case LockRefused(kind, message):
                 raise BoardLockError(message, kind=kind)
+
+
+def _asked[Command, Answer](ask: Callable[[Command], Answer], cmd: Command) -> Answer:
+    try:
+        return ask(cmd)
+    except sqlite3.OperationalError as error:
+        raise BoardError(f"the board's database cannot be used: {error}", error_type="OperationalError") from error
 
 
 def _spelled(repo_dir: Path | None) -> Path:

@@ -1,17 +1,21 @@
 """What the tests of a milestone run share: a board of one milestone `M` over the wired program, the agent, the stop, the
 suite and the board's lock they steer its runs with, and the reads of what a run left."""
+import contextlib
 import json
+import sqlite3
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import pytest
+
 from tests.fakes.edges import DATA, NOW, REPO
 from tests.fakes.fake_clock import FakeClock
 from tests.fakes.fake_command_runner import a_result
 from tests.fakes.scripted_agent import Answers, Play, ScriptedAgent
-from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, git, wired
+from tests.modules.runs.application.wired import SPREAD_UUIDS, CardSeed, Wired, added, git, wired
 from unlit.kernel.stop import StopSignal
 from unlit.modules.runs.application.logic.comments import compose_run_end
 from unlit.modules.runs.application.logic.integration_order import integration_branch
@@ -24,7 +28,7 @@ from unlit.modules.runs.application.services.run_comment_service import RunComme
 from unlit.modules.runs.application.services.supervise_service import SuperviseService
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.lane import LaneOutcome
-from unlit.modules.runs.domain.models import CheckConfig, Run
+from unlit.modules.runs.domain.models import CheckConfig, Run, StoryRun
 from unlit.modules.runs.domain.supervisor_plan import SupervisorPlan
 
 PREFIX = "m3"
@@ -86,11 +90,12 @@ class DoneClock(OnceClock):
 
 class Held:
     """Holds a call: the first one `when` answers true for sets `entered`, then waits for `go` and adds to `released`
-    whether `go` came within `HANG_GUARD`; every other call goes straight on."""
+    whether `go` came within `HANG_GUARD`, and sets `returned` once the call it held has returned; every other call goes
+    straight on."""
 
     def __init__(self, when: Callable[..., bool]) -> None:
         self.when = when
-        self.entered, self.go = threading.Event(), threading.Event()
+        self.entered, self.go, self.returned = threading.Event(), threading.Event(), threading.Event()
         self.released: list[bool] = []
 
     def before(self, real: Callable[..., Any]) -> Callable[..., Any]:
@@ -98,6 +103,9 @@ class Held:
             if not self.entered.is_set() and self.when(*args):
                 self.entered.set()
                 self.released.append(self.go.wait(HANG_GUARD))
+                answer = real(*args, **kwargs)
+                self.returned.set()
+                return answer
             return real(*args, **kwargs)
 
         return held
@@ -198,6 +206,23 @@ def playing(
     phase."""
     by_card = {(w.ids[title], phase): call for (title, phase), call in (calls or {}).items()}
     w.fakes.launcher.agent = CallingAgent(plays or {}, by_card)
+
+
+def joined(w: Wired, *seeds: CardSeed, prefix: str = PREFIX) -> None:
+    """`seeds` added to `w`'s board as `added` adds them, a seed's `parent` and `blocked_by` naming titles of `w.ids` or
+    of earlier seeds of this call; each new title's id put into `w.ids`; and the worktree under `REPO` of each new
+    card's subtask branch and of its merged base, both under `prefix`, made a directory of the command runner, so a run
+    may cut them. Safe to call from an agent's phase on a lane's thread while one card at a time changes the board; it
+    changes the working directory while it runs."""
+    new = added(w, seeds)
+    ids = w.ids
+    assert isinstance(ids, dict)
+    ids.update(new)
+    w.fakes.commands.directories.update(
+        str(worktree_for(REPO, name))
+        for title, card in new.items()
+        for name in (subtask_branch(prefix, SubtaskPlan(card, title, "todo")), f"{prefix}/base-{card[:8]}")
+    )
 
 
 def verifying(w: Wired, *answers: object) -> None:
@@ -350,3 +375,19 @@ def blocked_at_the_review(w: Wired) -> Steering:
     """The review of `a1` leaves a blocker."""
     playing(w, {"review": [BLOCKED]})
     return Steering(w)
+
+
+def busy_at_the_next_story_write(w: Wired, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next `record_story` of the program's records is made while a connection of the test's own holds the store
+    for writing, so the store refuses it; the store is let go once that call has raised, and every later call goes
+    straight to the store."""
+    records = w.app.ports.runs.records
+    real = records.record_story
+
+    def busy(story: StoryRun) -> None:
+        monkeypatch.setattr(records, "record_story", real)
+        with contextlib.closing(sqlite3.connect(w.app.settings.data_dir / "runs.db", isolation_level=None)) as lock:
+            lock.execute("BEGIN IMMEDIATE")
+            real(story)
+
+    monkeypatch.setattr(records, "record_story", busy)

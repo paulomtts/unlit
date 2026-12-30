@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 from unlit.kernel.time import Clock
@@ -34,3 +35,14 @@ class RunCommentService:
         """
         self._outbox.enqueue(comment, run_id=self._run_id, now=self._clock.now())
         return self._outbox.flush(repo_dir, card_ids=[comment.card_id])
+
+    def post_together(self, comments: Sequence[Comment], repo_dir: Path) -> list[str]:
+        """Queue every one of `comments`, in order, before the first is posted, so a run killed while they are posted
+        leaves none of them unknown: its resume posts the rest of the cards its plan holds. Then
+        post and answer as `post` does, once for all their cards. With no comment, nothing is read or written and the answer is `[]`."""
+        if not comments:
+            return []
+        now = self._clock.now()
+        for comment in comments:
+            self._outbox.enqueue(comment, run_id=self._run_id, now=now)
+        return self._outbox.flush(repo_dir, card_ids=list(dict.fromkeys(comment.card_id for comment in comments)))
