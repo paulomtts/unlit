@@ -1,5 +1,7 @@
 from typing import Any
 
+import pytest
+
 from tests.fakes.edges import REPO
 from tests.fakes.scripted_agent import Garbles, Passes
 from tests.modules.runs.application.services.milestone_program import (
@@ -11,10 +13,11 @@ from tests.modules.runs.application.services.milestone_program import (
     board_lock_refused,
     branch,
     finished,
+    joined,
     playing,
     written,
 )
-from tests.modules.runs.application.wired import Wired, git
+from tests.modules.runs.application.wired import CardSeed, Wired, git, marked, moved
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.contract import ResumeRun, RunResumed
 from unlit.modules.runs.domain.integration import LeftOut
@@ -123,3 +126,60 @@ def test_a_relaunch_never_resumed_escalates_for_a_card_built_again_under_its_sta
     assert report["detail"].startswith(
         f"card {w.ids['a1']} is finished and {INTEGRATED_BRANCH} does not hold its branch {branch(w, 'a1')}",
     )
+
+
+def asked(w: Wired, tips: tuple[str, ...] = ()) -> str | None:
+    return judging(w).taken_out(REPO, INTEGRATED_BRANCH, "main", tips, set())
+
+
+def joined_and_canceled() -> Wired:
+    """`with_a1_built`, the integration branch at `a1`'s, and `a1` canceled."""
+    w = with_a1_built()
+    git(REPO, "branch", INTEGRATED_BRANCH, branch(w, "a1"))
+    marked(w, "a1", "canceled")
+    return w
+
+
+def test_a_canceled_card_is_told_until_the_base_on_origin_holds_it():
+    w = joined_and_canceled()
+
+    told = asked(w)
+    git(REPO, "update-ref", "refs/remotes/origin/main", branch(w, "a1"))
+
+    assert (told is not None and branch(w, "a1") in told, asked(w)) == (True, None)
+
+
+def test_a_git_that_cannot_read_the_branch_is_a_reason():
+    assert asked(joined_and_canceled(), ("no-such-tip",)) == (
+        f"git could not read what {INTEGRATED_BRANCH} holds; resume the run to ask again"
+    )
+
+
+@pytest.mark.parametrize("title, told", [
+    pytest.param("a1", True, id="one the run built"), pytest.param("a2", False, id="one it has no row for"),
+])
+def test_a_card_moved_to_another_milestone_is_told_only_when_the_run_has_a_row_for_it(title, told):
+    w = with_a1_built()
+    joined(w, CardSeed("a2", parent="A"), CardSeed("N"), CardSeed("NS", parent="N"))
+    if title == "a2":
+        finished(w, "a2")
+    git(REPO, "branch", INTEGRATED_BRANCH, branch(w, title))
+    moved(w, title, "NS")
+
+    assert (asked(w) is not None) is told
+
+
+def test_work_under_a_card_in_play_that_the_base_holds_too_is_not_told_as_still_joined():
+    w = with_a1_built()
+    joined(w, CardSeed("a2", parent="A"))
+    git(REPO, "branch", branch(w, "a2"), branch(w, "a1"))
+    git(REPO, "checkout", "-q", branch(w, "a2"))
+    git(REPO, "commit", "-q", "--allow-empty", "-m", "a2")
+    git(REPO, "checkout", "-q", "main")
+    git(REPO, "branch", INTEGRATED_BRANCH, branch(w, "a2"))
+    marked(w, "a1", "canceled")
+
+    told = judging(w).still_joined(REPO, INTEGRATED_BRANCH)
+    git(REPO, "merge", "-q", "--ff-only", branch(w, "a1"))
+
+    assert ([w.ids["a2"] in text for text in told], judging(w).still_joined(REPO, INTEGRATED_BRANCH)) == ([True], [])

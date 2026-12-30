@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 INTEGRATE_STORY_ID = "integrate"
 """The story every integrate resolver's subtask hangs from."""
@@ -55,9 +54,9 @@ class LeftOut:
 
 @dataclass(frozen=True)
 class JoinedBuild:
-    """A build of a card that an integration branch holds: the `name` of the card's branch, the commit `sha`, and what tells
-    of it: the card's `branch`, a `stale` ref, or a `merge` commit."""
+    """A build of a card that an integration branch holds: the `name` of the card's branch, the commit `sha`, and whether a
+    `stale` ref, the one a retired build is kept under, tells of it."""
 
     name: str
     sha: str
-    source: Literal["branch", "stale", "merge"]
+    stale: bool = False

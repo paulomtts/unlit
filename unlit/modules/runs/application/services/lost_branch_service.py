@@ -24,7 +24,9 @@ class LostBranchService:
         root = self._milestone(repo_dir)
         if root is None:
             return []
-        texts = [lost_branch_text(root, branch, self._run_id) for branch in branches]
+        listing = self._steps.run_git(repo_dir, ("for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/"))
+        others = (listing or "").splitlines()
+        texts = [lost_branch_text(root, branch, self._run_id, others) for branch in branches]
         return [text for text in texts if text is not None]
 
     def cannot_cut(self, repo_dir: Path, branch: str, base: str) -> str | None:

@@ -966,6 +966,10 @@ after X, also block that one by the card before X instead. A resume leaves a can
 X was already joined, the run stops once more before it joins, with the steps of
 [the section below](#a-card-built-again-after-the-stories-were-joined).
 
+A card that is the last of its story and was renamed after it was built looks the same to a relaunch, because a new run
+finds a branch by the title. The text then names the branch that holds the work: give the card the title it had then, or
+set it to `todo` to build it again under its new title.
+
 A card whose branch was deleted is not checked. A story run and a card run have no integration branch, so nothing checks
 them this way.
 
@@ -985,12 +989,26 @@ unlit resume RUN_ID                                                             
 
 The stories are then joined again from the base, and the new branch is checked afresh. What you did by hand on the old
 branch, a settled conflict, a commit or an edit not committed, stays on `<prefix>-integrate-old` and in its folder; take
-over what you need. When `-old` is taken, the text gives a free name.
+over what you need. When a branch or a folder `-old` exists, the text gives a free name. Git does not move a worktree that
+has a submodule: finish or copy what is in it, then run `git worktree remove --force` on it in place of step 1.
 
-The run stops for a card that is `canceled`, `archived` or gone, or under such a story, and for an earlier build of a card
-that was built again. It goes on without a stop when the new build stands on the first one, as it does when the text of the card
-did not change, when the base or the tip of a story holds that work, and when the work was never joined. The branch of a finished
-card in play never stops it. A resume, a relaunch with the same prefix and a run started by a board all look first.
+The run stops for a card that is `canceled`, `archived` or gone, or under such a story, and for another build of a card
+that was built again, also under a new title. It goes on without a stop when the new build stands on the first one, as it
+does when the text of the card did not change, when the base or the tip of a story holds that work, and when the work was
+never joined. A finished card in play never stops it when it was only renamed. A resume, a relaunch with the same prefix
+and a run started by a board all look first.
+
+**A canceled built card: a resume keeps it, a relaunch does not.** `unlit resume` of the run that built the card knows that
+it built it: the card stays in its story's stack and its work stays joined. `unlit run --milestone` starts a new run, which
+reads only the board: the canceled card is out of the stack, and when its work was joined the run stops as above. To keep
+the work, set the card, or its canceled story, `done` again and resume; the text says so when that is all it takes.
+
+**What a result can still hold.** Nothing tells you of these:
+
+- A milestone that is already built on another one, or on its finished work, keeps what you cancel there afterwards.
+- A milestone built on M does not get what M gains, or joins afresh, later. Neither does a milestone built on that one. Run
+  M again before you run what depends on it.
+- After red joined tests, a built story that you move to another milestone stays in the result of a relaunch.
 
 ### A board run follows the board
 

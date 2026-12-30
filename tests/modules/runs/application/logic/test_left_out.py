@@ -88,3 +88,10 @@ def test_a_finished_card_the_run_did_not_build_is_told_when_its_branch_is_not_he
 ])
 def test_a_card_that_is_not_finished_or_out_of_play_is_not_told(status, story):
     assert elsewhere(status, story=story) == LeftOut()
+
+
+def test_a_card_of_a_story_that_was_not_integrated_is_not_told():
+    card = a_card(CARD, "done").model_copy(update={"title": "a card"})
+    root = a_card("m", "in_progress", [a_card("s1", "in_progress", [card])])
+
+    assert left_out_elsewhere(root, {HELD}, set(), {"s2": "m1/tip"}, "m1-integrate", a_run()) == LeftOut()

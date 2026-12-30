@@ -15,6 +15,7 @@ from unlit.modules.runs.application.logic.milestone_integration import (
     integrate_subtask,
     missing_story_tips_detail,
 )
+from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.application.ports.run_records import RunRecords
 from unlit.modules.runs.application.ports.subtask_walker import SubtaskWalker
@@ -117,7 +118,10 @@ class IntegrationService:
             detail = missing_story_tips_detail(branch, [tip for _, tip in missing], repo_dir)
             ways = [] if self._lost is None else self._lost.ways_out(repo_dir, [tip for _, tip in missing])
             return IntegrateEscalation(missing[0][0].id, (), "; ".join([detail, *ways]))
-        held = None if self._left_out is None else self._left_out.taken_out(repo_dir, branch, base_branch, [tip for _, tip in order])
+        held = None if self._left_out is None else self._left_out.taken_out(
+            repo_dir, branch, base_branch, [tip for _, tip in order],
+            {subtask_branch(branch_prefix, subtask) for story, _ in order for subtask in story.subtasks},
+        )
         if held is not None:
             return IntegrateEscalation(None, (), held)
         if repair_from is not None and not self._steps.ref_exists(repo_dir, f"refs/heads/{branch}"):

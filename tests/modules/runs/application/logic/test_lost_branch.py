@@ -39,3 +39,20 @@ def test_lost_branch_text(cards, expected):
     root = CardNode(id=a_plan_id(8), title="milestone", status="in_progress", children=[story])
 
     assert lost_branch_text(root, f"m1/task-x-{short_id(a_plan_id(1))}", "r1") == expected
+
+
+@pytest.mark.parametrize("others, renamed", [
+    pytest.param(("m1/task-b-0000000b", "m1/task-newer-00000001", "m1/task-older-00000001"), "m1/task-newer-00000001",
+                 id="the newest branch of the card"),
+    pytest.param(("m2/task-old-00000001", "m1/backup-00000001"), None, id="no branch of the card under the prefix"),
+])
+def test_a_renamed_card_is_named_with_the_branch_that_holds_its_work(others, renamed):
+    story = CardNode(id=a_plan_id(9), title="story", status="in_progress", children=[a_card(1, "done")])
+    root = CardNode(id=a_plan_id(8), title="milestone", status="in_progress", children=[story])
+
+    found = lost_branch_text(root, "m1/task-x-00000001", "r1", others)
+
+    assert found == (text(1, ", or cancel it to go on without it") if renamed is None else (
+        f"card {a_plan_id(1)} was renamed after it was built, and its work is on branch {renamed}: give the card the title it"
+        " had then, or set it to `todo` to build it again under its new title, then `unlit resume r1`"
+    ))

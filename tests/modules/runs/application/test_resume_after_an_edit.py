@@ -221,7 +221,7 @@ def test_a_built_card_renamed_and_built_again_keeps_its_branch_over_a_killed_res
     followed(stopped.data["detail"])
     answer = resumed(w)
 
-    assert (stopped.data["phase"], f"an earlier build of card {w.ids['a1']}" in stopped.data["detail"]) == ("integrate", True)
+    assert (stopped.data["phase"], f"another build of card {w.ids['a1']}" in stopped.data["detail"]) == ("integrate", True)
     assert (first["escalated"], died, type(answer), answer.data.get("done")) == (True, None, RunResumed, True)
     assert (phases(w)[before][1], [phase for title, phase in phases(w)[continued_from:] if title == "a1"]) == ("explore", ["review"])
     assert (built(w), integrated_cards(w)) == ({"a1": branch(w, "a1")}, {"a1"})
