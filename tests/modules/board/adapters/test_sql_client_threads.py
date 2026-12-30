@@ -202,16 +202,33 @@ def test_a_block_after_a_nested_one_that_lost_its_connection_ends_its_own_transa
     assert left_open == [False]
 
 
+class Contended:
+    """The lock `real`, which sets `met` when a thread that asks for it finds it held, before that thread waits."""
+
+    def __init__(self, real: threading.Lock, met: threading.Event) -> None:
+        self._real = real
+        self._met = met
+
+    def __enter__(self) -> None:
+        if not self._real.acquire(blocking=False):
+            self._met.set()
+            self._real.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self._real.release()
+
+
 def test_a_thread_that_opens_while_another_looks_for_ended_ones_keeps_its_connection(
     client: SqliteClient, monkeypatch: pytest.MonkeyPatch,
 ):
     real = threading.enumerate
-    opened, last = threading.Event(), threading.Event()
+    opened, opened_or_waiting, last = threading.Event(), threading.Event(), threading.Event()
     started: list[Worker] = []
 
     def work() -> int:
         marks(client)
         opened.set()
+        opened_or_waiting.set()
         assert last.wait(HANG_GUARD)
         return marks(client)
 
@@ -220,9 +237,10 @@ def test_a_thread_that_opens_while_another_looks_for_ended_ones_keeps_its_connec
         if not started:
             started.append(Worker(work))
             started[0].start()
-            opened.wait(1)
+            assert opened_or_waiting.wait(HANG_GUARD)
         return seen
 
+    monkeypatch.setattr(client, "_lock", Contended(client._lock, opened_or_waiting))
     monkeypatch.setattr(threading, "enumerate", looking)
 
     mine = marks(client)

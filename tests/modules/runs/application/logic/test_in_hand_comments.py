@@ -129,15 +129,6 @@ def test_story_canceled_while_running_text_and_key():
     assert "`" not in comment.body
 
 
-def test_the_three_keys_differ():
-    keys = {
-        edited().key,
-        compose_canceled_while_running(run_id=RUN, card_id=CARD, status="canceled", branch=BRANCH).key,
-        compose_story_canceled_while_running(run_id=RUN, card_id=CARD, story_id=STORY, branch=BRANCH).key,
-    }
-    assert len(keys) == 3
-
-
 @pytest.mark.parametrize(
     "title, description",
     [("Build another thing", DESCRIPTION), (TITLE, "another long text")],

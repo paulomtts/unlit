@@ -1592,15 +1592,44 @@ def test_a_card_in_hand_is_driven_to_its_end_whatever_the_board_says():
     assert (caught.value.outcome.kind, caught.value.outcome.subtask) == ("stopped", w.ids["s2"])
 
 
-def test_a_lane_with_no_watch_reads_nothing_more_than_before():
+def reads_seen(w: Wired, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Each `roots`, `tree` and `show` the real board of `w` is asked from now on, in order, with the title of the card
+    asked for (`""` for `roots`)."""
+    board = w.app.ports.runs.board
+    titles = titled(w)
+    seen: list[tuple[str, str]] = []
+
+    def seeing(name: str) -> Callable[..., Any]:
+        real = getattr(board, name)
+
+        def read(*args: Any, **given: Any) -> Any:
+            seen.append((name, titles[args[0]] if args else ""))
+            return real(*args, **given)
+
+        return read
+
+    for name in ("roots", "tree", "show"):
+        monkeypatch.setattr(board, name, seeing(name))
+    return seen
+
+
+def test_a_lane_with_no_watch_reads_only_each_card_and_its_story_and_drives_the_plan_it_was_given(
+    monkeypatch: pytest.MonkeyPatch,
+):
     w = a_board()
     agent = playing(w, calls={launch_at("s1", "implement"): partial(with_s3, w)})
     stop = StopSignal()
     finished = {OTHER_STORY: OTHERS_OUTCOME}
 
     with held_lane(w) as lane:
+        seen = reads_seen(w, monkeypatch)
         tip = lane.run(stop, finished)
 
+    assert seen == [
+        ("show", "s1"), ("show", S), ("show", "s1"), ("show", S),
+        ("show", "s2"), ("show", S), ("show", "s2"), ("show", S),
+        ("show", "s1"), ("show", "s2"),
+    ]
     assert tip == subtasks_of(w, lane.plan)["s2"].branch
     assert lane.written() == [
         *STARTED, *walked("s1", "done"), ("s2", "started"), *walked("s2", "done"), (S, "done"),

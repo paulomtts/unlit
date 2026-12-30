@@ -90,11 +90,12 @@ class DoneClock(OnceClock):
 
 class Held:
     """Holds a call: the first one `when` answers true for sets `entered`, then waits for `go` and adds to `released`
-    whether `go` came within `HANG_GUARD`; every other call goes straight on."""
+    whether `go` came within `HANG_GUARD`, and sets `returned` once the call it held has returned; every other call goes
+    straight on."""
 
     def __init__(self, when: Callable[..., bool]) -> None:
         self.when = when
-        self.entered, self.go = threading.Event(), threading.Event()
+        self.entered, self.go, self.returned = threading.Event(), threading.Event(), threading.Event()
         self.released: list[bool] = []
 
     def before(self, real: Callable[..., Any]) -> Callable[..., Any]:
@@ -102,6 +103,9 @@ class Held:
             if not self.entered.is_set() and self.when(*args):
                 self.entered.set()
                 self.released.append(self.go.wait(HANG_GUARD))
+                answer = real(*args, **kwargs)
+                self.returned.set()
+                return answer
             return real(*args, **kwargs)
 
         return held

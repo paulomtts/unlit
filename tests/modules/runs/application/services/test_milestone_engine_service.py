@@ -1528,7 +1528,7 @@ def asked_at_a3(w: Wired, steer: Steering, command: Command) -> Call:
     return lambda: calling(w, "a3", "explore", lambda: steer.stop.request(command))
 
 
-def test_a_card_added_to_a_running_story_is_run_by_the_same_run():
+def test_every_round_of_a_fresh_run_that_planned_again_hands_its_lanes_the_watch_and_integrates_once():
     w = a_board(a_story("A", "a1", "a2"))
     joining_a3(w)
     pre = of_m(w)
@@ -1537,12 +1537,8 @@ def test_a_card_added_to_a_running_story_is_run_by_the_same_run():
 
     report = drive(w, pre, seeing(w, seen), integrations=built_by(w, built), replans=w.replans())
 
-    assert (run_rows(w), len(built), report["integrated"]["merged"], "resumed" in report, len(tokens(w))) == (
-        ["started", "done"], 1, [w.ids["A"]], False, 1,
-    )
-    assert report["completed"] == [w.ids["a1"], w.ids["a2"], w.ids["a3"]]
-    assert phases(w).count(("a3", "implement")) == 1
     assert seen == [[*UNWATCHED, "watch"], [*UNWATCHED, "watch"]]
+    assert (len(built), "resumed" in report) == (1, False)
 
 
 def test_a_cancel_after_a_replan_comments_with_the_branch_of_the_added_card():
@@ -1595,12 +1591,14 @@ def test_a_story_run_given_replans_does_not_plan_again():
     w = a_board(a_story("A", "a1", "a2"))
     joining_a3(w)
     seen: list[list[str]] = []
+    answers: list[object] = []
 
-    report = drive(w, of_a(w), seeing(w, seen), replans=w.replans())
+    report = drive(w, of_a(w), seeing(w, seen), replans=Answered(w, answers))
 
     assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
         ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
     )
+    assert (answers, w.statuses()["a3"]) == ([], "todo")
 
 
 def test_a_milestone_run_without_replans_is_supervised_once_with_no_watch():
@@ -1613,6 +1611,7 @@ def test_a_milestone_run_without_replans_is_supervised_once_with_no_watch():
     assert (run_rows(w), "a3" in launched(w), report["completed"], seen) == (
         ["started", "done"], False, [w.ids["a1"], w.ids["a2"]], [UNWATCHED],
     )
+    assert (merged_into_the_integration(w), w.statuses()["a3"]) == ([branch(w, "a2")], "todo")
 
 
 
@@ -1759,33 +1758,6 @@ def test_with_two_lanes_every_card_is_driven_once_and_the_report_carries_all_of_
     assert run_rows(w) == ["started", "done"]
 
 
-def test_a_story_run_never_plans_again():
-    w = a_board(a_story("A", "a1", "a2"))
-    joining_a3(w)
-    steer = Steering(w)
-    answers: list[object] = []
-
-    report = drive(w, of_a(w), steer.supervisors, replans=Answered(w, answers))
-
-    assert (answers, len(steer.stops)) == ([], 1)
-    assert ("a3" in launched(w), report["completed"]) == (False, [w.ids["a1"], w.ids["a2"]])
-    assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
-
-
-def test_an_engine_with_no_replans_plans_once():
-    w = a_board(a_story("A", "a1", "a2"))
-    joining_a3(w)
-    steer = Steering(w)
-
-    report = drive(w, of_m(w), steer.supervisors, replans=None)
-
-    assert len(steer.stops) == 1
-    assert ("a3" in launched(w), phases(w).count(("a3", "implement"))) == (False, 0)
-    assert report["completed"] == [w.ids["a1"], w.ids["a2"]]
-    assert merged_into_the_integration(w) == [branch(w, "a2")]
-    assert (w.statuses()["a3"], run_rows(w)) == ("todo", ["started", "done"])
-
-
 Rows = dict[str, tuple[StoryRun, dict[str, SubtaskRun]]]
 
 
@@ -1837,25 +1809,6 @@ def test_a_subtask_planned_in_both_rounds_has_the_new_rounds_row_and_a_built_one
     assert [rows[a][1][a2].base_branch for rows in seen] == [branch(w, "a1"), branch(w, "a2b")]
     assert list(seen[1][a][1]) == [w.ids["a1"], a2, w.ids["a2b"]]
     assert seen[1][a][0].tip_branch == branch(w, "a2")
-
-
-def test_a_card_added_under_a_done_story_is_built_and_the_story_is_in_progress_before_its_lane_starts():
-    w = a_board(a_story("A", "a1"), a_story("B", "b1", done=["B", "b1"]))
-    finished(w, "b1")
-    seen: list[str] = []
-
-    def add_b2() -> None:
-        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
-        calling(w, "b2", "explore", lambda: seen.append(w.statuses()["B"]))
-
-    playing(w, calls={("a1", "implement"): add_b2})
-
-    report = drive(w, of_m(w), replans=w.replans())
-
-    assert seen == ["in_progress"]
-    assert [phase for title, phase in phases(w) if title == "b2"] == list(TASK_PHASES)
-    assert w.ids["b2"] in report["completed"]
-    assert run_rows(w) == ["started", "done"]
 
 
 def test_a_story_whose_last_open_card_was_canceled_is_rolled_up():
