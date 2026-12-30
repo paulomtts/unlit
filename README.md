@@ -713,14 +713,24 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   its own card is `done`: it is adopted and waited for, and its dependents stack on its integrate branch and wait
   until that run ends `done`. A `merged`, `canceled` or `archived` milestone stays closed whatever runs. The preview
   (`--dry-run`) lists it the same way; `unlit check` does not look at runs.
-- **A milestone whose last run failed stays on the board.** When every card of a milestone is `done` but its own newest
+- **A blocker whose last run failed is run again.** When every card of a milestone is `done` but its own newest
   run is over and did not end `done` (its final suite was red, a merge conflict stayed open, it was stopped, canceled
-  or reset), `unlit run --board` counts the milestone as open. It runs it again, which goes straight to the joining
-  step, and its dependents wait until that run ends `done`. This holds for a milestone nothing depends on too, and for
-  one you set `done` by hand: any card still open under it is built. Mark the milestone `merged` when its work has
-  landed: a `merged`, `canceled` or `archived` milestone is never run again. One board run starts a milestone at most
-  once. A run whose process was killed recorded no end, so it does not count as failed: `unlit resume` or `unlit reset`
-  it before you start the board.
+  or reset) and an open milestone waits for it, directly or through other such milestones, `unlit run --board` counts the
+  milestone as open. It runs it again, which goes straight to the joining step, and its dependents wait until that run
+  ends `done`. When nothing waits for it, it stays closed. Mark the milestone `merged` when its work has landed: a
+  `merged`, `canceled` or `archived` milestone is never run again. One board run starts a milestone at most once.
+- **A blocker that is no base is a refusal.** The board does not run these blockers again and does not build on them; it
+  refuses the milestone that waits for one, with `MilestoneBlockersError`:
+  - a finished blocker whose newest own run recorded no end and is not live: its process was killed, or its heartbeat is
+    more than 30 seconds old. `unlit resume` that run. When it was killed inside a merge, the resume ends `escalated` and
+    names the worktree: finish the merge there and resume again. Earlier versions went on and built on the blocker's
+    integrate branch, which may hold only a part of its work; such a board now stops here.
+  - a blocker you set `done` over open cards while its last run did not end `done`. The board does not build those
+    cards: finish or cancel them.
+
+  For both, mark the blocker `merged` instead when its work has landed. At launch and in the preview the board is refused;
+  at a re-read only the dependent is set aside. A blocker no open milestone waits for refuses nothing, and neither does
+  one whose dependent already has a live run.
 - **The branch prefix a board run uses.** A finished milestone keeps the prefix its newest own run recorded: its
   dependents stack on `<that prefix>-integrate`, and a board run that runs it again does so under that prefix, whatever
   `--branch-prefix` the board has now. An open milestone gets the prefix of the board, even when a run of its own
@@ -940,7 +950,8 @@ them this way.
   [A running milestone follows its board](#a-running-milestone-follows-its-board).
 - **One bad milestone is set aside alone.** A milestone that fails one check of its own is set aside: a misshapen
   milestone, a story held back by an open card outside the milestone, a blank or clashing prefix (its own or a
-  blocker's), two blockers to stack on, a built blocker whose branch is gone, or a claim held by another live run. The other milestones go on, and a
+  blocker's), two blockers to stack on, a blocker that is no base, a built blocker whose branch is gone, or a claim
+  held by another live run. The other milestones go on, and a
   milestone that waits on it keeps waiting. It is judged again at every pick, so a milestone you repair joins at the
   next pick. The reason is recorded once for each distinct text.
 - **A re-read that raises freezes the board.** The causes are an unreadable board, a cycle between milestones and a
