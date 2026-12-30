@@ -3,6 +3,7 @@ import itertools
 import os
 import re
 import threading
+import weakref
 from pathlib import Path
 
 from unlit.infra.file_lock import FlockFiles
@@ -18,14 +19,16 @@ class FlockSlotLine(SlotLine):
     zeros, each held with an exclusive `flock` through a descriptor closed on `exec`; the kernel drops a ticket's lock
     when its holder dies. Every other name in a class folder is not a ticket and is never removed; a ticket file is
     removed only by `ahead`, below the asker's number, once its lock was obtained (dead). Its methods may be called
-    from several threads at once."""
+    from several threads at once. A child forked from this process holds none of its tickets and knows none of them."""
 
     def __init__(self, folder: Path, flocks: FlockFiles) -> None:
-        """Takes no lock, opens nothing and creates no folder."""
+        """Takes no lock, opens nothing and creates no folder; the instance is watched by the process's one at-fork
+        hook."""
         self._folder = folder
         self._flocks = flocks
         self._lock = threading.Lock()
         self._tickets: dict[tuple[SlotKind, int], int] = {}
+        _watch(self)
 
     def take(self, kind: SlotKind) -> int:
         """Create `<folder>/<kind>/` when missing, create and lock `<n>.lock` with `n` one above the highest ticket name
@@ -82,6 +85,15 @@ class FlockSlotLine(SlotLine):
         _close(self._flocks, fd)
         return True
 
+    def leave_inherited_tickets(self) -> None:
+        """In a child just forked from this process: close the descriptor of every ticket, ignoring an `OSError` and
+        never unlocking, and forget every ticket, so the parent's tickets stay held by the parent alone."""
+        self._lock = threading.Lock()
+        for fd in list(self._tickets.values()):
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        self._tickets.clear()
+
     def _next(self, kind: SlotKind, folder: Path) -> int:
         held = (n for held_kind, n in self._tickets if held_kind == kind)
         named = (int(name[: -len(".lock")]) for name in os.listdir(folder) if _TICKET_NAME.fullmatch(name))
@@ -109,3 +121,18 @@ class FlockSlotLine(SlotLine):
 def _close(flocks: FlockFiles, fd: int) -> None:
     with contextlib.suppress(OSError):
         flocks.close(fd)
+
+
+_INSTANCES: "weakref.WeakSet[FlockSlotLine]" = weakref.WeakSet()
+
+
+def _watch(line: FlockSlotLine) -> None:
+    _INSTANCES.add(line)
+
+
+def _after_fork_in_child() -> None:
+    for line in list(_INSTANCES):
+        line.leave_inherited_tickets()
+
+
+os.register_at_fork(after_in_child=_after_fork_in_child)

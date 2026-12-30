@@ -1,10 +1,15 @@
 import os
 import shutil
+import signal
+import subprocess
+import sys
 import threading
+from functools import partial
 from pathlib import Path
 
 import pytest
 
+from tests.modules.resources.adapters.line_children import forked, hold_a_ticket, report_the_parents_ticket
 from unlit.infra.file_lock import FlockFiles
 from unlit.modules.resources.adapters.flock_slot_line import FlockSlotLine
 from unlit.modules.resources.domain.errors import SlotLineUnavailable
@@ -23,6 +28,10 @@ def _is_held(path: Path) -> bool:
 
 def _open_descriptors() -> int:
     return len(os.listdir("/proc/self/fd"))
+
+
+def _lives(pid: int) -> bool:
+    return os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is None
 
 
 class _LockedFirst(FlockFiles):
@@ -334,3 +343,59 @@ def test_a_ticket_that_cannot_be_opened_raises_slot_line_unavailable(tmp_path):
     assert isinstance(raised.value.__cause__, OSError)
     assert raised.value.text == str(raised.value.__cause__)
     assert ((agent / "1.lock").is_symlink(), _open_descriptors()) == (True, before)
+
+
+def test_a_forked_child_neither_keeps_nor_drops_its_parents_ticket(tmp_path):
+    line = _line(tmp_path)
+    ticket = line.take("gate")
+    path = tmp_path / "line" / "gate" / f"{ticket}.lock"
+
+    with forked(tmp_path, partial(report_the_parents_ticket, line, ticket)) as (pid, ready):
+        assert os.read(ready, 1) == b"\x00", (tmp_path / "child.log").read_text()
+        assert _is_held(path)
+
+        assert line.drop("gate", ticket) is True
+        assert (_line(tmp_path).ahead("gate", None), _lives(pid)) == (0, True)
+
+
+def test_a_second_process_s_ticket_is_ahead_and_the_next_number_is_higher(tmp_path):
+    with forked(tmp_path, partial(hold_a_ticket, tmp_path / "line")) as (_, ready):
+        assert os.read(ready, 1) == bytes([1]), (tmp_path / "child.log").read_text()
+        line = _line(tmp_path)
+
+        assert (line.ahead("gate", None), line.take("gate"), line.ahead("gate", 2)) == (1, 2, 1)
+
+
+def test_a_killed_waiter_s_ticket_is_not_counted_at_the_next_count(tmp_path):
+    with forked(tmp_path, partial(hold_a_ticket, tmp_path / "line")) as (pid, ready):
+        assert os.read(ready, 1) == bytes([1]), (tmp_path / "child.log").read_text()
+
+        os.kill(pid, signal.SIGKILL)
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+
+        assert _line(tmp_path).ahead("gate", None) == 0
+        assert not (tmp_path / "line" / "gate" / "1.lock").exists()
+
+
+def test_a_waiter_that_lives_and_never_asks_stays_counted(tmp_path):
+    with forked(tmp_path, partial(hold_a_ticket, tmp_path / "line")) as (pid, ready):
+        assert os.read(ready, 1) == bytes([1]), (tmp_path / "child.log").read_text()
+        line = _line(tmp_path)
+
+        assert (line.ahead("gate", None), line.ahead("gate", None)) == (1, 1)
+        path = tmp_path / "line" / "gate" / "1.lock"
+        assert (path.exists(), _is_held(path), _lives(pid)) == (True, True, True)
+
+
+def test_a_started_program_does_not_inherit_a_ticket(tmp_path):
+    line = _line(tmp_path)
+    ticket = line.take("gate")
+    program = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, close_fds=False)
+    try:
+        assert line.drop("gate", ticket) is True
+        assert program.poll() is None
+        assert _line(tmp_path).ahead("gate", None) == 0
+    finally:
+        assert program.stdin is not None
+        program.stdin.close()
+        program.wait()
