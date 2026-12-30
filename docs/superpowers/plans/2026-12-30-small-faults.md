@@ -57,7 +57,7 @@ By how likely the fault is, times the harm when it happens.
 | 1.1 | runs: a plan that would build a built card again on a base that does not hold its branch's is refused | 205 | none |
 | 1.2 | tests: whole runs with a built card set back | 230 | 1.1 |
 | 2.1 | runs: a resume posts the comments of its run's own cards | 105 | none |
-| 4.2 | infra: no fork while another thread holds a connection | 115 | none |
+| 4.2 | infra: no fork while another thread holds a connection | 220 | none |
 
 A card is blocked only by cards of its own story.
 
@@ -405,7 +405,8 @@ Must not change: `tests/architecture/test_one_fork_site.py`; the existing tests 
 Stop if: an existing test that calls `fork_session` now meets the refusal: report it, do not change the test. Or
 `xarch check --strict` reports `close_every_connection` as named by nothing: report what it says.
 
-Estimate: 28 lines of code, 55 of tests, 20 of them with a real child, times 1.6: 115.
+Estimate: 28 lines of code, 55 of tests, 20 of them with a real child, times 1.6: 115; and about 105 for moving the test
+helpers to a file of their own, `client_threads.py`, because `xarch` lets no test file import another: 220.
 
 ---
 

@@ -107,6 +107,8 @@ fault the row of `a2` says `main`: the record no longer shows it.
   - any other branch: nothing.
   Branches are matched as the existing rules match them, by their last 8 characters: a card's short id, or a
   story's for a merged base.
+  The run's rows under the story row `bases` (the resolver of a merged base that had a conflict) are no card's rows and
+  are not read here: such a row's base is only the first blocker's tip, and reading it would refuse board f.
 - **F1.4** Each such card is the one text of 3.4. The refusal is `CardShapeError` whose text is `built work: ` and
   the texts joined by `; `, so it reaches a live run as `board_change_refused` and the comment on the milestone
   card, and `unlit resume` as its refusal, with the same words.
