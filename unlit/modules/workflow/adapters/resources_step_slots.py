@@ -4,6 +4,8 @@ from typing import Protocol
 from unlit.modules.resources.contract import (
     ClaimSlot,
     ClaimSlotResult,
+    LeaveLine,
+    LeaveLineResult,
     LimitChanged,
     ReleaseSlot,
     ReleaseSlotResult,
@@ -29,6 +31,8 @@ class _Resources(Protocol):
 
     def show(self, cmd: ShowResources) -> ShowResourcesResult: ...
 
+    def leave(self, cmd: LeaveLine) -> LeaveLineResult: ...
+
 
 def _payloads(changes: tuple[LimitChanged, ...]) -> tuple[Mapping[str, object], ...]:
     return tuple(
@@ -38,27 +42,33 @@ def _payloads(changes: tuple[LimitChanged, ...]) -> tuple[Mapping[str, object], 
 
 
 class ResourcesStepSlots(StepSlots):
-    """Claims and releases slots, and reads the machine's niceness for verification commands, through the resources
-    module's controller, one command per call."""
+    """Claims and releases slots, gives up places in the line, and reads the machine's niceness for verification
+    commands, through the resources module's controller, one command per call."""
 
     def __init__(self, resources: _Resources) -> None:
         self._resources = resources
 
-    def claim(self, kind: str, ceiling: int | None) -> SlotAnswer:
-        """Send one `ClaimSlot(kind, ceiling)`: a grant answers its hold with limit `0`, running `0` and reason `""`, a
-        withheld claim answers no hold with its limit, running count and reason verbatim, both with their limit changes
-        as payloads in order; a refusal raises `SlotsRefused` with its message verbatim. A `kind` other than `"agent"`
-        or `"gate"` raises `ValueError` naming it, and nothing is sent."""
+    def claim(self, kind: str, ceiling: int | None, place: int | None = None) -> SlotAnswer:
+        """Send one `ClaimSlot(kind, ceiling, place)`: a grant answers its hold with limit `0`, running `0`, reason
+        `""` and no place; a withheld claim answers no hold with its limit, running count, reason and place verbatim;
+        both with their limit changes as payloads in order. A refusal raises `SlotsRefused` with its message verbatim.
+        A `kind` other than `"agent"` or `"gate"` raises `ValueError` naming it, and nothing is sent."""
         slot_kind = _KINDS.get(kind)
         if slot_kind is None:
             raise ValueError(f"no slot class {kind!r}: a step claims an 'agent' or a 'gate' slot")
-        match self._resources.claim(ClaimSlot(kind=slot_kind, ceiling=ceiling)):
+        match self._resources.claim(ClaimSlot(kind=slot_kind, ceiling=ceiling, place=place)):
             case SlotGranted(hold=hold, changes=changes):
                 return SlotAnswer(hold=hold, limit=0, running=0, reason="", changes=_payloads(changes))
-            case SlotWithheld(limit=limit, running=running, reason=reason, changes=changes):
-                return SlotAnswer(hold=None, limit=limit, running=running, reason=reason, changes=_payloads(changes))
+            case SlotWithheld(limit=limit, running=running, reason=reason, changes=changes, place=answered):
+                return SlotAnswer(
+                    hold=None, limit=limit, running=running, reason=reason, changes=_payloads(changes), place=answered
+                )
             case SlotRefused(message=message):
                 raise SlotsRefused(message)
+
+    def leave(self, place: int) -> None:
+        """Send one `LeaveLine(place)`, whatever the place, and answer nothing whether it was given up or unknown."""
+        self._resources.leave(LeaveLine(place=place))
 
     def release(self, hold: int) -> None:
         """Send one `ReleaseSlot(hold)`, whatever the hold, and answer nothing whether it was released or unknown."""
