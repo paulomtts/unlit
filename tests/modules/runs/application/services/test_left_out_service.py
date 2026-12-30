@@ -254,6 +254,7 @@ def test_the_plan_of_a_card_written_again_in_the_branch_of_another_card_is_no_bu
     committed(branch(w, "a1"), w.ids["a1"])
     committed(branch(w, "b1"), w.ids["b1"], start="main")
     committed(branch(w, "b1"), w.ids["a1"])
+    committed(branch(w, "b1"))
     for title in ("a1", "b1"):
         marked(w, title, "done")
     git(REPO, "checkout", "-q", "-b", INTEGRATED_BRANCH, "main")
