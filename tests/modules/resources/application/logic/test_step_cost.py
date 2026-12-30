@@ -1,4 +1,4 @@
-"""Unit: the memory one step needs, and the cost of a class as the 90th percentile of its measured steps."""
+"""Unit: the memory one step needs, and the cost of a class as the 90th percentile of its newest steps and the 95th of its long window."""
 from unlit.modules.resources.application.logic.step_cost import class_cost, need_mb, settled_cost
 from unlit.modules.resources.domain.limits import StepUse
 
