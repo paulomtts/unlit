@@ -865,6 +865,18 @@ def test_a_resume_after_an_integrate_escalation_retries_integrate():
     )
 
 
+def red_at_the_join(w: Wired) -> None:
+    """The suite fails in the integration worktree alone, once."""
+    commands = w.fakes.commands
+    real, reds = commands.run, [RED_SUITE]
+
+    def run(argv: list[str], cwd: str, *rest: Any, **given: Any) -> Any:
+        answer = real(argv, cwd, *rest, **given)
+        return reds.pop() if reds and cwd == str(INTEGRATED_WORKTREE) else answer
+
+    commands.run = run
+
+
 def a_red_join(*stories: Sequence[CardSeed]) -> Wired:
     """The run of `M` with `stories`, escalated because the suite was red in the integration worktree; it is green from
     then on."""
@@ -1340,6 +1352,38 @@ def test_a_flow_without_a_planning_step_is_judged_by_branches_and_merges_with_no
     assert git(REPO, "log", "--format=%H", INTEGRATED_BRANCH, "--", "docs/superpowers/plans") == ""
     assert (first["done"], second["done"], left_out_warnings(second), "still holds" in str(second["warnings"])) == (True, True, [], False)
     assert out(w, "c1", f"its story {w.ids['C']} is canceled") in refused["detail"]
+
+
+def signing(tmp: Path) -> None:
+    """`REPO` signs every commit from now on, and its owner has each setting that changes what `git log` prints."""
+    key = tmp / "key"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    signers = tmp / "signers"
+    signers.write_text(f"tester@example.invalid {key.with_suffix('.pub').read_text(encoding='utf-8')}", encoding="utf-8")
+    for name, value in {
+        "gpg.format": "ssh", "user.signingkey": str(key), "commit.gpgsign": "true", "gpg.ssh.allowedSignersFile": str(signers),
+        "log.showSignature": "true", "log.follow": "true", "log.showRoot": "false", "log.decorate": "full", "log.date": "relative",
+        "log.abbrevCommit": "true", "core.abbrev": "4", "color.ui": "always", "color.diff": "always", "diff.renames": "copies",
+        "diff.relative": "true", "diff.noprefix": "true", "core.quotepath": "true", "i18n.logOutputEncoding": "latin1",
+        "format.pretty": "oneline", "log.diffMerges": "first-parent",
+    }.items():
+        git(REPO, "config", name, value)
+
+
+def test_a_join_is_judged_whatever_the_owner_of_the_repository_has_git_print(tmp_path):
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
+    signing(tmp_path)
+    red_at_the_join(w)
+    red = run_milestone(w)
+    marked(w, "A", "canceled")
+    rechained(w, "B")
+
+    report = resume_milestone(w)
+
+    assert red["phase"] == "integrate"
+    assert (report.get("done"), report["warnings"]) == (
+        True, [stays_joined(w, "a1", f"its story {w.ids['A']} is canceled", "b1")],
+    ), report
 
 
 def moved_to_a_milestone_of_its_own(w: Wired, title: str) -> None:

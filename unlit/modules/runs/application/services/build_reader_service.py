@@ -32,9 +32,11 @@ class BuildReaderService:
         if listing is None or not wanted:
             return None if listing is None else (build_history(refs, "", "", prefix), refs)
         commits = [*wanted, "--not", *[name for name in bases if name in refs], "--"]
-        log = self._steps.run_git(repo_dir, ("log", "--format=%H %P%x09%T %at%x09%s", *commits))
+        plain = ("--no-show-signature", "--no-color", "--encoding=UTF-8")
+        log = self._steps.run_git(repo_dir, ("log", *plain, "--format=%H %P%x09%T %at%x09%s", *commits))
         plans = self._steps.run_git(repo_dir, (
-            "log", "--full-history", "--diff-filter=A", "--name-only", "--format=%x09%H", *commits, DEFAULT_PLANS_DIR,
+            "-c", "log.showRoot=true", "-c", "log.diffMerges=separate", "log", *plain, "--no-follow", "--no-renames", "--no-relative",
+            "--full-history", "--diff-filter=A", "--name-only", "--format=%x09%H", *commits, DEFAULT_PLANS_DIR,
         ))
         return None if log is None or plans is None else (build_history(refs, log, plans, prefix), refs)
 

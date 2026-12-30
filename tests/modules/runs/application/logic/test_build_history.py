@@ -77,6 +77,12 @@ def test_a_plan_written_again_in_the_build_of_another_card_is_no_build(refs, tol
     assert told_by_plans(refs, log, "a1", "b") == told
 
 
+def test_lines_git_says_beside_a_commit_are_no_commits():
+    log = "Good \"git\" signature for a@b with ED25519 key\na base\tt 1\tone\nNo principal matched.\n"
+
+    assert dict(build_history({}, log, "", "m1").commits) == {"a": ("base",)}
+
+
 HISTORY = BuildHistory(
     heads={A: "a2", B: "b"}, stale=(Build(A, "a1"), Build(A, "other")), found=(("m", Build(A, "a1")), ("n", Build(C, "c"))),
     commits={"a1": ("base",), "a2": ("a1",), "b": ("a2",), "other": (), "c": (), "m": ("b", "a1"), "n": ("c",)},

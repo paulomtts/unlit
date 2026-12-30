@@ -32,7 +32,7 @@ def build_history(refs: Mapping[str, str], log: str, plans: str, branch_prefix: 
     commits: dict[str, tuple[str, ...]] = {}
     found: list[tuple[str, Build]] = []
     content: dict[str, str] = {}
-    for line in filter(None, log.split("\n")):
+    for line in (each for each in log.split("\n") if each.count("\t") >= 2):
         shas, made, subject = line.split("\t", 2)
         sha, *parents = shas.split()
         commits[sha], content[sha] = tuple(parents), made
