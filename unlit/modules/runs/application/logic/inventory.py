@@ -135,6 +135,12 @@ def held_text(build: Build, card: str, reason: str | None, above: str | None, br
     return f"card {card} {what}, but {branch} still holds its work{'' if reason else ' of then'}{why}; {drop}"
 
 
+def going_by(root: CardNode, history: BuildHistory, planned: Collection[str], prefix: str) -> list[str]:
+    """The commit of the `current_branch` of each card in play of the milestone `root` that has one."""
+    in_play = (card for story in root.children for card in story.children if out_of_play((story, card)) is None)
+    return [history.heads[name] for card in in_play if (name := current_branch(card, history, planned, prefix)) is not None]
+
+
 def stands_on(root: CardNode, build: Build, held: set[str], history: BuildHistory) -> str | None:
     """The first card in play of `root`, in the board's order, with a branch among `held` that stands on `build`."""
     over = {

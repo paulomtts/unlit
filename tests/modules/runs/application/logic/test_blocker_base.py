@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from tests.modules.runs.builders import a_card, a_milestone_root
@@ -7,7 +5,6 @@ from unlit.modules.runs.application.logic.blocker_base import (
     blockers_below,
     lacking_text,
     nothing_left_text,
-    rebuild_steps,
     taken_out_text,
 )
 from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
@@ -38,15 +35,6 @@ def test_the_milestones_whose_work_a_finished_one_must_hold(cards, own, also_ope
     found = blockers_below(cards[0], {card.id: card for card in cards}, own, also_open)
 
     assert [(below.id, above.id) for below, above in found] == expected
-
-
-def test_the_steps_quote_each_path_of_the_repository():
-    assert rebuild_steps(Path("/my repo"), "p-integrate", "p-integrate-old", "unlit run --milestone m") == (
-        "do these steps in order. 1. If the folder '/my repo/.claude/worktrees/p-integrate' exists: `git -C '/my repo' worktree"
-        " move '/my repo/.claude/worktrees/p-integrate' '/my repo/.claude/worktrees/p-integrate-old'`. 2. `git -C '/my repo'"
-        " branch -m p-integrate p-integrate-old`. 3. `unlit run --milestone m`. What was done by hand on the old branch stays"
-        " on p-integrate-old"
-    )
 
 
 @pytest.mark.parametrize("keep, said", [

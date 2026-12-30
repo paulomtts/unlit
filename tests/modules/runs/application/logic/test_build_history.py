@@ -9,6 +9,7 @@ from unlit.modules.runs.application.logic.build_history import (
     current_branch,
     is_card_branch,
     set_aside_detail,
+    set_aside_steps,
 )
 from unlit.modules.runs.domain.build_history import Build, BuildHistory
 from unlit.modules.runs.domain.published import CardNode
@@ -117,15 +118,18 @@ def test_current_branch(heads, planned, expected):
     assert current_branch(card, BuildHistory(dict.fromkeys(heads, "s"), (), (), {}), planned, "m1") == expected
 
 
-def test_the_steps_quote_the_paths_and_end_with_what_resumes():
-    detail = set_aside_detail(Path("/a b"), "i", "of the result", ["x", "y"], "i-old", "To drop it", "`unlit resume r1`")
+def test_the_steps_quote_each_path_of_the_repository():
+    assert set_aside_steps(Path("/my repo"), "p-integrate", "p-integrate-old", "`unlit run --milestone m`") == (
+        "do these steps in order. 1. If the folder '/my repo/.claude/worktrees/p-integrate' exists: `git -C '/my repo' worktree"
+        " move '/my repo/.claude/worktrees/p-integrate' '/my repo/.claude/worktrees/p-integrate-old'`. 2. `git -C '/my repo'"
+        " branch -m p-integrate p-integrate-old`. 3. `unlit run --milestone m`. What was done by hand on the old branch stays"
+        " on p-integrate-old"
+    )
 
-    assert detail == (
+
+def test_the_detail_says_first_that_nothing_is_lost_and_when_to_stop():
+    assert set_aside_detail("i", "of the result", ["x", "y"], "To drop it", "STEPS") == (
         "Nothing is lost, and nothing was changed on i. The run stopped because i, the branch of the result, still holds x and y,"
-        " so the result would hold it too. To drop it, do these steps in order. 1. If the folder '/a b/.claude/worktrees/i'"
-        " exists: `git -C '/a b' worktree move '/a b/.claude/worktrees/i' '/a b/.claude/worktrees/i-old'`. When git"
-        " refuses, for a locked worktree or one with a submodule, stop here and read \"When git does not move the worktree\" in the"
-        " README. 2. `git -C '/a b' branch -m i i-old`. 3. `unlit resume r1`, or run the milestone again."
-        " What was done by hand on the old branch stays on"
-        " i-old."
+        " so the result would hold it too. When git refuses step 1 below, for a locked worktree or one with a submodule, do not"
+        " do step 2: read \"When git does not move the worktree\" in the README. To drop it, STEPS."
     )

@@ -65,18 +65,23 @@ def current_branch(card: CardNode, history: BuildHistory, planned: Collection[st
     return next((name for name in own if name in planned), titled if titled in own else next(iter(own), None))
 
 
-def set_aside_detail(
-    repo_dir: Path, branch: str, role: str, held: Iterable[str], free: str, goal: str, resume: str,
-) -> str:
-    """Why a run stopped at `branch`, whose part is `role` and which holds the work `held` tells, and the three steps to
-    `goal`: `branch` and its worktree set aside under the name `free`, then `resume`."""
+def set_aside_steps(repo_dir: Path, branch: str, free: str, last: str) -> str:
+    """The three steps that build `branch` of the repository at `repo_dir` afresh: it and its worktree set aside under the
+    name `free`, then `last`."""
     git = f"git -C {shlex.quote(str(repo_dir))}"
     folder, aside = (shlex.quote(str(worktree_for(repo_dir, name))) for name in (branch, free))
     return (
+        f"do these steps in order. 1. If the folder {folder} exists: `{git} worktree move {folder} {aside}`. 2. `{git} branch"
+        f" -m {branch} {free}`. 3. {last}. What was done by hand on the old branch stays on {free}"
+    )
+
+
+def set_aside_detail(branch: str, role: str, held: Iterable[str], goal: str, steps: str) -> str:
+    """Why a run stopped at `branch`, whose part is `role` and which holds the work `held` tells, and the `set_aside_steps`
+    to `goal`."""
+    return (
         f"Nothing is lost, and nothing was changed on {branch}. The run stopped because {branch}, the branch {role}, still"
-        f" holds {' and '.join(held)}, so the result would hold it too. {goal}, do these steps in order. 1. If the folder"
-        f" {folder} exists: `{git} worktree move {folder} {aside}`. When git refuses, for a locked worktree or one with a"
-        " submodule, stop here and read \"When git does not move the worktree\" in the README. 2."
-        f" `{git} branch -m {branch} {free}`. 3. {resume}, or run"
-        f" the milestone again. What was done by hand on the old branch stays on {free}."
+        f" holds {' and '.join(held)}, so the result would hold it too. When git refuses step 1 below, for a locked worktree"
+        " or one with a submodule, do not do step 2: read \"When git does not move the worktree\" in the README."
+        f" {goal}, {steps}."
     )

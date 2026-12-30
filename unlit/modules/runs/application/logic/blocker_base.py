@@ -1,11 +1,8 @@
-import shlex
 from collections.abc import Collection, Mapping, Sequence
-from pathlib import Path
 
 from unlit.modules.runs.application.logic.card_status import is_landed
 from unlit.modules.runs.application.logic.integration_order import integration_branch
 from unlit.modules.runs.application.logic.milestone_is_open import milestone_is_open
-from unlit.modules.runs.application.logic.worktree_path import worktree_for
 from unlit.modules.runs.domain.own_runs import OwnRuns
 from unlit.modules.runs.domain.published import CardNode
 
@@ -30,17 +27,6 @@ def blockers_below(
                 found.append((blocker, above))
                 waiting.append(blocker)
     return found
-
-
-def rebuild_steps(repo_dir: Path, branch: str, free: str, run: str) -> str:
-    """The three steps that build `branch` of the repository at `repo_dir` afresh: it and its worktree set aside under the
-    name `free`, then the command `run`."""
-    git = f"git -C {shlex.quote(str(repo_dir))}"
-    folder, aside = (shlex.quote(str(worktree_for(repo_dir, name))) for name in (branch, free))
-    return (
-        f"do these steps in order. 1. If the folder {folder} exists: `{git} worktree move {folder} {aside}`. 2. `{git} branch"
-        f" -m {branch} {free}`. 3. `{run}`. What was done by hand on the old branch stays on {free}"
-    )
 
 
 def taken_out_text(card: CardNode, branch: str, held: Sequence[str], steps: str, keep: str | None) -> str:

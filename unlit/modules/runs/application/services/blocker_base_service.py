@@ -6,34 +6,33 @@ from unlit.modules.runs.application.logic.blocker_base import (
     blockers_below,
     lacking_text,
     nothing_left_text,
-    rebuild_steps,
     taken_out_text,
 )
-from unlit.modules.runs.application.logic.build_history import HEADS, current_branch
+from unlit.modules.runs.application.logic.build_history import HEADS, current_branch, set_aside_steps
 from unlit.modules.runs.application.logic.card_status import is_finished
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
 from unlit.modules.runs.application.logic.integration_order import integration_branch, merge_order
-from unlit.modules.runs.application.logic.inventory import held_text, kept_again, stands_on, stopped_text, wrong_builds
+from unlit.modules.runs.application.logic.inventory import going_by, held_text, kept_again, stands_on, stopped_text, wrong_builds
 from unlit.modules.runs.application.logic.left_out import out_of_play
 from unlit.modules.runs.application.logic.stack_geometry import subtask_branch
 from unlit.modules.runs.application.logic.unjoined_work import unjoined_work
 from unlit.modules.runs.application.ports.run_records import RunRecords
-from unlit.modules.runs.application.ports.runs_board import RunsBoard
 from unlit.modules.runs.application.ports.workflow_steps import WorkflowSteps
-from unlit.modules.runs.application.services.left_out_service import LeftOutService
+from unlit.modules.runs.application.services.build_reader_service import BuildReaderService
 from unlit.modules.runs.domain.build_history import Build, BuildHistory
 from unlit.modules.runs.domain.census import SubtaskPlan
 from unlit.modules.runs.domain.own_runs import OwnRuns
 from unlit.modules.runs.domain.published import CardNode
 
 
-class BlockerBaseService(LeftOutService):
+class BlockerBaseService(BuildReaderService):
     """Judges, by the rule a milestone run judges its own result by, whether another milestone may be built on the integrate
     branch of a finished one. It reads git, and the records only for a card that is on another milestone now; it reads no
     board and writes nothing."""
 
-    def __init__(self, steps: WorkflowSteps, records: RunRecords, board: RunsBoard) -> None:
-        super().__init__(steps, records, board, "", None)
+    def __init__(self, steps: WorkflowSteps, records: RunRecords) -> None:
+        super().__init__(steps)
+        self._records = records
 
     def base(
         self, root: Path, card: CardNode, roots: Sequence[CardNode], own: OwnRuns, prefix: str, *, also_open: Collection[str] = (),
@@ -56,7 +55,7 @@ class BlockerBaseService(LeftOutService):
     ) -> tuple[str | None, str | None, str | None]:
         branch, newest = integration_branch(prefix), own.newest(card.id)
         base = "" if newest is None else newest.base_branch
-        read = self._read(root, branch, prefix, base=base or None)
+        read = self.read(root, branch, prefix, base=base or None)
         if read is None:
             return unjoined_work(card, None, prefix), None, None
         history, refs = read
@@ -65,11 +64,7 @@ class BlockerBaseService(LeftOutService):
         if lacks is not None:
             return lacks, None, None
         tips = {history.heads.get(tip, "") for _, tip in merge_order(flatten_milestone(card).stories, prefix, base)}
-        going = [
-            current_branch(each, history, (), prefix)
-            for story in card.children for each in story.children if out_of_play((story, each)) is None
-        ]
-        kept = history.reach([*tips, *(history.heads[name] for name in going if name is not None)])
+        kept = history.reach([*tips, *going_by(card, history, (), prefix)])
         foreign = {short_id(each): each for other in by_id.values() if other.id != card.id for each in _ids(other)}
         taken = wrong_builds(card, held - kept, history, (), prefix, foreign)
         if any(each in foreign.values() for _, each, _ in taken):
@@ -92,8 +87,8 @@ class BlockerBaseService(LeftOutService):
         held = [stopped_text(*each) for each in taken]
         if all(out_of_play((story, each)) is not None for story in card.children for each in story.children):
             return nothing_left_text(card, branch, held, [each for each in card.blocked_by if each in by_id])
-        steps = rebuild_steps(
-            root, branch, self._free_name(root, branch, refs), f"unlit run --milestone {card.id} --branch-prefix {prefix}",
+        steps = set_aside_steps(
+            root, branch, self.free_name(root, branch, refs), f"`unlit run --milestone {card.id} --branch-prefix {prefix}`",
         )
         return taken_out_text(card, branch, held, steps, kept_again(card, [each for each, _, _ in taken], history.heads, prefix))
 
@@ -113,13 +108,13 @@ class BlockerBaseService(LeftOutService):
         if listing is None:
             return unjoined_work(card, None, prefix)
         for below, above in chain:
-            if HEADS + branches[below.id] in listing.splitlines():
+            if HEADS + branches[below.id] in listing.split("\n"):
                 run = (
-                    f"unlit run --milestone {above.id} --branch-prefix {prefixes[above.id]} --base-branch {branches[below.id]}"
+                    f"`unlit run --milestone {above.id} --branch-prefix {prefixes[above.id]} --base-branch {branches[below.id]}`"
                 )
-                read = self._read(root, branches[above.id], prefixes[above.id])
-                free = self._free_name(root, branches[above.id], () if read is None else read[1])
-                return lacking_text(card, above, below, own, prefixes[above.id], rebuild_steps(root, branches[above.id], free, run))
+                read = self.read(root, branches[above.id], prefixes[above.id])
+                free = self.free_name(root, branches[above.id], () if read is None else read[1])
+                return lacking_text(card, above, below, own, prefixes[above.id], set_aside_steps(root, branches[above.id], free, run))
             newest = own.newest(below.id)
             if newest is not None and newest.status != "done":
                 lacks, _, _ = self._own_work(root, below, by_id, own, prefixes[below.id])
