@@ -1,4 +1,4 @@
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
 import pytest
@@ -53,6 +53,12 @@ def test_a_preflight_is_frozen_and_equal_by_value():
         preflight.run_id = "other"  # type: ignore[misc]
 
     assert (preflight == a_preflight(), preflight.run_id) == (True, RUN_ID)
+
+
+def test_a_preflight_answers_no_warnings_unless_given():
+    warned = replace(a_preflight(), warnings=("w",))
+
+    assert (a_preflight().warnings, warned.warnings, warned == a_preflight()) == ((), ("w",), False)
 
 
 def test_a_card_preflight_is_frozen_and_equal_by_value():
