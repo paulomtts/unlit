@@ -743,8 +743,21 @@ unlit reset RUN_ID                                   # close a run nobody is dri
   the branch of a finished card is among them (you finished an added story with `unlit run --story`, or built a card by
   hand on its branch), the dependent is refused, or set aside at a re-read, with the card, its branch and the way out
   named: `unlit run --milestone M --branch-prefix <its prefix>` joins the work. The branch of a card is the one its title
-  gives under that prefix, so three things are not seen: work under another prefix, a card renamed after it was built,
-  and a branch that is gone. A blocker with no run of its own is not asked about.
+  gives under that prefix, or, when there is no such branch, the newest one the card was built on; for a card renamed
+  since, the text first says to give it its earlier title. Work under another prefix is not seen, nor is a branch that is
+  gone. A blocker with no run of its own is not asked about.
+- **A blocker that holds work you took out is a refusal.** You canceled, archived, deleted or moved a story or a card of a
+  finished blocker, or built a card again, after its run joined it. The board judges the blocker's branch by
+  [the rule a run judges its own result by](#what-a-joined-result-holds-and-what-a-run-says-about-it). When joining the
+  blocker afresh would drop that work, the dependent is refused, or set aside at a re-read, with the card and three steps:
+  set the old branch and its folder aside, then run the blocker again. To keep the work instead, set the card or story
+  `done` again. When a card in play stands on the work, it stays, and the dependent goes on with one `warning` in the
+  report's `changes`; the preview does not show it. When no card of the blocker is left in play, cancel the blocker.
+- **A blocker built without its own blocker is a refusal.** With M1 <- M2 <- M3, M3 is not built on M2 while M2's
+  integrate branch does not hold M1's, however far down the chain that is: M2 was built from the base branch, or M1 was
+  joined again after M2 was cut. The text names both and the steps: run M1 again when it did not end `done`, set M2's
+  branch aside, and run M2 with `--base-branch <M1's prefix>-integrate`. Mark M1 `merged` when its work has landed. Only
+  milestones with a run of their own and an integrate branch are compared.
 - **The branch prefix a board run uses.** A finished milestone keeps the prefix its newest own run recorded: its
   dependents stack on `<that prefix>-integrate`, and a board run that runs it again does so under that prefix, whatever
   `--branch-prefix` the board has now. An open milestone gets the prefix of the board, even when a run of its own
@@ -1004,8 +1017,8 @@ finds a branch by the title. The text then names the branch that holds the work:
 set it to `todo` to build it again under its new title.
 
 **What nobody tells you.** A milestone that is already built on another one, or on its finished work, keeps what you cancel
-there afterwards. A milestone built on M does not get what M gains, or joins afresh, later, and neither does a milestone built
-on that one: run M again before you run what depends on it. A story run and a card run have no integration branch, so nothing
+there afterwards. A milestone built on M does not get what M gains, or joins afresh, later: run M again before you run what
+depends on it. A board run tells it only when a further milestone is to be built on that one. A story run and a card run have no integration branch, so nothing
 is compared there.
 
 ### A board run follows the board
@@ -1037,7 +1050,7 @@ is compared there.
   started is `blocked`, with `blocked_by` (its unmet blockers), or with `reason` when it is set aside or the board is
   frozen.
 - **Records.** The report gets `changes`: a list of `{"change", "milestone_id", "detail"}`. `change` is one of
-  `joined`, `dropped`, `edges`, `base`, `set_aside` and `frozen`; `milestone_id` is `""` for `frozen`. A milestone
+  `joined`, `dropped`, `edges`, `base`, `set_aside`, `warning` and `frozen`; `milestone_id` is `""` for `frozen`. A milestone
   the re-read sets aside leaves the plan, so it is listed as `dropped` and also as `set_aside`; once you repair it, it
   is `joined` again. A `joined`,
   `base` or `set_aside` change also adds one comment by `unlit` on the milestone card, so `unlit show <milestone>`
