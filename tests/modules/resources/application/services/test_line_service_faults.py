@@ -122,7 +122,7 @@ def test_a_mistake_while_a_named_place_is_refused_gives_that_place_up(monkeypatc
     monkeypatch.undo()
     repair_the_gate_line()
     again = places.refused("gate", place, "limit")
-    assert isinstance(again, int) and again != place
+    assert again == place + 1
     assert line().ahead("gate", None) == 1
     assert places.leave(place) is False
 
