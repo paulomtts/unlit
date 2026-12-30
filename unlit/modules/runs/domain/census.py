@@ -76,3 +76,17 @@ class StackLink:
     card: SubtaskPlan
     before: tuple[SubtaskPlan, ...]
     needed: bool
+
+
+@dataclass(frozen=True)
+class ForeignCut:
+    """A card a run built that a new plan would build again on a base that does not hold the one its branch was cut from.
+
+    `card_id` is the card's full id, `branch` its row's branch, `recorded` its row's base branch and `planned` the base
+    the plan gives it.
+    """
+
+    card_id: str
+    branch: str
+    recorded: str
+    planned: str
