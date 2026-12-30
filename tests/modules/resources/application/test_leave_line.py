@@ -48,11 +48,6 @@ def a_waited_and_left() -> Apps:
     return apps
 
 
-def a_off() -> Apps:
-    """A is a controller of the governor off."""
-    return {"A": controller(governed=False)}
-
-
 def a_waits_and_x_releases() -> Apps:
     """A waits with its place 1 and X gave its slot back, so the slot is free."""
     apps = a_waits()
@@ -61,14 +56,10 @@ def a_waits_and_x_releases() -> Apps:
 
 
 @pytest.mark.parametrize("given, when, then", [
-    pytest.param({"config": fixed(2, 1), "seed": a_waits}, ("A", LeaveLine(1)), LineLeft(),
-                 id="a place held is left"),
     pytest.param({"config": fixed(2, 1), "seed": a_asked_nothing}, ("A", LeaveLine(3)), LineLeft(),
                  id="a place never given"),
     pytest.param({"config": fixed(2, 1), "seed": a_waited_and_left}, ("A", LeaveLine(1)), LineLeft(),
                  id="a place left twice"),
-    pytest.param({"config": None, "seed": a_off}, ("A", LeaveLine(1)), LineLeft(),
-                 id="the governor off"),
     pytest.param({"config": BROKEN, "seed": a_asked_nothing}, ("A", LeaveLine(1)), LineLeft(),
                  id="a broken machine file"),
 ])

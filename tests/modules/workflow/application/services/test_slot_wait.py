@@ -1,6 +1,7 @@
 """Use case: a step waits for its governor slot, says what it waits for, ends the wait on a stop and gives the slot
 back."""
 import os
+import sqlite3
 from collections.abc import Callable
 
 import pytest
@@ -409,7 +410,7 @@ def test_a_line_fault_shows_in_the_waiting_text():
 
 
 Outcome = tuple[Callable[[str | None], None], BaseException]
-Setup = Callable[[App, ActingSleeper, pytest.MonkeyPatch], Outcome]
+Setup = Callable[[ActingSleeper], Outcome]
 
 
 def raising(failure: BaseException) -> Callable[..., None]:
@@ -425,7 +426,7 @@ def ignore(detail: str | None) -> None:
     """A `waiting` callback that records nothing."""
 
 
-def waiting_raises(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
+def waiting_raises(sleeper: ActingSleeper) -> Outcome:
     failure = RuntimeError("the run lost its lease")
 
     def waiting(detail: str | None) -> None:
@@ -435,44 +436,20 @@ def waiting_raises(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyP
     return waiting, failure
 
 
-def sleeper_interrupts(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
+def sleeper_interrupts(sleeper: ActingSleeper) -> Outcome:
     failure = KeyboardInterrupt()
     sleeper.actions[0] = raising(failure)
     return ignore, failure
 
 
-def notice_raises(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
-    failure = RuntimeError("the journal lost its lease")
-    monkeypatch.setattr(app.ports.workflow.journal, "record_notice", raising(failure))
-    return ignore, failure
-
-
-def later_claim_refused(app: App, sleeper: ActingSleeper, monkeypatch: pytest.MonkeyPatch) -> Outcome:
-    failure = SlotsRefused("the machine file broke a rule")
-    slots = app.ports.workflow.slots
-    claim = slots.claim
-    calls: list[int | None] = []
-
-    def claimed(kind: str, ceiling: int | None, place: int | None = None):
-        calls.append(place)
-        if len(calls) > 1:
-            raise failure
-        return claim(kind, ceiling, place)
-
-    monkeypatch.setattr(slots, "claim", claimed)
-    return ignore, failure
-
-
-@pytest.mark.parametrize("config, setup", [
-    pytest.param(fixed(2, 1), waiting_raises, id="the waiting callback raises"),
-    pytest.param(fixed(2, 1), sleeper_interrupts, id="the sleeper raises an interrupt"),
-    pytest.param(adaptive(), notice_raises, id="a limit notice of a withheld claim raises"),
-    pytest.param(fixed(2, 1), later_claim_refused, id="a later claim is refused"),
+@pytest.mark.parametrize("setup", [
+    pytest.param(waiting_raises, id="the waiting callback raises"),
+    pytest.param(sleeper_interrupts, id="the sleeper raises an interrupt"),
 ])
-def test_an_error_while_waiting_gives_the_place_up(config: str, setup: Setup, monkeypatch: pytest.MonkeyPatch):
-    fakes, app, sleeper = acting(config)
+def test_an_error_while_waiting_gives_the_place_up(setup: Setup):
+    fakes, app, sleeper = acting(fixed(2, 1))
     other, hold = busy_gate(fakes)
-    waiting, failure = setup(app, sleeper, monkeypatch)
+    waiting, failure = setup(sleeper)
     ran: list[bool] = []
 
     with (
@@ -484,3 +461,48 @@ def test_an_error_while_waiting_gives_the_place_up(config: str, setup: Setup, mo
     assert raised.value is failure
     other.ports.workflow.slots.release(hold)
     assert (ran, free_ask(other)) == ([], None)
+
+
+def test_a_lease_lost_at_the_notice_of_a_withheld_claim_gives_the_place_up():
+    fakes, app, sleeper = acting(adaptive())
+    other, hold = busy_gate(fakes)
+    REPO.mkdir(parents=True, exist_ok=True)
+    ran: list[bool] = []
+
+    with running(Wired(app.workflow, app, fakes, ScriptedAgent(None))):
+        with sqlite3.connect(app.settings.data_dir / "runs.db") as thief:
+            assert thief.execute("DELETE FROM run_leases").rowcount == 1
+        with (
+            pytest.raises(BaseException, match="run-1") as raised,
+            service(app, fakes).holding("gate", SEAT, ceiling=None, stop=None, waiting=ignore),
+        ):
+            ran.append(True)
+
+    other.ports.workflow.slots.release(hold)
+    assert type(raised.value).__name__ == "LeaseLostError"
+    assert (ran, sleeper.sleeps, free_ask(other)) == ([], [], None)
+
+
+def test_a_later_claim_that_cannot_lock_the_slots_gives_the_place_up():
+    fakes, app, sleeper = acting(fixed(2, 1))
+    other, hold = busy_gate(fakes)
+    slots, aside = LINE.parent / "slots", LINE.parent / "slots-aside"
+    ran: list[bool] = []
+
+    def lose_the_slots() -> None:
+        slots.rename(aside)
+        slots.write_text("not a folder\n", encoding="utf-8")
+
+    sleeper.actions[0] = lose_the_slots
+
+    with (
+        pytest.raises(Exception, match="Not a directory|File exists") as raised,
+        service(app, fakes).holding("gate", SEAT, ceiling=None, stop=None, waiting=ignore),
+    ):
+        ran.append(True)
+
+    slots.unlink()
+    aside.rename(slots)
+    other.ports.workflow.slots.release(hold)
+    assert type(raised.value).__name__ == "SlotLocksUnavailable"
+    assert (ran, sleeper.sleeps, free_ask(other)) == ([], [5.0], None)
