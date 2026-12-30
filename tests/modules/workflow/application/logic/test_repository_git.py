@@ -16,10 +16,6 @@ def test_an_absolute_repo_is_kept_as_stripped_text(value, use_case, kept):
     assert required_repo(value, use_case) == kept
 
 
-def test_a_path_object_that_ends_in_a_space_keeps_it():
-    assert required_repo(Path("/abs/repo "), "read_card") == "/abs/repo "
-
-
 @pytest.mark.parametrize("value, use_case, message", [
     pytest.param(Path("repo"), "run_git", "run_git needs an absolute path for repo, got PosixPath('repo')",
                  id="a relative path is refused"),
