@@ -43,6 +43,11 @@ def planned_again(n: int, base: str, **started: int) -> SubtaskRun:
     return a_row(n, base, "pending").model_copy(update={"phases": phases})
 
 
+def taken_up(n: int, base: str, status: str) -> SubtaskRun:
+    """The row of the card `n` in `status`, its last phase `mark_done`."""
+    return planned_again(n, base, explore=1, mark_done=2).model_copy(update={"status": status})
+
+
 def planned(n: int) -> str:
     return subtask_branch("m1", a_plan_subtask(n))
 
@@ -103,6 +108,9 @@ A_12 = a_census(story(1, (12, "todo")))
     pytest.param(A_12, board_a(a_row(12, on(11), "started")), (), [], id="a-started-card"),
     pytest.param(A_12, board_a(a_row(12, on(11), "stopped")), (), [], id="a-stopped-card"),
     pytest.param(A_12, board_a(a_row(12, on(11), "escalated")), (), [], id="an-escalated-card"),
+    pytest.param(A_12, board_a(taken_up(12, on(11), "started")), (), [], id="a-card-started-in-its-last-phase"),
+    pytest.param(A_12, board_a(taken_up(12, on(11), "stopped")), (), [], id="a-card-stopped-in-its-last-phase"),
+    pytest.param(A_12, board_a(taken_up(12, on(11), "escalated")), (), [], id="a-card-escalated-in-its-last-phase"),
     pytest.param(a_census(story(1, (12, "done"))), board_a(), (), [], id="finished-card"),
     pytest.param(A_12, board_a(a_row(12, on(11), "pending")), (), [], id="card-not-begun"),
     pytest.param(A_12, board_a(), (a_plan_id(12),), [], id="card-in-play-elsewhere"),

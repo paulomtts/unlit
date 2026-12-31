@@ -159,3 +159,13 @@ def test_a_story_whose_marks_raise_is_a_warning_and_the_next_story_is_still_trie
 
     told = [text.partition(": BoardLockError: ")[0] for text in report["warnings"] if ": BoardLockError: " in text]
     assert (report["done"], told) == (True, [f"could not repair the marks of story {w.ids[story]}" for story in "AB"])
+
+
+def test_a_mark_the_board_refuses_in_the_lane_and_again_at_the_end_is_told_once(locked_board):
+    w = a_board(a_story("A", "a1"))
+    playing(w, calls={("a1", "review"): locked_board.take})
+
+    report = fresh(w, w.engine())
+
+    refused = [text for text in report["warnings"] if text.startswith(f"could not re-apply the mark 'done' on {w.ids['a1']}: ")]
+    assert (report["done"], w.statuses()["a1"], len(refused)) == (True, "in_progress", 1), report

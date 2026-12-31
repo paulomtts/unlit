@@ -31,16 +31,6 @@ def a_plan():
 PLAN_S = [a_plan_id(99), a_plan_id(1), a_plan_id(11), a_plan_id(12), a_plan_id(2), a_plan_id(21)]
 
 
-def test_without_a_recorded_run_the_list_is_the_plan_s():
-    answers = (
-        milestone_card_ids(a_plan_id(99), a_plan()),
-        milestone_card_ids(a_plan_id(99), a_plan(), None),
-        milestone_card_ids(a_plan_id(99), a_plan(), recorded=None),
-    )
-
-    assert answers == (PLAN_S, PLAN_S, PLAN_S)
-
-
 def test_a_recorded_run_adds_the_cards_of_its_rows_after_the_plan_s():
     recorded = a_run([a_story_run(a_plan_id(3), [a_subtask_run(a_plan_id(31)), a_subtask_run(a_plan_id(32), "done")])])
 

@@ -92,8 +92,8 @@ fault the row of `a2` says `main`: the record no longer shows it.
 
 - **F1.1** A plan is refused when it would build a **built** card again on a base that does not hold the base the
   card's branch was cut from. "A built card" is a subtask of the plan that is open (neither finished nor out of
-  play), is not in play outside the milestone, and whose row in the run is `done`, or is `pending` and holds a
-  phase (a built card a plan already took up again, not started since), under any story row but `integrate`. Its
+  play), is not in play outside the milestone, and whose row in the run is `done`, or is `pending` with
+  `mark_done` as its last started phase (a built card a plan already took up again, not started since), under any story row but `integrate`. Its
   **recorded base** is its row's `base_branch`; its **plan's base** is what `stack_bases` gives it.
 - **F1.2** A row that is `started`, `stopped` or `escalated` is never judged: that card goes on from its checkpoint
   (row s).
