@@ -970,6 +970,27 @@ def test_a_card_the_run_built_and_a_person_canceled_stays_a_link_on_resume(statu
     )
 
 
+@pytest.mark.parametrize("on_origin", [
+    pytest.param(True, id="a branch on origin alone"), pytest.param(False, id="no branch"),
+])
+def test_a_canceled_built_card_nothing_stands_after_leaves_the_stack_only_when_its_branch_is_gone(on_origin):
+    w = a_dropped_built_card()
+    s1, s2 = w.ids["Story 1 subtask 1"], w.ids["Story 1 subtask 2"]
+    b2 = branch_of(w, "Story 1 subtask 2")
+    marked(w, "Story 1 subtask 3", "canceled")
+    if on_origin:
+        git(REPO, "update-ref", f"refs/remotes/origin/{b2}", "main")
+
+    pre = accepted(w, ran=[lookup(b2), probes(b2)[0]])
+
+    assert (list(census_of(pre)), pre.warnings) == (([s1, s2], ()) if on_origin else (
+        [s1], (
+            f"card {s2} is out of its story's stack: it is canceled, and its branch {b2} does not exist; "
+            "a card built on it may still hold its work",
+        ),
+    ))
+
+
 def test_a_built_card_renamed_since_keeps_its_recorded_branch_on_resume():
     w = a_board(story(1, subtasks=2, first_status="done"), story(2, status="done"))
     old1, old2 = renamed(w, "Story 1 subtask 1"), renamed(w, "Story 2 subtask 1")

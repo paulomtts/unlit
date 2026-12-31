@@ -31,6 +31,7 @@ from unlit.modules.runs.application.ports.milestone_statuses import MilestoneSta
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.blocker_base_service import BlockerBaseService
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService, Pause
@@ -46,6 +47,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import (
     IntegrationFactory,
@@ -238,20 +240,25 @@ class Wired:
 
     def lanes(self, run: Run, poster: RunCommentService) -> LaneService:
         ports = self.app.ports.runs
-        bases = BasesService(ports.steps, ports.walker(run), ports.records)
+        bases = BasesService(ports.steps, ports.walker(run), ports.records, self.left_outs(run))
         return LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), self.drivers(run),
             StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     def supervisors(self, run: Run, poster: RunCommentService) -> SuperviseService:
         return SuperviseService(self.app.ports.runs.graph, self.lanes(run, poster))
 
+    def left_outs(self, run: Run) -> LeftOutService:
+        ports = self.app.ports.runs
+        return LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id, ports.statuses)
+
     def integrations(self, run: Run) -> IntegrationService:
         ports = self.app.ports.runs
         return IntegrationService(
-            ports.steps, ports.walker(run), ports.records,
-            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+            ports.steps, ports.walker(run), ports.records, self.left_outs(run),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     def preflights(self) -> StoryPreflightService:
@@ -278,9 +285,15 @@ class Wired:
             PlanWatchService, self.fakes.clock,
         )
 
+    def blocker_bases(self) -> BlockerBaseService:
+        ports = self.app.ports.runs
+        return BlockerBaseService(ports.steps, ports.records, ports.statuses)
+
     def board_preflights(self) -> BoardPreflightService:
         ports = self.app.ports.runs
-        return BoardPreflightService(ports.records, ports.board, ports.steps, self.fakes.clock, ports.statuses)
+        return BoardPreflightService(
+            ports.records, ports.board, ports.steps, self.fakes.clock, ports.statuses, self.blocker_bases(),
+        )
 
     def dry_runs(self) -> DryRunService:
         ports = self.app.ports.runs

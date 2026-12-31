@@ -97,7 +97,8 @@ class DryRunService:
 
         `levels` holds one `{"level": i, "milestones": [...]}` per level of the open milestones; each milestone is
         `{"milestone_id", "title", "branch_prefix", "base_branch", "plan"}`, `plan` its own `dry_run_payload` under its
-        prefix from its base. A done milestone drops out unless it has a live run of its own. It raises what
+        prefix from its base. A done milestone drops out unless it has a live run of its own or its last run failed and
+        an open milestone waits for it. It raises what
         `BoardPreflightService.read` raises, and holds no `ok` and no `run_id`.
         """
         pre = self._board_preflight.read(

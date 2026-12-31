@@ -2,6 +2,7 @@
 suite and the board's lock they steer its runs with, and the reads of what a run left."""
 import contextlib
 import json
+import shlex
 import sqlite3
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -354,6 +355,13 @@ def posted(w: Wired) -> list[tuple[str, str]]:
         for card in w.ids.values() for found in board.comment_list(card, repo_dir=REPO) if found.author == "unlit"
     ]
     return [(card, body) for _, card, body in sorted(added)]
+
+
+def followed(detail: str) -> None:
+    """The `git` commands `detail` gives, run as they are written, the first one only when the folder it moves exists."""
+    move, rename = (shlex.split(each) for each in detail.split("`") if each.startswith("git "))
+    for command in ([move] if INTEGRATED_WORKTREE.exists() else []) + [rename]:
+        git(REPO, *command[3:])
 
 
 def data_files() -> list[Path]:

@@ -1,8 +1,19 @@
+from datetime import datetime
 from pathlib import Path
 from typing import Protocol, cast
 
 from unlit.modules.runs.domain.errors import BoardError, RecordsRefusedError
-from unlit.modules.runstore.contract import ListRuns, RunsRefused, RunsResult, RunsShown
+from unlit.modules.runs.domain.own_runs import OwnRun, OwnRuns
+from unlit.modules.runstore.contract import (
+    EventsRefused,
+    EventsResult,
+    EventsShown,
+    ListRuns,
+    RunsRefused,
+    RunsResult,
+    RunsShown,
+    ShowEvents,
+)
 from unlit.modules.workflow.contract import BoardRefused, CardRead, ReadCard, ReadCardResult, StepRefused
 
 
@@ -12,6 +23,8 @@ class _Workflow(Protocol):
 
 class _Runs(Protocol):
     def runs(self, cmd: ListRuns) -> RunsResult: ...
+
+    def events(self, cmd: ShowEvents) -> EventsResult: ...
 
 
 class BoardRunstoreMilestoneStatuses:
@@ -52,6 +65,16 @@ class BoardRunstoreMilestoneStatuses:
         entry = self._run(run_id, root)
         return entry is not None and entry["milestone_id"] == milestone_id and entry["story_id"] is None
 
+    def run_ended_at(self, run_id: str) -> datetime | None:
+        match self._runstore.events(ShowEvents(run_id, False, None, None, None, tail=1, before_seq=None)):
+            case EventsShown(data):
+                last = cast(list[dict[str, object]], data["events"])[-1:]
+                return datetime.fromisoformat(str(last[0]["ts"])) if last else None
+            case EventsRefused(kind, message):
+                if kind == "UnknownRunError":
+                    return None
+                raise RecordsRefusedError(kind, message)
+
     def live_milestone_runs(self, root: Path) -> dict[str, str]:
         live: dict[str, str] = {}
         for each in self._listed(root):
@@ -59,6 +82,11 @@ class BoardRunstoreMilestoneStatuses:
             if each["milestone_id"] is not None and each["story_id"] is None and lease is not None and lease["live"] is True:
                 live.setdefault(str(each["milestone_id"]), str(each["id"]))
         return live
+
+    def own_milestone_runs(self, root: Path) -> OwnRuns:
+        return OwnRuns(tuple(
+            _own_run(each) for each in self._listed(root) if each["milestone_id"] is not None and each["story_id"] is None
+        ))
 
     def _run(self, run_id: str, root: Path) -> dict[str, object] | None:
         return next((each for each in self._listed(root) if each["id"] == run_id), None)
@@ -69,3 +97,15 @@ class BoardRunstoreMilestoneStatuses:
                 return cast(list[dict[str, object]], data["runs"])
             case RunsRefused(kind, message):
                 raise RecordsRefusedError(kind, message)
+
+
+def _own_run(entry: dict[str, object]) -> OwnRun:
+    lease = cast(dict[str, object] | None, entry["lease"])
+    return OwnRun(
+        id=str(entry["id"]),
+        milestone_id=str(entry["milestone_id"]),
+        branch_prefix=str(entry["branch_prefix"]),
+        status=str(entry["status"]),
+        live=lease is not None and lease["live"] is True,
+        base_branch=str(entry["base_branch"]),
+    )

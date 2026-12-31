@@ -124,6 +124,7 @@ from unlit.modules.runs.application.controller import RunsController
 from unlit.modules.runs.application.services.base_branch_service import BaseBranchService
 from unlit.modules.runs.application.services.base_only_lane_service import BaseOnlyLaneService
 from unlit.modules.runs.application.services.bases_service import BasesService
+from unlit.modules.runs.application.services.blocker_base_service import BlockerBaseService
 from unlit.modules.runs.application.services.board_milestone_service import BoardMilestoneService
 from unlit.modules.runs.application.services.board_preflight_service import BoardPreflightService
 from unlit.modules.runs.application.services.board_run_service import BoardRunService
@@ -140,6 +141,7 @@ from unlit.modules.runs.application.services.integration_service import Integrat
 from unlit.modules.runs.application.services.lane_service import LaneService
 from unlit.modules.runs.application.services.left_out_service import LeftOutService
 from unlit.modules.runs.application.services.live_board_service import LiveBoardService
+from unlit.modules.runs.application.services.lost_branch_service import LostBranchService
 from unlit.modules.runs.application.services.mark_repair_service import MarkRepairService
 from unlit.modules.runs.application.services.milestone_engine_service import MilestoneEngineService
 from unlit.modules.runs.application.services.milestone_preflight_service import MilestonePreflightService
@@ -795,18 +797,22 @@ def _runs(
     comments = CommentOutboxService(ports.outbox, ports.board, clock)
     posters = partial(RunCommentService, comments, clock)
 
+    def left_out(run: Run) -> LeftOutService:
+        return LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id, ports.statuses)
+
     def supervisors(run: Run, poster: RunCommentService) -> SuperviseService:
-        bases = BasesService(ports.steps, ports.walker(run), ports.records)
+        bases = BasesService(ports.steps, ports.walker(run), ports.records, left_out(run))
         lane = LaneService(
             ports.records, ports.board, bases, BaseOnlyLaneService(bases, ports.records, poster), drivers(run),
             StoryRecorderService, poster, MarkRepairService(ports.records, ports.board, ports.steps),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
         return SuperviseService(ports.graph, lane)
 
     def integrations(run: Run) -> IntegrationService:
         return IntegrationService(
-            ports.steps, ports.walker(run), ports.records,
-            LeftOutService(ports.steps, ports.records, ports.board, run.id, run.milestone_id),
+            ports.steps, ports.walker(run), ports.records, left_out(run),
+            LostBranchService(ports.steps, ports.board, run.id, run.milestone_id),
         )
 
     upkeep = RepositoryUpkeepService(ports.steps)
@@ -820,7 +826,10 @@ def _runs(
         ReplanService(milestone_preflights, ports.board, ports.records, asyncio.sleep, PlanWatchService, clock),
     )
     story_preflights = StoryPreflightService(ports.records, ports.board, clock, upkeep, census)
-    board_preflights = BoardPreflightService(ports.records, ports.board, ports.steps, clock, ports.statuses)
+    board_preflights = BoardPreflightService(
+        ports.records, ports.board, ports.steps, clock, ports.statuses,
+        BlockerBaseService(ports.steps, ports.records, ports.statuses),
+    )
     card_preflights = CardPreflightService(ports.records, ports.board, clock, CardBranchService(ports.steps))
     milestones = MilestoneRunService(milestone_preflights, engine)
     cards = CardRunService(card_preflights, ports.records, drivers, comments, clock)

@@ -55,6 +55,7 @@ The commands that run the tiers appear here and nowhere else.
 
 - unit, integration, rendering, acceptance, git, guard: `uv run pytest -q -n 4`, which runs the suite on four `pytest-xdist` workers; it does not collect `tests/soak/`
 - soak: `uv run pytest tests/soak -q`
+- before a release, the random sequences of whole runs and board edits: `nice -n 19 uv run python -m tests.modules.runs.application.services.build_sequences 1 1001`. It runs the seeds from the first number up to the second, about two seconds each, and prints for each that fails its seed, the shortest sequence that still fails and what went wrong. Give it new seeds each time, `TMPDIR` in a folder of its own, and start two at most. A sequence that finds a fault becomes a row of `test_build_sequences.py`, which the normal suite runs with three fixed seeds.
 
 The suite has a time budget: the gate command above stays under 300 s on the maintainer's machine, so it can gate every card. Measured on 2026-12-16, with every test over real code and fakes only at the edges, and the temporary folder in memory (a `tmpfs`; with it on disk, SQLite's writes make the suite many times slower): 15387 tests in 288 s, run on four `pytest-xdist` workers (`-n 4`). If the budget is missed, the levers, in order: fewer `git` processes per runs test (seed refs with `git update-ref` in the template repository); a disk or database fake at the `infra/` client where a profile shows the cost; more `pytest-xdist` workers than four, where the machine has the cores.
 
