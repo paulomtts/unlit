@@ -169,6 +169,9 @@ into it: the plan is refused before anything is recorded.
   deleted afterwards and `b1` set `todo` again, the plan is refused although the branch was cut from `a2`.
 - **The card's own branch was deleted by hand.** Not refused: a new branch is cut from the base the board now gives. Since
   0.5.1 a run that misses the branch says itself to set the card `todo` to build it again.
+- **A blocker that was not needed is taken away.** C is blocked by A and B, and B by A; `c1` was cut from C's merged base.
+  When C is then blocked by B alone, a `c1` set back to `todo` is refused, although B's branch holds A's work: by names B's
+  branch does not stand on the merged base. The way out is the text's: set `c1` `done` again, or put the blocker back.
 - **A resumed story run** makes no built-work check, today and after.
 - **A card finished on the board** is never judged: nothing is built, so nothing is counted.
 - **A merged base whose blocker was removed** still holds that blocker's work (a merged base only grows). The names
@@ -253,14 +256,15 @@ another run was building now.
 - **F3.2** A card the board shows in any other status is left as it is. In particular a card a person set back to
   `todo` after its lane ended stays `todo`. A card completed by an earlier process of the run is not looked at.
 - **F3.3** Then the run takes the board's write lock once and gives it back. When that raises `BoardLockError`
-  there is no flush and nothing is counted. Else it flushes once, over the cards this process completed and no
-  other: not the milestone card, not a story card.
+  there is no flush and nothing is counted. Else it flushes once, this run's comments on the cards this
+  process completed and no other: not the milestone card, not a story card, not a comment an earlier run queued.
 - **F3.4** Neither step can fail the run. An `Exception` of one story's marks is the warning the lane gives today:
   `could not repair the marks of story <story id>: <type name>: <message>`, and the next story is still tried. An
   `Exception` of the flush is the warning `could not post the queued comments of the finished cards: <type name>:
   <message>`. A `BaseException` that is not an `Exception` propagates.
-- **F3.5** The clean end only, and only when this process completed a card. A run that ends escalated, paused,
-  canceled or refused can be resumed, and the resume repairs and flushes.
+- **F3.5** The clean end only, and only when this process completed a card. A run that ends escalated, paused or
+  refused can be resumed, and the resume repairs and flushes. A canceled one cannot be resumed: the start flush of the next
+  run of the milestone posts its comments, and a mark it missed stays for a person.
 
 ### 5.3 Decisions
 
