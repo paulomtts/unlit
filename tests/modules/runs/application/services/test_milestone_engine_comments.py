@@ -2,31 +2,34 @@
 run queued for the cards of its own rows, a card whose story was canceled while it was built included; a comment for a
 card deleted since is one warning and one failed attempt."""
 from typing import Any
+from uuid import UUID
 
 import pytest
 
 from tests.fakes.edges import REPO
-from tests.modules.runs.application.services.milestone_program import PREFIX, OnceClock, a_board, a_story, playing, run_id
+from tests.modules.runs.application.services.milestone_program import PREFIX, a_board, a_story, playing, run_id
 from tests.modules.runs.application.wired import Wired, deleted, marked
 from tests.modules.runs.graph_works import Killed
 
 
 def killed_at_the_first_comment(monkeypatch: pytest.MonkeyPatch) -> Wired:
     """`A` (`a1`, then `a2`) and `B` (`b1`), `A` canceled as `a1` is implemented, and the fresh run of `M` killed as it
-    posts its first comment: at the first reading of the clock with both comments of `a1` queued, none posted."""
+    posts its first comment: as the board draws an id for it, both comments of `a1` queued and none posted."""
     w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
     playing(w, calls={("a1", "implement"): lambda: marked(w, "A", "canceled")})
-    kill = OnceClock(lambda: w.statuses()["a1"] == "done" and len(outbox(w)) == 2, killed)
+    real = w.fakes.ids.new
+
+    def new() -> UUID:
+        if w.statuses()["a1"] == "done" and len(outbox(w)) == 2:
+            raise Killed()
+        return real()
+
     with monkeypatch.context() as patched:
-        patched.setattr(w.fakes.clock, "now", kill.now)
+        patched.setattr(w.fakes.ids, "new", new)
         with pytest.raises(Killed):
             w.milestone_runs().run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
     assert (len(keys_of(w, "a1")), w.posts().get("a1", [])) == (2, [])
     return w
-
-
-def killed() -> None:
-    raise Killed()
 
 
 def resumed(w: Wired) -> dict[str, Any]:
