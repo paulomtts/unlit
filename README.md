@@ -7,7 +7,7 @@ You write the work as cards on a local board. `unlit` then drives Claude Code ag
 own git worktree: explore, spec, plan, implement, review, and your own verification commands. A milestone run ends
 with its stories merged into one `<prefix>-integrate` branch for you to read and merge.
 
-Status: 0.5.1, early. The board and the run engine work; commands and formats may still change between releases.
+Status: 0.6.0, early. The board and the run engine work; commands and formats may still change between releases.
 
 > **Warning.** Runs start Claude Code with `--dangerously-skip-permissions`: the agents run commands and edit files
 > without asking. Where `bwrap` or `unshare` is available each agent gets its own process namespace, so it cannot
@@ -956,7 +956,7 @@ cards it did not build, `card shape:` about the chain.
 | `card X, which this run already started on branch B, was cut from C and the board now puts it after card Y` | X would not hold Y's work | Do what the text offers: move Y after X, or put the cards back, or cancel X and add it again as a new card in the same place, which is then built on Y |
 | `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
 | `card X is open and card Y of story T, which this run already built, stands on it` | X was built and is open again, and Y holds its first build, so both versions would be joined | Set X `done`, and put the change in a new card after Y. When Y is only started, you can cancel Y and add it again instead: X is built again first |
-| `card X, which this run already built on branch B, is open again; its branch was cut from C and the board now puts it on D, which does not hold C` | X was built on work the board no longer puts under it. | Set X `done` again and add a new card after it for the change, or put the cards and blockers before X back. |
+| `card X, which this run already built on branch B, is open again; its branch was cut from C and the board now puts it on D, which does not hold C` | X was built on work the board no longer puts under it. | Set X `done` again and add a new card after it for the change, or put the cards and blockers before X back. A deleted card cannot be put back by hand: added again, it is a new card. |
 | `only N of M commits on B carry their Plan-Hash trailer` on a card that was built or begun before | One of two. B holds commits of another card, or of an earlier build or plan, that X does not stand on now: a card before X was built again since; or X was built by an earlier run, or begun by this or an earlier one, and is built now on another base than B was cut from; or X's text changed after it was begun. Or a commit of X itself, for example one made by hand, has no trailer. | When only X's own commits lack the trailer, add to their messages the `Plan-Hash: <hash>` line that X's other commits carry, then resume. Else cancel the card and add it again, then resume. Its work is left out, except what another story was already built on: that story keeps the older commits. |
 | `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
 | `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
@@ -1042,6 +1042,8 @@ is compared there.
 - **A built card's branch deleted by hand.** When you then delete or move the card, or move it behind other cards and
   build it again, its earlier work can stay in the result, with no word of it. Keep the branches of built cards until
   their milestone has landed.
+- **A card that an earlier run built, that you then move, set back to `todo` and delete after its second build failed.** Its
+  first build can stay in the result, with no word of it.
 - **A canceled last card whose work its own run kept.** The next milestone goes on with a warning. It is refused after all
   when you edit the card later or delete its branch. A card before it that you cancel after the run has ended is only
   warned of. To go on, mark the milestone `merged` once its work has landed, or follow the steps in the text.
@@ -1504,7 +1506,8 @@ A killed run loses its places at once: they are not counted from the next ask on
 places still count. So a step that does not take its turn (a frozen run, a run at its own project ceiling, a run with
 a lower limit) is passed. A step behind it is refused for the line at most two asks in a row for each place ahead,
 and twelve at most. With asks 5 seconds apart, that is about 10 seconds per place ahead, a minute at most; the bound
-is in asks, not in time. The count starts again whenever a place ahead leaves the line, and after any refusal for a
+is in asks, not in time. With six or more such places ahead, the steps behind them no longer keep their order among
+themselves. The count starts again whenever a place ahead leaves the line, and after any refusal for a
 reason other than `line`.
 
 A profile ceiling (`agents_max`, `gates_max`) works the same way. A step held at its run's ceiling keeps its place, so

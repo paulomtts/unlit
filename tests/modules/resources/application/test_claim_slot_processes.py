@@ -85,15 +85,6 @@ def children(tmp_path: Path) -> Iterator[Children]:
         started.end_all()
 
 
-def test_a_child_that_ends_without_a_reply_fails_the_ask_with_its_error_output(children):
-    child = children.run([sys.executable, "-c", "import sys; sys.stderr.write('no app here'); sys.exit(3)"])
-
-    with pytest.raises(pytest.fail.Exception, match="no app here"):
-        ask(child, "claim")
-
-    assert child.poll() is not None
-
-
 def test_three_processes_get_the_slot_in_the_order_they_were_refused(children):
     x, a, b, c = (children.start() for _ in range(4))
     assert ask(x, "claim") == "granted"

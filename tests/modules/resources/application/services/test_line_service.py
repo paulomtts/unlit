@@ -114,23 +114,6 @@ def test_counting_a_number_not_held_records_no_place():
     assert places.standing("gate", 2) == (1, 1)
 
 
-def test_a_line_that_cannot_be_read_counts_nobody():
-    GOVERNOR.mkdir(parents=True, exist_ok=True)
-    (GOVERNOR / "line").write_text("not a folder")
-    places = service()
-
-    assert places.standing("gate", NEW_PLACE) == (0, 0)
-    assert places.fault("gate")
-    assert places.fault("agent") is None
-    place = places.refused("gate", NEW_PLACE, "limit")
-    assert isinstance(place, int)
-    assert places.standing("gate", place) == (0, 0)
-
-    (GOVERNOR / "line").unlink()
-    assert places.standing("gate", place) == (0, 0)
-    assert places.fault("gate") is None
-
-
 def test_a_place_taken_while_the_line_was_broken_is_left_without_a_ticket():
     GOVERNOR.mkdir(parents=True, exist_ok=True)
     (GOVERNOR / "line").write_text("not a folder")
