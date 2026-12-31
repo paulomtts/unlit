@@ -212,6 +212,23 @@ def test_a_built_card_put_after_a_card_that_was_built_elsewhere_is_refused():
     assert (refusals(w), told_on_m(w)) == ([notice], [f'detail: "{notice}"'])
 
 
+def test_a_built_card_whose_branch_is_gone_is_built_anew_on_the_base_the_board_now_gives():
+    w = a_board(a_story("A", "a1", "a2"))
+    steer = Steering(w)
+    w.fakes.clock = DoneClock(w, "a2", lambda: steer.stop.request("pause"))
+    assert run_of_m(w, steer.supervisors).get("paused") is True
+    git(REPO, "worktree", "remove", "--force", str(REPO / ".claude/worktrees" / branch(w, "a2")))
+    git(REPO, "branch", "-D", branch(w, "a2"))
+    deleted(w, "a1")
+    stopped = resumed(w)
+    marked(w, "a2", "todo")
+
+    report = resumed(w)
+
+    assert "or set the card to `todo` to build it again" in stopped["detail"]
+    assert (report.get("done"), phases(w).count(("a2", "implement")), base_of(w, "a2")) == (True, 2, "main"), report
+
+
 def test_a_built_card_set_back_while_its_blocker_was_merged_into_the_base_and_archived_is_refused():
     w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
     steer = Steering(w)

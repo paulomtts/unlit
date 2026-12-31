@@ -1669,13 +1669,15 @@ def foreign_cut(card: str, branch: str, recorded: str, planned: str) -> str:
 
 def built_on_story_1(*, story_run: bool = False) -> Wired:
     """`Story 1` with `Story 1 subtask 1` done, `Story 2` unblocked with `Story 2 subtask 1` open, and a run, of `Story 2`
-    when `story_run`, whose rows record both done, `Story 2 subtask 1` on the branch of `Story 1 subtask 1`."""
+    when `story_run`, whose rows record both done, `Story 2 subtask 1` on the branch of `Story 1 subtask 1`
+    and with a branch of its own."""
     w = a_board(story(1, first_status="done"), story(2))
     with_rows(
         w, story_row(w, "Story 1", subtask_row(w, "Story 1 subtask 1", "main")),
         story_row(w, "Story 2", subtask_row(w, "Story 2 subtask 1", branch_of(w, "Story 1 subtask 1"))),
         **({"story_id": w.ids["Story 2"]} if story_run else {}),
     )
+    git(REPO, "branch", branch_of(w, "Story 2 subtask 1"), "main")
     return w
 
 
@@ -1683,7 +1685,7 @@ def test_a_built_card_built_again_on_a_base_that_does_not_hold_its_branch_s_refu
     w = built_on_story_1()
     held(w, card_claim(w.ids["Story 2 subtask 1"]))
 
-    error = refused(w, CardShapeError, resumed)
+    error = refused(w, CardShapeError, resumed, ran=[lookup(branch_of(w, "Story 2 subtask 1"))])
 
     assert str(error) == "built work: " + foreign_cut(
         w.ids["Story 2 subtask 1"], branch_of(w, "Story 2 subtask 1"), branch_of(w, "Story 1 subtask 1"), "main",

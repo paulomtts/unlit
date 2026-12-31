@@ -97,7 +97,7 @@ fault the row of `a2` says `main`: the record no longer shows it.
   **recorded base** is its row's `base_branch`; its **plan's base** is what `stack_bases` gives it.
 - **F1.2** A row that is `started`, `stopped` or `escalated` is never judged: that card goes on from its checkpoint
   (row s).
-- **F1.3 By names, with no git.** The plan's base holds the recorded base when the recorded base is the run's base
+- **F1.3 By names.** Git is asked one thing, for a card the names refuse: whether its branch exists (3.6). The plan's base holds the recorded base when the recorded base is the run's base
   branch, or is the plan's base, or is among the branches the plan's base stands on. What a branch stands on is
   read downwards, one step at a time:
   - the branch of a card whose row `has_begun`: that row's **recorded** base, never the plan's;
@@ -167,7 +167,8 @@ into it: the plan is refused before anything is recorded.
   another card's commits. Known, and not changed.
 - **A legitimate move, then a move back.** Board d is accepted and the row of `b1` then says `a3`. If `a3` is
   deleted afterwards and `b1` set `todo` again, the plan is refused although the branch was cut from `a2`.
-- **The card's own branch was deleted by hand.** Refused although a new branch would be cut cleanly.
+- **The card's own branch was deleted by hand.** Not refused: a new branch is cut from the base the board now gives. Since
+  0.5.1 a run that misses the branch says itself to set the card `todo` to build it again.
 - **A resumed story run** makes no built-work check, today and after.
 - **A card finished on the board** is never judged: nothing is built, so nothing is counted.
 - **A merged base whose blocker was removed** still holds that blocker's work (a merged base only grows). The names
