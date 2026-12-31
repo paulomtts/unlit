@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import UTC, datetime
 
 import pytest
 
@@ -33,8 +34,13 @@ def a_census(*stories: StoryPlan) -> Census:
     return Census(milestone_title="milestone 1", stories=list(stories))
 
 
-def built_again(n: int, base: str) -> SubtaskRun:
-    return a_row(n, base, "pending").model_copy(update={"phases": [a_phase_run("explore")]})
+def planned_again(n: int, base: str, **started: int) -> SubtaskRun:
+    """The `pending` row of the card `n`, with a phase for each name of `started`, begun in that minute."""
+    phases = [
+        a_phase_run(name).model_copy(update={"started_at": datetime(2026, 10, 6, 12, minute, tzinfo=UTC)})
+        for name, minute in started.items()
+    ]
+    return a_row(n, base, "pending").model_copy(update={"phases": phases})
 
 
 def planned(n: int) -> str:
@@ -70,7 +76,10 @@ A_12 = a_census(story(1, (12, "todo")))
     pytest.param(a_census(story(1, (11, "done")), story(2, (21, "done"), blocked_by=(1,)), story(3, (31, "todo"), blocked_by=(2,))),
                  [rows(1, a_row(11)), rows(2, a_row(21)), rows(3, a_row(31, on(11)))], (),
                  [cut(31, on(11), planned(21))], id="the-card-now-before-it-was-built-elsewhere"),
-    pytest.param(A_12, board_a(built_again(12, on(11))), (), [cut(12, on(11), "main")], id="a-built-card-taken-up-again-and-not-started"),
+    pytest.param(A_12, board_a(planned_again(12, on(11), explore=1, mark_done=2)), (), [cut(12, on(11), "main")],
+                 id="a-built-card-taken-up-again-and-not-started"),
+    pytest.param(A_12, board_a(planned_again(12, on(11), explore=1, implement=2)), (), [], id="a-card-in-hand-planned-again"),
+    pytest.param(A_12, board_a(planned_again(12, on(11), explore=3, mark_done=2)), (), [], id="a-second-build-in-hand-planned-again"),
     pytest.param(a_census(story(1, (11, "done")), story(2, (21, "done")), story(3, (31, "todo"), blocked_by=(1,))),
                  [rows(1, a_row(11)), rows(2, a_row(21)), rows(3, a_row(31, merged(3)))], (),
                  [cut(31, merged(3), planned(11))], id="merged-base-given-up-for-one-blocker"),

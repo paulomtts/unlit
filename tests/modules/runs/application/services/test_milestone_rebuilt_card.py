@@ -34,9 +34,10 @@ def run_of_m(w: Wired, supervisors: SuperviseFactory | None = None, replans: Rep
     return runs.run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
 
 
-def resumed(w: Wired) -> dict[str, Any]:
-    """The report of the resume of the run of `M` with the suite `true`, as `bootstrap/` builds it."""
-    return w.milestone_runs().run(None, root=REPO, commands=["true"], resume_run_id=run_id(w))
+def resumed(w: Wired, supervisors: SuperviseFactory | None = None) -> dict[str, Any]:
+    """The report of the resume of the run of `M` with the suite `true`, its lanes supervised by `supervisors`, as
+    `bootstrap/` builds them when not given."""
+    return w.milestone_runs(supervisors).run(None, root=REPO, commands=["true"], resume_run_id=run_id(w))
 
 
 def refusals(w: Wired) -> list[str]:
@@ -119,6 +120,27 @@ def test_a_card_paused_in_hand_goes_on_after_the_card_before_it_was_deleted():
     report = resumed(w)
 
     assert report.get("done") is True
+
+
+def test_a_card_paused_in_hand_and_planned_again_goes_on_after_the_card_before_it_was_deleted():
+    w = a_board(a_story("A", "a1"), a_story("B", "b1", "b2"))
+    first, second = Steering(w), Steering(w)
+    playing(w, calls={("b2", "implement"): lambda: first.stop.request("pause")})
+    assert run_of_m(w, first.supervisors).get("paused") is True
+    joined(w, CardSeed("a2", parent="A", blocked_by=["a1"]))
+    marked(w, "A", "todo")
+
+    def a3_joins() -> None:
+        joined(w, CardSeed("a3", parent="A", blocked_by=["a2"]))
+        playing(w, calls={("a3", "implement"): lambda: second.stop.request("pause")})
+
+    playing(w, calls={("a2", "implement"): a3_joins})
+    assert resumed(w, second.supervisors).get("paused") is True
+    deleted(w, "b1")
+
+    report = resumed(w)
+
+    assert (report.get("done"), [phase for card, phase in phases(w) if card == "b2"]) == (True, ["review"]), report
 
 
 def test_a_built_first_card_set_back_after_the_card_before_it_was_deleted_is_refused_until_it_is_done_again():
