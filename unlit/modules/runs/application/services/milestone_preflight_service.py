@@ -15,6 +15,7 @@ from unlit.modules.runs.application.logic.claim_keys import milestone_claims
 from unlit.modules.runs.application.logic.find_milestone import find_milestone
 from unlit.modules.runs.application.logic.find_run_milestone import find_run_milestone
 from unlit.modules.runs.application.logic.flatten_milestone import flatten_milestone
+from unlit.modules.runs.application.logic.foreign_cuts import foreign_cut_text, foreign_cuts
 from unlit.modules.runs.application.logic.harness_override import HarnessOverride, with_harness_override
 from unlit.modules.runs.application.logic.outside_blockers import assert_no_open_outside_blockers
 from unlit.modules.runs.application.logic.plan_levels import plan_levels
@@ -101,7 +102,10 @@ class MilestonePreflightService:
         its milestone is open, as `assert_no_open_outside_blockers` judges it, and, for a resumed story run, for a
         blocker reopened since; for a resumed milestone run, `CardShapeError` whose text is `built work: ` and the texts
         of `built_work_problems` joined by `; `, given the ids of the board's cards in play outside the milestone, when a card it
-        built, or began, has moved, then, without `branches`, those of `built_again_problems`, a fresh run and a resumed
+        built, or began, has moved, or, when that names nothing, the `foreign_cut_text` of each of `foreign_cuts`, given the
+        same ids, for a card the run built that the plan would build again on a base that does not hold the one its branch was
+        cut from, but for a branch that exists neither on `origin` nor locally (looked up for such a card alone), then, without
+        `branches` and when there is no such cut, those of `built_again_problems`, a fresh run and a resumed
         story run making no such check; for a resumed milestone run,
         `CardShapeError` whose text is `stack: ` and the texts of `StoryCensusService.unlinked` joined by `; `, for the
         links `links_to_check` gives of the finished cards this run did not build, after read-only git (each such
@@ -258,8 +262,13 @@ class MilestonePreflightService:
             assert_no_open_outside_blockers(roots, planned, plan.stories)
             warnings: tuple[str, ...] = ()
             if resumed is not None and recorded is not None:
-                problems = built_work_problems(plan, resumed, _outside(roots, tree))
-                if branches is None:
+                outside = _outside(roots, tree)
+                problems = built_work_problems(plan, resumed, outside)
+                cuts = [] if problems else foreign_cuts(plan, resumed, outside)
+                gone = self._stories.gone(root, [cut.branch for cut in cuts])
+                cuts = [cut for cut in cuts if cut.branch not in gone]
+                problems.extend(foreign_cut_text(cut) for cut in cuts)
+                if branches is None and not cuts:
                     problems.extend(built_again_problems(plan, resumed))
                 if problems:
                     raise CardShapeError("built work: " + "; ".join(problems))

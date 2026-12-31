@@ -46,7 +46,7 @@ def recorded_work(run: Run, root: CardNode) -> RecordedWork:
         ),
         stories=frozenset(story.card_id for story in stories),
         unmarked=frozenset(row.card_id for row in rows if row.status == "done" and _unmarked(row, cards.get(row.card_id))),
-        completed=frozenset(row.card_id for row in rows if row.status != "done" and _completed(row)),
+        completed=frozenset(row.card_id for row in rows if row.status != "done" and has_completed(row)),
     )
 
 
@@ -78,6 +78,13 @@ def has_finished(row: SubtaskRun) -> bool:
     return row.status == "done" or any(phase.name == LAST_PHASE and phase.started_at is not None for phase in row.phases)
 
 
+def has_completed(row: SubtaskRun) -> bool:
+    """True when the last phase of `row` that started is `mark_done`: the run finished the subtask and has not begun to build
+    it again since. Its status is not read."""
+    started = {phase.name: phase.started_at for phase in row.phases if phase.started_at is not None}
+    return LAST_PHASE in started and started[LAST_PHASE] == max(started.values())
+
+
 def _unmarked(row: SubtaskRun, card: CardNode | None) -> bool:
     last = _last_start(row)
     if card is None or card.written_at is None or last is None or card.status.lower() not in _NOT_STARTED:
@@ -86,11 +93,6 @@ def _unmarked(row: SubtaskRun, card: CardNode | None) -> bool:
         return datetime.fromisoformat(card.written_at) < last
     except (TypeError, ValueError):
         return False
-
-
-def _completed(row: SubtaskRun) -> bool:
-    started = {phase.name: phase.started_at for phase in row.phases if phase.started_at is not None}
-    return LAST_PHASE in started and started[LAST_PHASE] == max(started.values())
 
 
 def _kept(story: StoryRun, node: CardNode) -> set[str]:

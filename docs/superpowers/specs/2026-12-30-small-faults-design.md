@@ -92,12 +92,12 @@ fault the row of `a2` says `main`: the record no longer shows it.
 
 - **F1.1** A plan is refused when it would build a **built** card again on a base that does not hold the base the
   card's branch was cut from. "A built card" is a subtask of the plan that is open (neither finished nor out of
-  play), is not in play outside the milestone, and whose row in the run is `done`, or is `pending` and holds a
-  phase (a built card a plan already took up again, not started since), under any story row but `integrate`. Its
+  play), is not in play outside the milestone, and whose row in the run is `done`, or is `pending` with
+  `mark_done` as its last started phase (a built card a plan already took up again, not started since), under any story row but `integrate`. Its
   **recorded base** is its row's `base_branch`; its **plan's base** is what `stack_bases` gives it.
 - **F1.2** A row that is `started`, `stopped` or `escalated` is never judged: that card goes on from its checkpoint
   (row s).
-- **F1.3 By names, with no git.** The plan's base holds the recorded base when the recorded base is the run's base
+- **F1.3 By names.** Git is asked one thing, for a card the names refuse: whether its branch exists (3.6). The plan's base holds the recorded base when the recorded base is the run's base
   branch, or is the plan's base, or is among the branches the plan's base stands on. What a branch stands on is
   read downwards, one step at a time:
   - the branch of a card whose row `has_begun`: that row's **recorded** base, never the plan's;
@@ -167,7 +167,11 @@ into it: the plan is refused before anything is recorded.
   another card's commits. Known, and not changed.
 - **A legitimate move, then a move back.** Board d is accepted and the row of `b1` then says `a3`. If `a3` is
   deleted afterwards and `b1` set `todo` again, the plan is refused although the branch was cut from `a2`.
-- **The card's own branch was deleted by hand.** Refused although a new branch would be cut cleanly.
+- **The card's own branch was deleted by hand.** Not refused: a new branch is cut from the base the board now gives. Since
+  0.5.1 a run that misses the branch says itself to set the card `todo` to build it again.
+- **A blocker that was not needed is taken away.** C is blocked by A and B, and B by A; `c1` was cut from C's merged base.
+  When C is then blocked by B alone, a `c1` set back to `todo` is refused, although B's branch holds A's work: by names B's
+  branch does not stand on the merged base. The way out is the text's: set `c1` `done` again, or put the blocker back.
 - **A resumed story run** makes no built-work check, today and after.
 - **A card finished on the board** is never judged: nothing is built, so nothing is counted.
 - **A merged base whose blocker was removed** still holds that blocker's work (a merged base only grows). The names
@@ -252,14 +256,15 @@ another run was building now.
 - **F3.2** A card the board shows in any other status is left as it is. In particular a card a person set back to
   `todo` after its lane ended stays `todo`. A card completed by an earlier process of the run is not looked at.
 - **F3.3** Then the run takes the board's write lock once and gives it back. When that raises `BoardLockError`
-  there is no flush and nothing is counted. Else it flushes once, over the cards this process completed and no
-  other: not the milestone card, not a story card.
+  there is no flush and nothing is counted. Else it flushes once, this run's comments on the cards this
+  process completed and no other: not the milestone card, not a story card, not a comment an earlier run queued.
 - **F3.4** Neither step can fail the run. An `Exception` of one story's marks is the warning the lane gives today:
   `could not repair the marks of story <story id>: <type name>: <message>`, and the next story is still tried. An
   `Exception` of the flush is the warning `could not post the queued comments of the finished cards: <type name>:
   <message>`. A `BaseException` that is not an `Exception` propagates.
-- **F3.5** The clean end only, and only when this process completed a card. A run that ends escalated, paused,
-  canceled or refused can be resumed, and the resume repairs and flushes.
+- **F3.5** The clean end only, and only when this process completed a card. A run that ends escalated, paused or
+  refused can be resumed, and the resume repairs and flushes. A canceled one cannot be resumed: the start flush of the next
+  run of the milestone posts its comments, and a mark it missed stays for a person.
 
 ### 5.3 Decisions
 

@@ -423,3 +423,47 @@ def test_a_store_refusal_while_marking_propagates_and_counts_no_failure():
     assert ((raised.value.kind, str(raised.value)), rows(each), board_posts(each)) == (
         ("NoRunOpenError", NO_RUN), [(A.key, "pending", 0, None)], [posted(A)],
     )
+
+
+def test_a_refused_write_lock_skips_the_flush_and_counts_nothing():
+    with a_rig(cards("card-a"), queued(A, 0), lock_refused) as each:
+        warnings = each.service.flush_when_writable(REPO, run_id=RUN, card_ids=[each.card("card-a")])
+        assert outcome(each, warnings) == ([], [], [(A.key, "pending", 0, None)])
+
+
+WRITABLE = [
+    pytest.param((cards("card-a", "card-b"), queued(A, 0), queued(B, 1)), ["card-b"],
+                 ([], [posted(B)], [(A.key, "pending", 0, None), (B.key, "posted", 0, NEW)]),
+                 id="only the comments of the cards named are posted"),
+    pytest.param((cards("card-a"), queued(A, 0), queued(OTHER, 1, run_id=OTHER_RUN)), ["card-a"],
+                 ([], [posted(A)], [(A.key, "posted", 0, NEW), (OTHER.key, "pending", 0, None)]),
+                 id="a comment of another run on the cards named is left as it is"),
+    pytest.param((cards("card-a"), queued(A, 0), down), ["card-a"],
+                 ([will_retry(A, 1, DOWN)], [], [(A.key, "pending", 1, None)]),
+                 id="a board that is down is one counted failure and one warning"),
+]
+
+
+@pytest.mark.parametrize("given, card_ids, then", WRITABLE)
+def test_a_free_write_lock_flushes_the_comments_of_the_run(given, card_ids, then):
+    with a_rig(*given) as each:
+        warnings = each.service.flush_when_writable(each.where, run_id=RUN, card_ids=[each.card(title) for title in card_ids])
+        assert outcome(each, warnings) == then
+
+
+def test_the_write_lock_is_free_again_when_the_first_comment_is_posted(monkeypatch):
+    with a_rig(cards("card-a"), queued(A, 0)) as each:
+        board = each.w.app.ports.runs.board
+        real = board.write_lock
+        notes: list[str] = []
+
+        @contextmanager
+        def noted(repo_dir: Path | None) -> Iterator[None]:
+            with real(repo_dir):
+                notes.append("enter")
+                yield
+                notes.append("exit")
+
+        monkeypatch.setattr(board, "write_lock", noted)
+        each.service.flush_when_writable(REPO, run_id=RUN, card_ids=[each.card("card-a")])
+        assert (notes, rows(each)) == (["enter", "exit", "enter", "exit"], [(A.key, "posted", 0, NEW)])

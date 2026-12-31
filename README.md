@@ -835,11 +835,11 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 | Cancel a story whose cards are all built, before Integrate starts | The run plans again without it. Its tip is not merged, and the report warns for each built card. Work a card in play stands on stays, and the warning is `card X is out of the milestone (...), but <prefix>-integrate still holds its work, because card Y stands on it; ...`. |
 | Set an unstarted card `done` by hand | **Refused** unless its branch exists and holds the card before it. To skip a card, cancel it. |
 | Set a story `done` by hand while it has open cards | Its cards are built all the same, and the story is opened again. To skip the story, cancel it. |
-| Delete a built card | The run plans again without it. Its work is left out and the report warns `the work of card X is left out: ...`; when a built card stands on it, its work stays. When an unstarted card stands after it, block that card by the one before, or the plan is refused. |
+| Delete a built card | The run plans again without it. Its work is left out and the report warns `the work of card X is left out: ...`; when a built card stands on it, its work stays. When an unstarted card stands after it, block that card by the one before, or the plan is refused. A built card after it that you also set back to `todo` is **refused**: its branch holds the deleted card's work. |
 | Move a built card to another milestone | **Refused**: `card X, which this run built under story S, is now under another milestone`. The run waits. Move the card back, or cancel it to leave its work out. |
 | Swap two built cards, or move a built card to another story | **Refused** at the next replan, by the built rules of [Changing the board of a paused run](#changing-the-board-of-a-paused-run), and by `unlit resume` with the same text. When nothing else changes, the run does not plan again and integrates the card where it was built. |
 | Chain cards not started yet into another shape that reads in the same order, or move one before the card being built | When nothing else changes, the run does not plan again and finishes in the order it had. An `unlit resume` can refuse such a board, and says why. |
-| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it in its story, else the plan is **refused**. When cards of other stories stand on its earlier build, the joined result holds both builds, and a warning `card_built_again` names them. To have only the new build, pause, cancel their stories, add their cards again as new stories blocked by this card's story, and resume. To be sure: `unlit pause`, set it, `unlit resume`. |
+| Set a built card back to `todo` | While its story's lane runs, the run writes `done` again when the lane ends (warning `mark_repaired`). After that lane ended, nothing happens by itself; at the next replan the card is built again when no built or started card stands after it in its story and what it now stands on holds what its branch was cut from, else the plan is **refused**. When cards of other stories stand on its earlier build, the joined result holds both builds, and a warning `card_built_again` names them. To have only the new build, pause, cancel their stories, add their cards again as new stories blocked by this card's story, and resume. To be sure: `unlit pause`, set it, `unlit resume`. |
 | Block a started story by another story | The run plans again. The story's unstarted cards wait for the new blocker: after it ended when it is open, not at all when it escalates. The story's stack does not move. |
 | Edit one story while another story has an old fault (a finished card of an earlier run whose branch is gone, a `done` story with a forgotten open card) | The run plans again for your edit. The old fault is a warning `board_fault_known`, and the `done` story stays closed. A resume after a kill judges everything in full and can refuse it. |
 | Add a card to a `done` story that also holds a forgotten open card | The story is opened again and both cards are built: the story gained an open card. |
@@ -883,6 +883,10 @@ flags a card that was edited or canceled while it was built, as a milestone run 
 
 A card that was built again and edited again gets its own review comment. A card whose story was canceled while the
 card was built gets a comment and no notice.
+
+A resume also posts the comments its run queued for cards that are no longer in its plan. Each resume
+tries a comment for a card deleted since once more. After three failed tries in all it is abandoned: fewer than three
+resumes when a try failed before.
 
 **What was on the board when the run started.** An edit does not stop or widen a fresh run because of something that
 was on the board when the run started and that the edit did not touch. A story is **touched** when the run's first
@@ -933,11 +937,12 @@ board.
 | Set an unstarted card `done` by hand | Refused when an open card comes after it or it is the last of its story, unless its branch exists and holds the branch of the card before it. To skip a card, cancel it. |
 | Move an unstarted card to another story or milestone | Built where it now is; another milestone's run builds it, not this one. |
 | Move a built card to another story or milestone | Refused. |
-| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it; else refused. A running milestone that plans again looks only at the card's own story and warns of the others (`card_built_again`): pause it first. When the stories were already joined, for example because the joined tests were red, expect one more step after the card is built: see [the note below](#what-a-joined-result-holds-and-what-a-run-says-about-it). |
+| Set a built card back to `todo` | Built again when no built or started card stands after it, in its story or in a story blocked by it, and what it now stands on holds what its branch was cut from; else refused. A running milestone that plans again looks only at the card's own story and warns of the others (`card_built_again`): pause it first. When the stories were already joined, for example because the joined tests were red, expect one more step after the card is built: see [the note below](#what-a-joined-result-holds-and-what-a-run-says-about-it). |
 
-When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. In a
-paused run, a card you set to `todo` after the run finished it is left as you set it; a live run writes `done` again
-while the card's story's lane runs.
+When the board missed the `done` mark of a built card, the resume writes it and warns `re-applied the mark`. A run
+that ends `done` writes the mark itself before Integrate, for each card it built that the board still shows
+`in_progress`, and tries once more to post those cards' comments. In a paused run, a card you set to `todo` after
+the run finished it is left as you set it; a live run writes `done` again while the card's story's lane runs.
 
 Each refusal is a `CardShapeError`. `built work:` is about cards this run built or started, `stack:` about finished
 cards it did not build, `card shape:` about the chain.
@@ -951,6 +956,8 @@ cards it did not build, `card shape:` about the chain.
 | `card X, which this run already started on branch B, was cut from C and the board now puts it after card Y` | X would not hold Y's work | Do what the text offers: move Y after X, or put the cards back, or cancel X and add it again as a new card in the same place, which is then built on Y |
 | `card X is open and stands before card Y, which this run already started on branch B` | X was built and is open again under a started card | Set X `done` to keep its work; or cancel Y and add it again, and X is built again first. When X's text changed too, X can then escalate with `SharedStaleBranchError`: set its old branch aside, as that text says |
 | `card X is open and card Y of story T, which this run already built, stands on it` | X was built and is open again, and Y holds its first build, so both versions would be joined | Set X `done`, and put the change in a new card after Y. When Y is only started, you can cancel Y and add it again instead: X is built again first |
+| `card X, which this run already built on branch B, is open again; its branch was cut from C and the board now puts it on D, which does not hold C` | X was built on work the board no longer puts under it. | Set X `done` again and add a new card after it for the change, or put the cards and blockers before X back. |
+| `only N of M commits on B carry their Plan-Hash trailer` on a card that was built or begun before | One of two. B holds commits of another card, or of an earlier build or plan, that X does not stand on now: a card before X was built again since; or X was built by an earlier run, or begun by this or an earlier one, and is built now on another base than B was cut from; or X's text changed after it was begun. Or a commit of X itself, for example one made by hand, has no trailer. | When only X's own commits lack the trailer, add to their messages the `Plan-Hash: <hash>` line that X's other commits carry, then resume. Else cancel the card and add it again, then resume. Its work is left out, except what another story was already built on: that story keeps the older commits. |
 | `card X is done, this run did not build it, and its branch B does not exist` | Nothing to stack on or integrate | Cancel X, and block the next card by the one before it |
 | `branch B of done card X, which this run did not build, does not hold C` | X was finished somewhere else in the tree | Merge C into B, or cancel X |
 | `card X is open and stands before card Y, which is already finished` | X would be built and not integrated | Move X after the finished cards |
@@ -1570,7 +1577,8 @@ With the governor off it is `{"mode": "off"}`; when the view cannot be built it 
 The key is absent for a run that is not live. `unlit status` takes no slot and writes no sample.
 
 **Costs.** Each agent attempt and each suite records a `step_cost` event; the governor keeps memory free for one more
-step at the measured cost.
+step at the measured cost. The cost of a class is the larger of the 90th percentile of its newest 50 steps and the 95th
+of its newest 500, so it rises at once and falls slowly.
 
 **Nice.** A command of a suite step runs under `nice -n <gate_nice>` when `nice` is on the `PATH`. The verification of
 a merged base or of the integrated branch runs at the priority of `unlit` itself, whatever `gate_nice` says.

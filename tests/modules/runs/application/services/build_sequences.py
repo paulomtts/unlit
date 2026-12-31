@@ -221,8 +221,14 @@ class World:
 
     def build_of(self, card: str) -> set[str]:
         """The markers in the newest build of the card whose id is `card`, each with its card's id in place of its name."""
-        held = self.whole.get(self.name_of(card), set())
-        return {f"{self.w.ids[card_of(each)]}.{each.rsplit('.', 1)[1]}" for each in held}
+        return self.by_id(self.whole.get(self.name_of(card), set()))
+
+    def markers(self, name: str) -> set[str]:
+        """`held` of the branch `name`, each with its card's id in place of its name."""
+        return self.by_id(self.held(name))
+
+    def by_id(self, markers: set[str]) -> set[str]:
+        return {f"{self.w.ids[card_of(each)]}.{each.rsplit('.', 1)[1]}" for each in markers}
 
     def live(self) -> dict[str, list[str]]:
         """The names of the cards in play of each story in play of `M`, first to last."""

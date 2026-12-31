@@ -2,8 +2,6 @@
 
 Each race is held open at the point that matters, never repeated until it shows."""
 
-import os
-import signal
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator
@@ -12,11 +10,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.modules.board.adapters.client_threads import HANG_GUARD, Worker, answered, in_a_child
 from unlit.infra.sql.client import Migration, SqliteClient
 
 MIGRATIONS = (Migration(1, ("CREATE TABLE marks (n INTEGER)",)),)
-HANG_GUARD = 20
-"""Seconds after which a wait gives up, so a deadlock fails the test instead of stopping the suite."""
 
 Close = Callable[["Watched"], None]
 
@@ -43,34 +40,6 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SqliteClient:
 def marks(client: SqliteClient) -> int:
     with client.connect() as connection:
         return connection.execute("SELECT count(*) FROM marks").fetchone()[0]
-
-
-class Worker(threading.Thread):
-    """A thread that runs `work` and keeps what it answered or raised."""
-
-    def __init__(self, work: Callable[[], object], name: str | None = None) -> None:
-        super().__init__(daemon=True, name=name)
-        self._work = work
-        self.answer: object = None
-
-    def run(self) -> None:
-        try:
-            self.answer = self._work()
-        except Exception as error:
-            self.answer = error
-
-    def ended(self) -> object:
-        """What the thread answered or raised, once it has ended."""
-        self.join(HANG_GUARD)
-        assert not self.is_alive(), "the thread hangs"
-        return self.answer
-
-
-def answered(work: Callable[[], object]) -> object:
-    """What `work` answers or raises on a thread of its own."""
-    thread = Worker(work)
-    thread.start()
-    return thread.ended()
 
 
 def closing_all_as_it_opens(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -271,24 +240,6 @@ def test_every_connection_of_an_ended_thread_is_closed_the_one_under_the_new_thr
     monkeypatch.setattr(Watched, "closing", staticmethod(closed.append))
 
     assert (answered(lambda: marks(client)), len(closed)) == (0, 5)
-
-
-def in_a_child(work: Callable[[], bytes]) -> bytes:
-    """What `work` answers in a forked child, or `b"hangs"` when it has not ended after `HANG_GUARD` seconds."""
-    read, write = os.pipe()
-    pid = os.fork()
-    if pid == 0:
-        signal.signal(signal.SIGALRM, signal.SIG_DFL)
-        signal.alarm(HANG_GUARD)
-        try:
-            os.write(write, work())
-        finally:
-            os._exit(0)
-    os.close(write)
-    with os.fdopen(read, "rb") as answer:
-        said = answer.read()
-    os.waitpid(pid, 0)
-    return said or b"hangs"
 
 
 def test_a_child_forked_while_a_thread_registers_a_connection_opens_its_own(client: SqliteClient, monkeypatch: pytest.MonkeyPatch):

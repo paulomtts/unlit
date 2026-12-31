@@ -10,3 +10,8 @@ class StepCosts(Protocol):
         """The newest `COST_WINDOW` measured steps of the class `kind`, newest first; `()` when none is recorded or the
         store refuses."""
         ...
+
+    def settled(self, kind: SlotKind) -> tuple[StepUse, ...]:
+        """The newest `COST_LONG_WINDOW` measured steps of the class `kind`, newest first; all of them when fewer are
+        recorded; `()` when none is recorded or the store refuses."""
+        ...
