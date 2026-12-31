@@ -288,6 +288,10 @@ def close_for_fork() -> None:
     connection of a client, because it never connected or called `close()`, does not refuse. Otherwise the calling
     thread's connection and those ended threads left are closed in every client; a close that fails is logged and the
     others still close. The calling thread's next `connect()` of each client then opens a fresh one.
+
+    A thread is known by its ident, which the system gives again once a thread has ended. So a connection an ended thread
+    left counts as held by a live thread that has its ident now, and the fork is refused though no live thread uses it,
+    until that thread connects itself or ends.
     """
     mine = threading.get_ident()
     live = {thread.ident: thread.name for thread in threading.enumerate() if thread.ident is not None and thread.ident != mine}
