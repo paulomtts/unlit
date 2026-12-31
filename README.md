@@ -1042,6 +1042,8 @@ is compared there.
 - **A built card's branch deleted by hand.** When you then delete or move the card, or move it behind other cards and
   build it again, its earlier work can stay in the result, with no word of it. Keep the branches of built cards until
   their milestone has landed.
+- **A card that an earlier run built, that you then move, set back to `todo` and delete after its second build failed.** Its
+  first build can stay in the result, with no word of it.
 - **A canceled last card whose work its own run kept.** The next milestone goes on with a warning. It is refused after all
   when you edit the card later or delete its branch. A card before it that you cancel after the run has ended is only
   warned of. To go on, mark the milestone `merged` once its work has landed, or follow the steps in the text.
