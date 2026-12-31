@@ -130,3 +130,75 @@ def test_a_story_the_record_lacks_reads_and_writes_nothing():
     )
 
     assert (answered, w.statuses()["12"], warnings_of(w)) == (([], []), "in_progress", [])
+
+
+def test_finish_writes_done_over_in_progress_and_records_the_notice():
+    w = a_board(BOARD, lambda w: the_run(w, "done"))
+    run_id = a_run().id
+
+    with w.app.ports.runs.records.hold(run_id, ()):
+        answered = a_repair(w).finish(w.ids["1"], [w.ids["11"], w.ids["12"]], REPO, run_id=run_id)
+
+    warning = f"re-applied the mark 'done' on {w.ids['12']}: the board said 'in_progress'"
+    assert (answered, w.statuses(), warnings_of(w)) == (
+        [warning], {"1": "done", "11": "done", "12": "done"}, [("mark_repaired", w.ids["1"], w.ids["12"], warning)],
+    )
+
+
+def test_finish_leaves_a_built_card_a_person_set_to_todo():
+    cards = [
+        CardSeed("1", status="in_progress"),
+        CardSeed("11", parent="1", status="done"),
+        CardSeed("12", parent="1", status="todo"),
+    ]
+    w = a_board(cards, lambda w: the_run(w, "done"))
+    run_id = a_run().id
+
+    with w.app.ports.runs.records.hold(run_id, ()):
+        answered = a_repair(w).finish(w.ids["1"], [w.ids["11"], w.ids["12"]], REPO, run_id=run_id)
+
+    assert (answered, w.statuses()["12"], warnings_of(w)) == ([], "todo", [])
+
+
+def test_finish_marks_no_card_it_was_not_given():
+    w = a_board(BOARD, lambda w: the_run(w, "done"))
+    run_id = a_run().id
+
+    with w.app.ports.runs.records.hold(run_id, ()):
+        answered = a_repair(w).finish(w.ids["1"], [w.ids["11"]], REPO, run_id=run_id)
+
+    assert (answered, w.statuses()["12"], warnings_of(w)) == ([], "in_progress", [])
+
+
+def test_finish_a_second_time_writes_and_records_nothing():
+    w = a_board(BOARD, lambda w: the_run(w, "done"))
+    run_id = a_run().id
+    repair = a_repair(w)
+
+    with w.app.ports.runs.records.hold(run_id, ()):
+        first = repair.finish(w.ids["1"], [w.ids["11"], w.ids["12"]], REPO, run_id=run_id)
+        second = repair.finish(w.ids["1"], [w.ids["11"], w.ids["12"]], REPO, run_id=run_id)
+
+    assert (len(first), second, w.statuses(), [code for code, _, _, _ in warnings_of(w)]) == (
+        1, [], {"1": "done", "11": "done", "12": "done"}, ["mark_repaired"],
+    )
+
+
+def test_a_board_refusal_of_one_mark_is_a_warning_and_the_next_card_is_still_marked():
+    w = a_board([*CHAIN, CardSeed("T", parent="A0", status="in_progress")], lambda w: a_run([a_story_run(
+        w.ids["A16"], [a_subtask_run(w.ids["S"], "done"), a_subtask_run(w.ids["T"], "done")],
+    )]))
+    run_id = a_run().id
+
+    with w.app.ports.runs.records.hold(run_id, ()):
+        answered = a_repair(w).finish(w.ids["A16"], [w.ids["S"], w.ids["T"]], REPO, run_id=run_id)
+
+    refused = f"could not re-apply the mark 'done' on {w.ids['S']}: exceeded maximum ancestry depth"
+    marked = f"re-applied the mark 'done' on {w.ids['T']}: the board said 'in_progress'"
+    assert (answered, w.statuses()["T"], warnings_of(w)) == (
+        [refused, marked], "done",
+        [
+            ("mark_not_repaired", w.ids["A16"], w.ids["S"], refused),
+            ("mark_repaired", w.ids["A16"], w.ids["T"], marked),
+        ],
+    )

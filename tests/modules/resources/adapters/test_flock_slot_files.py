@@ -282,3 +282,17 @@ def test_a_counting_reader_takes_no_slot(tmp_path: Path):
         assert (reader.running("agent", 4), reader.held("agent")) == (1, 0)
         hold, running = _files(tmp_path).claim("agent", 4, _below(2))
         assert (hold is not None, running, _is_held(tmp_path / "slots" / "agent" / "2.lock")) == (True, 1, True)
+
+
+def test_decide_runs_while_the_gate_lock_is_held(tmp_path: Path):
+    files = _files(tmp_path)
+    gate = tmp_path / "slots" / "agent" / "gate.lock"
+    seen: list[bool] = []
+
+    def decide(running: int) -> bool:
+        seen.append(_is_held(gate))
+        return True
+
+    hold, _ = files.claim("agent", 4, decide)
+    assert (seen, _is_held(gate)) == ([True], False)
+    assert files.release(hold) is True

@@ -256,6 +256,23 @@ An edge fake is scripted, not modelled: it answers what the test gives it and re
 
 A failure of the outside world is injected at the edge: a fake edge scripted to fail; else a real condition in the sandbox (a missing file, a held lock); else, in the adapter's unit test, a stub of its `infra/` client.
 
+**One exception: a guard against a mistake in our own code** (owner, 2026-12-30). Some code promises that a run goes on, or cleans up, even when a part of `unlit` itself breaks. To prove such a guard, and for nothing else, a test may make one method of a real part raise. All of this holds:
+
+- No real condition causes the error. Where one exists, the test uses it.
+- One method is replaced, on the real object `bootstrap/` or the test's helper builds, and it only raises. It may first do its real work. It answers nothing made up.
+- The test names the guard it proves, in its name, and fails when that guard is taken out.
+
+It covers these six tests. A new one is added to this list.
+
+| Test, in `tests/modules/resources/application/` | The guard |
+|---|---|
+| `services/test_line_service_faults.py::test_a_mistake_in_the_count_counts_nobody_and_is_named` | a broken line counts nobody and stops no claim |
+| `services/test_line_service_faults.py::test_a_mistake_in_taking_a_ticket_answers_no_place_and_leaves_none_behind` | the same, for a new place |
+| `services/test_line_service_faults.py::test_a_mistake_while_a_named_place_is_refused_gives_that_place_up` | the same, for a place already held |
+| `services/test_line_service_faults.py::test_a_mistake_in_dropping_a_ticket_is_no_error_of_leave` | leaving the line never raises |
+| `test_claim_slot_line.py::test_a_claim_that_fails_after_its_refusal_leaves_no_place_behind` | a claim that breaks leaves no place behind |
+| `test_claim_slot_line.py::test_a_claim_that_fails_keeps_the_place_it_named` | a claim that breaks gives up only a place it took itself |
+
 ## 7. Data
 
 A test builds the state it needs, so the reader sees all of it: in an integration test it is the `given` column of its table, row by row. No tier runs a shared seed.

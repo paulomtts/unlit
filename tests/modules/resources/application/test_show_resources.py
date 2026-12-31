@@ -155,6 +155,58 @@ def test_the_costs_are_read_at_each_show():
     assert (first, resources.show(ShowResources()).view["costs"]) == (DEFAULT_COSTS, {"agent_mb": 1024, "gate_mb": 3000})
 
 
+def gate_steps(*runs: tuple[int, int]) -> list[tuple[int, str, dict[str, object]]]:
+    """`count` gate step rows of peak `peak_mb` for each `(count, peak_mb)` of `runs`, oldest first, all of the run
+    `r1` of project 1."""
+    return [(1, "r1", step("gate", peak_mb)) for count, peak_mb in runs for _ in range(count)]
+
+
+def test_ten_heavy_steps_among_the_newest_fifty_count_at_once():
+    write_host(HOST, MACHINE)
+    resources = controller(governed=True)
+    write_step_costs(resources, gate_steps((490, 2000), (10, 5000)))
+
+    assert resources.show(ShowResources()).view["costs"] == {"agent_mb": 1024, "gate_mb": 5000}
+
+
+@pytest.mark.parametrize("given, when, then", [
+    pytest.param(gate_steps((26, 5000), (474, 2000)), ShowResources(), ResourcesShown({"costs": {"agent_mb": 1024, "gate_mb": 5000}}),
+                 id="twenty-six heavy steps of five hundred hold the cost"),
+    pytest.param(gate_steps((25, 5000), (475, 2000)), ShowResources(), ResourcesShown({"costs": {"agent_mb": 1024, "gate_mb": 2000}}),
+                 id="twenty-five heavy steps of five hundred do not"),
+])
+def test_twenty_six_heavy_steps_of_five_hundred_hold_the_cost_and_twenty_five_do_not(given, when, then):
+    write_host(HOST, MACHINE)
+    resources = controller(governed=True)
+    write_step_costs(resources, given)
+
+    assert resources.show(when).view["costs"] == then.view["costs"]
+
+
+def test_a_cost_that_fell_in_the_newest_fifty_is_held_by_the_long_window():
+    write_host(HOST, MACHINE)
+    resources = controller(governed=True)
+    write_step_costs(resources, gate_steps((450, 5000), (50, 4000)))
+
+    assert resources.show(ShowResources()).view["costs"] == {"agent_mb": 1024, "gate_mb": 5000}
+
+
+def test_fewer_steps_than_the_long_window_are_judged_on_all_of_them():
+    write_host(HOST, MACHINE)
+    resources = controller(governed=True)
+    write_step_costs(resources, gate_steps((4, 5000), (56, 2000)))
+
+    assert resources.show(ShowResources()).view["costs"] == {"agent_mb": 1024, "gate_mb": 5000}
+
+
+def test_the_agent_cost_takes_the_larger_too():
+    write_host(HOST, MACHINE)
+    resources = controller(governed=True)
+    write_step_costs(resources, [(1, "r1", step("agent", 3000))] * 450 + [(1, "r1", step("agent", 500))] * 50)
+
+    assert resources.show(ShowResources()).view["costs"] == {"agent_mb": 3000, "gate_mb": 2048}
+
+
 def test_the_facts_are_read_once():
     write_host(HOST, MACHINE)
     resources = controller(governed=True)

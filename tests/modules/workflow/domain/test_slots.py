@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from unlit.modules.workflow.domain.slots import Seat, SlotAnswer, StepCaps
+from unlit.modules.workflow.domain.slots import NEW_PLACE, Seat, SlotAnswer, StepCaps
 
 
 @pytest.mark.parametrize("hold, granted", [
@@ -12,6 +12,12 @@ from unlit.modules.workflow.domain.slots import Seat, SlotAnswer, StepCaps
 ])
 def test_an_answer_is_granted_exactly_when_it_has_a_hold(hold, granted):
     assert SlotAnswer(hold=hold, limit=2, running=2, reason="memory pressure", changes=()).granted is granted
+
+
+def test_an_answer_has_no_place_unless_given():
+    assert SlotAnswer(hold=None, changes=(), limit=1, running=1, reason="line").place is None
+    assert SlotAnswer(hold=None, changes=(), limit=1, running=1, reason="line", place=4).place == 4
+    assert NEW_PLACE == 0
 
 
 def test_a_seat_has_no_attempt_unless_given():

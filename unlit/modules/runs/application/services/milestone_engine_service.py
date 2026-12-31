@@ -210,12 +210,14 @@ class MilestoneEngineService:
     ) -> dict[str, Any]:
         """Drive the milestone run `pre`, recorded as `recorded` and called inside `recorded`'s block, to its report.
 
-        In order: the milestone's pending comments are posted (a board refusal is a warning and the run goes on); the
-        stale stories are re-rolled; one comment poster is bound to the run and the lease token; the supervisor is
-        built once from `pre.run_record` and that poster, and every lane runs under live control, a pause or cancel
-        reaching every lane through one stop, with `commands` as a tuple, the `task` digest for the cap (`check_cap`)
-        and the task edits of `pre.run_record`, and the slots `slots` when given; edits the workflow refuses raise
-        `CheckpointMismatchError` as in `recorded`, before any lane is driven.
+        In order: the pending comments are posted in one flush (a board refusal is a warning and the run goes on) of
+        the milestone card, the plan's stories and their subtasks, and on a resume the cards of the recorded run's
+        story and subtask rows but `integrate` and `bases`; the stale stories are re-rolled; one comment poster is
+        bound to the run and the lease token; the supervisor is built once from `pre.run_record` and that poster, and
+        every lane runs under live control, a pause or cancel reaching every lane through one stop, with `commands` as
+        a tuple, the `task` digest for the cap (`check_cap`) and the task edits of `pre.run_record`, and the slots
+        `slots` when given; edits the workflow refuses raise `CheckpointMismatchError` as in `recorded`, before any
+        lane is driven.
 
         Without `replans`, or for a story run, the lanes are supervised once and handed no watch. With `replans`, a
         milestone run's lanes are supervised in rounds, all inside one control window, by the one supervisor, under the
@@ -253,8 +255,15 @@ class MilestoneEngineService:
         pause), `stopped` on a pause, then `escalated` when a replan answered `PlanRefused`, with no integration built
         and no Integrate. A replan that answers `None` because a stop was asked while it waited ends the run on that
         stop, and a pause or a cancel the control window applies after the work returned is on the stop when these
-        ends are looked at, so it wins over a `PlanRefused`. Otherwise a story run (its row names a story) ends `done`
-        with no Integrate. A milestone run builds its integration once from `pre.run_record` and integrates every story
+        ends are looked at, so it wins over a `PlanRefused`. Otherwise, when a lane outcome completed a card, the end
+        pass runs: for each outcome that completed one, in order, `marks.finish` writes `done` on its completed cards
+        the board shows `in_progress`, an `Exception` being the warning `could not repair the marks of story <story
+        id>: <type name>: <message>` and the next story still tried; then one `comments.flush_when_writable` of this run's
+        comments over the completed cards and no milestone or story card, an `Exception` being the warning `could not post the queued
+        comments of the finished cards: <type name>: <message>`. Neither fails the run; a `BaseException` that is not
+        an `Exception` propagates, with no final run row and no run-end comment. Then a story run (its row names a
+        story) ends `done` with no Integrate. A milestone run builds its integration once from `pre.run_record` and
+        integrates every story
         of the plan, given the run row's checker (`pre.run_record.config.check`, `None` for a run with no checker) and
         `recorded.repair_from`, even when no lane had anything to drive, on a worker thread: an Integrate escalation
         ends the run `escalated`, a success `done`. For a milestone run with `replans`, at every end that writes the run
@@ -263,8 +272,9 @@ class MilestoneEngineService:
         milestone, its total the number of distinct subtasks of the last plan's stories and of the completed cards
         (`run_total`). Every comment goes through the poster; a comment the board refuses is one more warning.
 
-        Every board and git call made here (the start flush, the re-roll, Integrate and the comments at the end) runs
-        on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one in flight.
+        Every board and git call made here (the start flush, the re-roll, the end pass, Integrate and the comments at
+        the end) runs on a worker thread, so runs sharing the loop keep being served; a cancellation waits for the one
+        in flight.
 
         The report is `controlled_payload`'s on a cancel or pause, `escalated_payload`'s on a lane escalation,
         `integrate_escalated_payload`'s on an Integrate escalation, on a refused board `integrate_escalated_payload`'s
@@ -276,15 +286,17 @@ class MilestoneEngineService:
         hold displaced a lease; both precede `bases`, and the run-end comment is composed after them. Its `warnings` is
         one list: the recorded stage's, the start flush's, the re-roll's, then for each replan in order the warnings of
         its marks and story writes the list does not hold yet, of its re-roll and its new fault texts,
-        then the lanes' in wave order, then Integrate's, then the engine's comments'.
+        then the lanes' in wave order, then the end pass's (a text the list holds already not added again), then
+        Integrate's, then the engine's comments'.
         An exception of the supervisor, the lanes, a replan, a watch, a
         replan's mark, story write, re-roll, plan record or notice other than the four refusals the replan waits for,
         the integration factory or Integrate propagates unchanged, with no final run row and no run-end comment; one
-        of a record or of a flush that is not a board refusal propagates unchanged. A cancellation that arrives while
-        Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held until the thread
-        returns, then propagates, its result dropped, no final row written and no cancel or run-end comment posted.
+        of a record or of the start flush that is not a board refusal propagates unchanged. A cancellation that
+        arrives while Integrate's thread runs aborts the run's stop, killing the resolver's agent, and is held until
+        the thread returns, then propagates, its result dropped, no final row written and no cancel or run-end comment
+        posted.
         """
-        cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories)
+        cards = milestone_card_ids(pre.milestone_card.id, pre.plan.stories, pre.resumed)
         warnings = list(recorded.warnings)
         warnings.extend(await _to_completion(partial(self._comments.flush, pre.root, card_ids=cards)))
         warnings.extend(await _to_completion(partial(self._upkeep.reroll_stale_stories, pre.plan.stories, pre.root)))
@@ -329,6 +341,8 @@ class MilestoneEngineService:
             self._ended(pre, rows, outcomes, "escalated")
             payload = _report(pre, recorded, _refused_payload(pre.run_id, refused, completed, warnings), built)
             return await _to_completion(partial(_run_end, pre, poster, recorded, payload, total))
+        if completed:
+            _add_new(warnings, await _to_completion(partial(self._end_pass, pre, outcomes)))
         if pre.run_record.config.story_id is not None:
             self._ended(pre, rows, outcomes, "done")
             payload = _report(pre, recorded, done_payload(pre.run_id, levels, completed, pre.tips, warnings), built)
@@ -352,6 +366,27 @@ class MilestoneEngineService:
         return await _to_completion(partial(
             _run_end, pre, poster, recorded, _report(pre, recorded, payload, built), total,
         ))
+
+    def _end_pass(self, pre: MilestonePreflight, outcomes: Sequence[LaneOutcome]) -> list[str]:
+        """The warnings of `marks.finish` over the cards each outcome of `outcomes` completed, story by story, then of
+        one `comments.flush_when_writable` of this run's comments over all of them; an `Exception` of one story or of the flush is one
+        warning."""
+        warnings: list[str] = []
+        for outcome in outcomes:
+            if outcome.story is None or not outcome.completed:
+                continue
+            try:
+                warnings.extend(self._marks.finish(outcome.story, outcome.completed, pre.root, run_id=pre.run_id))
+            except Exception as error:
+                warnings.append(f"could not repair the marks of story {outcome.story}: {type(error).__name__}: {error}")
+        built = [card for outcome in outcomes for card in outcome.completed]
+        try:
+            warnings.extend(self._comments.flush_when_writable(pre.root, run_id=pre.run_id, card_ids=built))
+        except Exception as error:
+            warnings.append(
+                f"could not post the queued comments of the finished cards: {type(error).__name__}: {error}"
+            )
+        return warnings
 
     def _ended(self, pre: MilestonePreflight, rows: _Rows, outcomes: Sequence[LaneOutcome], status: str) -> None:
         """Write the run row of `pre` with only its status changed to `status`. For a milestone run of an engine with

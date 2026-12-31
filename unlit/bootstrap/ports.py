@@ -25,6 +25,7 @@ from unlit.modules.projects.application.ports.project_repo import ProjectRepo
 from unlit.modules.resources.application.ports.host_reader import HostReader
 from unlit.modules.resources.application.ports.machine_file import MachineFile
 from unlit.modules.resources.application.ports.slot_files import SlotFiles
+from unlit.modules.resources.application.ports.slot_line import SlotLine
 from unlit.modules.resources.application.ports.step_costs import StepCosts
 from unlit.modules.runs.application.ports.graph_runner import GraphRunner
 from unlit.modules.runs.application.ports.isolation_probe import IsolationProbe
@@ -99,6 +100,7 @@ class ResourcesPorts:
     machine_file: MachineFile
     step_costs: StepCosts
     slots: SlotFiles
+    line: SlotLine
 
 
 @dataclass(frozen=True)

@@ -39,12 +39,17 @@ class SlotGranted:
 @dataclass(frozen=True)
 class SlotWithheld:
     """The step must not start now and may ask again later: `running` steps of the class run against its `limit`
-    (`-1` when they could not be counted), for `reason`. `changes` are the limit changes seen by this claim."""
+    (`-1` when they could not be counted), for `reason`: `"busy"`, `"limit"`, `"memory"`, `"project ceiling"` or
+    `"line"`, ending in `"; line fault: <error>"` when the claim named a place and the line of its class has a fault.
+    `changes` are the limit changes seen by this claim. `place` is the place to name at the next ask: the place the
+    line gave or kept, the claim's own `place` unchanged on `"busy"`, `None` when the claim named none or the line
+    gave it up."""
 
     limit: int
     running: int
     reason: str
     changes: tuple[LimitChanged, ...] = ()
+    place: int | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,13 @@ class SlotUnknown:
     hold: int
 
 
+@dataclass(frozen=True)
+class LineLeft:
+    """The place is given up, or there was none."""
+
+
 ClaimSlotResult = SlotGranted | SlotWithheld | SlotRefused
 
 ReleaseSlotResult = SlotReleased | SlotUnknown
+
+LeaveLineResult = LineLeft

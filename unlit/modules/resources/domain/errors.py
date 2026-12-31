@@ -22,3 +22,11 @@ class SlotLocksUnavailable(Exception):
     def __init__(self, text: str) -> None:
         super().__init__(text)
         self.text = text
+
+
+class SlotLineUnavailable(Exception):
+    """The line's tickets cannot be taken: `text` is the text of the failure, and `str(error)` is `text`."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text

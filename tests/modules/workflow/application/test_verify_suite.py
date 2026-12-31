@@ -23,6 +23,7 @@ from unlit.modules.workflow.contract import (
 )
 from unlit.modules.workflow.domain.command_result import CommandResult
 from unlit.modules.workflow.domain.errors import SlotsRefused
+from unlit.modules.workflow.domain.slots import NEW_PLACE
 
 CWD = str(WT)
 MISSING = REPO / "missing"
@@ -236,3 +237,34 @@ def test_a_stop_is_not_asked_when_a_slot_is_free():
     result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False, stop))
 
     assert (result, ran(w), w.fakes.sleeper.sleeps) == (SuiteVerified(), [(["pytest"], CWD)], [])
+
+
+def test_a_suite_waits_in_line_behind_a_step_that_asked_first():
+    sleeper = ReleasingSleeper()
+    w = wired(commands=[(["pytest"], GREEN)], folders=[WT], governed=fixed(2, 1), sleeper=sleeper)
+    holder = wired_app(w.fakes, governed=True).ports.workflow.slots
+    held = holder.claim("gate", None).hold
+    assert held is not None
+    step = wired_app(w.fakes, governed=True).ports.workflow.slots
+    first = step.claim("gate", None, NEW_PLACE)
+    assert (first.hold, first.reason, bool(first.place)) == (None, "limit", True)
+    starts: list[tuple[bool, list[tuple[list[str], str]]]] = []
+
+    def step_starts() -> None:
+        answer = step.claim("gate", None, first.place)
+        starts.append((answer.hold is not None, ran(w)))
+        if answer.hold is not None:
+            hold = answer.hold
+            sleeper.release = lambda: step.release(hold)
+
+    def holder_leaves() -> None:
+        holder.release(held)
+        sleeper.release = step_starts
+
+    sleeper.release = holder_leaves
+
+    result = w.workflow.verify_suite(VerifySuite(WT, ("pytest",), False))
+
+    assert starts == [(True, [])]
+    assert (result, ran(w), sleeper.sleeps) == (SuiteVerified(), [(["pytest"], CWD)], [5.0] * 3)
+    assert gates_free(w)

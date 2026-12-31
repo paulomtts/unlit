@@ -30,11 +30,12 @@ class SuiteVerdictService:
         claims again every `SLOT_POLL` seconds, recording nothing for the wait and asking `stop` before each sleep:
         once a stop was requested, `SlotWaitInterrupted` is raised with nothing run or slept and no slot held
         (`stop=None` is never asked); the slot is given back when the suite ends, by an error too, before the verdict
-        is computed. The commands run in
-        `worktree` in order, stopping at the first that fails: `SuiteVerified` when all pass, else `SuiteFailed` with
-        the suite's detail. A `worktree` that is not an existing absolute folder, or malformed commands, raise
-        `ValueError` before any command runs; a command that cannot start raises `VerifyError`. A claim the governor
-        cannot decide raises `SlotsRefused`, with nothing run and no slot held.
+        is computed. While it waits, the suite stands in the same line of `gate` slots as every step: one place from
+        its first refusal, given up when the wait ends. The commands run in `worktree` in order, stopping at the first
+        that fails: `SuiteVerified` when all pass, else `SuiteFailed` with the suite's detail. A `worktree` that is not
+        an existing absolute folder, or malformed commands, raise `ValueError` before any command runs; a command that
+        cannot start raises `VerifyError`. A claim the governor cannot decide raises `SlotsRefused`, with nothing run and
+        no slot held.
         """
         missing = verification_gate(list(commands), bool(allow_no_verification), True)
         if missing is not None:
