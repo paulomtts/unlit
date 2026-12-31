@@ -17,7 +17,7 @@ CARD = r"([0-9a-f-]{36})"
 class Board(Protocol):
     """What a condition may ask: `cards` maps each card's id to its node, its story's node and its milestone's name;
     `built_under` the id of the story each card was built under; `marker` answers the newest marker of a card's build and
-    `holds` whether the files of a branch have a marker."""
+    `markers` those in the files of a branch, each with its card's id in place of its name."""
 
     red: bool
     red_base: bool
@@ -32,6 +32,8 @@ class Board(Protocol):
     def build_of(self, card: str) -> set[str]: ...
 
     def exists(self, name: str) -> bool: ...
+
+    def markers(self, name: str) -> set[str]: ...
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,15 @@ def _stands_on(board: Board, card: str, above: str) -> bool:
     return _open(board, card) and any(each.startswith(f"{card}.") for each in board.build_of(above))
 
 
+def _foreign(board: Board, card: str, held: str, _base: str, planned: str, _again: str) -> bool:
+    """Whether the branch `held` of the open card `card` exists and holds the work of another card that `planned`, the branch the
+    board now puts it on, does not hold: built there again, the card would bring that work along."""
+    if not _open(board, card) or not board.exists(held):
+        return False
+    under = board.markers(planned) if board.exists(planned) else set()
+    return any(not each.startswith(f"{card}.") and each not in under for each in board.build_of(card))
+
+
 def _lacks(board: Board, branch: str, _card: str, held: str) -> bool:
     if not board.exists(branch) or not board.exists(held):
         return False
@@ -126,6 +137,8 @@ ENDS = (
     End("open before built", rf"card {CARD} is open and stands before card {CARD}", _open_before),
     End("open under another story", rf"card {CARD} is open and card {CARD} of story", _stands_on),
     End("built work moved", rf"card {CARD}, which this run built under story {CARD}, is now under", _moved),
+    End("base lacks the old one", rf"card {CARD}, which this run already built on branch (\S+), is open again; its branch was cut "
+        r"from (\S+) and the board now puts it on (\S+), which does not hold ([^\s;]+);", _foreign),
     End("order changed", rf"card {CARD} was built on (\S+) and the board now puts it after card {CARD}", _built_elsewhere),
     End("order changed", rf"card {CARD}, which this run already started on branch \S+, was cut from \S+ and the board now puts it "
         rf"after card {CARD}", _not_on),
