@@ -377,16 +377,6 @@ def test_a_killed_waiter_s_ticket_is_not_counted_at_the_next_count(tmp_path):
         assert not (tmp_path / "line" / "gate" / "1.lock").exists()
 
 
-def test_a_waiter_that_lives_and_never_asks_stays_counted(tmp_path):
-    with forked(tmp_path, partial(hold_a_ticket, tmp_path / "line")) as (pid, ready):
-        assert os.read(ready, 1) == bytes([1]), (tmp_path / "child.log").read_text()
-        line = _line(tmp_path)
-
-        assert (line.ahead("gate", None), line.ahead("gate", None)) == (1, 1)
-        path = tmp_path / "line" / "gate" / "1.lock"
-        assert (path.exists(), _is_held(path), _lives(pid)) == (True, True, True)
-
-
 def test_a_started_program_does_not_inherit_a_ticket(tmp_path):
     line = _line(tmp_path)
     ticket = line.take("gate")

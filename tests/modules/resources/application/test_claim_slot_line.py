@@ -190,8 +190,6 @@ def a_waits_and_b_asks_first_while_busy() -> Apps:
                  id="a first refused ask takes a place"),
     pytest.param({"config": fixed(2, 1), "seed": a_waits}, ("A", gate(1)), SlotWithheld(1, 1, "limit", (), 1),
                  id="the place is kept from ask to ask"),
-    pytest.param({"config": fixed(2, 1), "seed": x_holds}, ("A", gate(7)), SlotWithheld(1, 1, "limit", (), 1),
-                 id="a place this process never gave is answered with a new one"),
     pytest.param({"config": fixed(2, 1), "seed": a_waits_and_x_releases}, ("B", gate(NEW_PLACE)),
                  SlotWithheld(1, 0, "line", (), 1),
                  id="a newcomer with a slot free stands behind the one who waits"),

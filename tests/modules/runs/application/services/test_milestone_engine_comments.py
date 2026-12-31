@@ -6,27 +6,27 @@ from typing import Any
 import pytest
 
 from tests.fakes.edges import REPO
-from tests.modules.runs.application.services.milestone_program import PREFIX, a_board, a_story, playing, run_id
+from tests.modules.runs.application.services.milestone_program import PREFIX, OnceClock, a_board, a_story, playing, run_id
 from tests.modules.runs.application.wired import Wired, deleted, marked
 from tests.modules.runs.graph_works import Killed
 
 
 def killed_at_the_first_comment(monkeypatch: pytest.MonkeyPatch) -> Wired:
     """`A` (`a1`, then `a2`) and `B` (`b1`), `A` canceled as `a1` is implemented, and the fresh run of `M` killed as it
-    posts its first comment, the comments of `a1` queued; then the board's `comment_add` is the real one again."""
+    posts its first comment: at the first reading of the clock with both comments of `a1` queued, none posted."""
     w = a_board(a_story("A", "a1", "a2"), a_story("B", "b1"))
     playing(w, calls={("a1", "implement"): lambda: marked(w, "A", "canceled")})
-    board = w.app.ports.runs.board
-    real = board.comment_add
-
-    def killed(*_args: Any, **_kwargs: Any) -> str:
-        raise Killed()
-
-    monkeypatch.setattr(board, "comment_add", killed)
-    with pytest.raises(Killed):
-        w.milestone_runs().run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
-    monkeypatch.setattr(board, "comment_add", real)
+    kill = OnceClock(lambda: w.statuses()["a1"] == "done" and len(outbox(w)) == 2, killed)
+    with monkeypatch.context() as patched:
+        patched.setattr(w.fakes.clock, "now", kill.now)
+        with pytest.raises(Killed):
+            w.milestone_runs().run(w.ids["M"], root=REPO, base_branch="main", branch_prefix=PREFIX, commands=["true"])
+    assert (len(keys_of(w, "a1")), w.posts().get("a1", [])) == (2, [])
     return w
+
+
+def killed() -> None:
+    raise Killed()
 
 
 def resumed(w: Wired) -> dict[str, Any]:
