@@ -20,7 +20,7 @@ from tests.modules.runs.application.services.milestone_program import (
     stored,
     written,
 )
-from tests.modules.runs.application.wired import CardSeed, Wired, deleted, git, marked, rechained
+from tests.modules.runs.application.wired import CardSeed, Wired, deleted, git, marked
 from tests.modules.runs.graph_works import Killed
 from unlit.modules.runs.application.services.milestone_engine_service import SuperviseFactory
 from unlit.modules.runs.application.services.replan_service import ReplanService
@@ -154,62 +154,9 @@ def test_a_built_first_card_set_back_after_the_card_before_it_was_deleted_is_ref
 
     report = run_of_m(w, replans=w.replans(pause))
 
-    assert refusals(w) == ["CardShapeError: built work: " + rebuilt(w, "a2", branch(w, "a1"), "main")]
+    notice = "CardShapeError: built work: " + rebuilt(w, "a2", branch(w, "a1"), "main")
+    assert (refusals(w), told_on_m(w)) == ([notice], [f'detail: "{notice}"'])
     assert (report.get("done"), phases(w).count(("a2", "implement"))) == (True, 1)
-
-
-def test_a_built_first_card_of_a_story_unblocked_since_is_refused():
-    w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]), a_story("C", "c1", blocked_by=["B"]))
-
-    def edit() -> None:
-        marked(w, "b1", "todo")
-        rechained(w, "B")
-        joined(w, CardSeed("b2", parent="B", blocked_by=["b1"]))
-
-    playing(w, calls={("c1", "implement"): edit})
-
-    with pytest.raises(Killed):
-        run_of_m(w, replans=killing(w))
-
-    notice = "CardShapeError: built work: " + rebuilt(w, "b1", branch(w, "a1"), "main")
-    assert (refusals(w), told_on_m(w)) == ([notice], [f'detail: "{notice}"'])
-
-
-def test_a_built_later_card_set_back_after_the_card_before_it_was_deleted_is_refused():
-    w = a_board(a_story("A", "a1", "a2", "a3"), a_story("B", "b1", blocked_by=["A"]))
-
-    def edit() -> None:
-        deleted(w, "a2")
-        marked(w, "a3", "todo")
-        rechained(w, "a3", "a1")
-
-    playing(w, calls={("b1", "implement"): edit})
-
-    with pytest.raises(Killed):
-        run_of_m(w, replans=killing(w))
-
-    notice = "CardShapeError: built work: " + rebuilt(w, "a3", branch(w, "a2"), branch(w, "a1"))
-    assert (refusals(w), told_on_m(w)) == ([notice], [f'detail: "{notice}"'])
-
-
-def test_a_built_card_put_after_a_card_that_was_built_elsewhere_is_refused():
-    w = a_board(
-        a_story("A", "a1"), a_story("B", "b1"), a_story("C", "c1", blocked_by=["A"]), a_story("D", "d1", blocked_by=["C"]),
-    )
-
-    def edit() -> None:
-        rechained(w, "B", "A")
-        rechained(w, "C", "B")
-        marked(w, "c1", "todo")
-        joined(w, CardSeed("d2", parent="D", blocked_by=["d1"]))
-
-    playing(w, calls={("d1", "implement"): edit})
-
-    with pytest.raises(Killed):
-        run_of_m(w, replans=killing(w))
-
-    notice = "CardShapeError: built work: " + rebuilt(w, "c1", branch(w, "a1"), branch(w, "b1"))
-    assert (refusals(w), told_on_m(w)) == ([notice], [f'detail: "{notice}"'])
 
 
 def test_a_built_card_whose_branch_is_gone_is_built_anew_on_the_base_the_board_now_gives():

@@ -38,7 +38,7 @@ class MarkRepairService:
         `subtask_ids`. A card the board shows in any other status, `todo` included, is never written.
 
         The records must already be located. A run the records lack, or one with no story `story_id`, answers `[]` with
-        no card read. Only the cards of `subtask_ids` with a subtask row in the story are read from the board; an id
+        no card read. Only the cards of `subtask_ids` with a subtask row in the story are judged; an id
         with no subtask row, and a card the board no longer has, get no mark. Each mark is written with
         `set_card_status` (rolled up) and answers `re-applied the mark 'done' on <card>: the board said '<was>'`; a
         board refusal of the write (`CardStatusError`) answers `could not re-apply the mark 'done' on <card>: <error>`

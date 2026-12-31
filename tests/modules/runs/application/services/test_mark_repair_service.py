@@ -160,7 +160,7 @@ def test_finish_leaves_a_built_card_a_person_set_to_todo():
     assert (answered, w.statuses()["12"], warnings_of(w)) == ([], "todo", [])
 
 
-def test_finish_reads_no_card_it_was_not_given():
+def test_finish_marks_no_card_it_was_not_given():
     w = a_board(BOARD, lambda w: the_run(w, "done"))
     run_id = a_run().id
 

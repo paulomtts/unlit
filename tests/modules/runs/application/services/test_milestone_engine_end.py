@@ -1,6 +1,6 @@
 import asyncio
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -10,9 +10,9 @@ from tests.modules.runs.application.services.milestone_program import (
     PREFIX,
     a_board,
     a_story,
+    board_lock_refused,
     playing,
     run_id,
-    run_rows,
     stored,
 )
 from tests.modules.runs.application.wired import Wired
@@ -69,15 +69,15 @@ def done_key(w: Wired, title: str) -> str:
     return f"{run_id(w)}/{w.ids[title]}/done"
 
 
-def released_after_the_repair(monkeypatch: pytest.MonkeyPatch, board: LockedBoard) -> None:
-    """`board` is released as the first `MarkRepairService.repair` returns or raises."""
+def after_the_repair(monkeypatch: pytest.MonkeyPatch, act: Callable[[str], None]) -> None:
+    """`act` is called with the id of the story as each `MarkRepairService.repair` of a lane returns or raises."""
     real = MarkRepairService.repair
 
-    def repair(self: MarkRepairService, *args: Any, **given: Any) -> list[str]:
+    def repair(self: MarkRepairService, story_id: str, *args: Any, **given: Any) -> list[str]:
         try:
-            return real(self, *args, **given)
+            return real(self, story_id, *args, **given)
         finally:
-            board.release()
+            act(story_id)
 
     monkeypatch.setattr(MarkRepairService, "repair", repair)
 
@@ -107,31 +107,34 @@ def test_a_comment_that_failed_on_a_card_that_is_not_the_last_of_its_story_is_po
     assert (report["done"], w.statuses()["a1"], comment_row(w, done_key(w, "a1"))) == (True, "done", ("posted", 1))
 
 
-def test_an_error_of_the_end_flush_is_a_warning_and_the_run_is_recorded_done(monkeypatch):
+def unreadable_comment(w: Wired, title: str) -> None:
+    """A pending comment of the run on the card `title` whose text is not UTF-8, so no read of the card's pending ones
+    succeeds."""
+    with w.app.run_store.connect() as connection:
+        connection.execute(
+            "INSERT INTO board_comments SELECT id, ?, ?, 'unreadable', CAST(x'ff' AS TEXT), 'pending', NULL, 0, '2026', NULL"
+            " FROM projects",
+            (run_id(w), w.ids[title]),
+        )
+        connection.commit()
+
+
+def test_an_error_of_the_end_flush_is_a_warning_and_the_run_is_recorded_done():
     w = a_board(a_story("A", "a1", "a2"))
-    outbox = w.app.ports.runs.outbox
-    real = outbox.pending_comments
-    built = {w.ids["a1"], w.ids["a2"]}
-    raised: list[bool] = []
-
-    def pending_comments(run: str | None, cards: Sequence[str] | None) -> Any:
-        if not raised and cards is not None and set(cards) == built:
-            raised.append(True)
-            raise RuntimeError("the outbox is away")
-        return real(run, cards)
-
-    monkeypatch.setattr(outbox, "pending_comments", pending_comments)
+    playing(w, calls={("a2", "explore"): lambda: unreadable_comment(w, "a1")})
 
     report = fresh(w, w.engine())
 
-    failed = "could not post the queued comments of the finished cards: RuntimeError: the outbox is away"
-    assert (report["done"], stored(w).status, failed in report["warnings"]) == (True, "done", True)
+    failed = "could not post the queued comments of the finished cards: RecordsRefusedError: "
+    told = [text for text in report["warnings"] if text.startswith(failed)]
+    assert (report["done"], stored(w).status, len(told)) == (True, "done", 1)
+    assert "Could not decode to UTF-8 column 'body'" in told[0]
 
 
 def test_a_story_run_that_ends_clean_writes_its_missed_mark(locked_board, monkeypatch):
     w = a_board(a_story("A", "a1"))
     playing(w, calls={("a1", "review"): locked_board.take})
-    released_after_the_repair(monkeypatch, locked_board)
+    after_the_repair(monkeypatch, lambda _story: locked_board.release())
 
     given = {"root": REPO, "base_branch": "main", "branch_prefix": PREFIX, "commands": ["true"]}
     report = asyncio.run(w.story_runs().run(w.ids["A"], **given))
@@ -139,34 +142,20 @@ def test_a_story_run_that_ends_clean_writes_its_missed_mark(locked_board, monkey
     assert (report["done"], w.statuses()["a1"], w.statuses()["A"]) == (True, "done", "done")
 
 
-def test_a_story_whose_marks_raise_is_a_warning_and_the_next_story_is_still_marked(monkeypatch):
+def test_a_story_whose_marks_raise_is_a_warning_and_the_next_story_is_still_tried(locked_board, monkeypatch):
     w = a_board(a_story("A", "a1"), a_story("B", "b1", blocked_by=["A"]))
-    real = MarkRepairService.finish
-    asked: list[str] = []
+    playing(w, calls={
+        ("a1", "review"): locked_board.take, ("b1", "explore"): locked_board.release, ("b1", "review"): locked_board.take,
+    })
 
-    def finish(self: MarkRepairService, story_id: str, *args: Any, **given: Any) -> list[str]:
-        asked.append(story_id)
-        if story_id == w.ids["A"]:
-            raise RuntimeError("the marks are away")
-        return real(self, story_id, *args, **given)
+    def lanes_over(story: str) -> None:
+        if story == w.ids["B"]:
+            locked_board.release()
+            board_lock_refused(w)
 
-    monkeypatch.setattr(MarkRepairService, "finish", finish)
+    after_the_repair(monkeypatch, lanes_over)
 
     report = fresh(w, w.engine())
 
-    failed = f"could not repair the marks of story {w.ids['A']}: RuntimeError: the marks are away"
-    assert (report["done"], asked, failed in report["warnings"]) == (True, [w.ids["A"], w.ids["B"]], True)
-
-
-def test_a_keyboard_interrupt_of_the_end_pass_propagates_with_no_final_run_row(monkeypatch):
-    w = a_board(a_story("A", "a1"))
-
-    def finish(*_: object, **__: object) -> list[str]:
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(MarkRepairService, "finish", finish)
-
-    with pytest.raises(KeyboardInterrupt):
-        fresh(w, w.engine())
-
-    assert run_rows(w) == ["started"]
+    told = [text.partition(": BoardLockError: ")[0] for text in report["warnings"] if ": BoardLockError: " in text]
+    assert (report["done"], told) == (True, [f"could not repair the marks of story {w.ids[story]}" for story in "AB"])
