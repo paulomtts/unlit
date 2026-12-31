@@ -258,8 +258,8 @@ class MilestoneEngineService:
         ends are looked at, so it wins over a `PlanRefused`. Otherwise, when a lane outcome completed a card, the end
         pass runs: for each outcome that completed one, in order, `marks.finish` writes `done` on its completed cards
         the board shows `in_progress`, an `Exception` being the warning `could not repair the marks of story <story
-        id>: <type name>: <message>` and the next story still tried; then one `comments.flush_when_writable` over the
-        completed cards and no milestone or story card, an `Exception` being the warning `could not post the queued
+        id>: <type name>: <message>` and the next story still tried; then one `comments.flush_when_writable` of this run's
+        comments over the completed cards and no milestone or story card, an `Exception` being the warning `could not post the queued
         comments of the finished cards: <type name>: <message>`. Neither fails the run; a `BaseException` that is not
         an `Exception` propagates, with no final run row and no run-end comment. Then a story run (its row names a
         story) ends `done` with no Integrate. A milestone run builds its integration once from `pre.run_record` and
@@ -369,7 +369,7 @@ class MilestoneEngineService:
 
     def _end_pass(self, pre: MilestonePreflight, outcomes: Sequence[LaneOutcome]) -> list[str]:
         """The warnings of `marks.finish` over the cards each outcome of `outcomes` completed, story by story, then of
-        one `comments.flush_when_writable` over all of them; an `Exception` of one story or of the flush is one
+        one `comments.flush_when_writable` of this run's comments over all of them; an `Exception` of one story or of the flush is one
         warning."""
         warnings: list[str] = []
         for outcome in outcomes:
@@ -381,7 +381,7 @@ class MilestoneEngineService:
                 warnings.append(f"could not repair the marks of story {outcome.story}: {type(error).__name__}: {error}")
         built = [card for outcome in outcomes for card in outcome.completed]
         try:
-            warnings.extend(self._comments.flush_when_writable(pre.root, card_ids=built))
+            warnings.extend(self._comments.flush_when_writable(pre.root, run_id=pre.run_id, card_ids=built))
         except Exception as error:
             warnings.append(
                 f"could not post the queued comments of the finished cards: {type(error).__name__}: {error}"
